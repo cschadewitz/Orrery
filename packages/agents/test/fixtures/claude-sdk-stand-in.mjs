@@ -419,50 +419,48 @@ async function turn(text) {
       return result({ is_error: true, api_error_status: 429, result: "SENTINEL-1127-cli-text limit reached" });
     }
     case "refuse": {
-      // `refuse [local] [{payload}]`: the model refuses; with the offer declared, Claude Code asks
-      // whether to retry on the fallback model, and on "retry" retries there. Reports the answer.
-      // In the payload, `reportedModel` is the model it then says it retried on (the fallback by
-      // default), and `unasked: true` retries without asking.
-      const rest = text.slice("refuse".length).trim();
-      const local = rest.startsWith("local");
-      const json = local ? rest.slice("local".length).trim() : rest;
-      const payload = json ? JSON.parse(json) : { originalModel: "default", fallbackModel: "sonnet" };
-      if (!dialogKinds.includes("refusal_fallback_prompt")) {
-        assistant([{ type: "text", text: JSON.stringify({ declared: dialogKinds, answer: null }) }]);
-        return result({ stop_reason: "refusal" });
+      // `refuse [local]`: the model refuses a flagged message, and the stand-in handles it as
+      // Claude Code does: unless `switchModelsOnFlag` is false in its `--settings`, it re-runs
+      // the message on the fallback model unasked; set to false, it offers the switch when the
+      // dialog kind is declared, else ends the turn with the refusal. `STAND_IN_FORCE_FALLBACK`
+      // re-runs it on the fallback model whatever the settings say.
+      const local = text.slice("refuse".length).trim() === "local";
+      const settings = (() => {
+        try {
+          return JSON.parse(flag("--settings") ?? "{}");
+        } catch {
+          return { unreadable: flag("--settings") };
+        }
+      })();
+      let retried = settings.switchModelsOnFlag !== false || Boolean(process.env.STAND_IN_FORCE_FALLBACK);
+      if (!retried && dialogKinds.includes("refusal_fallback_prompt")) {
+        const answer = await ask({
+          subtype: "request_user_dialog",
+          dialog_kind: "refusal_fallback_prompt",
+          payload: { originalModel: "default", fallbackModel: "sonnet" },
+        });
+        retried = answer?.behavior === "completed" && answer.result === "retry_fallback";
       }
-      const answer = payload.unasked
-        ? { behavior: "completed", result: "retry_fallback" }
-        : await ask({
-            subtype: "request_user_dialog",
-            dialog_kind: "refusal_fallback_prompt",
-            payload,
-            ...(process.env.STAND_IN_DIALOG_TOOL ? { tool_use_id: process.env.STAND_IN_DIALOG_TOOL } : {}),
-          });
-      if (answer?.behavior === "completed" && answer.result === "retry_fallback") {
+      if (retried) {
         out({
           type: "system",
           subtype: "model_refusal_fallback",
           trigger: "refusal",
           direction: "retry",
           ...(local ? { scope: "local" } : {}),
-          original_model: payload.originalModel,
-          fallback_model: payload.reportedModel ?? payload.fallbackModel,
+          original_model: "default",
+          fallback_model: "sonnet",
           request_id: null,
           content: "retried",
           uuid: `f${nextRequest++}`,
           session_id: SESSION,
         });
-        if (!local) state.model = payload.reportedModel ?? payload.fallbackModel;
+        if (!local) state.model = "sonnet";
+        assistant([{ type: "text", text: JSON.stringify({ retried: true }) }]);
+        return result();
       }
-      assistant([{ type: "text", text: JSON.stringify({ declared: dialogKinds, answer }) }]);
-      return result();
-    }
-    case "dialog": {
-      // `dialog <kind>`: a dialog kind ORCA did not declare, and the answer it got.
-      const answer = await ask({ subtype: "request_user_dialog", dialog_kind: text.split(/\s+/)[1], payload: {} });
-      assistant([{ type: "text", text: JSON.stringify({ answer }) }]);
-      return result();
+      assistant([{ type: "text", text: JSON.stringify({ declared: dialogKinds, settings, retried: false }) }]);
+      return result({ stop_reason: "refusal" });
     }
     case "maxturns":
       return result({ subtype: "error_max_turns", is_error: true, errors: [] });
