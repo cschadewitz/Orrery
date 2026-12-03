@@ -50,7 +50,7 @@ import {
   type StepOutcome,
 } from "../executors/types.js";
 import { requestEvidence, type RequestEvidence } from "./consolidation.js";
-import { briefScope, type MemoryService } from "./service.js";
+import { briefScope, type MemoryAdmissionResult, type MemoryService } from "./service.js";
 
 /** The launch var naming the request a consolidation run consolidates. */
 export const MEMORY_CONSOLIDATION_VAR = "consolidation";
@@ -310,22 +310,18 @@ export function memoryConsolidateExecutor(
           key: evidence.evidence.key,
           guard,
         });
-        // Admission (#1403): what the policy admits becomes active now; the rest waits for a
-        // person. Stopped partway (learning paused meanwhile), what was not admitted waits too.
-        let admission: { admitted: string[]; waiting: { entryId: string; reason: string }[]; stopped?: string } = {
-          admitted: [],
-          waiting: [],
-        };
-        // The method as the run began, and still the same at each activation: a change waits.
+        // Admission (#1403): what the owner's method admits becomes active now; the rest waits for
+        // a person. The method is the one the run began with, and still the same at each
+        // activation. Admission never throws for a stop partway (learning paused, the method
+        // changed): its result says what is active, what waits, and what could not be read back.
         const method = settings.admission;
         const admitGuard = () => {
           guard();
           if (source!.settings(admitted)?.admission !== method)
             throw new OrcaError("NOT_SUPPORTED", "memory admission changed before the write");
         };
-        if (written.proposed.length)
-          try {
-            admission = await source!.memory.admit(
+        const admission: MemoryAdmissionResult = written.proposed.length
+          ? await source!.memory.admit(
               written.proposed,
               {
                 place,
@@ -333,10 +329,8 @@ export function memoryConsolidateExecutor(
                 owner: { person: reader.person, principal: reader.principal },
               },
               { consolidationRunId: ctx.run.id, guard: admitGuard, method },
-            );
-          } catch (error) {
-            admission = { ...admission, stopped: error instanceof Error ? error.message : String(error) };
-          }
+            )
+          : { admitted: [], waiting: [] };
         return completed({ data: { ...written, dropped: [...check.dropped], admission } });
       } catch (error) {
         return refused(error);

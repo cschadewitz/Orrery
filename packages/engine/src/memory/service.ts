@@ -151,6 +151,17 @@ export function daemonOwnerPeople(owner: string, principals: Iterable<string>): 
   return { personFor: (actor) => (set.has(actor.principalId) ? owner : undefined) };
 }
 
+/** What admission did (#1403): what became active, what waits and why, and whether it stopped. */
+export interface MemoryAdmissionResult {
+  /** Notes the journal holds as made active by this call. */
+  admitted: string[];
+  waiting: { entryId: string; reason: string }[];
+  /** Notes whose activation was attempted but whose outcome could not be read back. */
+  uncertain?: string[];
+  /** Why it stopped before the end, when it did. */
+  stopped?: string;
+}
+
 /** A pin's or unpin's options: its reason, redacted with `secrets` like an entry's text. */
 export interface MemoryLevelOptions extends MemoryAppendOptions {
   reason?: string;
@@ -611,39 +622,82 @@ export class MemoryService {
    * Admit, by the owner's chosen admission method (#1403, `memory.admission`), the proposals a
    * consolidation just wrote: each the method admits becomes active, recorded as its policy's
    * (`origin.kind: policy`) and undoable from the digest; the rest wait for a person. One
-   * activation per note, each under the journal's lock after `options.guard` (a pause, a change
-   * of method, or consolidation turned off, stops the rest). A proposal that is no longer one (a
-   * person acted first) is left alone.
+   * activation per note, each under the journal's lock after `options.guard`.
+   *
+   * It never throws for a stop partway (a pause, a change of method, consolidation turned off, a
+   * failed write): it returns what is known. `admitted` holds only activations the journal
+   * confirms; `stopped` says why it stopped; the rest are in `waiting`. A write that failed in a
+   * way that leaves its outcome unknown is re-read from the journal, and only when that read fails
+   * too is the note reported in `uncertain`. A proposal that is no longer one (a person acted
+   * first) is left alone.
    */
   async admit(
     proposed: readonly string[],
     context: MemoryAdmissionContext,
     options: MemoryAppendOptions & { consolidationRunId: string; method: MemoryAdmissionMethodName },
-  ): Promise<{ admitted: string[]; waiting: { entryId: string; reason: string }[] }> {
+  ): Promise<MemoryAdmissionResult> {
     this.open();
     const workspace = this.options.workspace;
     const method = MEMORY_ADMISSION_METHODS[options.method];
     const admitted: string[] = [];
     const waiting: { entryId: string; reason: string }[] = [];
-    for (const entryId of proposed) {
-      const entry = (await this.journal.state(workspace)).entries[entryId];
-      if (!entry) continue;
-      const decision = await Promise.resolve(method.decide(entry, context));
-      if (!decision.admit || !("policy" in method)) {
-        waiting.push({ entryId, reason: decision.admit ? "the method names no policy" : decision.reason });
-        continue;
+    const uncertain: string[] = [];
+    const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+    for (const [index, entryId] of proposed.entries()) {
+      let refusedByGuard = false;
+      try {
+        const entry = (await this.journal.state(workspace)).entries[entryId];
+        if (!entry) continue;
+        const decision = await Promise.resolve(method.decide(entry, context));
+        if (!decision.admit || !("policy" in method)) {
+          waiting.push({ entryId, reason: decision.admit ? "the method names no policy" : decision.reason });
+          continue;
+        }
+        const guard = options.guard;
+        await this.append(
+          workspace,
+          {
+            type: "memory.activated",
+            origin: { kind: "policy", policy: method.policy, runId: options.consolidationRunId },
+            payload: { entryId },
+          },
+          guard
+            ? {
+                guard: () => {
+                  try {
+                    guard();
+                  } catch (error) {
+                    refusedByGuard = true;
+                    throw error;
+                  }
+                },
+              }
+            : {},
+          [entry.owner],
+        );
+        admitted.push(entryId);
+      } catch (error) {
+        const stopped = message(error);
+        // Refused before the write: nothing was written. Otherwise ask the journal what it holds.
+        if (refusedByGuard) waiting.push({ entryId, reason: `admission stopped: ${stopped}` });
+        else
+          try {
+            const written = (await this.journal.read(workspace)).some(
+              (event) =>
+                event.type === "memory.activated" &&
+                event.payload.entryId === entryId &&
+                event.origin.kind === "policy" &&
+                event.origin.runId === options.consolidationRunId,
+            );
+            if (written) admitted.push(entryId);
+            else waiting.push({ entryId, reason: `admission stopped: ${stopped}` });
+          } catch {
+            uncertain.push(entryId);
+          }
+        for (const rest of proposed.slice(index + 1))
+          waiting.push({ entryId: rest, reason: `admission stopped: ${stopped}` });
+        return { admitted, waiting, ...(uncertain.length ? { uncertain } : {}), stopped };
       }
-      await this.append(
-        workspace,
-        {
-          type: "memory.activated",
-          origin: { kind: "policy", policy: method.policy, runId: options.consolidationRunId },
-          payload: { entryId },
-        },
-        options.guard ? { guard: options.guard } : {},
-        [entry.owner],
-      );
-      admitted.push(entryId);
     }
     return { admitted, waiting };
   }

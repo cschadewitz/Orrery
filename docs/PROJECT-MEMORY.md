@@ -212,7 +212,9 @@ How a learned note becomes active is yours to choose, with `memory.admission` (#
 
 `auto` applies only while both the configuration a consolidation run was admitted under and the
 live one choose it, checked again before each activation: switching back to `ask` stops admissions
-already under way. Each choice is one method in `MEMORY_ADMISSION_METHODS`
+already under way. Notes made active before the stop stay active and undoable; the consolidation
+run's output lists exactly those, the rest as waiting, and any whose write could not be read back
+as uncertain. Each choice is one method in `MEMORY_ADMISSION_METHODS`
 (`packages/core/src/memory/admission.ts`), so another way to decide, such as asking the judge, is
 a new method and a new value of `memory.admission`.
 

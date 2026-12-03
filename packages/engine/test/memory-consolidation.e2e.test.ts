@@ -732,6 +732,110 @@ describe("admission after consolidation (#1403)", () => {
     expect(done.entries[kept.id]).toMatchObject({ status: "superseded", supersededBy: edited.id });
   });
 
+  describe("stopped partway, the result says what is active, and agrees with the digest", () => {
+    const said = [
+      { note: "Use pnpm, not npm." },
+      { note: "Use pnpm, not npm." },
+      { note: "Squash merges." },
+      { note: "Squash merges." },
+    ];
+    const two = (answers: string[]) => [
+      pnpm(answers.slice(0, 2)),
+      {
+        action: "add",
+        kind: "convention",
+        text: "Squash merges.",
+        citations: answers.slice(2).map((event) => ({ event, kind: "human.answered", quote: "Squash merges" })),
+      },
+    ];
+
+    it("keeps the first activation when admission is set back to ask before the second", async () => {
+      const answer: { current: Answer } = { current: () => [] };
+      const f = await fixture(answer, { admission: "auto" });
+      const { request, answers } = await endedRequest(f.stores, OWNER, "req_c", said);
+      answer.current = () => two(answers);
+      const journal = f.stores.memory!;
+      const append = journal.append.bind(journal);
+      let activations = 0;
+      journal.append = async (journalId, input, options) => {
+        const event = await append(journalId, input, options);
+        // The first activation commits; then the owner switches back to ask.
+        if (input.type === "memory.activated" && ++activations === 1) f.live.current = { admission: "ask" };
+        return event;
+      };
+      f.consolidator.settled(request);
+      await f.consolidator.idle();
+      const state = await f.orchestrator.getState(f.launched[0]!);
+      expect(state.run.status).toBe("completed");
+      const output = JSON.stringify(state);
+      const entries = memoryEntries(await journal.state(WORKSPACE));
+      const first = entries.find((entry) => entry.status === "active");
+      const second = entries.find((entry) => entry.status === "proposed");
+      expect(entries).toHaveLength(2);
+      expect(first).toBeDefined();
+      expect(second).toBeDefined();
+      expect(output).toContain(`"admitted":["${first!.id}"]`);
+      expect(output).toMatch(/admission stopped: memory admission changed before the write/);
+      const digest = await f.memory.digest(owner);
+      expect(digest.admitted.map((item) => item.entryId)).toEqual([first!.id]);
+      expect(digest.waiting.map((entry) => entry.id)).toEqual([second!.id]);
+    });
+
+    it("reads a write back when it fails after the journal took it, and says when it cannot", async () => {
+      const answer: { current: Answer } = { current: () => [] };
+      const f = await fixture(answer); // ask: consolidation proposes, nothing is admitted
+      const { request, answers } = await endedRequest(f.stores, OWNER, "req_c", said);
+      answer.current = () => two(answers);
+      f.consolidator.settled(request);
+      await f.consolidator.idle();
+      const journal = f.stores.memory!;
+      const ids = memoryEntries(await journal.state(WORKSPACE)).map((entry) => entry.id);
+      const items = (await f.stores.events.readRange(request.programRunId!)).flatMap((event) =>
+        event.type === "human.answered"
+          ? [
+              {
+                id: event.id,
+                kind: event.type,
+                origin: "person" as const,
+                actor: OWNER,
+                at: event.at,
+                text: event.payload.note ?? "",
+              },
+            ]
+          : [],
+      );
+      const context = { place, evidence: items, owner: { person: OWNER, principal: OWNER } };
+      const append = journal.append.bind(journal);
+      const read = journal.read.bind(journal);
+      // The first write lands and then reports a failure; the read-back finds it.
+      let calls = 0;
+      journal.append = async (journalId, input, options) => {
+        const event = await append(journalId, input, options);
+        if (input.type === "memory.activated" && ++calls === 1) throw new Error("disk full after the write");
+        return event;
+      };
+      expect(await f.memory.admit(ids, context, { consolidationRunId: "run_x", method: "auto" })).toEqual({
+        admitted: [ids[0]],
+        waiting: [{ entryId: ids[1], reason: "admission stopped: disk full after the write" }],
+        stopped: "disk full after the write",
+      });
+      // The second write fails and so does reading it back: its outcome is uncertain.
+      journal.append = async () => {
+        throw new Error("journal gone");
+      };
+      journal.read = async () => {
+        throw new Error("journal gone");
+      };
+      expect(await f.memory.admit([ids[1]!], context, { consolidationRunId: "run_x", method: "auto" })).toEqual({
+        admitted: [],
+        waiting: [],
+        uncertain: [ids[1]],
+        stopped: "journal gone",
+      });
+      journal.read = read;
+    });
+  });
+
   it.each<[string, Partial<MemoryConsolidationSettings> | null]>([
     ["learning is paused or consolidation turned off", null],
     ["admission is set back to ask", { admission: "ask" }],
