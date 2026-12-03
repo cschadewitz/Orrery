@@ -88,6 +88,7 @@ import {
 import type { ClaudeSdkPreflight } from "./launch.js";
 import { claudeSdkPermissionBridge, type ClaudeSdkPermissionBridgeOptions } from "./permission-bridge.js";
 import { inProcessHookTelemetry } from "./tool-telemetry.js";
+import { CLAUDE_REFUSAL_SETTINGS } from "./refusal-fallback.js";
 import { rateLimitNotice, usageLimitFailure, usageUpdate, type CallSample } from "./usage.js";
 import { claudeSdkRemoteCleanupUnconfirmed, type ClaudeSdkRemoteLaunch } from "./remote.js";
 import { attestClaudeSdkRuntime, type ClaudeSdkRuntimeAttestation, type ClaudeSdkVerifiedPair } from "./attestation.js";
@@ -495,6 +496,9 @@ async function openClaudeSdkProcess(
       strictMcpConfig: true,
       systemPrompt: { type: "preset", preset: "claude_code" },
       canUseTool,
+      // A refused turn stays refused (#1135): no switch to another model, and, with no dialog
+      // kinds declared, no offer of one either.
+      settings: { ...CLAUDE_REFUSAL_SETTINGS },
       hooks: { PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }] },
       spawnClaudeCodeProcess: spawnClaude,
     },
@@ -723,6 +727,23 @@ async function openClaudeSdkProcess(
     else turn.resolve(outcome);
   };
 
+  /**
+   * Claude Code reported a refused turn retried on another model (#1135), which ORCA turned off
+   * and nobody approved: the turn fails and the session stops, and the model option is unchanged.
+   */
+  const unapprovedFallback = () => {
+    const error = new OrcaError(
+      "AGENT_PROTOCOL",
+      `agent ${options.agent.id}: Claude Code retried a refused turn on another model; the session was stopped`,
+    );
+    logger.warn("Claude Code retried a refused turn on another model; stopping the session", {
+      agentId: options.agent.id,
+    });
+    ended ??= error;
+    if (activeTurn) settle(activeTurn, error);
+    void terminate();
+  };
+
   const handle = (m: SDKMessage) => {
     // A subagent's tool calls name the tool call that started it.
     if (m.type === "assistant" && typeof m.parent_tool_use_id === "string")
@@ -733,6 +754,10 @@ async function openClaudeSdkProcess(
       if (activeTurn && m.message.usage && typeof m.message.model === "string")
         activeTurn.lastCall = { usage: m.message.usage, model: m.message.model };
       if (m.error === "rate_limit" && activeTurn) activeTurn.rateLimitedCall = true;
+    }
+    if (m.type === "system" && m.subtype === "model_refusal_fallback" && m.direction === "retry") {
+      unapprovedFallback();
+      return;
     }
     if (m.type === "rate_limit_event") {
       rateLimit = m.rate_limit_info;

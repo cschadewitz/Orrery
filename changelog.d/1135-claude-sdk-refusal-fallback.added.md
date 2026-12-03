@@ -1,0 +1,1 @@
+- **agents:** on the Claude Agent SDK driver, a refused turn stays refused: ORCA turns off Claude Code's switch to another model for flagged messages and offers no switch dialog, and a retry Claude Code reports anyway fails the turn and stops the session (#1135).

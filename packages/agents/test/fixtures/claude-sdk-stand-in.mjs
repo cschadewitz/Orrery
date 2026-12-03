@@ -112,6 +112,8 @@ const MODELS = [
 let flagsOk = process.env.STAND_IN_FLAGS_OK === undefined ? Infinity : Number(process.env.STAND_IN_FLAGS_OK);
 
 let hookId;
+/** The dialog kinds the SDK declared at initialize. */
+let dialogKinds = [];
 let nextRequest = 0;
 const pending = new Map();
 let interrupted;
@@ -416,6 +418,50 @@ async function turn(text) {
       });
       return result({ is_error: true, api_error_status: 429, result: "SENTINEL-1127-cli-text limit reached" });
     }
+    case "refuse": {
+      // `refuse [local]`: the model refuses a flagged message, and the stand-in handles it as
+      // Claude Code does: unless `switchModelsOnFlag` is false in its `--settings`, it re-runs
+      // the message on the fallback model unasked; set to false, it offers the switch when the
+      // dialog kind is declared, else ends the turn with the refusal. `STAND_IN_FORCE_FALLBACK`
+      // re-runs it on the fallback model whatever the settings say.
+      const local = text.slice("refuse".length).trim() === "local";
+      const settings = (() => {
+        try {
+          return JSON.parse(flag("--settings") ?? "{}");
+        } catch {
+          return { unreadable: flag("--settings") };
+        }
+      })();
+      let retried = settings.switchModelsOnFlag !== false || Boolean(process.env.STAND_IN_FORCE_FALLBACK);
+      if (!retried && dialogKinds.includes("refusal_fallback_prompt")) {
+        const answer = await ask({
+          subtype: "request_user_dialog",
+          dialog_kind: "refusal_fallback_prompt",
+          payload: { originalModel: "default", fallbackModel: "sonnet" },
+        });
+        retried = answer?.behavior === "completed" && answer.result === "retry_fallback";
+      }
+      if (retried) {
+        out({
+          type: "system",
+          subtype: "model_refusal_fallback",
+          trigger: "refusal",
+          direction: "retry",
+          ...(local ? { scope: "local" } : {}),
+          original_model: "default",
+          fallback_model: "sonnet",
+          request_id: null,
+          content: "retried",
+          uuid: `f${nextRequest++}`,
+          session_id: SESSION,
+        });
+        if (!local) state.model = "sonnet";
+        assistant([{ type: "text", text: JSON.stringify({ retried: true }) }]);
+        return result();
+      }
+      assistant([{ type: "text", text: JSON.stringify({ declared: dialogKinds, settings, retried: false }) }]);
+      return result({ stop_reason: "refusal" });
+    }
     case "maxturns":
       return result({ subtype: "error_max_turns", is_error: true, errors: [] });
     case "die":
@@ -452,6 +498,7 @@ lines.on("line", (line) => {
       if (process.env.STAND_IN_MCP_EARLY) void mcpList(process.env.STAND_IN_MCP_EARLY);
       if (startup === "silent" || (resumed && process.env.STAND_IN_RESUME_SILENT)) return;
       hookId = req.hooks?.PreToolUse?.[0]?.hookCallbackIds?.[0];
+      dialogKinds = req.supportedDialogKinds ?? [];
       // Stops reading its input once it has answered, so whatever is sent next backs up.
       if (process.env.STAND_IN_DEAF)
         setImmediate(() => {

@@ -391,6 +391,14 @@ told to keep planning and ask again with a shorter plan. **Allow** lets Claude s
 permission mode: approving a plan never loosens what ORCA asks you about afterwards. **Decline**
 keeps Claude planning, and the note you write with it is sent to Claude, so say what to change.
 
+When safeguards flag a message, Claude Code by default re-runs it on another model, or, when set
+to ask, offers to. On this route a refused turn stays refused: ORCA turns that switch off in the
+settings layer it passes (`switchModelsOnFlag: false`) and offers no dialogs, so the turn ends
+with the refusal and nobody is asked, even when the run has somebody to ask. A person's consent
+is not a way past a content refusal. If Claude Code reports a refused turn retried on another
+model anyway, nobody approved it: the turn fails and the session stops, and the session's model
+is not shown as changed.
+
 ### ORCA's tool hook
 
 On this route ORCA's native tool hook (#1123) is a `PreToolUse` callback inside the daemon,
