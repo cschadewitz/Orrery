@@ -1066,7 +1066,15 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   const reads = new ReadModel({ orchestrator: app.orchestrator, plan: app.plan });
   // Agents regardless of `--read-only`: listing health reads memory, and a ping spawns
   // an agent, shakes hands and closes without touching a run, a lease or a log.
-  const agents = new AgentModel({ orchestrator: app.orchestrator, reads });
+  const remoteCapacity = app.remoteCapacity;
+  const agents = new AgentModel({
+    orchestrator: app.orchestrator,
+    reads,
+    // The pools as the active configuration has them, so an applied edit (a member set
+    // draining) shows on the next read (#1237).
+    pools: () => app.generations.current.snapshot.config,
+    ...(remoteCapacity ? { remoteCap: (id: string) => remoteCapacity.learned(id) } : {}),
+  });
   // The two configuration documents, `--read-only` or not: `config.get` is a read, and
   // `config.set` is kept out by being in the control half of the table (#174, #266).
   const config = new ConfigModel({

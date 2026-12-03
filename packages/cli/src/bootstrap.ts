@@ -209,6 +209,8 @@ export interface OrcaApp {
    * behalf, such as enrolling a remote (#1206), require it to be still held.
    */
   firstRunWriter?: FirstRunWriterHold | undefined;
+  /** What this daemon has learned of each remote's session cap (#884), for `agents.list`'s pools (#1237). */
+  remoteCapacity?: RemoteCapacity | undefined;
 }
 
 export async function findConfig(cwd: string): Promise<string | undefined> {
@@ -1039,6 +1041,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
   return {
     config,
     generations,
+    remoteCapacity,
     submissionAuthority: submission?.authority,
     retryClaims,
     retryClaimStore,

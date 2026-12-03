@@ -265,7 +265,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * ORCA's `memory_mark` tool (incubating flag `project-memory`). Withheld from a client that reads
  * events in 2.15 or earlier (`EVENT_TYPES_SINCE`), keeping cursors.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 16 };
+/**
+ * 2.19 (#1237) adds remote pools to `agents.list`, behind the incubating flag `tailnet-hosts`:
+ * an optional `pools` (each pool's members, whether each is draining, and the session cap this
+ * daemon has learned for it) and an optional `sessionSlots.inUse.remotes` (slots held per
+ * remote). Optional fields on non-strict objects, sent only with the flag on: a 2.18 client
+ * strips them, and the app shows pools only from a daemon that sends them.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 19 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

@@ -18,6 +18,9 @@
  *   renders the snapshot it is handed and never reads a daemon itself.
  * - **It is a stack of content, so it scrolls at its root** (AGENTS.md, "Say where your
  *   screen scrolls").
+ *
+ * With the `tailnet-hosts` flag on, the focused machine also lists its remote pools (#1237,
+ * `machine-pools.tsx`), read from it only while this surface is open (`use-pools.ts`).
  */
 import { useCallback, useEffect, useMemo, useState, type JSX } from "react";
 import type {
@@ -50,6 +53,8 @@ import {
   type MachinePresence,
 } from "./machine-model.js";
 import { ownerText, progressText, waitText } from "../runs/board/board-model.js";
+import { MachinePools } from "./machine-pools.js";
+import { usePools, type PoolsRead } from "./use-pools.js";
 import "./machines.css";
 
 export interface MachinesSurfaceProps {
@@ -95,6 +100,7 @@ function Machines({
 }: MachinesSurfaceProps & { bridge: DaemonConnectionBridge; fleet: FleetBridge }): JSX.Element {
   const snapshot = useFleet(fleet);
   const presence = useTailnetPresence(fleet);
+  const pools = usePools(bridge, fleet);
   const [profiles, setProfiles] = useState<readonly RemoteProfileView[]>([]);
   const [problem, setProblem] = useState<string>();
   const [focusing, setFocusing] = useState<string>();
@@ -173,6 +179,7 @@ function Machines({
               key={machine.key}
               machine={machine}
               presence={presence[machineProfileId(machine) ?? ""]}
+              pools={machine.focused ? pools : undefined}
               focusing={focusing === machine.key}
               busy={focusing !== undefined}
               onFocus={() => void focus(machine)}
@@ -206,6 +213,7 @@ const ROWS = 8;
 function MachineSection({
   machine,
   presence,
+  pools,
   focusing,
   busy,
   onFocus,
@@ -215,6 +223,8 @@ function MachineSection({
 }: {
   machine: FleetMachine;
   presence: MachinePresence | undefined;
+  /** The focused machine's remote pools, when the flag is on and it sends them (#1237). */
+  pools: PoolsRead | undefined;
   focusing: boolean;
   busy: boolean;
   onFocus: () => void;
@@ -316,6 +326,7 @@ function MachineSection({
           )}
         </>
       )}
+      {pools !== undefined && <MachinePools pools={pools} />}
     </section>
   );
 }

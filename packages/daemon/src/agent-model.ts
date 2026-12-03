@@ -15,17 +15,30 @@
  * Claims come back with the list because the surface's second question, after "is it up", is
  * "and what is it working on", and a claim is the only record of that which outlives a step.
  * They are projected by `ReadModel` so there is one `ClaimView` in the daemon and not two.
+ *
+ * With the incubating flag `tailnet-hosts` on, the list also carries the active configuration's
+ * remote pools (#1237): each member, whether it is draining and the cap this daemon has learned
+ * for it, beside `sessionSlots.inUse.remotes`, the slots held on each remote. With the flag off
+ * neither is sent and the result is what it was before 2.19.
  */
 import { statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import type { AgentRegistry, AgentHealth } from "@orca/agents";
-import { describeError, resolveCapabilities, secretRefs, type Clock } from "@orca/core";
+import {
+  describeError,
+  featureEnabled,
+  resolveCapabilities,
+  secretRefs,
+  type Clock,
+  type OrcaConfig,
+} from "@orca/core";
 import type { Orchestrator } from "@orca/engine";
 import type {
   AgentsListResult,
   AgentsPingParams,
   AgentsPingResult,
   AgentView,
+  RemotePoolView,
   SessionSlotsSummary,
 } from "@orca/protocol";
 import type { ReadModel } from "./read-model.js";
@@ -36,6 +49,13 @@ export interface AgentModelOptions {
   reads?: ReadModel | undefined;
   /** Defaults to the orchestrator's own clock, so a test can pin every `asOf`. */
   clock?: Clock | undefined;
+  /**
+   * The active configuration's pools and remotes (#1237), read at each `agents.list`. Without
+   * it the list carries no pools even with `tailnet-hosts` on.
+   */
+  pools?: (() => Pick<OrcaConfig, "pools" | "remotes">) | undefined;
+  /** What this daemon has learned of a remote's session cap (`RemoteCapacity.learned`). */
+  remoteCap?: ((remoteId: string) => { cap?: number } | undefined) | undefined;
 }
 
 /** What a run-driven change carries with it, so `agent.changed` can name the run. */
@@ -48,11 +68,15 @@ export class AgentModel {
   private readonly orc: Orchestrator;
   private readonly reads: ReadModel | undefined;
   private readonly clock: Clock;
+  private readonly pools: AgentModelOptions["pools"];
+  private readonly remoteCap: AgentModelOptions["remoteCap"];
 
   constructor(opts: AgentModelOptions) {
     this.orc = opts.orchestrator;
     this.reads = opts.reads;
     this.clock = opts.clock ?? opts.orchestrator.clock;
+    this.pools = opts.pools;
+    this.remoteCap = opts.remoteCap;
   }
 
   private get registry(): AgentRegistry {
@@ -81,9 +105,45 @@ export class AgentModel {
     const agents = registry.listHealth().map((h) => agentView(h, registry));
     const claims = this.reads ? (await this.reads.claimsList({})).claims : [];
     const { inUse, ...slots } = this.orc.sessionSlots.view();
-    // Per-remote use (#1237, draining) is not part of the wire shape yet: leave it out.
-    const { remotes: _perRemote, ...wireInUse } = inUse;
-    return { agents, claims, sessionSlots: { ...slots, inUse: wireInUse }, asOf: this.clock.isoNow() };
+    // Pools and per-remote use (#1237) only with the flag on: off, the result is the 2.18 one.
+    const pools = featureEnabled("tailnet-hosts") ? this.poolViews() : undefined;
+    const { remotes: perRemote, ...wireInUse } = inUse;
+    return {
+      agents,
+      claims,
+      sessionSlots: { ...slots, inUse: pools ? { ...wireInUse, remotes: perRemote } : wireInUse },
+      ...(pools ? { pools } : {}),
+      asOf: this.clock.isoNow(),
+    };
+  }
+
+  /**
+   * Each configured pool with its members, as the active configuration has them now, or
+   * undefined when this model was given no configuration to read them from. A member the
+   * config does not list under `remotes[]` cannot pass validation, so its name is simply
+   * absent rather than guessed.
+   */
+  private poolViews(): RemotePoolView[] | undefined {
+    if (!this.pools) return undefined;
+    const { pools, remotes } = this.pools();
+    return pools.map((pool) => {
+      const draining = new Set(pool.draining ?? []);
+      return {
+        id: pool.id,
+        ...(pool.name === undefined ? {} : { name: pool.name }),
+        members: pool.remotes.map((id) => {
+          const name = remotes.find((r) => r.id === id)?.name;
+          const learned = this.remoteCap?.(id);
+          return {
+            id,
+            ...(name === undefined ? {} : { name }),
+            draining: draining.has(id),
+            ...(learned?.cap === undefined ? {} : { cap: learned.cap }),
+            capKnown: learned !== undefined,
+          };
+        }),
+      };
+    });
   }
 
   /** The daemon-wide part of the session slots, for `hello` (#873). */
