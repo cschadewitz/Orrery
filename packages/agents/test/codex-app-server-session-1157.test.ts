@@ -8,7 +8,13 @@ import { realpathSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, OrcaError as OrcaErrorClass, silentLogger, type OrcaError } from "@orca/core";
+import {
+  AgentSpecSchema,
+  OrcaError as OrcaErrorClass,
+  silentLogger,
+  type ElicitationAnswer,
+  type OrcaError,
+} from "@orca/core";
 import {
   codexItemUpdate,
   codexPlanUpdate,
@@ -3792,7 +3798,7 @@ describe("Codex's own code review (#1176)", () => {
 });
 
 describe("Codex's questions and MCP servers' forms (#1170)", () => {
-  type Sent = { method: string; params: Record<string, unknown> };
+  type Sent = { method: string; params: Record<string, unknown> } | { notify: string; params: Record<string, unknown> };
   /** A Codex whose turn sends each request in turn, collects its answer, then completes. */
   const sending = (requests: Sent[], more: Record<string, Responder> = {}) => {
     const answers: unknown[] = [];
@@ -3802,6 +3808,10 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
       "turn/start": (_msg, peer) => {
         void (async () => {
           for (const [i, r] of requests.entries()) {
+            if ("notify" in r) {
+              peer.notify(r.notify, r.params);
+              continue;
+            }
             const id = `q_${i}`;
             peer.say({ id, method: r.method, params: r.params });
             await vi.waitFor(() => expect(peer.received.find((m) => m.id === id && !m.method)).toBeDefined(), {
@@ -3842,6 +3852,20 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
     method: "mcpServer/elicitation/request",
     params,
   });
+  const MCP_CALL = {
+    type: "mcpToolCall",
+    id: "call_m",
+    server: "m",
+    tool: "pick",
+    status: "inProgress",
+    arguments: {},
+  };
+  /** Codex starts a call of server `m` in the turn: what its form is about. */
+  const callStarted: Sent = { notify: "item/started", params: { threadId: "thr_1", turnId: "turn_1", item: MCP_CALL } };
+  const callEnded: Sent = {
+    notify: "item/completed",
+    params: { threadId: "thr_1", turnId: "turn_1", item: { ...MCP_CALL, status: "completed" } },
+  };
   const withServer = (permissions?: Record<string, unknown>) =>
     agent({
       mcpServers: [{ name: "m", command: "/usr/bin/mcp-m", args: [] }],
@@ -3935,7 +3959,7 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
 
   it("puts a configured MCP server's form to a person, and gives the server the person's answer", async () => {
     const askElicitation = vi.fn(async () => ({ action: "accept" as const, content: { colour: "blue" } }));
-    const c = sending([form()]);
+    const c = sending([callStarted, form()]);
     const s = scriptedHost(c.table);
     const session = await open(s.host, { agent: withServer(), askElicitation });
     await session.prompt("go");
@@ -3949,6 +3973,9 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
   it("declines, unasked, a URL, another server's form, a form outside a turn, or one ORCA cannot show", async () => {
     const askElicitation = vi.fn(async () => ({ action: "accept" as const, content: { colour: "blue" } }));
     const c = sending([
+      // a form while no call of the server runs
+      form(),
+      callStarted,
       form(FORM({ mode: "url", url: "https://example.com/login", elicitationId: "e1" })),
       form(FORM({ serverName: "other" })),
       form(FORM({ turnId: null })),
@@ -3959,14 +3986,14 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
     const session = await open(s.host, { agent: withServer(), askElicitation });
     await session.prompt("go");
     const DECLINE = { action: "decline", content: null, _meta: null };
-    expect(c.answers).toEqual([DECLINE, DECLINE, DECLINE, DECLINE, DECLINE]);
+    expect(c.answers).toEqual([DECLINE, DECLINE, DECLINE, DECLINE, DECLINE, DECLINE]);
     expect(askElicitation).not.toHaveBeenCalled();
     await session.close();
   });
 
   it("answers no MCP form without a person, whatever ORCA's policy allows", async () => {
     const askPermission = vi.fn(async () => "accept");
-    const c = sending([form()]);
+    const c = sending([callStarted, form()]);
     const s = scriptedHost(c.table);
     const session = await open(s.host, { agent: withServer({ default: "allow" }), askPermission });
     await session.prompt("go");
@@ -3982,7 +4009,7 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
       asked();
       return new Promise<undefined>(() => undefined);
     });
-    const c = sending([form()], {
+    const c = sending([callStarted, form()], {
       "turn/interrupt": (_msg, peer) => {
         setImmediate(() =>
           peer.notify("turn/completed", {
@@ -4001,5 +4028,98 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
     await expect(turn).resolves.toMatchObject({ stopReason: "cancelled" });
     await vi.waitFor(() => expect(c.answers).toEqual([{ action: "cancel", content: null, _meta: null }]));
     await session.close();
+  });
+
+  const interrupting: Record<string, Responder> = {
+    "turn/interrupt": (_msg, peer) => {
+      setImmediate(() =>
+        peer.notify("turn/completed", {
+          threadId: "thr_1",
+          turn: { id: "turn_1", status: "interrupted", error: null },
+        }),
+      );
+      return {};
+    },
+  };
+
+  it("sends no person's answer for a question or form retired after the person answered, before it is written", async () => {
+    const cases: [Sent[], unknown, ElicitationAnswer][] = [
+      [[question()], { answers: {} }, { action: "accept", content: { question_0: "Blue" } }],
+      [
+        [callStarted, form()],
+        { action: "cancel", content: null, _meta: null },
+        { action: "accept", content: { colour: "blue" } },
+      ],
+    ];
+    for (const [requests, nothing, answer] of cases) {
+      const c = sending(requests, interrupting);
+      const s = scriptedHost(c.table);
+      const handedOver: string[] = [];
+      let retire = () => {};
+      const session = await open(s.host, {
+        agent: withServer(),
+        askElicitation: async () => answer,
+        // the turn is stopped once the answer is handed to the transport, before it is written
+        beforeAnswerWrite: (method) => {
+          handedOver.push(method);
+          retire();
+        },
+      });
+      retire = () => void session.cancel();
+      await session.prompt("go");
+      await vi.waitFor(() => expect(c.answers).toHaveLength(1));
+      expect(handedOver).toHaveLength(1);
+      expect(c.answers).toEqual([nothing]);
+      expect(JSON.stringify(c.answers)).not.toMatch(/Blue|blue/);
+      await session.close();
+    }
+  });
+
+  it("withdraws the card and answers nothing when Codex resolves the request itself", async () => {
+    let signal: AbortSignal | undefined;
+    const askElicitation = vi.fn(
+      (_f: unknown, invocation: PermissionInvocation) =>
+        new Promise<undefined>(() => {
+          signal = invocation.signal;
+        }),
+    );
+    const c = sending([question()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { askElicitation });
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(askElicitation).toHaveBeenCalled());
+    s.peer.notify("serverRequest/resolved", { threadId: "thr_1", requestId: "q_0" });
+    await turn;
+    expect(signal?.aborted).toBe(true);
+    expect(c.answers).toEqual([{ answers: {} }]);
+    await session.close();
+  });
+
+  it("cancels a form whose call ended before the person's answer came back", async () => {
+    let ended!: () => void;
+    const callDone = new Promise<void>((r) => (ended = r));
+    const askElicitation = vi.fn(async () => {
+      await callDone;
+      return { action: "accept" as const, content: { colour: "blue" } };
+    });
+    const c = sending([callStarted, form()]);
+    const s = scriptedHost(c.table);
+    const session = await open(s.host, { agent: withServer(), askElicitation });
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(askElicitation).toHaveBeenCalled());
+    s.peer.notify("item/completed", callEnded.params);
+    await settle();
+    ended();
+    await turn;
+    expect(c.answers).toEqual([{ action: "cancel", content: null, _meta: null }]);
+    await session.close();
+  });
+
+  it("closes the connection on a resolved-request notification it cannot read", async () => {
+    const s = scriptedHost(BASE);
+    const session = await open(s.host, { askElicitation: async () => undefined });
+    s.peer.notify("serverRequest/resolved", { threadId: "thr_1", requestId: { nope: 1 } });
+    await expect(session.prompt("go")).rejects.toMatchObject({ code: expect.stringMatching(/^AGENT_/) });
+    await session.close().catch(() => undefined);
   });
 });
