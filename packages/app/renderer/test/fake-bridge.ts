@@ -99,6 +99,11 @@ import type {
   WorkflowsGetResult,
   WorkflowsListParams,
   WorkflowsListResult,
+  MemoryAcceptParams,
+  MemoryDigestParams,
+  MemoryDigestResult,
+  MemoryEntryResult,
+  MemoryForgetResult,
 } from "@orca/protocol";
 import { isAfterRunsListCursor, runsListCursor } from "@orca/protocol";
 import type {
@@ -175,7 +180,13 @@ export type MethodName =
   | "decisions.decide"
   | "decisions.reopen"
   | "risks.update"
-  | "claims.release";
+  | "claims.release"
+  | "memory.digest"
+  | "memory.accept"
+  | "memory.reject"
+  | "memory.undo"
+  | "memory.pin"
+  | "memory.declinePin";
 
 type Answer<T> = BridgeResult<T> | Promise<BridgeResult<T>>;
 
@@ -229,6 +240,12 @@ export interface Handlers {
   "decisions.reopen": (params: DecisionsReopenParams) => Answer<DecisionsReopenResult>;
   "risks.update": (params: RisksUpdateParams) => Answer<RisksUpdateResult>;
   "claims.release": (params: Params<ClaimsReleaseParams> & { workItemId: string }) => Answer<ClaimsReleaseResult>;
+  "memory.digest": (params: MemoryDigestParams) => Answer<MemoryDigestResult>;
+  "memory.accept": (params: MemoryAcceptParams) => Answer<MemoryEntryResult>;
+  "memory.reject": (params: { id: string }) => Answer<MemoryForgetResult>;
+  "memory.undo": (params: { id: string }) => Answer<MemoryForgetResult>;
+  "memory.pin": (params: import("@orca/protocol").MemoryPinParams) => Answer<MemoryEntryResult>;
+  "memory.declinePin": (params: { id: string }) => Answer<import("@orca/protocol").MemoryDeclinePinResult>;
 }
 
 export interface BridgeCall {
@@ -773,6 +790,15 @@ const defaults: Handlers = {
       asOf: AS_OF,
     });
   },
+
+  // Project memory (#1403, incubating): an empty digest and no notes to answer. Not in
+  // `HELLO.methods`, so Attention shows no memory section unless a test lists the methods.
+  "memory.digest": () => ok({ since: AS_OF, until: AS_OF, admitted: [], waiting: [], asOf: AS_OF }),
+  "memory.accept": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  "memory.reject": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  "memory.undo": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  "memory.pin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  "memory.declinePin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
 };
 
 /** A fake `window.orca`. Nothing is installed until `install()` is called. */
@@ -869,6 +895,15 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     inputs: {
       list: (params = {}) => call("inputs.list", params) as Promise<BridgeResult<InputsListResult>>,
       answer: (params) => call("inputs.answer", params) as Promise<BridgeResult<InputsAnswerResult>>,
+    },
+    memory: {
+      digest: (params = {}) => call("memory.digest", params) as Promise<BridgeResult<MemoryDigestResult>>,
+      accept: (params) => call("memory.accept", params) as Promise<BridgeResult<MemoryEntryResult>>,
+      reject: (params) => call("memory.reject", params) as Promise<BridgeResult<MemoryForgetResult>>,
+      undo: (params) => call("memory.undo", params) as Promise<BridgeResult<MemoryForgetResult>>,
+      pin: (params) => call("memory.pin", params) as Promise<BridgeResult<MemoryEntryResult>>,
+      declinePin: (params) =>
+        call("memory.declinePin", params) as Promise<BridgeResult<import("@orca/protocol").MemoryDeclinePinResult>>,
     },
     claims: {
       list: (params = {}) => call("claims.list", params) as Promise<BridgeResult<ClaimsListResult>>,

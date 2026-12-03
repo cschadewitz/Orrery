@@ -103,6 +103,10 @@ export function publicEvent<E extends { payload: unknown }>(event: E): E {
  * file in the log: the log is replayed in full on every read of a run, and it is
  * the same bound #158 puts on a rendered line.
  */
+/** The longest mark label and line an agent may leave (#1401). */
+export const MEMORY_MARK_LABEL_CHARS = 80;
+export const MEMORY_MARK_LINE_CHARS = 300;
+
 export const TOOL_BODY_MAX_CHARS = 2_000;
 
 /**
@@ -342,6 +346,17 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
        * that keeps them (`claudeCode.fileCheckpoints: on`), and recorded before the prompt is.
        */
       fileCheckpoint: FileCheckpointSchema.optional(),
+      /**
+       * What project memory gave this turn (#1396): the entries' ids and revisions and the
+       * brief's hash, never its text. Present only for a turn with project memory on (incubating
+       * flag `project-memory`) and a brief to give.
+       */
+      memory: z
+        .object({
+          entries: z.array(z.object({ id: z.string(), revision: z.string() })),
+          hash: z.string(),
+        })
+        .optional(),
     }),
   ),
   base("agent.update", z.object({ stepRunId: z.string(), sessionId: z.string(), update: AgentUpdateSummarySchema })),
@@ -360,6 +375,20 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
       phase: z.enum(["before", "after"]),
       path: z.string(),
       digest: FileDigestSchema,
+    }),
+  ),
+  /**
+   * A mark an agent left on the record with `memory_mark` (#1401, protocol 2.16; incubating flag
+   * `project-memory`): L0, read by consolidation and never by a brief. Agent output, so
+   * untrusted: bounded, and redacted like the rest of the run log.
+   */
+  base(
+    "agent.memory.marked",
+    z.object({
+      stepRunId: z.string(),
+      sessionId: z.string(),
+      label: z.string().max(MEMORY_MARK_LABEL_CHARS),
+      line: z.string().max(MEMORY_MARK_LINE_CHARS).optional(),
     }),
   ),
   base(

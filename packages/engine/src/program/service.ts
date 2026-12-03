@@ -40,6 +40,11 @@ export interface SubmitRequestInput {
 
 export class ProgramService {
   readonly submissions: RequestSubmissionService | undefined;
+  /**
+   * Told of each Request `settle` brings to a final state (#1402: project memory consolidates it).
+   * Called after the state is stored; a listener's failure is its own.
+   */
+  onSettled: ((request: Request) => void) | undefined;
   constructor(
     private readonly orchestrator: Orchestrator,
     private readonly programWorkflowId = "program",
@@ -139,6 +144,11 @@ export class ProgramService {
     const status = succeeded(state) ? "completed" : state.run.status === "cancelled" ? "cancelled" : "failed";
     const updated: Request = { ...cur, status, updatedAt: this.orchestrator.clock.isoNow() };
     await this.orchestrator.stores.requests.put(updated);
+    try {
+      this.onSettled?.(updated);
+    } catch {
+      // The Request is settled whatever a listener does.
+    }
     return updated;
   }
 }
