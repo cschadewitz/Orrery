@@ -615,6 +615,36 @@ export function codexReviewTarget(agentId: string, target: CodeReviewTarget): Re
   }
 }
 
+/**
+ * Whether a command step may run on ORCA's decision (#1180): `allowed` only by an explicit
+ * allow, from a rule a person wrote in the config or recorded in the permission sidecar, or by
+ * a person's one-time allow. An allow from the policy's fallthrough, a built-in default rule or
+ * a judge is `implicit-allow`, which alone never runs one. Anything else is `refused`; a deny
+ * always wins.
+ */
+export function commandStepAuthority(resolved: {
+  decision: string;
+  rule?: PermissionRuleRecord | undefined;
+}): "allowed" | "implicit-allow" | "refused" {
+  if (resolved.decision === "ask:allow_once") return "allowed";
+  if (resolved.decision !== "allow") return "refused";
+  const rule = resolved.rule;
+  return rule?.basis === "rule" && (rule.layer === "config" || rule.layer === "sidecar") && !rule.judge
+    ? "allowed"
+    : "implicit-allow";
+}
+
+/** What is wrong with a `command/exec` answer, or undefined when it is Codex's final result. */
+export function commandExecAnswerProblem(answer: unknown): string | undefined {
+  return isObject(answer) &&
+    typeof answer.exitCode === "number" &&
+    Number.isInteger(answer.exitCode) &&
+    typeof answer.stdout === "string" &&
+    typeof answer.stderr === "string"
+    ? undefined
+    : "a command/exec answer without its exit code and output";
+}
+
 /** At most this much of each of a command step's streams is kept (#1180). */
 export const COMMAND_OUTPUT_CAP = 1024 * 1024;
 
@@ -2799,7 +2829,26 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         });
         decision = resolved.decision;
         opts.onPermission?.({ toolCallId, title, decision, ...(resolved.rule ? { rule: resolved.rule } : {}) });
-        allowed = resolved.response.outcome.outcome === "selected" && resolved.response.outcome.optionId === "accept";
+        const verdict = commandStepAuthority(resolved);
+        if (verdict === "implicit-allow") {
+          // Allowed only by the policy's fallthrough, a built-in default rule or a judge: not
+          // enough to run a command step. A person decides it, and with nobody to ask it is not run.
+          if (!opts.askPermission || asks.signal.aborted) {
+            decision = "allow:not-explicit";
+            allowed = false;
+          } else {
+            const answer = await opts.askPermission(request, invocation).catch(() => undefined);
+            decision = asks.signal.aborted
+              ? "ask:expired"
+              : answer === "accept"
+                ? "ask:allow_once"
+                : answer === "decline"
+                  ? "ask:reject_once"
+                  : "ask:cancelled";
+            allowed = decision === "ask:allow_once";
+          }
+          opts.onPermission?.({ toolCallId, title, decision });
+        } else allowed = verdict === "allowed";
       } finally {
         options.signal?.removeEventListener("abort", onAbort);
       }
@@ -2842,10 +2891,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           // Stopped by the step: Codex is asked to end it, and the session waits for it to say so.
           void c.client.request("command/exec/terminate", { processId }).catch(() => undefined);
           let timer: ReturnType<typeof setTimeout> | undefined;
+          // Only Codex's own final answer for the process, well formed, shows it ended: a lost
+          // connection, a timeout or an error answer leaves whether it still runs unknown.
           const ended = await Promise.race([
             exec.then(
-              () => true,
-              () => true,
+              (done) => commandExecAnswerProblem(done) === undefined,
+              () => false,
             ),
             new Promise<false>((r) => (timer = setTimeout(() => r(false), cancelGraceMs))),
           ]);
@@ -2880,23 +2931,19 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       } finally {
         options.signal?.removeEventListener("abort", onStop);
       }
-      if (
-        !isObject(answer) ||
-        typeof answer.exitCode !== "number" ||
-        typeof answer.stdout !== "string" ||
-        typeof answer.stderr !== "string"
-      ) {
+      if (commandExecAnswerProblem(answer) !== undefined || !isObject(answer)) {
         c.client.closeOnProtocolError("a command/exec answer without its exit code and output");
         throw new OrcaError(
           "AGENT_PROTOCOL",
           `agent ${agent.id}: command/exec answered without its exit code and output`,
         );
       }
+      const done = answer as { exitCode: number; stdout: string; stderr: string };
       const result = {
         outcome: "ran" as const,
-        exitCode: answer.exitCode,
-        stdout: answer.stdout,
-        stderr: answer.stderr,
+        exitCode: done.exitCode,
+        stdout: done.stdout,
+        stderr: done.stderr,
         durationMs: clock.now() - started,
       };
       emit({

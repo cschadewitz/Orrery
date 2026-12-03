@@ -81,11 +81,11 @@ signed in.
   review reads.
   See [WORKFLOWS.md](../WORKFLOWS.md#code-review-steps-review).
 - **Command steps** (#1180). A step with `command` runs one command with Codex's `command/exec`,
-  in the sandbox ORCA checked when the thread started, without a model turn. ORCA's rules decide
-  it first, as they would the agent's own command, and a person is asked when they say ask; a
-  command not allowed is never sent. Its exit code and output are recorded as an artifact. A
-  command the step stops is terminated; if Codex does not report it ended within the cancel
-  grace, ORCA runs nothing further on that session.
+  in the sandbox ORCA checked when the thread started, without a model turn. It is sent only on
+  an explicit allow (a rule you wrote, or a person's one-time allow); a deny wins, and a default
+  or a judge alone sends nothing. Its exit code and output are recorded as an artifact. A
+  command the step stops is terminated; unless Codex answers with the command's final result
+  within the cancel grace, ORCA runs nothing further on that session.
   See [WORKFLOWS.md](../WORKFLOWS.md#command-steps-command).
 
 ## What it does not fix

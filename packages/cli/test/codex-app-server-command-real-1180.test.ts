@@ -7,6 +7,8 @@
  *   its exit code and output captured: it writes in the workspace, and a write outside the
  *   sandbox's writable roots fails;
  * - a command a rule denies, or a person declines, does not run, and only the person's ask is asked;
+ * - a command only the policy's fallthrough allows does not run either: an explicit rule or a
+ *   person must allow it;
  * - a command stopped by the step is terminated.
  */
 import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -124,6 +126,36 @@ describe.skipIf(!CODEX)("command steps against the real pinned Codex", () => {
     expect(asked).toEqual(["touch declined.txt"]);
     expect(await exists(join(workspace, "denied.txt"))).toBe(false);
     expect(await exists(join(workspace, "declined.txt"))).toBe(false);
+  });
+
+  it("does not run a command the policy's fallthrough alone allows", async () => {
+    const s = await openCodexAppServerSession({
+      host: new LocalHost({ id: "local", type: "local" }),
+      agent: AgentSpecSchema.parse({
+        id: "codex",
+        command: CODEX,
+        driver: "codex-app-server",
+        env: {
+          CODEX_HOME: codexHome,
+          ORCA_1180_KEY: "sk-orca-1180-test",
+          NO_PROXY: "127.0.0.1",
+          no_proxy: "127.0.0.1",
+        },
+        permissions: { default: "allow" },
+      }),
+      cwd: workspace,
+      thread: { approvalPolicy: "on-request", sandbox: "workspace-write" },
+      logger: silentLogger,
+    });
+    try {
+      await expect(s.runCommand!(["touch", "implicit.txt"])).resolves.toMatchObject({
+        outcome: "denied",
+        decision: "allow:not-explicit",
+      });
+    } finally {
+      await s.close();
+    }
+    expect(await exists(join(workspace, "implicit.txt"))).toBe(false);
   });
 
   it("terminates a command the step stops, and runs the next one", async () => {

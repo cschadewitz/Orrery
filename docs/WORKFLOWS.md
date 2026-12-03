@@ -838,9 +838,12 @@ fix:
 
 An agent step can run one command in the agent's own sandbox, without a model turn (#1180):
 install, build, test or verify, under the same sandbox the agent's commands run in. ORCA's
-permission rules decide the command first, exactly as they would the agent's own command
-(matched by `kind: execute` and its command line as the title); when they say ask, a person is
-asked, and a command that is not allowed does not run. ORCA records
+permission rules decide the command first, as they would the agent's own command (matched by
+`kind: execute` and its command line as the title). It runs only on an explicit allow: a rule
+you wrote in the config or recorded in the permission sidecar, or a person's one-time allow. A
+deny always wins. When the rules say ask, or the only allow is the policy's `default`, a
+built-in default rule or a judge's recommendation, a person is asked; with nobody to ask, the
+command does not run. ORCA records
 `{ exitCode, stdout, stderr }` as an `application/json` artifact of `command.kind` (default
 `command`) named `command.name` (default: the node id), which the next step reads as
 `inputs.<name>.data.exitCode` and so on.

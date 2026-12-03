@@ -11,6 +11,7 @@ import type * as acp from "@agentclientprotocol/sdk";
 import { AgentSpecSchema, OrcaError as OrcaErrorClass, silentLogger, type OrcaError } from "@orca/core";
 import {
   codexItemUpdate,
+  commandStepAuthority,
   codexPlanUpdate,
   codexStopReason,
   LocalHost,
@@ -3866,6 +3867,136 @@ describe("command steps (#1180)", () => {
     await expect(running).rejects.toMatchObject({ code: "CANCELLED" });
     await expect(session.runCommand!(["make", "test"])).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
     await session.close();
+  });
+
+  it("runs a command only on an explicit allow: a default allow alone is not one (#1180 review)", async () => {
+    const run = async (permissions: Record<string, unknown>, answer?: string) => {
+      const s = scriptedHost(executing({ exitCode: 0, stdout: "", stderr: "" }));
+      const decisions: string[] = [];
+      const asked: string[] = [];
+      const session = await open(s.host, {
+        agent: agent({ permissions }),
+        onPermission: (d) => decisions.push(d.decision),
+        ...(answer ? { askPermission: async (req) => (asked.push(req.toolCall.title ?? ""), answer) } : {}),
+      });
+      const result = await session.runCommand!(["make", "lint"]);
+      await session.close();
+      return { result, decisions, asked, sent: s.peer.received.some((m) => m.method === "command/exec") };
+    };
+    // The policy's fallthrough allows it: with nobody to ask, it does not run.
+    expect(await run({ default: "allow" })).toMatchObject({
+      result: { outcome: "denied", decision: "allow:not-explicit" },
+      decisions: ["allow", "allow:not-explicit"],
+      sent: false,
+    });
+    // ... and with a person to ask, the person decides it.
+    expect(await run({ default: "allow" }, "decline")).toMatchObject({
+      result: { outcome: "denied", decision: "ask:reject_once" },
+      asked: ["make lint"],
+      sent: false,
+    });
+    expect(await run({ default: "allow" }, "accept")).toMatchObject({
+      result: { outcome: "ran" },
+      decisions: ["allow", "ask:allow_once"],
+      sent: true,
+    });
+    // An explicit rule a person wrote allows it, and nobody is asked.
+    expect(
+      await run(
+        { default: "ask", rules: [{ match: { kind: "execute", titlePattern: "^make lint$" }, decision: "allow" }] },
+        "decline",
+      ),
+    ).toMatchObject({ result: { outcome: "ran" }, decisions: ["allow"], asked: [], sent: true });
+    // A deny wins over a later allow.
+    expect(
+      await run(
+        {
+          default: "allow",
+          rules: [
+            { match: { kind: "execute", titlePattern: "^make" }, decision: "deny" },
+            { match: { kind: "execute", titlePattern: "^make lint$" }, decision: "allow" },
+          ],
+        },
+        "accept",
+      ),
+    ).toMatchObject({ result: { outcome: "denied", decision: "deny" }, asked: [], sent: false });
+  });
+
+  it("never runs a command on a judge's recommendation alone (#1180 review)", async () => {
+    const s = scriptedHost(executing({ exitCode: 0, stdout: "", stderr: "" }));
+    const judge = vi.fn(async () => ({
+      outcome: "advise" as const,
+      verdict: "covered" as const,
+      verdicts: [],
+      judgeConfigRef: "test-judge",
+    }));
+    const session = await open(s.host, {
+      agent: agent({
+        permissions: {
+          default: "ask",
+          rules: [{ match: { kind: "execute" }, judge: { criterion: "Running the project's linters." } }],
+        },
+      }),
+      judgePermission: judge,
+      judgeKinds: { command: judge },
+    });
+    await expect(session.runCommand!(["make", "lint"])).resolves.toMatchObject({
+      outcome: "denied",
+      decision: "ask:no-answerer",
+    });
+    expect(judge).toHaveBeenCalled();
+    expect(s.peer.received.some((m) => m.method === "command/exec")).toBe(false);
+    await session.close();
+  });
+
+  it("takes only an explicit allow or a person's one-time allow as authority", () => {
+    expect(commandStepAuthority({ decision: "ask:allow_once" })).toBe("allowed");
+    expect(commandStepAuthority({ decision: "allow", rule: { basis: "rule", layer: "config", index: 0 } })).toBe(
+      "allowed",
+    );
+    expect(commandStepAuthority({ decision: "allow", rule: { basis: "rule", layer: "sidecar", index: 0 } })).toBe(
+      "allowed",
+    );
+    for (const rule of [
+      undefined,
+      { basis: "default" as const },
+      { basis: "rule" as const, layer: "default" as const, index: 0 },
+      { basis: "judged" as const, judge: { verdict: "covered" } },
+      { basis: "rule" as const, layer: "config" as const, index: 0, judge: { verdict: "covered" } },
+    ])
+      expect(commandStepAuthority({ decision: "allow", ...(rule ? { rule } : {}) })).toBe("implicit-allow");
+    for (const decision of [
+      "deny",
+      "deny:protected",
+      "ask:reject_once",
+      "ask:cancelled",
+      "ask:no-answerer",
+      "cancelled",
+    ])
+      expect(commandStepAuthority({ decision })).toBe("refused");
+  });
+
+  it("stops the session when the answer after a terminate is not Codex's final result (#1180 review)", async () => {
+    for (const after of [
+      (peer: Peer, msg: Msg) => peer.say({ id: msg.id, error: { code: -32603, message: "lost" } }),
+      (peer: Peer, msg: Msg) => peer.say({ id: msg.id, result: { exitCode: "143" } }),
+    ]) {
+      let pending: Msg | undefined;
+      const s = scriptedHost({
+        ...BASE,
+        "command/exec": (msg) => ((pending = msg), NO_ANSWER),
+        "command/exec/terminate": (_msg, peer) => (setImmediate(() => after(peer, pending!)), {}),
+      });
+      const session = await open(s.host, { agent: policy, cancelGraceMs: 200 });
+      const stop = new AbortController();
+      const running = session.runCommand!(["make", "test"], { signal: stop.signal });
+      await vi.waitFor(() => expect(pending).toBeDefined());
+      stop.abort("stopped");
+      await expect(running).rejects.toMatchObject({ code: "CANCELLED" });
+      await expect(session.runCommand!(["make", "test"])).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+      expect(s.peer.received.filter((m) => m.method === "command/exec")).toHaveLength(1);
+      await session.close();
+    }
   });
 
   it("refuses an empty command", async () => {
