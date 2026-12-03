@@ -192,7 +192,7 @@ function agentView(health: AgentHealth, registry: AgentRegistry): AgentView {
     // What the agent is (#1369): its display name, its kind, the executable and its default
     // model. Never its arguments or environment, which may carry values a card has no use for.
     ...(spec?.name ? { name: spec.name } : {}),
-    ...(spec ? { kind: agentKindOf(spec.type, spec.command) } : {}),
+    ...(spec ? { kind: agentKindOf(spec.type, spec.command, spec.args) } : {}),
     ...(spec && spec.type !== "orca-daemon" && spec.command !== "" ? { command: spec.command } : {}),
     ...(spec?.defaultModel ? { defaultModel: spec.defaultModel } : {}),
     hostId: spec?.hostId ?? "",

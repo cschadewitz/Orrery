@@ -1,6 +1,7 @@
-/** `agentKindOf` (#1369): an agent's kind from its type and its command's file name alone. */
+/** `agentKindOf` (#1369): an agent's kind from its type, its command's file name and, for Node, the adapter it starts. */
 import { describe, expect, it } from "vitest";
 import { agentKindLabel, agentKindOf } from "../src/index.js";
+import { hostAgentEntry } from "../src/server-agents.js";
 
 describe("agentKindOf", () => {
   it("reads the documented launch commands, with or without a directory or a Windows extension", () => {
@@ -11,6 +12,41 @@ describe("agentKindOf", () => {
     expect(agentKindOf("acp", "/opt/cline/cline")).toBe("cline");
     expect(agentKindOf("acp", "/opt/opencode/OpenCode.exe")).toBe("opencode");
     expect(agentKindOf("acp", "pi-acp")).toBe("pi");
+  });
+
+  it("recognises an ACP adapter that Node starts, as a managed server's Codex and Claude Code run", () => {
+    const root = "/home/me/.local/share/orca-server";
+    for (const [id, kind] of [
+      ["codex", "codex"],
+      ["claude", "claude"],
+      ["copilot", "copilot"],
+    ] as const) {
+      const entry = hostAgentEntry(id, root);
+      expect(agentKindOf("acp", entry.command, entry.args), id).toBe(kind);
+    }
+    expect(
+      agentKindOf("acp", "C:\\Program Files\\nodejs\\node.exe", [
+        "C:\\npm\\node_modules\\@agentclientprotocol\\codex-acp\\dist\\index.js",
+      ]),
+    ).toBe("codex");
+    expect(agentKindOf("acp", "node", ["/x/node_modules/@zed-industries/claude-code-acp/dist/index.js"])).toBe(
+      "claude",
+    );
+    // Only Node's first argument, only an adapter package's entry point, and only a known adapter.
+    for (const args of [
+      [],
+      ["./agent.js"],
+      ["/x/node_modules/@agentclientprotocol/sdk/dist/index.js"],
+      ["/x/node_modules/@agentclientprotocol/constructor/dist/index.js"],
+      ["/x/node_modules/@someone/codex-acp/dist/index.js"],
+      ["/x/node_modules/@agentclientprotocol/codex-acp/dist/index.js.bak"],
+      ["--inspect", "/x/node_modules/@agentclientprotocol/codex-acp/dist/index.js"],
+    ])
+      expect(agentKindOf("acp", "/usr/bin/node", args), JSON.stringify(args)).toBe("custom");
+    // A command that names a product is read as before, whatever its arguments.
+    expect(agentKindOf("acp", "gemini", ["/x/node_modules/@agentclientprotocol/codex-acp/dist/index.js"])).toBe(
+      "gemini",
+    );
   });
 
   it("calls anything else a custom command, and a delegating agent another daemon", () => {

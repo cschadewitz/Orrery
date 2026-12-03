@@ -92,18 +92,43 @@ const KIND_BY_COMMAND: Readonly<Record<string, AgentKind>> = {
   pi: "pi",
 };
 
+/** The ACP adapter packages Node can start directly, by package name. */
+const KIND_BY_ADAPTER_PACKAGE: Readonly<Record<string, AgentKind>> = {
+  "codex-acp": "codex",
+  "claude-agent-acp": "claude",
+  "claude-code-acp": "claude",
+};
+
+/** An adapter package's entry point, as a managed server's install runs it with its own Node. */
+const ADAPTER_ENTRY =
+  /[\\/]node_modules[\\/]@(?:agentclientprotocol|zed-industries)[\\/]([a-z-]+)[\\/]dist[\\/]index\.js$/;
+
 /**
- * An agent's kind from its type and command alone (#1369). Only the command's file name is
- * read, never its arguments or environment: `/opt/tools/codex-acp` and `codex-acp.exe` are
- * both Codex, and anything unrecognised is `custom`.
+ * An agent's kind from its type and command (#1369). The command's file name is what counts:
+ * `/opt/tools/codex-acp` and `codex-acp.exe` are both Codex, and anything unrecognised is
+ * `custom`. Only when the command is Node itself is its first argument read, and only to
+ * recognise an ACP adapter package's entry point: a managed server's Codex or Claude Code runs
+ * as `<server>/runtime/bin/node …/@agentclientprotocol/codex-acp/dist/index.js`. Nothing else in
+ * the arguments, and never the environment, is read.
  */
-export function agentKindOf(type: string, command: string): AgentKind {
+export function agentKindOf(type: string, command: string, args: readonly string[] = []): AgentKind {
   if (type === "orca-daemon") return "orca-daemon";
-  const file = command.trim().split(/[\\/]/).pop() ?? "";
-  const name = file.toLowerCase().replace(/\.(exe|cmd|bat|ps1|js|mjs)$/, "");
+  const name = fileName(command);
   // Own properties only: a file name such as `constructor` or `__proto__` must not reach the
   // object's prototype and come back as something other than a kind.
-  return Object.hasOwn(KIND_BY_COMMAND, name) ? KIND_BY_COMMAND[name]! : "custom";
+  if (Object.hasOwn(KIND_BY_COMMAND, name)) return KIND_BY_COMMAND[name]!;
+  if (name === "node" && typeof args[0] === "string") {
+    const adapter = ADAPTER_ENTRY.exec(args[0].trim())?.[1];
+    if (adapter !== undefined && Object.hasOwn(KIND_BY_ADAPTER_PACKAGE, adapter))
+      return KIND_BY_ADAPTER_PACKAGE[adapter]!;
+  }
+  return "custom";
+}
+
+/** A command's file name, lower-cased, without a Windows or script extension. */
+function fileName(command: string): string {
+  const file = command.trim().split(/[\\/]/).pop() ?? "";
+  return file.toLowerCase().replace(/\.(exe|cmd|bat|ps1|js|mjs)$/, "");
 }
 
 /** A kind's label, with an unknown kind from a newer daemon read as a custom command. */
