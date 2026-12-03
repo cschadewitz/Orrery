@@ -255,7 +255,7 @@ agents:
   ([the IPC caveat](../agent-hook-coverage.md#the-ipc-caveat)).
 - **The hook stays fail-open.** ORCA's optional pre-tool hook (`nativeToolHook: experimental`)
   on this driver keeps Codex's own hook runner, which lets a call through when the hook fails
-  to run ([on the Codex app-server driver](../agent-hook-coverage.md#on-the-codex-app-server-driver-1161-refused-for-now)).
+  to run ([on the Codex app-server driver](../agent-hook-coverage.md#on-the-codex-app-server-driver-1161-developer-and-test-only)).
 - **A cancel is not proof that a command stopped.** Codex can end a cancelled turn while a
   command it started runs on (#1299). ORCA reports such a cancel as `unconfirmed` or
   `not-carried-out`, and then takes no further prompt on that session.

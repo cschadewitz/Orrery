@@ -273,7 +273,9 @@ export async function checkSystemBwrap(
     if (!isAbsolute(entry) || entry.split("/").some((part) => part === "." || part === ".."))
       return `Codex's PATH has the entry ${JSON.stringify(entry)}, which ORCA cannot check as Codex would look it up (an empty, relative, "." or ".." entry). Give Codex a PATH of absolute directories`;
     // Exactly the path the child looks up: no component is collapsed.
-    const candidate = `${entry.replace(/\/+$/, "")}/bwrap`;
+    let end = entry.length;
+    while (end > 0 && entry[end - 1] === "/") end--;
+    const candidate = `${entry.slice(0, end)}/bwrap`;
     const unsafe = await everyHopRootOnly(candidate, signal, fs);
     if (unsafe === "missing") continue;
     if (unsafe !== undefined)
