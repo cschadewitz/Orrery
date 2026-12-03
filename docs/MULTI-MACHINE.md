@@ -220,8 +220,7 @@ tailnet or its policy. It runs no relay or coordination server, holds no Tailsca
 never treats tailnet membership as permission: every connection is still ORCA's own pinned SSH
 tunnel, and every daemon call still needs an ORCA credential.
 
-**Adding a host, step by step.** Each step is its own command or dialog today, and each one is
-safe to run again:
+**Adding a host, step by step.** Each step is safe to run again:
 
 1. On the host: install Tailscale and join your tailnet with Tailscale SSH on
    (`sudo tailscale up --ssh`). A Windows host instead turns on its OpenSSH Server
@@ -235,9 +234,13 @@ safe to run again:
 6. Watch it in the app's Machines surface, which says whether it is online on your tailnet
    (setup 3).
 
-> **Coming (#1233).** One resumable flow in the app that runs steps 2 to 6 for a machine you
-> pick, so nothing on the host is touched after step 1. This section will describe it once it
-> lands; until then use the steps above.
+After step 1 everything is driven from your machine: you do not log in to the host again,
+though the later steps still change it (they install the daemon, put your repository there and
+install agents), and signing an agent in can still need you in your browser, or, for Claude
+Code, on the host. Steps 2 to 5 also run as one resumable command
+("All of it in one command", below), and in the app **Add a machine** lists what is left after
+setup and offers each step ("In the app", below). The user guide's "Add a host to
+your pool" page walks through the app path.
 
 **On the new host** (Linux x64): install Tailscale and join your tailnet with Tailscale SSH on.
 For a Windows x64 host, see [Windows hosts](#windows-hosts) below.
@@ -528,6 +531,11 @@ machine your tailnet reports, optionally choose a pool for it, and the remote (a
 membership) is added to the draft for you to review, save and apply. Its **Enroll** form can then
 use the host keys your tailnet advertises for that machine instead of a typed fingerprint; the
 enrollment is held to the remote you reviewed, and refused if that entry changed since (#1229).
+
+The Machines surface shows a daemon's pools when it has any (#1237): each pool's members, how
+many drain, and the sessions this daemon holds on each member against its cap. **Check again**
+reads them again. The counts are only this daemon's own
+sessions, so a member at none may still be busy with other work.
 
 **Taking a host out of a pool.** Drain it first: list it under the pool's `draining:`, and the
 pool sends it no new step, while steps already bound to it finish there (a waiting step goes to
