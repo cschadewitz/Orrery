@@ -162,6 +162,7 @@ describe("spare keys and eligibility (#1143)", () => {
       resume: false,
       remote: false,
       typedResult: false,
+      fileCheckpoints: false,
       mcpServers: 0,
       secretValues: 0,
       settingSources: ["user"],
@@ -170,6 +171,7 @@ describe("spare keys and eligibility (#1143)", () => {
     expect(claudeSdkSpareIneligible({ ...ok, resume: true })).toMatch(/continues/);
     expect(claudeSdkSpareIneligible({ ...ok, remote: true })).toMatch(/another machine/);
     expect(claudeSdkSpareIneligible({ ...ok, typedResult: true })).toMatch(/typed result/);
+    expect(claudeSdkSpareIneligible({ ...ok, fileCheckpoints: true })).toMatch(/file checkpoints/);
     expect(claudeSdkSpareIneligible({ ...ok, mcpServers: 1 })).toMatch(/MCP/);
     expect(claudeSdkSpareIneligible({ ...ok, secretValues: 1 })).toMatch(/secrets/);
     expect(claudeSdkSpareIneligible({ ...ok, settingSources: ["project"] })).toMatch(/workspace/);
@@ -476,6 +478,27 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
     const untyped = await open(spares);
     expect(untyped.acpSessionId).toBe(CLAIMED_ID);
     expect(await claims()).toHaveLength(1);
+  });
+
+  it("opens a session with file checkpoints (#1139) cold, beside a matching parked spare", async () => {
+    const p = pool();
+    const spares = { pool: p, count: 1 };
+    await open(spares);
+    await until(async () => (await parkedStarts()).length === 1);
+    await new Promise((r) => setTimeout(r, 200));
+    const checkpointed = await open(spares, { fileCheckpoints: true });
+    // Not claimed: a process of its own, started with checkpointing on.
+    expect(await claims()).toHaveLength(0);
+    expect(checkpointed.acpSessionId).not.toBe(CLAIMED_ID);
+    expect(checkpointed.fileCheckpoints).toBeDefined();
+    const cold = (await starts()).filter((l) => !(l.argv as string[]).includes("--await-claim"));
+    expect(cold).toHaveLength(2);
+    expect((cold[1]!.env as Record<string, string>)["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING"]).toBe("true");
+    // The spare never had checkpointing, and the agent's next plain session takes it.
+    const parked = (await parkedStarts())[0]!.env as Record<string, string>;
+    expect(parked["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING"]).toBeUndefined();
+    const plain = await open(spares);
+    expect(plain.acpSessionId).toBe(CLAIMED_ID);
   });
 
   it("opens cold without spares when the session may not use one", async () => {

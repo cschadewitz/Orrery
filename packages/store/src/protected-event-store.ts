@@ -356,6 +356,22 @@ export class ProtectedEventStore implements EventStore {
       for (const key of ["kind", "toolCallId", "status", "toolKind"] as const)
         if (Object.hasOwn(input.payload.update, key)) update[key] = input.payload.update[key];
     }
+    // A file checkpoint names Claude Code's own records (#1139): two UUIDs, and counters.
+    if (input.type === "agent.turn.started" && input.payload.fileCheckpoint)
+      publicPayload.fileCheckpoint = { ...input.payload.fileCheckpoint };
+    // Restore records (#1139): enum tags, digests and counters stay structural; paths do not.
+    if (input.type === "agent.file.observed") {
+      publicPayload.phase = input.payload.phase;
+      publicPayload.digest = input.payload.digest;
+      publicPayload.toolCallId = input.payload.toolCallId;
+    }
+    if (input.type === "step.files.restore.started") publicPayload.checkpoint = { ...input.payload.checkpoint };
+    if (input.type === "step.files.restored") {
+      publicPayload.checkpoint = { ...input.payload.checkpoint };
+      if (input.payload.skippedLinks !== undefined) publicPayload.skippedLinks = input.payload.skippedLinks;
+      const files = publicPayload.files as Record<string, unknown>[];
+      input.payload.files.forEach((f, i) => (files[i]!.status = f.status));
+    }
     if (input.type === "agent.turn.started" && inputs.sensitiveNames.length)
       // A rendered prompt can hold a sensitive value transformed (a YAML-formatted object,
       // function output) or cut by the preview bound, which literal scrubbing cannot see.

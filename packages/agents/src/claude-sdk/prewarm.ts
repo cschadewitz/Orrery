@@ -16,7 +16,8 @@
  *   a spare with its own key. A key that changes for an agent discards that agent's spares.
  * - **Only sessions whose setup does not depend on the folder or the session.** A spare is never
  *   used for a resumed session, on an SSH host, for a typed step result (#1137, Claude Code's
- *   `outputFormat` is start-only), with MCP servers (relayed per session), with
+ *   `outputFormat` is start-only) or with file checkpoints (#1139, also start-only, and observed
+ *   per session), with MCP servers (relayed per session), with
  *   delivered secrets, or with the `project` or `local` settings sources (the workspace's own
  *   settings); those open cold, as before (`claudeSdkSpareIneligible`).
  * - **ORCA's decisions are in force before any work.** Hooks and `canUseTool` are registered at
@@ -79,6 +80,11 @@ export interface ClaudeSdkSessionCallbacks {
   /** The observe-only audit hooks (`claudeSdkAuditHooks`), one matcher per event, no `matcher`. */
   auditHooks?: Partial<Record<HookEvent, HookCallbackMatcher[]>> | undefined;
   userDialog?: OnUserDialog | undefined;
+  /**
+   * The file edit observers of a session with file checkpoints (#1139, `fileEditObserver`):
+   * per session, so only ever given to a cold start (`claudeSdkSpareIneligible`).
+   */
+  editHooks?: Partial<Record<HookEvent, HookCallbackMatcher[]>> | undefined;
 }
 
 /**
@@ -112,9 +118,27 @@ export function claudeSdkHostOptions(
     ...(h.dialogs && cb.userDialog
       ? { onUserDialog: cb.userDialog, supportedDialogKinds: [CLAUDE_REFUSAL_FALLBACK_DIALOG] }
       : {}),
-    // Only `PreToolUse` decides; the audit hooks observe and answer nothing (#1145).
-    hooks: { ...(h.audit ? cb.auditHooks : {}), PreToolUse: [{ hooks: [cb.preToolUse], onFailure: "block" }] },
+    // Only `PreToolUse` decides; the audit hooks observe and answer nothing (#1145). The edit
+    // observers (#1139) run beside it, and decide nothing either.
+    hooks: claudeSdkHooks(h.audit ? cb.auditHooks : undefined, cb.preToolUse, cb.editHooks),
     spawnClaudeCodeProcess,
+  };
+}
+
+function claudeSdkHooks(
+  audit: Partial<Record<HookEvent, HookCallbackMatcher[]>> | undefined,
+  preToolUse: HookCallback,
+  edits: Partial<Record<HookEvent, HookCallbackMatcher[]>> | undefined,
+): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
+  return {
+    ...audit,
+    PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }, ...(edits?.PreToolUse ?? [])],
+    ...(edits
+      ? {
+          PostToolUse: [...(audit?.PostToolUse ?? []), ...(edits.PostToolUse ?? [])],
+          PostToolUseFailure: [...(audit?.PostToolUseFailure ?? []), ...(edits.PostToolUseFailure ?? [])],
+        }
+      : {}),
   };
 }
 
@@ -140,6 +164,8 @@ export function claudeSdkSpareIneligible(s: {
   remote: boolean;
   /** A typed step result (#1137): its `outputFormat` is fixed when Claude Code starts. */
   typedResult: boolean;
+  /** File checkpoints (#1139): a start-time option, with edit observers kept per session. */
+  fileCheckpoints: boolean;
   mcpServers: number;
   secretValues: number;
   settingSources: readonly string[];
@@ -147,6 +173,7 @@ export function claudeSdkSpareIneligible(s: {
   if (s.resume) return "it continues an earlier session";
   if (s.remote) return "its Claude Code runs on another machine";
   if (s.typedResult) return "it asks for a typed result, which Claude Code takes only at start";
+  if (s.fileCheckpoints) return "it keeps file checkpoints, which Claude Code takes only at start";
   if (s.mcpServers > 0) return "it has MCP servers, which ORCA relays per session";
   if (s.secretValues > 0) return "it was delivered secrets";
   if (s.settingSources.includes("project") || s.settingSources.includes("local"))

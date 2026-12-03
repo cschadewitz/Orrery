@@ -1337,6 +1337,14 @@ export const AgentSpecSchema = z
      *   has sessions (closed after 10 minutes without one), and used only by a session with the
      *   same setup that ORCA starts fresh on its own machine: not for a resumed session, an SSH
      *   host, MCP servers, delivered secrets or the `project` and `local` settings sources.
+     * - `fileCheckpoints` (`driver: claude-agent-sdk` only, #1139): `on` has Claude Code keep a
+     *   copy of each file before its edit tools (Edit, Write, NotebookEdit) change it, and ORCA
+     *   record a digest of each such file before and after the edit, so that an operator can
+     *   restore an interrupted step's files (`runs.restoreFiles`) to what they held when the
+     *   step started, but only while every one still holds what Claude's last edit left.
+     *   Reviewing the step never touches a file. Files a shell command or another tool changed
+     *   are not copied and are not put back; the restore says which calls those were. Off by
+     *   default: the copies cost disk and time on every edit.
      */
     claudeCode: z
       .object({
@@ -1348,6 +1356,7 @@ export const AgentSpecSchema = z
         sandbox: z.union([z.enum(["off", "on"]), ClaudeSandboxRulesSchema]).optional(),
         modelFallbackOffer: z.enum(["off", "on"]).optional(),
         prewarm: z.number().int().min(0).max(4).optional(),
+        fileCheckpoints: z.enum(["off", "on"]).optional(),
       })
       .strict()
       .refine(
@@ -1447,7 +1456,13 @@ export const AgentSpecSchema = z
           path: ["codexExecGate"],
           message: "codexExecGate is Codex's gate; driver: claude-agent-sdk runs Claude",
         });
-    }
+    } else if (agent.claudeCode?.fileCheckpoints === "on")
+      // Over ACP, Claude Code's checkpoints are not offered to its client: nothing could wind back.
+      ctx.addIssue({
+        code: "custom",
+        path: ["claudeCode", "fileCheckpoints"],
+        message: "fileCheckpoints: on needs driver: claude-agent-sdk, the only route that can wind Claude's edits back",
+      });
     if (agent.type === "acp") {
       if (agent.command.length === 0 && agent.driver !== "claude-agent-sdk")
         ctx.addIssue({ code: "custom", path: ["command"], message: "an ACP agent needs the command that starts it" });
