@@ -180,6 +180,7 @@ import {
   type CodeReviewTarget,
   type PromptOptions,
   type SessionUpdateEvent,
+  type SteerResult,
   type TurnDeliverable,
   type TurnResult,
 } from "./session.js";
@@ -999,6 +1000,11 @@ export function codexFileDiffReports(
   return out;
 }
 
+/** What the model is told when a person sends guidance into its turn (#1174). */
+export function personGuidance(text: string): string {
+  return `A person sent you this guidance while you work: ${text}`;
+}
+
 /** What the model is told when a person declined an ask and wrote why (#1174). */
 export function declineNote(title: string, note: string): string {
   return `A person declined ${title ? `"${title}"` : "your request"} and wrote this note: ${note}`;
@@ -1748,35 +1754,66 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   };
 
   /**
-   * Hands the turn a person's reason for a decline with `turn/steer`, bound to that turn's id.
-   * A turn that ended, or that Codex will not steer (a review or a compaction: Codex answers with
-   * an error), gets it with the next prompt instead. A steer whose outcome is unknown (no answer
-   * in time, the connection ended) may have reached the turn, so it is not sent again: the note
-   * stays in the run log beside the answer, and the miss is logged.
+   * Hands the turn a person's words with `turn/steer`, bound to that turn's id (#1174). A turn
+   * that ended, or that Codex will not steer (a review or a compaction: Codex answers with an
+   * error), gets them with the next prompt instead. A steer whose outcome is unknown (no answer
+   * in time, the connection ended) may have reached the turn, so it is not sent again: the miss
+   * is logged and reported.
    */
-  const steerWithNote = (c: Connection, turn: ActiveTurn, turnId: string, text: string) => {
-    const later = (why: string) => {
-      logger.info("a person's decline note goes with the next prompt", { agentId: agent.id, why });
-      undelivered.push({ text });
-    };
-    if (conn !== c || active !== turn || turn.cancelReason || closing || isBroken()) return later("the turn ended");
-    c.client
-      .request("turn/steer", {
+  /**
+   * Holds a person's words for the next prompt (#1174), unless `stopped` (the caller's own check
+   * of its cancel and of the session) says the call ended first: then nothing is held.
+   */
+  const holdForNext = (text: string, why: string, stopped?: () => OrcaError | undefined): SteerResult => {
+    const stop = stopped?.();
+    if (stop) throw stop;
+    logger.info("a person's words go with the next prompt", { agentId: agent.id, why });
+    undelivered.push({ text });
+    return { outcome: "next-prompt", reason: why };
+  };
+  const steerTurn = async (
+    c: Connection,
+    turn: ActiveTurn,
+    turnId: string,
+    text: string,
+    stopped?: () => OrcaError | undefined,
+  ): Promise<SteerResult> => {
+    if (conn !== c || active !== turn || turn.cancelReason || closing || isBroken())
+      return holdForNext(text, "the turn ended", stopped);
+    // The last check before the words go out: a call cancelled by now sends nothing.
+    const stop = stopped?.();
+    if (stop) throw stop;
+    let answer: unknown;
+    try {
+      answer = await c.client.request("turn/steer", {
         threadId,
         expectedTurnId: turnId,
         input: [{ type: "text", text, text_elements: [] }],
-      })
-      .then(
-        () => logger.debug("steered the turn with a person's decline note", { agentId: agent.id }),
-        (error: unknown) => {
-          if (error instanceof CodexRpcError) return later(error.message);
-          logger.warn("whether a person's decline note reached the turn is unknown; it is not sent again", {
-            agentId: agent.id,
-            why: error instanceof Error ? error.message : "steer failed",
-          });
-        },
-      );
+      });
+    } catch (error) {
+      // Codex refused: the words did not reach the turn.
+      if (error instanceof CodexRpcError) return holdForNext(text, error.message, stopped);
+      const why = error instanceof Error ? error.message : "steer failed";
+      logger.warn("whether a person's words reached the turn is unknown; they are not sent again", {
+        agentId: agent.id,
+        why,
+      });
+      return { outcome: "unknown", reason: why };
+    }
+    // Only an answer naming the very turn the steer was bound to confirms it. Anything else may
+    // still have reached a turn, so the words are not held for another copy.
+    if (isObject(answer) && answer.turnId === turnId) {
+      logger.debug("steered the turn with a person's words", { agentId: agent.id });
+      return { outcome: "steered" };
+    }
+    logger.warn("Codex answered a steer without naming the turn; whether the words reached it is unknown", {
+      agentId: agent.id,
+    });
+    return { outcome: "unknown", reason: "Codex's answer did not name the turn" };
   };
+  /** A person's reason for a decline: the run log already has it beside the answer. */
+  const steerWithNote = (c: Connection, turn: ActiveTurn, turnId: string, text: string) =>
+    void steerTurn(c, turn, turnId, text).catch(() => undefined);
 
   /**
    * What ORCA's own tools (#1173) see of the session on connection `c`: its thread, the live
@@ -3430,6 +3467,57 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         return configOptions;
       }),
 
+    steer: (text, options = {}) =>
+      redacted(async (): Promise<SteerResult> => {
+        const words = text.trim();
+        if (!words) throw new OrcaError("NOT_SUPPORTED", "there is nothing to send: the guidance is empty");
+        const signal = options.signal;
+        /** The caller's cancel and the session, checked again before each thing the call changes. */
+        const stopped = (): OrcaError | undefined => {
+          if (signal?.aborted) return new OrcaError("CANCELLED", String(signal.reason ?? "cancelled"));
+          if (broken) return broken;
+          if (closing) return new OrcaError("RUN_STATE", "the session is closed");
+          if (cancelNotCarriedOut || unsettled.size)
+            return new OrcaError(
+              "RUN_STATE",
+              `agent ${agent.id}: the session takes no further prompt, so it takes no guidance`,
+              { agentId: agent.id },
+            );
+          return undefined;
+        };
+        const stop = stopped();
+        if (stop) throw stop;
+        const guidance = personGuidance(words);
+        const turn = active;
+        // No turn is running: the words go first in the next one.
+        if (!turn || turn.cancelReason || turn.review)
+          return holdForNext(
+            guidance,
+            !turn
+              ? "no turn is running"
+              : turn.review
+                ? "a code review turn takes no guidance"
+                : "the turn was cancelled",
+            stopped,
+          );
+        // Before turn/start answers there is no turn id to bind the steer to: wait for it.
+        if (!turn.turnId) {
+          let onAbort: (() => void) | undefined;
+          const aborted = new Promise<never>((_, reject) => {
+            onAbort = () => reject(new OrcaError("CANCELLED", String(signal?.reason ?? "cancelled")));
+            signal?.addEventListener("abort", onAbort, { once: true });
+          });
+          aborted.catch(() => undefined);
+          try {
+            await Promise.race([turn.turnIdKnown, aborted]);
+          } finally {
+            if (onAbort) signal?.removeEventListener("abort", onAbort);
+          }
+        }
+        const c = conn;
+        if (!turn.turnId || !c) return holdForNext(guidance, "the turn ended", stopped);
+        return steerTurn(c, turn, turn.turnId, guidance, stopped);
+      }),
     cancel: async () => requestCancel("cancel requested"),
 
     close: () => redacted(terminate),
