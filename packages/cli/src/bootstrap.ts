@@ -359,10 +359,11 @@ export function makeSessionFactory(
     ));
   return async (options: Parameters<SessionFactory>[0]) => {
     // The Codex app-server driver (#1154): its own route, which refuses every session until it is
-    // qualified (#1165), and on any host but this one (#1166). Nothing falls back to ACP. Once it
-    // is enabled, a local session opens with `codexAppServerSessionOptions(bound, …)`, `bound` as built below.
+    // qualified (#1165), on this machine or an SSH host (#1166), and on any other host. Nothing
+    // falls back to ACP. Once it is enabled, a session opens with
+    // `codexAppServerSessionOptions(bound, …)`, `bound` as built below.
     const driverRefused =
-      options.host.spec.type !== "local"
+      options.host.spec.type !== "local" && options.host.spec.type !== "ssh"
         ? codexAppServerRefused(options.agent, "non-local-host", options.host.spec)
         : codexAppServerRefused(options.agent, "session-factory");
     if (driverRefused) throw driverRefused;
