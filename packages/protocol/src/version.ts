@@ -253,6 +253,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * from 2.14 every public `actor` in the log is a principal id only, with no credential id.
  */
 /**
+ * 2.61 (#1146, #1184, held feature/claude-agent-sdk, protocol block 2.60+) adds the judge's
+ * `networkHosts` class: `networkHosts` joins `JUDGE_KINDS` in `judge.status`'s grant rows, and
+ * `network` joins the kinds a judge's ask note and a permission event's judge record may carry.
+ * New values in existing fields, sent only when the owner turns the class on; nothing sent before
+ * is sent differently, and the app that reads them ships with the daemon (ADR 0008).
+ */
+/**
  * 2.63 (#1139, held branch feature/claude-agent-sdk, whose block starts at 2.60) adds
  * `runs.restoreFiles`, a control method that restores the files Claude's edit tools changed in
  * an interrupted step to its file checkpoint, and three events: `agent.file.observed`,

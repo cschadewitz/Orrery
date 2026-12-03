@@ -63,12 +63,21 @@ import {
   existingDirectoryWithin,
   explainPermission,
   loadEffectivePermissionPolicy,
+  permissionRuleRecord,
   resolvePermission,
   type PermissionEvalContext,
   type PermissionRuleRecord,
   type ProtectedPaths,
 } from "../permissions.js";
 import type { PolicyCall } from "../policy-call.js";
+import {
+  judgedEditAdvice,
+  judgedLane,
+  judgedMcpLane,
+  judgedNetworkLane,
+  type JudgedOperation,
+} from "../judged-lane.js";
+import type { JudgePermission } from "../review-judge/plain-rule.js";
 import { claudeLabel } from "./config-options.js";
 import { CLAUDE_ASK_USER_QUESTION, answeredAskUserQuestion, askUserQuestionForm } from "./questions.js";
 import {
@@ -235,6 +244,39 @@ export interface ClaudeSdkPermissionBridgeOptions {
   typedResult?: boolean | undefined;
   /** One line per call the hook decided, when the agent keeps tool-call telemetry (#1123, #1000). */
   onToolCallTelemetry?: ((line: HookTelemetryLine) => void) | undefined;
+  /**
+   * The judge for this agent's plain-language rules (#701), as on the ACP route: the `read`
+   * class. Here it only stands for "a judge was prepared for this session"; every class below is
+   * used only alongside it, as on the ACP route. Omitted, no judge is asked anything.
+   */
+  judgePermission?: JudgePermission | undefined;
+  /**
+   * The experimental classes (#701 per-kind switches) on this route (#1146, #1147), each its own
+   * judge with its own disclosure grant, each off unless the owner turned it on:
+   * - `edit`: advice on Claude's ask to write an existing file in the workspace; a person answers.
+   * - `command`: advice on Claude's ask to run a command; a person answers.
+   * - `network`: advice on Claude's ask to `WebFetch` an http(s) URL (#1146, #1147), by a judged
+   *   rule about network hosts; the judge is shown the host and protocol, nothing else. A person
+   *   answers: a host alone bounds neither what is sent nor where a redirect leads.
+   * - `mcp`: advice on a call to a tool on one of ORCA's own in-process servers (#1149), by a
+   *   judged rule naming that server and tool; only when Claude reports the server's source as
+   *   `sdk` under one of `mcpServerNames`, never by a name alone. A person answers.
+   */
+  judgeKinds?:
+    | {
+        edit?: JudgePermission | undefined;
+        mcp?: JudgePermission | undefined;
+        command?: JudgePermission | undefined;
+        network?: JudgePermission | undefined;
+      }
+    | undefined;
+  /** The names of the in-process MCP servers ORCA registered with Claude for this session (#1125). */
+  mcpServerNames?: readonly string[] | undefined;
+  /**
+   * Replaces the session's secret values in a text; a change means the text held one. Required
+   * for any judge: a call holding a secret is never sent to one (`disclosable`).
+   */
+  redact?: ((text: string) => string) | undefined;
   logger: Logger;
 }
 
@@ -308,6 +350,107 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     ...claudeToolPolicyCall({ toolName, toolInput: asInput(toolInput), cwd: o.cwd }),
     ...extra,
   });
+
+  /**
+   * The judge's advice on Claude's ask (#701 per-kind switches, #1146): for a command, and for a
+   * write to an existing file in the workspace. Advice only: the person still answers, and it is
+   * shown with the ask. Only on ORCA's own machine, where the workspace is the one ORCA checks.
+   */
+  const judged = o.judgePermission && o.redact ? { judge: o.judgePermission, redact: o.redact } : undefined;
+  const localHost = o.remoteWorkspace !== true;
+  const commandAdvice =
+    judged && o.judgeKinds?.command
+      ? judgedLane({
+          judge: judged.judge,
+          command: o.judgeKinds.command,
+          // Advice never allows: nothing reloaded after it decides anything.
+          reload: () => policy(),
+          localHost,
+          redact: judged.redact,
+          // Claude carries out what it asks for itself: no read is allowed through this lane.
+          reads: false,
+        })
+      : undefined;
+  const editJudge = judged && o.judgeKinds?.edit ? o.judgeKinds.edit : undefined;
+  const ownServers = new Set(o.mcpServerNames ?? []);
+  /**
+   * The MCP class (#1149): advice on a call to a tool on one of ORCA's own in-process servers, by
+   * a judged rule naming that server and tool. Asked only when Claude says the server is the
+   * host's (`source: "sdk"`) and its name is one ORCA registered. Advice only: that the call is
+   * routed to ORCA's server says nothing of what the tool does, so a person still decides.
+   */
+  const mcpJudge = judged && o.judgeKinds?.mcp ? o.judgeKinds.mcp : undefined;
+  const judgeMcp = async (
+    call: PolicyCall,
+    server: { server: string; tool: string },
+    toolInput: unknown,
+    source: AskContext["mcpServer"],
+    signal: AbortSignal,
+  ): Promise<JudgedOperation | undefined> => {
+    if (!mcpJudge || !judged) return undefined;
+    if (source?.source !== "sdk" || source.name !== server.server || !ownServers.has(server.server)) return undefined;
+    const explain = (p: PermissionPolicy) => explainPermission(p, call, scope);
+    return judgedMcpLane({ judge: mcpJudge, reload: () => policy(), explain, redact: judged.redact })(
+      await policy(),
+      { ...server, arguments: toolInput, request: call, ctx: scope },
+      signal,
+    );
+  };
+  const advise = async (
+    loaded: PermissionPolicy,
+    call: PolicyCall,
+    signal: AbortSignal,
+    ask: { toolInput: unknown; ctx: AskContext; inside: boolean },
+  ): Promise<JudgedDecision | undefined> => {
+    if (!judged) return undefined;
+    // A fetch (#1146) or a call to ORCA's own MCP server (#1149): the lane's verdict, shown as
+    // advice. A verdict about a host, or about where a call is routed, bounds neither what is sent
+    // nor where a redirect leads, nor what the tool does: it never allows on this route.
+    if (ask.inside && fetchTarget(call)) {
+      const operation = await judgeOperation(call, signal);
+      return operation?.judged ? { ...operation.judged, advisory: true } : undefined;
+    }
+    const mcp = mcpToolName(call.toolName ?? "");
+    if (ask.inside && mcp) {
+      const operation = await judgeMcp(call, mcp, ask.toolInput, ask.ctx.mcpServer, signal);
+      return operation?.judged ? { ...operation.judged, advisory: true } : undefined;
+    }
+    if (call.kind === "execute" && commandAdvice) {
+      const lane = await commandAdvice(loaded, call, scope, signal);
+      return lane.judged?.kind === "command" ? lane.judged : undefined;
+    }
+    if (call.kind === "edit" && editJudge)
+      return judgedEditAdvice({
+        judge: editJudge,
+        localHost,
+        explain: (p) => explainPermission(p, call, scope),
+        redact: judged.redact,
+      })(loaded, { request: call, ctx: scope }, signal);
+    return undefined;
+  };
+
+  /**
+   * The network class's advice on one call the typed policy asks about only by default (#1146):
+   * off unless the owner turned it on. Undefined when the class does not apply to the call;
+   * otherwise what the lane decided. The lane itself closes on any typed deny or ask rule that
+   * holds for the call, and sends nothing holding a session secret.
+   */
+  const networkJudge = judged && o.judgeKinds?.network ? o.judgeKinds.network : undefined;
+  /** The network class (#1146): Claude's `WebFetch` of one http(s) URL, judged by its host alone. */
+  const fetchTarget = (call: PolicyCall): { host: string; protocol: string } | undefined => {
+    if (call.toolName !== "WebFetch" || call.kind !== "fetch") return undefined;
+    return webFetchTarget(call.input);
+  };
+  const judgeOperation = async (call: PolicyCall, signal: AbortSignal): Promise<JudgedOperation | undefined> => {
+    const target = fetchTarget(call);
+    if (!judged || !localHost || !networkJudge || !target) return undefined;
+    const explain = (p: PermissionPolicy) => explainPermission(p, call, scope);
+    return judgedNetworkLane({ judge: networkJudge, reload: () => policy(), explain, redact: judged.redact })(
+      await policy(),
+      { ...target, request: call, ctx: scope },
+      signal,
+    );
+  };
 
   const deny = (reason: string): HookJSONOutput => ({
     hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason },
@@ -411,12 +554,13 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     }
     // To Claude's ask, so `canUseTool` decides it: a call Claude would let through by itself
     // still reaches ORCA's answerer.
-    if (explained.decision === "ask")
+    if (explained.decision === "ask") {
       return gated(
         askClaude("ORCA's permission policy asks about this tool call."),
         "ask",
         seen.unreadable ? "sidecar-unreadable" : "policy",
       );
+    }
     // Allowed, but running outside the workspace: asked about, as by the ACP route's hook.
     if (!inside) {
       record(call, toolUseId, "gate:ask:cwd-outside-workspace");
@@ -484,10 +628,21 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       where.tool === toolName &&
       where.input === JSON.stringify(toolInput ?? null)
     );
+    const mcp = mcpToolName(toolName);
     let resolved: Awaited<ReturnType<typeof resolvePermission>>;
     try {
       const loaded = await policy();
-      resolved = await resolvePermission(personOnly ? withoutAllows(loaded) : loaded, {
+      const decided = personOnly ? withoutAllows(loaded) : loaded;
+      // Only for a call a person will be asked about: advice decides nothing (#1146).
+      const typed = explainPermission(decided, call, scope);
+      const advice =
+        o.askPermission && typed.decision === "ask"
+          ? await advise(decided, call, invocation.signal, { toolInput, ctx, inside: !personOnly }).catch(
+              () => undefined,
+            )
+          : undefined;
+      if (advice) record(call, toolUseId, "judged:advisory", permissionRuleRecord({ ...typed, judged: advice }));
+      resolved = await resolvePermission(decided, {
         request: askRequest(o.sessionId, toolUseId, call, toolInput, ctx),
         call,
         signal: invocation.signal,
@@ -495,9 +650,10 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         ...(o.askPermission
           ? {
               ask: async (request: acp.RequestPermissionRequest, judged?: JudgedDecision) => {
+                const said = judged ?? advice;
                 try {
-                  return await (judged
-                    ? o.askPermission!(request, invocation, judged)
+                  return await (said
+                    ? o.askPermission!(request, invocation, said)
                     : o.askPermission!(request, invocation));
                 } catch (error) {
                   // A retired ask has nothing left to fail; a live one fails its turn.
@@ -530,7 +686,6 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         return refuse("allow:ask-since", CLAUDE_SDK_DENIALS.askedSince, false, rule);
       if (!live()) return refuse(`${decision}:turn-ended`, CLAUDE_SDK_DENIALS.cancelled, true, rule);
       record(call, toolUseId, decision, rule);
-      const mcp = mcpToolName(toolName);
       // An answer from an earlier turn can no longer be used: dropped, so the map stays small.
       for (const [id, g] of mcpGrants) if (g.turnId !== turn.id) mcpGrants.delete(id);
       if (mcp)
@@ -648,11 +803,13 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         grant.server === call.server &&
         grant.tool === call.tool &&
         grant.arguments === JSON.stringify(call.arguments ?? null)
-      )
+      ) {
         grantedBy = grant.grantedBy;
+      }
     }
     const decide = async (stage: string) => {
-      const now = explainPermission(await policy(), policyCall, scope).decision;
+      const loaded = await policy();
+      const now = explainPermission(loaded, policyCall, scope).decision;
       if (now === "deny") return refuse(`${stage}denied`, "ORCA's policy denies it");
       if (now === "ask" && grantedBy !== "ask:allow_once")
         return refuse(`${stage}asks`, "ORCA's policy asks about it, and nobody was asked for this call");
@@ -834,6 +991,25 @@ function mcpToolName(name: string): { server: string; tool: string } | undefined
   if (separator <= 0) return undefined;
   const tool = rest.slice(separator + 2);
   return tool ? { server: rest.slice(0, separator), tool } : undefined;
+}
+
+/**
+ * Where Claude's `WebFetch` goes, as ORCA reads its `url`: the lower-cased host and the scheme,
+ * for an absolute http(s) URL only. Anything else (no URL, another scheme, no host, a URL that
+ * does not parse) is undefined, and no judge is asked about it.
+ */
+export function webFetchTarget(input: unknown): { host: string; protocol: string } | undefined {
+  const raw = typeof input === "object" && input !== null ? (input as { url?: unknown }).url : undefined;
+  if (typeof raw !== "string" || raw === "" || raw.length > 8_192) return undefined;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
+  if (url.hostname === "") return undefined;
+  return { host: url.hostname.toLowerCase(), protocol: url.protocol.slice(0, -1) };
 }
 
 /** The default for `decisionTimeoutMs`: the SDK waits far longer for a callback. */

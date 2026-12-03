@@ -179,6 +179,12 @@ export interface ClaudeSdkSessionOptions {
    * that ask for this same schema. Absent, it takes only prompts that ask for none.
    */
   outputSchema?: Record<string, unknown> | undefined;
+  /**
+   * The plain-language rule judge prepared for this session (#701), and its experimental classes
+   * (#1146, #1147), as on the ACP route: see the bridge's options. Omitted, no judge is asked.
+   */
+  judgePermission?: ClaudeSdkPermissionBridgeOptions["judgePermission"];
+  judgeKinds?: ClaudeSdkPermissionBridgeOptions["judgeKinds"];
   /** Each permission decision, for the run log. */
   onPermission?:
     ((info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void) | undefined;
@@ -578,6 +584,15 @@ async function openClaudeSdkProcess(
     sessionSignal: sessionLive.signal,
     additionalDirectories: options.additionalDirectories,
     remoteWorkspace: remote !== undefined,
+    // The judge (#701, #1146): nothing it is sent may hold one of the session's secrets.
+    ...(options.judgePermission
+      ? {
+          judgePermission: options.judgePermission,
+          judgeKinds: options.judgeKinds,
+          mcpServerNames: (options.mcpServers ?? []).map((m) => m.name),
+          redact: (text: string) => redactSecretValues(text, [...(options.secretValues ?? [])]),
+        }
+      : {}),
     ...(telemetry ? { onToolCallTelemetry: (line: HookTelemetryLine) => telemetry.record(line) } : {}),
     logger,
   });

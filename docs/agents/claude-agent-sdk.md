@@ -635,6 +635,34 @@ Picking **Retry** only lets the fallback model take the turn. The fallback model
 still end the turn, and every tool call it makes goes through your permission rules, the judge
 and ORCA's tool hook exactly as before: the person's pick is not a permission for anything.
 
+### The judge on this route
+
+With the plain-language rule judge set up and turned on ([plain-language-rules.md](../plain-language-rules.md)),
+its experimental kinds reach this route too (#1146, #1147, #1149), as advice only. Each is off
+until you turn it on in `review.plainRules.experimental.kinds` and grant it. The judge's view is
+shown on the ask card and you answer: on this route it never allows a call, saves a standing
+grant, or tells Claude to remember anything, and it is not asked about a call a typed `deny` or
+`ask` rule holds.
+
+- **`networkHosts`**: Claude's `WebFetch` of an `http` or `https` URL, which your rules ask about
+  only because nothing allows it, is judged against your rules with `network`. The judge is shown
+  the host and the protocol, never the path, the query or what Claude asked the page for. A view
+  of the host alone says nothing about what the URL sends or where a redirect leads, so you
+  decide. `WebSearch` is not judged.
+- **`mcpCalls`**: a call to a tool on one of the agent's own `mcpServers` is judged against a
+  rule naming that server and tool in `mcp`. Only a server Claude reports as one ORCA registered
+  in process (`source: "sdk"`), under a name ORCA registered, is judged; a server from your
+  Claude Code settings, a plugin or a project file goes to you with no judge's view. Where a call
+  is routed says nothing about what the tool does, so you decide.
+- **`edits`** and **`commands`**: the judge's view of a write to an existing file in the
+  workspace (by its path alone) or of a command.
+
+A judge's allow on this route waits for ORCA to bound the operation itself (for a fetch, what is
+sent and where it may redirect; for an MCP tool, what the tool may do).
+
+Reads Claude makes itself are not judged here: Claude, not ORCA, opens the file.
+No judge is asked for a session whose Claude runs on an SSH host.
+
 ### ORCA's tool hook
 
 On this route ORCA's native tool hook (#1123) is a `PreToolUse` callback inside the daemon,
