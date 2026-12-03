@@ -481,6 +481,10 @@ export function makeSessionFactory(
         // Claude's questions go to a person, as an agent's form does on the ACP route (#1135).
         ...(options.askElicitation ? { askElicitation: options.askElicitation } : {}),
         ...(options.onPermission ? { onPermission: options.onPermission } : {}),
+        // The plain-language rule judge the daemon prepared for this session (#701, #1146).
+        ...(options.judgePermission
+          ? { judgePermission: options.judgePermission, judgeKinds: options.judgeKinds }
+          : {}),
         // The agent's own memory (#1399) is switched in the same settings layer as on the ACP
         // route, and the session records it (#1585).
         ...(memory ? { ownMemory: options.agent.ownMemory ?? "off" } : {}),

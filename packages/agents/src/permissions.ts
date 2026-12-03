@@ -175,10 +175,26 @@ export function judgedPolicyRule(rule: JudgedPermissionRule, ruleId: string): Ju
         ...(rule.mcp.arguments ? { arguments: [...rule.mcp.arguments] } : {}),
       }
     : undefined;
+  // So is a network rule's (#1184): its marker, and its host list when it has one.
+  const network = rule.network ? (rule.network.hosts ? { hosts: [...rule.network.hosts] } : {}) : undefined;
   const ruleRevision = createHash("sha256")
-    .update(JSON.stringify({ match, judge: { criterion: rule.judge.criterion }, ...(mcp ? { mcp } : {}) }))
+    .update(
+      JSON.stringify({
+        match,
+        judge: { criterion: rule.judge.criterion },
+        ...(mcp ? { mcp } : {}),
+        ...(network ? { network } : {}),
+      }),
+    )
     .digest("hex");
-  return { match, criterion: rule.judge.criterion, ruleId, ruleRevision, ...(mcp ? { mcp } : {}) };
+  return {
+    match,
+    criterion: rule.judge.criterion,
+    ruleId,
+    ruleRevision,
+    ...(mcp ? { mcp } : {}),
+    ...(network ? { network } : {}),
+  };
 }
 
 /**
@@ -231,7 +247,7 @@ export interface PermissionRuleRecord {
     ruleId?: string;
     reasonCode?: string;
     judgeConfigRef?: string;
-    kind?: "edit" | "mcp" | "command";
+    kind?: "edit" | "mcp" | "command" | "network";
     advisory?: boolean;
   };
 }

@@ -216,6 +216,7 @@ export const JUDGE_DISCLOSURE_REQUEST_SCHEMAS = [
   "orca-plain-rule-request/edit/v1",
   "orca-plain-rule-request/mcp/v1",
   "orca-plain-rule-request/command/v1",
+  "orca-plain-rule-request/network/v1",
 ] as const;
 
 export const DisclosureGrantSchema = z.array(
