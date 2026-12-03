@@ -22,7 +22,7 @@ function apply(document: Record<string, unknown> | undefined, plan: ReturnType<t
     for (const key of edit.path.slice(0, -1)) parent = parent[key];
     const last = edit.path[edit.path.length - 1]!;
     if (edit.kind === "set") parent[last] = structuredClone(edit.value);
-    else parent[last].splice(edit.index, 0, structuredClone(edit.value));
+    else if (edit.kind === "insert") parent[last].splice(edit.index, 0, structuredClone(edit.value));
   }
   return next;
 }
