@@ -99,6 +99,14 @@ export const AgentNodeSchema = NodeBaseSchema.extend({
    * inputs, deliverables or typed result. Only `codex-app-server` agents run one.
    */
   review: StepReviewSchema.optional(),
+  /**
+   * Codex works on the step's task as its thread goal (#1178): it keeps taking turns on its own,
+   * inside the step, until it marks the goal done, and ORCA pauses and clears the goal when the
+   * step ends. Absent, it is on, except for an agent that fills the `coordinator` or
+   * `orchestrator` role (or is chosen by one). Only `codex-app-server` agents have goals; other
+   * drivers ignore it, and a code review step never sets one.
+   */
+  goal: z.boolean().optional(),
   completion: CompletionPolicySchema.default({ mode: "turn-end", maxFollowUps: 1, maxAttempts: 1 }),
   /** Extra values exposed to the template as `vars.*` (evaluated as expressions when prefixed with `=`). */
   vars: z.record(z.string(), z.unknown()).default({}),

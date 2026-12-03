@@ -3068,7 +3068,7 @@ export class Orchestrator {
     rc: RunContext,
     step: StepRun,
     selector: AgentSelector,
-    opening: { readOnly?: boolean } = {},
+    opening: { readOnly?: boolean; goal?: boolean } = {},
   ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
     const registry = this.contextGenerations.get(rc)?.agents ?? this.agents;
     const { agent, host } = registry.withOverrides(rc.state.run.overrides).resolve(selector);
@@ -3082,14 +3082,19 @@ export class Orchestrator {
     const capabilities = this.stepCapabilities(rc, step, agent);
     // `secret` launch inputs the step hands its agent as environment variables (#363).
     const secretEnv = this.stepSecretEnv(rc, step, agent);
-    // A pooled session carries the servers it was opened with.
-    const sessionShape = capabilities.key;
+    const readOnly = opening.readOnly === true;
+    // Codex works on the step's task as its thread goal (#1178): the step's setting, or on unless
+    // the agent coordinates (a code review sets none). Goals are a session flag, so a pooled
+    // session serves only steps with the same setting.
+    const goals =
+      agent.driver === "codex-app-server" && !readOnly && (opening.goal ?? !coordinatesRun(agent.roles, selector));
+    // A pooled session carries the servers it was opened with, and its goal setting.
+    const sessionShape = goals ? `${capabilities.key}\0goals` : capabilities.key;
     // A step that hands its agent a secret gets a process of its own, opened for that step
     // under the grant and the value as they are now, and closed with it (#363): it neither
     // takes a pooled session nor leaves its own in the pool for the next step.
     // A code review step's session cannot write (#1176): it is opened for the step alone, so
     // no pooled writable session runs the review, and the read-only one serves no later step.
-    const readOnly = opening.readOnly === true;
     const pooling = agent.sessionMode === "per-run" && !secretEnv && !readOnly;
     // Asked at every open, pooled or not: a revoked grant stops the next step (#337).
     const delivered = await this.deliverCatalog(rc, step, agent, host, capabilities);
@@ -3230,6 +3235,7 @@ export class Orchestrator {
             }
           : {}),
         ...(readOnly ? { readOnly: true } : {}),
+        ...(goals ? { goals: true } : {}),
         origin: this.sessionOrigin(rc),
         cwd: rc.workspace.cwd,
         logger: rc.logger,
@@ -3789,4 +3795,13 @@ function skillBlocks(skills: DeliveredSkill[]): acp.ContentBlock[] {
       },
     })),
   );
+}
+
+/** Roles whose agent runs the work rather than doing it: their Codex steps set no goal by default (#1178). */
+const COORDINATING_ROLES: ReadonlySet<string> = new Set(["coordinator", "orchestrator"]);
+
+/** Whether the step's agent coordinates (#1178): it fills a coordinating role, or was chosen by one. */
+export function coordinatesRun(roles: readonly string[], selector: AgentSelector): boolean {
+  if (typeof selector === "object" && "role" in selector && COORDINATING_ROLES.has(selector.role)) return true;
+  return roles.some((r) => COORDINATING_ROLES.has(r));
 }

@@ -51,6 +51,8 @@ export interface AgentTurnSpec {
   vars: Record<string, unknown>;
   /** A typed result (#1172): the final answer must match this schema and is recorded as an artifact. */
   output?: StepOutput;
+  /** Whether Codex works on the step's task as its thread goal (#1178); absent, ORCA decides by role. */
+  goal?: boolean;
 }
 
 export type AgentTurnOutcome =
@@ -339,7 +341,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
   const basePrompt = revisionHandoff?.prompt ?? (await renderPrompt());
 
   await ctx.emit({ type: "step.waiting", payload: { stepRunId: ctx.step.id, on: "agent-turn" } });
-  const { session, release } = await ctx.openSession(spec.agent);
+  const { session, release } = await ctx.openSession(spec.agent, spec.goal !== undefined ? { goal: spec.goal } : {});
   const recorder = new UpdateRecorder(ctx, session.id, session.agentId);
   const unsubscribe = session.onUpdate(recorder.handle);
   const { agent } = ctx.agents.resolve(spec.agent);
@@ -677,6 +679,7 @@ export const agentExecutor: NodeExecutor<AgentNode> = {
       completion: n.completion,
       vars: await evaluateVars(n.vars, (expr) => ctx.evaluate(expr)),
       ...(n.output ? { output: n.output } : {}),
+      ...(n.goal !== undefined ? { goal: n.goal } : {}),
     });
     if (turn.kind === "failed")
       return failed(turn.error.code, turn.error.message, turn.error.details, turn.final !== true);

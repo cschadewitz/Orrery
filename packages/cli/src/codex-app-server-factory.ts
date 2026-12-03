@@ -64,7 +64,10 @@ export function codexAppServerSessionOptions(
     agent: options.readOnly ? { ...agent, mcpServers: [] } : agent,
     cwd: options.cwd,
     // A code review step's session cannot write (#1176): Codex's sandbox is read-only.
-    thread: options.readOnly ? { ...CODEX_FACTORY_THREAD, sandbox: "read-only" } : { ...CODEX_FACTORY_THREAD },
+    // Thread goals (#1178) only where the step asked for them, and never in a review.
+    thread: options.readOnly
+      ? { ...CODEX_FACTORY_THREAD, sandbox: "read-only" }
+      : { ...CODEX_FACTORY_THREAD, ...(options.goals ? { goals: true } : {}) },
     orcaVersion,
     ...(options.env ? { env: options.env } : {}),
     ...(options.logger ? { logger: options.logger } : {}),

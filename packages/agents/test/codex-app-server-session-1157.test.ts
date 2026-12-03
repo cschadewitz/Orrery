@@ -3877,3 +3877,218 @@ describe("Codex thread goals stay off, and no turn runs outside a step (#1178)",
     await session.close();
   });
 });
+
+describe("Codex works on the step's task as its goal, inside the step (#1178)", () => {
+  const GOALS_THREAD = { approvalPolicy: "on-request", sandbox: "workspace-write", goals: true } as const;
+  const TURN = (task = "Fix the parser", more: Record<string, unknown> = {}) => ({
+    runId: "run_1",
+    stepRunId: "step_1",
+    delegationId: "step_1",
+    nodeId: "fix",
+    attempt: 1,
+    followUp: 0,
+    task,
+    deliverables: [],
+    ...more,
+  });
+  /**
+   * A Codex with goals on, as 0.171.0 behaves: an active goal has it take the next turn on its
+   * own once a turn ends, until the model marks the goal complete (after `workTurns` turns).
+   * `workTurns: Infinity` keeps the goal active and takes no next turn.
+   */
+  const goalCodex = (opts: { workTurns?: number; continues?: boolean; more?: Record<string, Responder> } = {}) => {
+    const workTurns = opts.workTurns ?? 2;
+    let n = 0;
+    let goal: { objective: string; status: string } | null = null;
+    const runTurn = (peer: Peer, turnId: string, root: string | null) => {
+      setImmediate(() => {
+        if (root)
+          peer.notify("turn/started", {
+            threadId: "thr_1",
+            turn: { id: turnId, status: "inProgress", rootTurnId: root },
+          });
+        peer.notify("item/completed", {
+          threadId: "thr_1",
+          turnId,
+          item: { type: "agentMessage", id: `msg_${turnId}`, text: `done in ${turnId}`, phase: "final_answer" },
+        });
+        if (n >= workTurns && goal) {
+          goal = { ...goal, status: "complete" };
+          peer.notify("thread/goal/updated", { threadId: "thr_1", turnId, goal });
+        }
+        peer.notify("turn/completed", { threadId: "thr_1", turn: { id: turnId, status: "completed", error: null } });
+        if (goal?.status === "active" && opts.continues !== false) {
+          const next = `turn_${++n}`;
+          runTurn(peer, next, root ?? turnId);
+        }
+      });
+    };
+    return {
+      ...BASE,
+      "config/read": () => configRead({}, { config: { features: { goals: true, memories: false } } }),
+      "turn/interrupt": () => ({}),
+      "turn/start": (_msg: Msg, peer: Peer) => {
+        const turnId = `turn_${++n}`;
+        // the turn runs until the goal is set, as a real turn would outlast that request
+        const started = { turn: { id: turnId, status: "inProgress" } };
+        setTimeout(() => runTurn(peer, turnId, null), 10);
+        return started;
+      },
+      "thread/goal/set": (msg: Msg, peer: Peer) => {
+        const p = msg.params as { objective?: string; status: string };
+        goal = { objective: p.objective ?? goal?.objective ?? "", status: p.status };
+        peer.notify("thread/goal/updated", { threadId: "thr_1", turnId: null, goal });
+        return { goal };
+      },
+      "thread/goal/clear": (_msg: Msg, peer: Peer) => {
+        const cleared = goal !== null;
+        goal = null;
+        if (cleared) peer.notify("thread/goal/cleared", { threadId: "thr_1" });
+        return { cleared };
+      },
+      ...opts.more,
+    };
+  };
+  const goalCalls = (s: { peer: Peer }) =>
+    s.peer.received
+      .filter((m) => m.method?.startsWith("thread/goal/") || m.method === "turn/start" || m.method === "turn/interrupt")
+      .map((m) => [m.method, (m.params as { status?: string } | undefined)?.status].filter(Boolean).join(" "));
+
+  it("sets the task as an active goal, takes Codex's next turns as the step's until it is complete, then clears it", async () => {
+    const s = scriptedHost(goalCodex({ workTurns: 3 }));
+    const events: SessionUpdateEvent[] = [];
+    const session = await open(s.host, { thread: GOALS_THREAD, onUpdate: (e) => events.push(e) });
+    const result = await session.prompt("Fix the parser, and write the report", {
+      turn: TURN(),
+      outputSchema: { type: "object" },
+    });
+    expect(result.stopReason).toBe("end_turn");
+    // the last turn's answer is the step's
+    expect(result.finalAnswer).toBe("done in turn_3");
+    expect(goalCalls(s)).toEqual(["turn/start", "thread/goal/set active", "thread/goal/clear"]);
+    expect(s.peer.received.find((m) => m.method === "thread/goal/set")?.params).toEqual({
+      threadId: "thr_1",
+      objective: "Fix the parser",
+      status: "active",
+      origin: "user",
+    });
+    const lines = events.filter((e) => e.summary.kind === "goal_update").map((e) => e.summary.text);
+    expect(lines).toEqual([
+      "Codex goal (active): Fix the parser\n",
+      "Codex goal (complete): Fix the parser\n",
+      "Codex goal cleared\n",
+    ]);
+    // the session goes on serving steps
+    expect(events.some((e) => /ORCA stopped it/.test(e.summary.text ?? ""))).toBe(false);
+    await session.close();
+  });
+
+  it("pauses and clears a goal still active when Codex takes no next turn in time", async () => {
+    const s = scriptedHost(goalCodex({ workTurns: Infinity, continues: false }));
+    const session = await open(s.host, { thread: GOALS_THREAD, goalContinueMs: 20 });
+    const result = await session.prompt("go", { turn: TURN() });
+    expect(result.stopReason).toBe("end_turn");
+    expect(goalCalls(s)).toEqual([
+      "turn/start",
+      "thread/goal/set active",
+      "thread/goal/set paused",
+      "thread/goal/clear",
+    ]);
+    // the goal is confirmed gone: the next step runs on the same session
+    await expect(session.prompt("again", { turn: TURN("Write the docs") })).resolves.toMatchObject({
+      stopReason: "end_turn",
+    });
+    await session.close();
+  });
+
+  it("ends the step cancelled when it is cancelled while waiting for Codex's next turn", async () => {
+    const s = scriptedHost(goalCodex({ workTurns: Infinity, continues: false }));
+    const session = await open(s.host, { thread: GOALS_THREAD, goalContinueMs: 60_000 });
+    const turn = session.prompt("go", { turn: TURN() });
+    await vi.waitFor(() => expect(goalCalls(s)).toContain("thread/goal/set active"));
+    await settle();
+    await session.cancel();
+    const result = await turn;
+    expect(result.stopReason).toBe("cancelled");
+    expect(result.cancel).toBe("confirmed");
+    expect(goalCalls(s).slice(-2)).toEqual(["thread/goal/set paused", "thread/goal/clear"]);
+    await session.close();
+  });
+
+  it("sets no goal for a task holding a protected value, and still clears any goal the model made", async () => {
+    const s = scriptedHost(goalCodex());
+    const session = await open(s.host, { thread: GOALS_THREAD });
+    await session.prompt("go", { turn: TURN("use sk-secret", { sensitive: true }) });
+    expect(goalCalls(s)).toEqual(["turn/start", "thread/goal/clear"]);
+    await session.close();
+  });
+
+  it.each([
+    ["Codex refuses the clear", { error: { code: -32600, message: "no" } }],
+    ["Codex answers the clear without `cleared`", { result: {} }],
+  ])("stops the session when %s: no further prompt on it", async (_what, answer) => {
+    const s = scriptedHost(
+      goalCodex({
+        more: {
+          "thread/goal/clear": (msg: Msg, peer: Peer) => {
+            peer.say({ id: msg.id, ...answer });
+            return NO_ANSWER;
+          },
+        },
+      }),
+    );
+    const session = await open(s.host, { thread: GOALS_THREAD });
+    await session.prompt("go", { turn: TURN() });
+    await expect(session.closed).resolves.toBeUndefined();
+    await expect(session.prompt("again", { turn: TURN() })).rejects.toThrow(
+      /did not confirm that the step's goal was paused and cleared/,
+    );
+  });
+
+  it("stops a turn Codex starts beside the step's running turn, and holds the session until it ended", async () => {
+    const base = goalCodex({ workTurns: 1 });
+    const s = scriptedHost({
+      ...base,
+      "turn/start": (msg: Msg, peer: Peer) => {
+        const answer = (base["turn/start"] as Responder)(msg, peer);
+        setImmediate(() =>
+          peer.notify("turn/started", {
+            threadId: "thr_1",
+            turn: { id: "turn_side", status: "inProgress", rootTurnId: "turn_1" },
+          }),
+        );
+        return answer;
+      },
+    });
+    const session = await open(s.host, { thread: GOALS_THREAD });
+    const result = await session.prompt("go", { turn: TURN() });
+    expect(result.stopReason).toBe("end_turn");
+    expect(s.peer.received.filter((m) => m.method === "turn/interrupt").map((m) => m.params)).toEqual([
+      { threadId: "thr_1", turnId: "turn_side" },
+    ]);
+    // Codex has not said the stopped turn ended: no further step on the session yet.
+    await expect(session.prompt("again", { turn: TURN() })).rejects.toThrow(/may still be running/);
+    s.peer.notify("turn/completed", {
+      threadId: "thr_1",
+      turn: { id: "turn_side", status: "interrupted", error: null },
+    });
+    await settle();
+    await expect(session.prompt("again", { turn: TURN() })).resolves.toMatchObject({ stopReason: "end_turn" });
+    await session.close();
+  });
+
+  it("stops the session on a turn Codex starts outside every step, and interrupts that turn", async () => {
+    const s = scriptedHost(goalCodex());
+    const session = await open(s.host, { thread: GOALS_THREAD });
+    await session.prompt("go", { turn: TURN() });
+    s.peer.notify("turn/started", { threadId: "thr_1", turn: { id: "turn_own", status: "inProgress" } });
+    await vi.waitFor(() =>
+      expect(s.peer.received.find((m) => m.method === "turn/interrupt")?.params).toEqual({
+        threadId: "thr_1",
+        turnId: "turn_own",
+      }),
+    );
+    await expect(session.closed).resolves.toBeUndefined();
+    await expect(session.prompt("again", { turn: TURN() })).rejects.toThrow(/Codex started a turn outside any step/);
+  });
+});

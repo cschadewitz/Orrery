@@ -834,6 +834,37 @@ fix:
 - A review that ends without findings fails the step with `ARTIFACT_MISSING`. A secret value the
   run's sessions read is redacted before the findings are stored.
 
+## Codex goals (`goal`)
+
+A Codex app-server agent's step (`driver: codex-app-server`, held, #1189) works on its task as
+Codex's thread goal (#1178). ORCA sets the step's task, as its template rendered it, as the
+goal, and Codex keeps taking turns on its own, inside the step, until the model marks the goal
+done (or blocked). The step's result is the last turn's.
+
+```yaml
+build:
+  type: agent
+  agent: { role: coder }
+  prompt: "Make the failing parser tests pass"
+  # goal: false   # one turn, as for any other agent
+```
+
+- On by default. Off by default for an agent that coordinates: one that fills the `coordinator`
+  or `orchestrator` role, or a step that picks its agent by one of those roles. `goal: true` or
+  `goal: false` on the step decides either way.
+- Each turn Codex takes on its own is the step's: its asks go through the agent's policy, the
+  step's timeout covers all of them, and cancelling the step stops the turn that runs.
+- The step ends when the goal is no longer active after a turn (done, blocked, or a usage or
+  budget limit), when a turn fails or is interrupted, or when Codex takes no next turn within
+  10 seconds. ORCA then pauses the goal and clears it, and Codex confirms each. A session where
+  either is not confirmed, or where Codex starts a turn after the step ended, is stopped and
+  takes no further step: no Codex work runs outside a step.
+- A task that holds a value the run protects (a sensitive launch input or a secret, #363) is not
+  set as a goal; the step still clears any goal the model made.
+- Goals are a session setting (`features.goals`), so a step whose setting differs from the
+  pooled session's gets a session of its own. A code review step never has a goal. Other drivers
+  ignore `goal`.
+
 ## Usage holds (`usageLimits`)
 
 A workflow can hold an agent step before it starts while its agent's login is low on usage

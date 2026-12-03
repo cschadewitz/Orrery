@@ -87,6 +87,19 @@ signed in.
   a window is below it, until the person says to start
   ([WORKFLOWS.md](../WORKFLOWS.md#usage-holds-usagelimits)).
 
+- **The step's task as Codex's goal** (#1178). Codex 0.171.0 keeps a goal on a thread and, while
+  it is active, takes turns on its own until the model marks it done. A step sets its task as
+  the goal (`thread/goal/set`, active) and takes each turn Codex starts on its own as the step's
+  next, until the goal is no longer active; then ORCA pauses and clears it (`thread/goal/clear`)
+  and waits for Codex to confirm both. Goal changes show in the step's output. Coordinating
+  agents' steps, and any step with `goal: false`, run with goals off
+  ([WORKFLOWS.md](../WORKFLOWS.md#codex-goals-goal)). ORCA starts Codex with `features.goals`
+  set to the step's choice and refuses a session whose Codex reports otherwise. No Codex turn
+  runs outside a step: a turn Codex starts that is not the running step's is interrupted and its
+  asks declined, and with goals on, a turn after the step ended, or a goal not confirmed cleared,
+  stops the session. With goals off, the model is offered no goal tools, and a goal Codex reports
+  anyway ends the session.
+
 ## What it does not fix
 
 - **Calls Codex runs in its sandbox.** Codex decides which commands run inside its own sandbox
@@ -110,12 +123,4 @@ signed in.
   Codex (`ptrace`, `/proc/<pid>/mem`) and change what it does. Holding a program apart from
   your own user takes process isolation, which ORCA plans with its 0.9 sandbox holder, not a
   launch check (#1286).
-- **Codex's thread goals are off** (#1178). Codex 0.171.0 can keep a goal on a thread, and with
-  an active goal it starts turns of its own whenever the thread is idle, one after another, outside
-  any step; the model can make one with its `create_goal` tool. ORCA starts Codex with
-  `features.goals = false`, checks that Codex reports it so (a config layer that turns goals back
-  on is refused), and ends the session on any goal Codex still reports. The model is offered no
-  goal tools, and a step's task reaches Codex only in its prompt. As a further check, a turn
-  Codex starts on the session's thread that is not the running step's is interrupted, and its
-  asks are declined.
 - **The judge advises on commands only** on this driver ([plain-language rules](../plain-language-rules.md#codex)).

@@ -100,6 +100,12 @@ export interface OpenSessionOptions {
    */
   readOnly?: boolean | undefined;
   /**
+   * The agent works on each step's task as its thread goal (#1178): Codex keeps taking turns on
+   * its own inside the step until the goal is done. Only the Codex app-server driver has goals;
+   * an ACP session ignores it.
+   */
+  goals?: boolean | undefined;
+  /**
    * Where each `{ secret: <id> }` in the agent's env, or its MCP servers' env, is read (#336).
    * Every reference is resolved on `host` before the agent is spawned; a missing, unreadable
    * or other-host reference fails the open with nothing started.

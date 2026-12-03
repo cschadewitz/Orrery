@@ -248,6 +248,7 @@ edges: [{ from: s, to: work }, { from: work, to: e }]
     // the run's redaction and answerer reach the driver
     expect(mapped!.onSecretValues).toEqual(expect.any(Function));
     expect(mapped!.askPermission).toEqual(expect.any(Function));
-    expect(mapped!.thread).toEqual({ approvalPolicy: "on-request", sandbox: "workspace-write" });
+    // an ordinary agent step works on its task as Codex's goal (#1178)
+    expect(mapped!.thread).toEqual({ approvalPolicy: "on-request", sandbox: "workspace-write", goals: true });
   });
 });

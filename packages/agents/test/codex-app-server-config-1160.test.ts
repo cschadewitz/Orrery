@@ -70,6 +70,12 @@ describe("the session flags", () => {
       "features.goals=false",
     ]);
   });
+
+  it("turn thread goals on only for a session that asks for them (#1178)", () => {
+    expect(
+      codexSessionFlags({ approvalPolicy: "on-request", sandbox: "workspace-write", goals: true }).slice(-2),
+    ).toEqual(["-c", "features.goals=true"]);
+  });
 });
 
 describe("checking Codex's effective config", () => {
@@ -162,6 +168,18 @@ describe("checking Codex's effective config", () => {
       const error = refusal({ config: configRead({}, { config: { features } }) });
       expect(error.code).toBe("NOT_SUPPORTED");
       expect(error.message).toContain("Codex would run with thread goals on");
+      expect(error.details).toMatchObject({ setting: "features.goals" });
+    }
+  });
+
+  it("passes thread goals on for a goals session, and refuses one whose Codex runs with them off (#1178)", () => {
+    const GOALS: CodexThreadPolicy = { approvalPolicy: "on-request", sandbox: "workspace-write", goals: true };
+    const on = { features: { goals: true, memories: false } };
+    expect(() => check({ config: configRead({}, { config: on }) }, GOALS)).not.toThrow();
+    for (const features of [{ goals: false }, {}, undefined]) {
+      const error = refusal({ config: configRead({}, { config: { features } }) }, GOALS);
+      expect(error.code).toBe("NOT_SUPPORTED");
+      expect(error.message).toContain("Codex would run with thread goals off");
       expect(error.details).toMatchObject({ setting: "features.goals" });
     }
   });
