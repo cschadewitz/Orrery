@@ -2465,6 +2465,8 @@ export class Orchestrator {
           err.code !== "WORKFLOW_INVALID" &&
           err.code !== "NOT_SUPPORTED" &&
           err.code !== "AGENT_MODEL_NOT_FOUND" &&
+          // A cap (#1138) meets the same cap again, after spending again.
+          err.code !== "AGENT_CAP_REACHED" &&
           // A delegated step the remote refuses for good (#883): a retry meets the same refusal.
           err.code !== "DELEGATION_REFUSED",
       };
@@ -2785,6 +2787,31 @@ export class Orchestrator {
    * read on the agent's host at session open, under the run owner's grant. A step whose input
    * names no secret, or whose agent delegates to another daemon, is refused before anything starts.
    */
+  /**
+   * The agent's `claudeCode` with a step's `limits` (#1138) folded in, the lower cap winning,
+   * or undefined for a step that sets none. Only Claude Code on the SDK route enforces caps,
+   * so a capped step for any other agent is refused before anything starts, never run uncapped.
+   */
+  private stepCaps(step: StepRun, node: NodeDef | undefined, agent: AgentSpec): AgentSpec["claudeCode"] | undefined {
+    const limits = node?.type === "agent" ? node.limits : undefined;
+    if (!limits) return undefined;
+    if (agent.driver !== "claude-agent-sdk")
+      throw new OrcaError(
+        "CONFIG_INVALID",
+        `step '${step.nodeId}' sets limits, which only an agent with driver: claude-agent-sdk enforces; agent ${agent.id} cannot`,
+        { nodeId: step.nodeId, agentId: agent.id, reason: "unsupported" },
+      );
+    const lower = (a: number | undefined, b: number | undefined) =>
+      a === undefined ? b : b === undefined ? a : Math.min(a, b);
+    const maxTurns = lower(agent.claudeCode?.maxTurns, limits.maxTurns);
+    const maxBudgetUsd = lower(agent.claudeCode?.maxBudgetUsd, limits.maxBudgetUsd);
+    return {
+      ...agent.claudeCode,
+      ...(maxTurns !== undefined ? { maxTurns } : {}),
+      ...(maxBudgetUsd !== undefined ? { maxBudgetUsd } : {}),
+    };
+  }
+
   private stepSecretEnv(rc: RunContext, step: StepRun, agent: AgentSpec): Record<string, SecretRef> | undefined {
     const node = rc.definition.nodes[step.nodeId];
     const mapping = node?.type === "agent" ? node.secretEnv : undefined;
@@ -3357,6 +3384,9 @@ export class Orchestrator {
     const capabilities = this.stepCapabilities(rc, step, agent);
     // `secret` launch inputs the step hands its agent as environment variables (#363).
     const secretEnv = this.stepSecretEnv(rc, step, agent);
+    // The step's own caps (#1138), folded into the agent's: refused before anything starts
+    // for an agent that cannot enforce them.
+    const cappedClaudeCode = this.stepCaps(step, rc.definition.nodes[step.nodeId], agent);
     // A typed result (#1137): a driver that takes the schema only when the agent starts (the
     // Claude Agent SDK route) is opened with it, so the step gets a session of its own.
     const outputSchema = this.stepOutputSchema(rc, step);
@@ -3364,9 +3394,10 @@ export class Orchestrator {
     const sessionShape = capabilities.key;
     // A step that hands its agent a secret gets a process of its own, opened for that step
     // under the grant and the value as they are now, and closed with it (#363): it neither
-    // takes a pooled session nor leaves its own in the pool for the next step.
+    // takes a pooled session nor leaves its own in the pool for the next step. A capped step
+    // does too (#1138), so that its budget counts from its own start and ends with it.
     // A fork (#1140) is a session of its own too, in its own checkout, never left in the pool.
-    const pooling = agent.sessionMode === "per-run" && !secretEnv && !fork && !outputSchema;
+    const pooling = agent.sessionMode === "per-run" && !secretEnv && !fork && !outputSchema && !cappedClaudeCode;
     // The transcript a fork branches is kept by the agent that ran it, where it ran.
     if (fork && (fork.agentId !== agent.id || fork.hostId !== host.id))
       throw new OrcaError(
@@ -3495,6 +3526,7 @@ export class Orchestrator {
           ...poolMemberAgent(agent, slot.remoteId),
           mcpServers,
           ...(secretEnv ? { env: { ...agent.env, ...secretEnv } } : {}),
+          ...(cappedClaudeCode ? { claudeCode: cappedClaudeCode } : {}),
         },
         ...(outputSchema ? { outputSchema } : {}),
         // An agent that cannot take the step's skills is refused right after `initialize`,

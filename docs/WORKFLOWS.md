@@ -613,6 +613,12 @@ agents:
   When it elapses ORCA sends `session/cancel`; an agent that does not end the turn within
   its `cancelGraceMs` (default 10s) is killed and the step fails with `AGENT_TRANSPORT`.
 
+An agent node can also set caps on the node, not under `completion`:
+`limits: { maxTurns: 2, maxBudgetUsd: 0.5 }` (#1138). Claude Code enforces them itself, so only
+an agent with `driver: claude-agent-sdk` takes them; a step with `limits` for any other agent is
+refused before it starts. A cap hit fails the step with `AGENT_CAP_REACHED` and the usage so far.
+See [Turn and budget caps](agents/claude-agent-sdk.md#turn-and-budget-caps).
+
 ## Typed step results (`output`)
 
 An agent step can ask for its result as JSON of a given shape instead of a file (#1172). Give

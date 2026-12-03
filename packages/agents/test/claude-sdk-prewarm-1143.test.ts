@@ -163,6 +163,7 @@ describe("spare keys and eligibility (#1143)", () => {
       remote: false,
       typedResult: false,
       fileCheckpoints: false,
+      caps: false,
       mcpServers: 0,
       secretValues: 0,
       settingSources: ["user"],
@@ -173,6 +174,7 @@ describe("spare keys and eligibility (#1143)", () => {
     expect(claudeSdkSpareIneligible({ ...ok, typedResult: true })).toMatch(/typed result/);
     expect(claudeSdkSpareIneligible({ ...ok, orcaTools: true })).toMatch(/ORCA's own tools/);
     expect(claudeSdkSpareIneligible({ ...ok, fileCheckpoints: true })).toMatch(/file checkpoints/);
+    expect(claudeSdkSpareIneligible({ ...ok, caps: true })).toMatch(/turn or budget caps/);
     expect(claudeSdkSpareIneligible({ ...ok, mcpServers: 1 })).toMatch(/MCP/);
     expect(claudeSdkSpareIneligible({ ...ok, secretValues: 1 })).toMatch(/secrets/);
     expect(claudeSdkSpareIneligible({ ...ok, settingSources: ["project"] })).toMatch(/workspace/);
@@ -498,6 +500,27 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
     // The spare never had checkpointing, and the agent's next plain session takes it.
     const parked = (await parkedStarts())[0]!.env as Record<string, string>;
     expect(parked["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING"]).toBeUndefined();
+    const plain = await open(spares);
+    expect(plain.acpSessionId).toBe(CLAIMED_ID);
+  });
+
+  it("opens a capped session (#1138) cold with its caps, beside a matching parked spare", async () => {
+    const p = pool();
+    const spares = { pool: p, count: 1 };
+    await open(spares);
+    await until(async () => (await parkedStarts()).length === 1);
+    await new Promise((r) => setTimeout(r, 200));
+    const capped = await open(spares, {
+      agent: { id: "claude-sdk", cancelGraceMs: 2_000, claudeCode: { maxTurns: 2, maxBudgetUsd: 0.5 } },
+    });
+    // Not claimed: a process of its own, started with the caps.
+    expect(await claims()).toHaveLength(0);
+    expect(capped.acpSessionId).not.toBe(CLAIMED_ID);
+    const cold = (await starts()).filter((l) => !(l.argv as string[]).includes("--await-claim"));
+    expect(cold).toHaveLength(2);
+    expect(cold[1]!.argv).toEqual(expect.arrayContaining(["--max-turns=2", "--max-budget-usd=0.5"]));
+    // The spare has no caps, and the agent's next plain session takes it.
+    expect((await parkedStarts())[0]!.argv).not.toEqual(expect.arrayContaining(["--max-turns=2"]));
     const plain = await open(spares);
     expect(plain.acpSessionId).toBe(CLAIMED_ID);
   });

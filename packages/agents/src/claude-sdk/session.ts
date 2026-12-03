@@ -121,7 +121,7 @@ import {
   refusalFallbackNotice,
   type ClaudeSdkFallbackOfferSetting,
 } from "./refusal-fallback.js";
-import { rateLimitNotice, usageLimitFailure, usageUpdate, type CallSample } from "./usage.js";
+import { capFailure, rateLimitNotice, usageLimitFailure, usageUpdate, type CallSample } from "./usage.js";
 import { claudeSdkRemoteCleanupUnconfirmed, type ClaudeSdkRemoteLaunch } from "./remote.js";
 import { attestClaudeSdkRuntime, type ClaudeSdkRuntimeAttestation, type ClaudeSdkVerifiedPair } from "./attestation.js";
 import { ownedClaudeProcess } from "./process.js";
@@ -566,6 +566,7 @@ async function openClaudeSdkProcess(
   const fallbackOfferDeclared = options.modelFallbackOffer
     ? (await options.modelFallbackOffer.state().catch(() => "off" as const)) !== "off"
     : false;
+  const caps = { maxTurns: options.agent.claudeCode?.maxTurns, maxBudgetUsd: options.agent.claudeCode?.maxBudgetUsd };
   const host: ClaudeSdkHostLevel = {
     agentId: options.agent.id,
     hostId: options.hostId,
@@ -596,6 +597,7 @@ async function openClaudeSdkProcess(
         remote: remote !== undefined,
         typedResult: options.outputSchema !== undefined,
         fileCheckpoints: options.fileCheckpoints === true,
+        caps: caps.maxTurns !== undefined || caps.maxBudgetUsd !== undefined,
         orcaTools: orcaRead,
         mcpServers: options.mcpServers?.length ?? 0,
         secretValues: options.secretValues?.filter((v) => v.length > 0).length ?? 0,
@@ -851,6 +853,10 @@ async function openClaudeSdkProcess(
           // A typed step result (#1137): Claude Code ends each turn with an answer of this shape.
           // Start-only, so such a session never takes a spare (`claudeSdkSpareIneligible`).
           ...(outputSchema ? { outputFormat: { type: "json_schema", schema: outputSchema } } : {}),
+          // Caps Claude Code enforces itself (#1138): the agent's, with a step's folded in.
+          // Start-only, so such a session never takes a spare either.
+          ...(caps.maxTurns !== undefined ? { maxTurns: caps.maxTurns } : {}),
+          ...(caps.maxBudgetUsd !== undefined ? { maxBudgetUsd: caps.maxBudgetUsd } : {}),
           // Only ORCA's relayed servers and its own tools; `strictMcpConfig` keeps every other MCP config out.
           ...(relay || orcaServer
             ? {
@@ -1286,7 +1292,8 @@ async function openClaudeSdkProcess(
             rejectedInTurn: turn.rejectedInTurn === true,
             now: clock.now(),
           });
-      const outcome = limit ?? turnOutcome(m, turn, clock.now(), options.agent.id, outputSchema !== undefined);
+      const cap = turn.cancelReason ? undefined : capFailure(options.agent.id, m, caps);
+      const outcome = limit ?? cap ?? turnOutcome(m, turn, clock.now(), options.agent.id, outputSchema !== undefined);
       settle(turn, outcome instanceof Error || forkPoint === undefined ? outcome : { ...outcome, forkPoint });
     }
   };

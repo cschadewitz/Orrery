@@ -161,3 +161,43 @@ export function usageLimitFailure(
     { agentId, reason: "rate-limit" },
   );
 }
+
+/** The hard caps a session runs under (#1138): the agent's, with a step's lower ones folded in. */
+export interface ClaudeSdkCaps {
+  maxTurns?: number | undefined;
+  maxBudgetUsd?: number | undefined;
+}
+
+const dollars = (n: number): string => `$${n.toFixed(n < 1 ? 4 : 2)}`;
+
+/**
+ * The step failure for a turn that a cap ORCA set ended (#1138): `turn-cap` for Claude Code's
+ * `error_max_turns`, `budget-cap` for `error_max_budget_usd`, each with the cap and the usage so
+ * far (the prompt's turns, the session's estimated spend). Undefined for any other result, and
+ * for a cap ORCA did not set.
+ */
+export function capFailure(agentId: string, m: ResultMessage, caps: ClaudeSdkCaps): OrcaError | undefined {
+  // On `error_max_turns` the pinned Claude Code counts the turn it refused to start (2.1.332
+  // reports 3 for a cap of 2 after two model calls), so the turns taken are the cap.
+  const turns =
+    m.subtype === "error_max_turns" && caps.maxTurns !== undefined
+      ? Math.min(count(m.num_turns), caps.maxTurns)
+      : count(m.num_turns);
+  const spent = typeof m.total_cost_usd === "number" && Number.isFinite(m.total_cost_usd) && m.total_cost_usd >= 0;
+  const usage = { turns, ...(spent ? { costUsd: m.total_cost_usd } : {}) };
+  if (m.subtype === "error_max_turns" && caps.maxTurns !== undefined)
+    return new OrcaError(
+      "AGENT_CAP_REACHED",
+      `agent ${agentId}: Claude reached the turn cap (${caps.maxTurns} turns), so the step ended` +
+        (spent ? `; estimated spend so far ${dollars(m.total_cost_usd)}.` : "."),
+      { agentId, reason: "turn-cap", maxTurns: caps.maxTurns, ...usage },
+    );
+  if (m.subtype === "error_max_budget_usd" && caps.maxBudgetUsd !== undefined)
+    return new OrcaError(
+      "AGENT_CAP_REACHED",
+      `agent ${agentId}: Claude reached the budget cap (${dollars(caps.maxBudgetUsd)}), so the step ended` +
+        (spent ? `; estimated spend ${dollars(m.total_cost_usd)}.` : "."),
+      { agentId, reason: "budget-cap", maxBudgetUsd: caps.maxBudgetUsd, ...usage },
+    );
+  return undefined;
+}

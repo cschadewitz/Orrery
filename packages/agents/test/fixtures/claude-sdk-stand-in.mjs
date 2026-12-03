@@ -124,6 +124,11 @@ if (process.env.STAND_IN_STUBBORN) {
   process.on("SIGTERM", () => undefined);
 }
 
+/** The session's estimated spend so far, as the `loop` script runs it up. */
+let spent = 0;
+/** CLI text a cap's result carries, which ORCA must never show. */
+const CAP_TEXT = "SENTINEL-1138-cap-cli-text";
+
 /** What `set_model` and `apply_flag_settings` changed, reported by the `config` turn. */
 const state = { model: null, effort: null };
 const MODELS = [
@@ -672,6 +677,25 @@ async function turn(text) {
     }
     case "maxturns":
       return result({ subtype: "error_max_turns", is_error: true, errors: [] });
+    case "loop": {
+      // `loop <n> [<usd per turn>]`: a model that wants n turns, each costing that much (0.01
+      // when left out), under the caps it was started with as Claude Code applies them:
+      // `--max-turns` per prompt, `--max-budget-usd` against the session's spend so far.
+      const [, n, each] = text.split(/\s+/);
+      const maxTurns = flag("--max-turns") === undefined ? Infinity : Number(flag("--max-turns"));
+      const budget = flag("--max-budget-usd") === undefined ? Infinity : Number(flag("--max-budget-usd"));
+      const cost = each === undefined ? 0.01 : Number(each);
+      const capped = (subtype, turns) =>
+        result({ subtype, is_error: true, num_turns: turns, total_cost_usd: spent, errors: [CAP_TEXT] });
+      for (let turns = 1; turns <= Number(n); turns++) {
+        // Claude Code counts the turn it refuses to start.
+        if (turns > maxTurns) return capped("error_max_turns", turns);
+        assistant([{ type: "text", text: `turn ${turns}` }]);
+        spent = Math.round((spent + cost) * 1e6) / 1e6;
+        if (spent > budget) return capped("error_max_budget_usd", turns);
+      }
+      return result({ num_turns: Number(n), total_cost_usd: spent });
+    }
     case "die":
       assistant([{ type: "text", text: "about to go" }]);
       return process.exit(7);
