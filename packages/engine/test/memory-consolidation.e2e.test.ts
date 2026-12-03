@@ -130,6 +130,7 @@ async function fixture(answer: { current: Answer }, settings: Partial<MemoryCons
   );
   const templates = await loadTemplates(["templates/memory/*.md"], ROOT);
   const prompts: string[] = [];
+  const opened: { localMcpServers?: unknown }[] = [];
   const orchestrator = new Orchestrator({
     stores,
     logger: silentLogger,
@@ -140,6 +141,7 @@ async function fixture(answer: { current: Answer }, settings: Partial<MemoryCons
     templates,
     workspaceProvider: new LocalWorkspaceProvider(dir),
     sessionFactory: async (options) => {
+      opened.push(options);
       const session: AgentSession = {
         id: `session_${prompts.length}`,
         agentId: options.agent.id,
@@ -195,7 +197,7 @@ async function fixture(answer: { current: Answer }, settings: Partial<MemoryCons
     },
   });
   bindMemoryConsolidation(orchestrator.executors, consolidator.source, logger);
-  return { stores, memory, orchestrator, consolidator, prompts, warnings, launched, live };
+  return { stores, memory, orchestrator, consolidator, prompts, warnings, launched, live, opened };
 }
 
 const pnpm = (answers: string[]) => ({
@@ -258,6 +260,43 @@ describe("the memory-consolidate workflow", () => {
     await f.consolidator.catchUp();
     await f.consolidator.idle();
     expect(f.launched).toHaveLength(1);
+  });
+
+  it("gives its agent no ordinary brief and no memory tools, even with private notes and search on", async () => {
+    const answer: { current: Answer } = { current: () => [] };
+    const f = await fixture(answer);
+    const { request, answers } = await endedRequest(f.stores);
+    await f.memory.add(owner, {
+      kind: "convention",
+      text: "Shared but private.",
+      place: { kind: "project", workspace: WORKSPACE },
+      visibility: "private",
+    });
+    // Wired as `orca serve` wires every agent step, with `privateEntries` and `search` on: a
+    // brief and `memory_search` would both hand this agent the private note.
+    const place = memorySessionPlace(WORKSPACE);
+    const brief = vi.fn((step: { runId: string }) =>
+      f.memory.briefForRun(step.runId, place, { allowPrivate: true, budgetTokens: 1500 }),
+    );
+    const offered = vi.fn(() => ({ search: true, marks: true }));
+    f.orchestrator.memoryBrief = brief;
+    f.orchestrator.memoryTools = {
+      offered,
+      search: (call) => f.memory.searchForRun(call.runId, place, { query: call.query, allowPrivate: true }),
+      propose: async () => ({ id: "mem_x" }),
+    };
+    answer.current = () => [pnpm(answers)];
+    f.consolidator.settled(request);
+    await f.consolidator.idle();
+    expect((await f.orchestrator.getState(f.launched[0]!)).run.status).toBe("completed");
+    expect(brief).not.toHaveBeenCalled();
+    expect(offered).not.toHaveBeenCalled();
+    expect(f.opened).toHaveLength(1);
+    expect(f.opened[0]!.localMcpServers).toBeUndefined();
+    expect(f.prompts[0]).not.toContain("Shared but private.");
+    expect(JSON.stringify(await f.stores.events.readRange(f.launched[0]!))).not.toContain("Shared but private.");
+    // The same wiring does brief an ordinary run of that person: the withholding is consolidation's.
+    expect(JSON.stringify(await brief({ runId: request.programRunId! }))).toContain("Shared but private.");
   });
 
   it("drops and logs a candidate whose citations do not check out, planted text included", async () => {

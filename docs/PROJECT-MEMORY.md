@@ -161,7 +161,8 @@ shown; it is not a spend cap, and nothing yet enforces one per request.
   with a `memory-candidates` deliverable, and one checks that answer and writes what survives.
   The agent is shown shared, shareable notes only: never a person's own notes, and never a private
   shared note even with `memory.privateEntries` on, since what it is shown stays in the run's
-  record for the request's readers, who need no memory access to read it.
+  record for the request's readers, who need no memory access to read it. For the same reason the
+  agent gets no ordinary brief and no `memory_search` or marks tools in a consolidation run.
 - **Nobody starts it by hand.** Both custom nodes refuse a run a client or another run started, or
   one with a parent, so a client cannot feed them a record of its choosing.
 - **Only the request's readers see it.** A consolidation run's vars, log and deliverable carry the
