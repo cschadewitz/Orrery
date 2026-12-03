@@ -24,6 +24,19 @@ import {
   type RemotesListResult,
 } from "@orca/protocol";
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orca/protocol";
+import {
+  MEMORY_ACCEPT_METHOD,
+  MEMORY_DIGEST_METHOD,
+  MEMORY_REJECT_METHOD,
+  MEMORY_UNDO_METHOD,
+  MemoryDigestResultSchema,
+  MemoryEntryResultSchema,
+  MemoryForgetResultSchema,
+  type MemoryAcceptParams,
+  type MemoryDigestParams,
+  type MemoryRejectParams,
+  type MemoryUndoParams,
+} from "@orca/protocol";
 import { MaintenanceResultSchema, type MaintenanceParams, type MaintenanceResult } from "@orca/protocol";
 import {
   ConfigApplyResultSchema,
@@ -422,6 +435,20 @@ export class DaemonClient {
   runsEvents(params: Params<RunsEventsParams> & { runId: string }): Promise<RunsEventsResult> {
     // This build's event schema reads every type up to its own protocol (#357).
     return this.call(RUNS_EVENTS_METHOD, { protocol: PROTOCOL_VERSION, ...params }, RunsEventsResultSchema);
+  }
+
+  /** Project memory's digest and answers (#1403): only while `hello.methods` lists them. */
+  memoryDigest(params: MemoryDigestParams = {}) {
+    return this.call(MEMORY_DIGEST_METHOD, params, MemoryDigestResultSchema);
+  }
+  memoryAccept(params: MemoryAcceptParams) {
+    return this.call(MEMORY_ACCEPT_METHOD, params, MemoryEntryResultSchema);
+  }
+  memoryReject(params: MemoryRejectParams) {
+    return this.call(MEMORY_REJECT_METHOD, params, MemoryForgetResultSchema);
+  }
+  memoryUndo(params: MemoryUndoParams) {
+    return this.call(MEMORY_UNDO_METHOD, params, MemoryForgetResultSchema);
   }
 
   inputsRevise(params: import("@orca/protocol").InputsReviseParams) {

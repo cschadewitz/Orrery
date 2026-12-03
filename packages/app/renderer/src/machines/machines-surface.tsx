@@ -18,8 +18,11 @@
  *   renders the snapshot it is handed and never reads a daemon itself.
  * - **It is a stack of content, so it scrolls at its root** (AGENTS.md, "Say where your
  *   screen scrolls").
+ *
+ * With the `tailnet-hosts` flag on, a managed server ORCA set up also lists its agents
+ * (#1236, `machine-agents.tsx`), read only while this surface is open (`use-host-agents.ts`).
  */
-import { useCallback, useEffect, useMemo, useState, type JSX } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import type {
   DaemonConnectionBridge,
   FleetBridge,
@@ -50,6 +53,9 @@ import {
   type MachinePresence,
 } from "./machine-model.js";
 import { ownerText, progressText, waitText } from "../runs/board/board-model.js";
+import { showAddMachine } from "../daemon-connection/intent.js";
+import { MachineAgentsGroup } from "./machine-agents.js";
+import { useEpoch, useHostAgents, type MachineAgents } from "./use-host-agents.js";
 import "./machines.css";
 
 export interface MachinesSurfaceProps {
@@ -99,10 +105,26 @@ function Machines({
   const [problem, setProblem] = useState<string>();
   const [focusing, setFocusing] = useState<string>();
 
-  const loadProfiles = useCallback(() => {
-    void bridge.profiles?.list().then(setProfiles, () => setProfiles([]));
+  const epoch = useEpoch(bridge);
+  // Every listing takes a generation, and only the newest one listed is kept: two listings that
+  // answer out of order never put the older profiles back (#1236 review). The agents read uses
+  // the same listing, and gets what it listed either way, to check its reply against.
+  const listing = useRef(0);
+  const listProfiles = useCallback(async (): Promise<RemoteProfileView[] | undefined> => {
+    if (!bridge.profiles) return undefined;
+    const generation = ++listing.current;
+    const now = await bridge.profiles.list().catch(() => undefined);
+    if (generation === listing.current) setProfiles(now ?? []);
+    return now;
   }, [bridge]);
-  useEffect(loadProfiles, [loadProfiles]);
+  const loadProfiles = useCallback(() => {
+    void listProfiles();
+  }, [listProfiles]);
+  // Listed again when a machine appears, moves or changes state, and on a new connection, so a
+  // profile edited elsewhere is seen with what it is now (and a report read under it dropped).
+  const fleetShape = snapshot.machines.map((m) => `${m.key}\u0000${m.detail}\u0000${m.state}`).join("\n");
+  useEffect(loadProfiles, [loadProfiles, fleetShape, epoch]);
+  const { agentsFor, check } = useHostAgents(bridge, snapshot.machines, profiles, epoch, listProfiles);
 
   const shown = useMemo(() => new Set(snapshot.machines.map((m) => m.key)), [snapshot]);
   const unwatched = profiles.filter((profile) => !shown.has(`profile:${profile.id}`));
@@ -154,6 +176,12 @@ function Machines({
         >
           Watch a machine…
         </Menu>
+        {bridge.profiles?.setUpServer && bridge.profiles.inspectServer && (
+          // A new machine (#1233): the connection dialog's Add a machine, then its next steps.
+          <Button size="sm" onClick={() => showAddMachine(bridge)}>
+            Add a machine…
+          </Button>
+        )}
       </div>
       {problem !== undefined && (
         <div className={`orca-banner ${textClass("caption")}`} role="alert">
@@ -173,6 +201,11 @@ function Machines({
               key={machine.key}
               machine={machine}
               presence={presence[machineProfileId(machine) ?? ""]}
+              agents={agentsFor(machine)}
+              onCheckAgents={() => {
+                const id = machineProfileId(machine);
+                if (id !== undefined) check(id);
+              }}
               focusing={focusing === machine.key}
               busy={focusing !== undefined}
               onFocus={() => void focus(machine)}
@@ -206,6 +239,8 @@ const ROWS = 8;
 function MachineSection({
   machine,
   presence,
+  agents,
+  onCheckAgents,
   focusing,
   busy,
   onFocus,
@@ -215,6 +250,9 @@ function MachineSection({
 }: {
   machine: FleetMachine;
   presence: MachinePresence | undefined;
+  /** The agents on it, when it is a managed server and the flag is on (#1236). */
+  agents: MachineAgents | undefined;
+  onCheckAgents: () => void;
   focusing: boolean;
   busy: boolean;
   onFocus: () => void;
@@ -315,6 +353,9 @@ function MachineSection({
             </Text>
           )}
         </>
+      )}
+      {agents !== undefined && (
+        <MachineAgentsGroup machineName={machine.name} agents={agents} onCheck={onCheckAgents} />
       )}
     </section>
   );

@@ -6,7 +6,7 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,6 +77,8 @@ function store(features: { env: Record<string, string> } = ON, rig: Rig = {}) {
           });
           return { code: result.status ?? 255, stdout: result.stdout ?? "", serverLines: [] };
         },
+        upload: async (path: string, remotePath: string) =>
+          copyFileSync(path, remotePath.startsWith("/") ? remotePath : join(home, remotePath)),
         close: async () => rig.closed?.(),
       } as unknown as SshTunnel;
     },
@@ -181,6 +183,40 @@ describe("repositories on a profile's server", () => {
       await expect(off.profiles.hostRepositories("lab")).rejects.toThrow(/not available in this build/);
       const unpinned = store();
       await expect(unpinned.profiles.hostRepositories("lab")).rejects.toThrow(/Set up the ORCA server/);
+      expect([...off.opened, ...unpinned.opened]).toEqual([]);
+    },
+  );
+});
+
+describe("workflow copies on a profile's server", () => {
+  it.skipIf(process.platform === "win32")(
+    "go under copied/ over a pinned-only connection, only with the flag on and the server set up",
+    async () => {
+      const { profiles, opened, pin, home } = store();
+      pin();
+      const root = join(home, ".local/share/orca-server");
+      await expect(profiles.workflowServerRoot("lab")).resolves.toBe(root);
+      const file = join(temp(), "build.yaml");
+      writeFileSync(file, "id: build\n");
+      const digest = createHash("sha256").update("id: build\n").digest("hex");
+      const dest = `${root}/copied/workflows/build.${digest.slice(0, 16)}.yaml`;
+      await expect(profiles.copyWorkflowFiles("lab", [{ file, sha256: digest, dest }])).resolves.toEqual({
+        installed: [dest],
+        notInstalled: [],
+      });
+      expect(readFileSync(dest, "utf8")).toBe("id: build\n");
+      expect(opened.every((options) => options.pinnedOnly)).toBe(true);
+
+      const off = store({ env: {} });
+      off.pin();
+      await expect(off.profiles.workflowServerRoot("lab")).rejects.toThrow(/not available in this build/);
+      await expect(off.profiles.copyWorkflowFiles("lab", [{ file, sha256: digest, dest }])).rejects.toThrow(
+        /not available in this build/,
+      );
+      const unpinned = store();
+      await expect(unpinned.profiles.copyWorkflowFiles("lab", [{ file, sha256: digest, dest }])).rejects.toThrow(
+        /Set up the ORCA server/,
+      );
       expect([...off.opened, ...unpinned.opened]).toEqual([]);
     },
   );
