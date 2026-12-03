@@ -22,7 +22,7 @@
  * Shapes are those Codex 0.171.0 generates (`codex app-server generate-ts`).
  */
 import type { AgentSpec, Env } from "@orca/core";
-import { OrcaError } from "@orca/core";
+import { OrcaError, featureWarning } from "@orca/core";
 import { findLocalExecutable } from "./capability-use.js";
 
 type DriverSetting = "acp" | "codex-app-server" | undefined;
@@ -33,6 +33,23 @@ export const CODEX_APP_SERVER_SUBCOMMAND = "app-server";
 /** Whether the agent asks for the Codex app-server driver. */
 export function codexAppServerRequested(agent: { driver?: DriverSetting }): boolean {
   return agent.driver === "codex-app-server";
+}
+
+/** The experimental flag the Codex app-server route sits behind (packages/core/src/features.ts). */
+export const CODEX_APP_SERVER_FLAG = "codex-app-server";
+
+/**
+ * The refusal for a `driver: codex-app-server` agent while the experimental `codex-app-server`
+ * flag is off (the default): nothing is looked up, started or read before it.
+ */
+export function codexAppServerNotEnabled(agentId: string): OrcaError {
+  return new OrcaError(
+    "NOT_SUPPORTED",
+    `agent ${agentId} has driver: codex-app-server, which is experimental and off. ` +
+      `To turn it on, set experimental: { ${CODEX_APP_SERVER_FLAG}: true } in orca.config.yaml; ` +
+      `or remove driver to run Codex through its ACP adapter. ${featureWarning(CODEX_APP_SERVER_FLAG)}`.trimEnd(),
+    { agentId, feature: CODEX_APP_SERVER_FLAG },
+  );
 }
 
 /** Where a session for the driver is refused. */

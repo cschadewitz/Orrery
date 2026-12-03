@@ -48,7 +48,7 @@ describe.skipIf(!CODEX)("the factory's Codex app-server options against the real
 
   /** A session opened by ORCA's own session factory, which binds ORCA's files itself. */
   const open = (configDir: string, workspace: string, asked: AskRequest[]) =>
-    makeSessionFactory({ configDir, storeDir: ".orca" })({
+    makeSessionFactory({ configDir, storeDir: ".orca", experimental: () => ({ "codex-app-server": true }) })({
       host: new LocalHost({ id: "local", type: "local" }),
       agent: AgentSpecSchema.parse({
         id: "codex",

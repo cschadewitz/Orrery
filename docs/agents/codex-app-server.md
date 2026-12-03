@@ -7,9 +7,27 @@ does not fix. The full description is in
 [WORKFLOWS.md](../WORKFLOWS.md#codex-through-its-app-server-driver-codex-app-server-experimental),
 and the evidence is in the [hook coverage page](../agent-hook-coverage.md#evidence-for-the-codex-app-server-drivers-asks-1165).
 
-**It is experimental.** ORCA opens it on its own machine only, never by default, and logs for
-every session that it is experimental and not qualified (#1165). It claims no support tier and
+**It is experimental, and off by default.** Turn it on in `orca.config.yaml`:
+
+```yaml
+experimental:
+  codex-app-server: true
+```
+
+(or with `ORCA_EXPERIMENTAL=codex-app-server` in the daemon's environment). Until then an agent
+with `driver: codex-app-server` is refused when its session opens, before anything runs (#1168).
+With it on, the experiment is **local only**: ORCA opens the route on its own machine and logs
+for every session that it is experimental and not qualified (#1165). An agent on any other host,
+an SSH host included, is still refused with the flag on. It claims no support tier and
 is not a guard. The ACP adapter (`codex-acp`) with no `driver` stays the default way to run Codex.
+
+**Turning it on or off takes a daemon restart.** `experimental` is not one of the settings a
+running daemon reloads: Apply in the desktop app reports that a restart is needed, and the daemon
+keeps the setting it started with until it restarts. So a daemon that started with the feature
+on keeps opening `driver: codex-app-server` sessions after you set it to `false` or remove it, until
+you restart it. `ORCA_EXPERIMENTAL=codex-app-server` in the daemon's environment turns the feature on
+whatever the config says. To turn the route off, set it to `false` or remove it in the config,
+remove `codex-app-server` from `ORCA_EXPERIMENTAL` if it is there, then restart the daemon.
 
 ## What it needs
 
@@ -36,8 +54,8 @@ is not a guard. The ACP adapter (`codex-acp`) with no `driver` stays the default
 - **Your own `codex login`.** ORCA never signs in, never refreshes a token and never reads
   Codex's credential files. Run `codex login` yourself. A Codex that reports no login is
   refused with "run `codex login`".
-- **ORCA's own machine, or an SSH host.** On an `ssh` host (#1166) see
-  [On an SSH host](#on-an-ssh-host). No other host type runs the driver.
+- **ORCA's own machine.** The experiment runs only there. The SSH form of the driver (#1166)
+  is developer evidence, not a setup path: see [On an SSH host](#on-an-ssh-host).
 
 ```yaml
 agents:
@@ -124,7 +142,7 @@ signed in.
   refuses a call its own session did not admit. Codex's own shell reads still run in its
   sandbox, unasked.
 - **Live controls and diagnostics** (#1181). The daemon serves them with `runs.liveSession`
-  and `runs.controlSession` (protocol 2.70 on this held branch, the same methods as #1144), and
+  and `runs.controlSession` (protocol 2.70, the same methods as #1144), and
   each control is written to the run's log as `agent.session.controlled` with who asked. A
   running session reports its model and reasoning effort, the models
   Codex lists and the efforts the current model takes, the status of ORCA's own MCP servers,
@@ -140,7 +158,12 @@ signed in.
 
 ## On an SSH host
 
-An agent with this driver can name a `type: ssh` host (#1166). ORCA's driver stays in the
+> **Not a supported setup.** ORCA's session factory refuses an agent with this driver on an SSH
+> host, with the experimental flag on or off, until the route is qualified (#1165). What follows
+> describes the driver's SSH form as its tests drive it directly, as developer evidence; it is not
+> a way to run the 0.9.0 experiment.
+
+The driver can be pointed at a `type: ssh` host (#1166). ORCA's driver stays in the
 daemon. Only `codex app-server` runs on that machine, started over the host's own SSH settings
 (identity file, port, login shell) the way the ACP route starts an agent there. Its protocol
 travels on the connection's stdin and stdout. It runs as your own login on that machine, with
