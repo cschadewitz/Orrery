@@ -5,18 +5,33 @@
  * for Claude (an in-memory transport to the in-process server) and the bridge's hook and
  * `canUseTool` play what Claude does before it calls the tool.
  */
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  open as openFile,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { AgentSpecSchema, OrcaError, silentLogger, type PermissionPolicy } from "@orca/core";
 import {
   CLAUDE_ORCA_READ,
   LocalHost,
+  ORCA_READ_MAX_FILE_BYTES,
   ORCA_READ_REFUSALS,
+  OwnedFsTooLarge,
+  bindOwnedFs,
+  readBound,
   claudeSdkOrcaReadRefusal,
   claudeSdkOrcaServer,
   claudeSdkPermissionBridge,
@@ -341,6 +356,63 @@ describe("ORCA's read tool on the Claude Agent SDK route (#1142)", () => {
       { signal: new AbortController().signal },
     )) as { hookSpecificOutput?: { permissionDecision?: string } };
     expect(late.hookSpecificOutput?.permissionDecision).toBe("deny");
+  });
+
+  it("refuses a file over the size bound without reading it whole (#1623 review)", async () => {
+    const big = join(dir, "big.log");
+    await writeFile(big, "");
+    await truncate(big, ORCA_READ_MAX_FILE_BYTES + 1);
+    const records: string[] = [];
+    const s = await setup({
+      policy: () => allowAll,
+      record: () =>
+        Promise.resolve((o) => {
+          records.push(o);
+          return Promise.resolve();
+        }),
+    });
+    expect(await s.read({ file_path: big })).toEqual({ text: ORCA_READ_REFUSALS.tooLarge, isError: true });
+    expect(records).toEqual(["failed"]);
+  });
+
+  it("reads at most the bound and one byte from the descriptor, even from a file that grew", async () => {
+    const file = join(dir, "grown.txt");
+    await writeFile(file, "x".repeat(64 * 1024));
+    const handle = await openFile(file, "r");
+    const proto = Object.getPrototypeOf(handle) as {
+      read: (...a: unknown[]) => Promise<{ bytesRead: number }>;
+      readFile: () => Promise<unknown>;
+      stat: (o?: { bigint?: boolean }) => Promise<{ size: number | bigint }>;
+    };
+    await handle.close();
+    const readFileSpy = vi.spyOn(proto, "readFile");
+    const realStat = proto.stat;
+    // The descriptor claims the file is empty, as one that grew after the size was taken would.
+    const statSpy = vi.spyOn(proto, "stat").mockImplementation(async function (this: unknown, o) {
+      const st = await realStat.call(this, o);
+      return o?.bigint
+        ? st
+        : Object.assign(Object.create(Object.getPrototypeOf(st) as object) as object, st, { size: 0 });
+    });
+    let bytes = 0;
+    const realRead = proto.read;
+    const readSpy = vi.spyOn(proto, "read").mockImplementation(async function (this: unknown, ...a: unknown[]) {
+      const r = await realRead.apply(this, a);
+      bytes += r.bytesRead;
+      return r;
+    });
+    try {
+      const binding = bindOwnedFs(file)!;
+      await expect(readBound(binding, { maxBytes: 1000 })).rejects.toBeInstanceOf(OwnedFsTooLarge);
+      expect(bytes).toBeGreaterThan(0);
+      expect(bytes).toBeLessThanOrEqual(1001);
+      expect(readFileSpy).not.toHaveBeenCalled();
+      expect(await readBound(binding, { maxBytes: 64 * 1024 })).toHaveLength(64 * 1024);
+    } finally {
+      readFileSpy.mockRestore();
+      statSpy.mockRestore();
+      readSpy.mockRestore();
+    }
   });
 
   it("numbers lines as Claude Code's Read does and cuts long ones", () => {

@@ -519,6 +519,8 @@ agents:
   be written does not start.
 - Claude's use of the tool itself is not asked about (the read is). Outside a live turn it is
   refused.
+- A file larger than 4 MiB is not read: ORCA never takes more of a file into memory than that
+  (and one byte), so a larger one is refused with a fixed reason once the read is allowed.
 - The text is not redacted, as on the ACP route: what Claude edits has to match the file.
 
 Limits:

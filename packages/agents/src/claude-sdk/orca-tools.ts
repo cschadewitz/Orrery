@@ -47,7 +47,7 @@ import { randomUUID } from "node:crypto";
 import { fsDisplay, type FsAuthorizationRecord, type FsOutcomeRecorder } from "../acp-session.js";
 import { isHostFileMissing, type AgentHost } from "../host.js";
 import { resolveOwnedFsTarget } from "../owned-fs-gate.js";
-import { bindOwnedFs, OwnedFsNotDispatched, stillBound } from "../owned-fs-io.js";
+import { bindOwnedFs, OwnedFsNotDispatched, OwnedFsTooLarge, stillBound } from "../owned-fs-io.js";
 import { protectedPathFor, type PermissionRuleRecord, type ProtectedPaths } from "../permissions.js";
 
 /** The in-process server's name: Claude's tools from it are `mcp__orca__<tool>`. */
@@ -61,6 +61,11 @@ export const CLAUDE_NATIVE_READ = "Read";
 export const ORCA_READ_DEFAULT_LIMIT = 2000;
 /** Longest line given whole; the rest of a longer one is cut, as Claude Code's `Read`. */
 export const ORCA_READ_LINE_MAX = 2000;
+/**
+ * The largest file ORCA reads for Claude (bytes). The read itself is bounded on the verified descriptor
+ * (`readBound`'s `maxBytes`): ORCA never takes more of a file into memory than this and one byte.
+ */
+export const ORCA_READ_MAX_FILE_BYTES = 4 * 1024 * 1024;
 /** Most characters one read returns; past it the text stops and says where to go on from. */
 export const ORCA_READ_MAX_CHARS = 256 * 1024;
 
@@ -76,6 +81,7 @@ export const ORCA_READ_REFUSALS = {
   protected: "ORCA keeps this path from agents; the file was not read.",
   notFile: "ORCA did not read the file: it is not an ordinary file, or its identity cannot be established.",
   missing: "File does not exist.",
+  tooLarge: `ORCA did not read the file: it is larger than ${ORCA_READ_MAX_FILE_BYTES / (1024 * 1024)} MiB, the most ORCA reads. Read a smaller file, or look into this one with a shell command.`,
   unrecorded: "ORCA did not read the file: the read could not be recorded, so it did not start.",
   changed: "ORCA did not read the file: the policy, the turn or the file changed before the read started.",
   withheld:
@@ -307,11 +313,15 @@ function orcaRead(o: OrcaReadOptions) {
     }
     let content: string;
     try {
-      content = await bound.read(binding);
+      content = await bound.read(binding, { maxBytes: ORCA_READ_MAX_FILE_BYTES });
     } catch (error) {
       if (error instanceof OwnedFsNotDispatched) {
         await outcome("not-dispatched");
         return refusal(ORCA_READ_REFUSALS.changed);
+      }
+      if (error instanceof OwnedFsTooLarge) {
+        await outcome("failed");
+        return refused("too-large", ORCA_READ_REFUSALS.tooLarge);
       }
       await outcome("failed");
       // Past the policy, so a path the policy refuses never learns whether it exists.
