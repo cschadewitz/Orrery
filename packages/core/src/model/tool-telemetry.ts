@@ -136,8 +136,12 @@ export const TelemetryDigestSchema = z.object({
 });
 export type TelemetryDigest = z.infer<typeof TelemetryDigestSchema>;
 
-/** Why reported content was left out at ingress, unprocessed (#1145): see {@link AGENT_REPORT_INGRESS}. */
-export const ReportOmissionSchema = z.enum(["too-large", "too-deep"]);
+/**
+ * Why reported content was left out at ingress, unprocessed (#1145): past a bound of
+ * {@link AGENT_REPORT_INGRESS} (`too-large`, `too-deep`), or because too many outputs were
+ * already waiting to be prepared (`busy`).
+ */
+export const ReportOmissionSchema = z.enum(["too-large", "too-deep", "busy"]);
 export type ReportOmission = z.infer<typeof ReportOmissionSchema>;
 
 /** Content left out at ingress: neither redacted, hashed nor kept. */
@@ -195,7 +199,12 @@ export function boundedReportValue(value: unknown): { value: ReportJson } | Tele
     }
     if (typeof input === "object" && Object.getPrototypeOf(input) === Object.prototype) {
       const out: { [key: string]: ReportJson } = {};
-      for (const key of Object.keys(input)) {
+      // Key by key, charged before each is visited, so a wide object stops at the bound rather
+      // than after its whole key list is copied out. (The engine may still gather the keys when
+      // the loop starts; that is why the hook never walks a structured output itself: see
+      // `claude-sdk/audit-hooks.ts`.)
+      for (const key in input) {
+        if (!Object.hasOwn(input, key)) continue;
         budget -= key.length + 1;
         if (budget < 0) throw over();
         out[key] = visit((input as Record<string, unknown>)[key], depth + 1);

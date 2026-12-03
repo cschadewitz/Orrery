@@ -176,13 +176,106 @@ export function redactAuditReport(report: AgentReportInput, needles: readonly st
   return out as AgentReportInput;
 }
 
-/** The hooks to give the SDK beside `PreToolUse`: one observe-only callback per audited event. */
-export function claudeSdkAuditHooks(options: ClaudeSdkAuditOptions): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
+/** How many structured outputs may wait to be prepared; past it a result's output is `busy`. */
+export const CLAUDE_SDK_AUDIT_DEFERRED_OUTPUTS = 32;
+/** How many reports may wait in all; past it a report is dropped and counted. */
+export const CLAUDE_SDK_AUDIT_QUEUE = 1_000;
+
+export interface ClaudeSdkAudit {
+  /** The hooks to give the SDK beside `PreToolUse`: one observe-only callback per audited event. */
+  hooks: Partial<Record<HookEvent, HookCallbackMatcher[]>>;
+  /** Prepare and hand over every report still waiting, now. The session calls it as it closes. */
+  flush: () => void;
+}
+
+/**
+ * The observe-only hooks, and the queue their reports wait in.
+ *
+ * On the hook path only work whose size is already known is done: reading the event's fields,
+ * checking each text's length. A structured tool output (an object or an array, whose size is
+ * not known without walking it) is never touched there: the hook keeps a reference to it, answers
+ * `{}`, and the output is prepared afterwards, off the hook path, by a bounded walk that stops at
+ * `AGENT_REPORT_INGRESS` (`boundedReportValue`). At most {@link CLAUDE_SDK_AUDIT_DEFERRED_OUTPUTS}
+ * outputs wait at once; a result arriving past that keeps its record, with its output left out as
+ * `busy`, and nothing of it held. Reports are handed over in the order the hooks ran.
+ */
+export function claudeSdkAuditHooks(
+  options: ClaudeSdkAuditOptions & {
+    /** Told how many reports were dropped because the queue was full. */
+    onDropped?: ((count: number) => void) | undefined;
+  },
+): ClaudeSdkAudit {
   const needles = secretNeedles(options.secretValues ?? []);
+  const queue: { report: AgentReportInput; structured?: unknown }[] = [];
+  let deferred = 0;
+  let dropped = 0;
+  let scheduled = false;
+
+  const deliver = (report: AgentReportInput) => {
+    try {
+      options.report(redactAuditReport(report, needles));
+    } catch {
+      // Dropped: the audit trail never changes what Claude Code does.
+    }
+  };
+  const flush = () => {
+    scheduled = false;
+    while (queue.length) {
+      const { report, structured } = queue.shift()!;
+      if (structured !== undefined) {
+        deferred--;
+        try {
+          const bounded = boundedReportValue(structured);
+          if (report.kind === "tool-result") {
+            if ("value" in bounded) report.output = bounded.value;
+            else report.outputOmitted = bounded.omitted;
+          }
+        } catch {
+          if (report.kind === "tool-result") report.outputOmitted = "too-large";
+        }
+      }
+      deliver(report);
+    }
+    if (dropped) {
+      const count = dropped;
+      dropped = 0;
+      try {
+        options.onDropped?.(count);
+      } catch {
+        // Reporting the drop is not the audit trail's to fail.
+      }
+    }
+  };
+
   const observe: HookCallback = (input) => {
     try {
-      const report = claudeSdkAuditReport(input, options.turnId());
-      if (report) options.report(redactAuditReport(report, needles));
+      if (queue.length >= CLAUDE_SDK_AUDIT_QUEUE) dropped++;
+      else {
+        const i = input as HookInput & Record<string, unknown>;
+        const isResult = input.hook_event_name === "PostToolUse" || input.hook_event_name === "PostToolUseFailure";
+        const raw = isResult ? (input.hook_event_name === "PostToolUse" ? i.tool_response : i.error) : undefined;
+        const structured = typeof raw === "object" && raw !== null ? raw : undefined;
+        // Without its structured output: that is prepared off the hook path.
+        const report = claudeSdkAuditReport(
+          structured === undefined
+            ? input
+            : ({ ...input, tool_response: undefined, error: undefined } as unknown as HookInput),
+          options.turnId(),
+        );
+        if (report) {
+          if (structured === undefined || report.kind !== "tool-result") queue.push({ report });
+          else if (deferred >= CLAUDE_SDK_AUDIT_DEFERRED_OUTPUTS)
+            queue.push({ report: { ...report, outputOmitted: "busy" } });
+          else {
+            deferred++;
+            queue.push({ report, structured });
+          }
+          if (!scheduled) {
+            scheduled = true;
+            setImmediate(flush);
+          }
+        }
+      }
     } catch {
       // Dropped: the audit trail never changes what Claude Code does.
     }
@@ -190,5 +283,5 @@ export function claudeSdkAuditHooks(options: ClaudeSdkAuditOptions): Partial<Rec
   };
   const hooks: Partial<Record<HookEvent, HookCallbackMatcher[]>> = {};
   for (const event of CLAUDE_SDK_AUDIT_EVENTS) hooks[event] = [{ hooks: [observe] }];
-  return hooks;
+  return { hooks, flush };
 }

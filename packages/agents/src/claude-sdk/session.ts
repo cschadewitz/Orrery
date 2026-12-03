@@ -456,7 +456,7 @@ async function openClaudeSdkProcess(
    * subagents, prompts and compactions. Kept with the tool calls, so observed only when they are.
    */
   const reportListeners = new Set<(report: AgentReportInput) => void>();
-  const auditHooks = telemetry
+  const audit = telemetry
     ? claudeSdkAuditHooks({
         report: (r) => {
           for (const l of reportListeners)
@@ -468,8 +468,10 @@ async function openClaudeSdkProcess(
         },
         turnId: () => activeTurn?.id,
         secretValues: options.secretValues,
+        onDropped: (count) =>
+          logger.warn("audit reports came faster than they could be prepared; some were dropped", { count }),
       })
-    : {};
+    : undefined;
   // Read once at start: whether Claude Code is told this session takes retry offers at all.
   const fallbackOfferDeclared = options.modelFallbackOffer
     ? (await options.modelFallbackOffer.state().catch(() => "off" as const)) !== "off"
@@ -573,7 +575,7 @@ async function openClaudeSdkProcess(
         ? { onUserDialog: userDialog, supportedDialogKinds: [CLAUDE_REFUSAL_FALLBACK_DIALOG] }
         : {}),
       // Only `PreToolUse` decides; the audit hooks observe and answer nothing (#1145).
-      hooks: { ...auditHooks, PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }] },
+      hooks: { ...audit?.hooks, PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }] },
       spawnClaudeCodeProcess: spawnClaude,
     },
   });
@@ -604,7 +606,9 @@ async function openClaudeSdkProcess(
       // Closed means nothing of it still runs on the other machine either, or says it may.
       if (spawned && remote) await stopRemote();
       await relayClosed;
-      // The last lines the hook recorded are handed over before the session counts as closed.
+      // The last reports and lines the hooks recorded are handed over before the session counts
+      // as closed.
+      audit?.flush();
       await telemetry?.finish();
       resolveClosed();
     })());

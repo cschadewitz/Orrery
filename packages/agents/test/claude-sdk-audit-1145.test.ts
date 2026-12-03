@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AGENT_REPORT_INGRESS, type ConfiguredPermissionPolicy, type HookTelemetryLine } from "@orca/core";
 import {
+  CLAUDE_SDK_AUDIT_DEFERRED_OUTPUTS,
   CLAUDE_SDK_AUDIT_EVENTS,
   claudeSdkAuditHooks,
   claudeSdkAuditReport,
@@ -93,7 +94,7 @@ describe("audit reports from hook inputs (#1145)", () => {
   });
 
   it("answers nothing, whatever the report or its listener does", async () => {
-    const hooks = claudeSdkAuditHooks({
+    const { hooks, flush } = claudeSdkAuditHooks({
       report: () => {
         throw new Error("listener failed");
       },
@@ -114,11 +115,16 @@ describe("audit reports from hook inputs (#1145)", () => {
         { signal },
       ),
     ).toEqual({});
+    expect(() => flush()).not.toThrow();
   });
 
   it("takes the session's secret values out of every text", () => {
     const got: AgentReportInput[] = [];
-    const hooks = claudeSdkAuditHooks({ report: (r) => got.push(r), turnId: () => "t", secretValues: [SECRET] });
+    const { hooks, flush } = claudeSdkAuditHooks({
+      report: (r) => got.push(r),
+      turnId: () => "t",
+      secretValues: [SECRET],
+    });
     void hooks.PermissionDenied![0]!.hooks[0]!(
       {
         ...base,
@@ -131,6 +137,7 @@ describe("audit reports from hook inputs (#1145)", () => {
       "d",
       { signal: new AbortController().signal },
     );
+    flush();
     expect(JSON.stringify(got)).not.toContain(SECRET);
     expect(got).toHaveLength(1);
   });
@@ -229,12 +236,17 @@ describe("audit ingress (#1145)", () => {
   const serialized = JSON.stringify(ODD).slice(1, -1);
   const report = (tool_response: unknown) => {
     const got: AgentReportInput[] = [];
-    const hooks = claudeSdkAuditHooks({ report: (r) => got.push(r), turnId: () => "t", secretValues: [ODD] });
+    const { hooks, flush } = claudeSdkAuditHooks({
+      report: (r) => got.push(r),
+      turnId: () => "t",
+      secretValues: [ODD],
+    });
     void hooks.PostToolUse![0]!.hooks[0]!(
       { ...base, hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, tool_use_id: "r", tool_response },
       "r",
       { signal: new AbortController().signal },
     );
+    flush();
     return got;
   };
 
@@ -276,9 +288,23 @@ describe("audit ingress (#1145)", () => {
     });
   });
 
-  it("answers a synthetic oversized report at once", async () => {
-    const hooks = claudeSdkAuditHooks({ report: () => undefined, turnId: () => "t", secretValues: [ODD] });
-    const wide = new Array(10_000_000).fill("x");
+  it("never walks a structured output on the hook path: a wide object is prepared afterwards, and stops at the bound", async () => {
+    const got: AgentReportInput[] = [];
+    const { hooks, flush } = claudeSdkAuditHooks({
+      report: (r) => got.push(r),
+      turnId: () => "t",
+      secretValues: [ODD],
+    });
+    // 300,000 keys: far past the ingress bound in key characters alone. A proxy counts every
+    // enumeration and every property read.
+    const wide: Record<string, number> = {};
+    for (let i = 0; i < 300_000; i++) wide[`key${i}`] = i;
+    let enumerations = 0;
+    let reads = 0;
+    const watched = new Proxy(wide, {
+      ownKeys: (target) => (enumerations++, Reflect.ownKeys(target)),
+      get: (target, key, receiver) => (reads++, Reflect.get(target, key, receiver)),
+    });
     const started = performance.now();
     const answer = await hooks.PostToolUse![0]!.hooks[0]!(
       {
@@ -287,12 +313,66 @@ describe("audit ingress (#1145)", () => {
         tool_name: "Read",
         tool_input: {},
         tool_use_id: "w",
-        tool_response: wide,
+        tool_response: watched,
       },
       "w",
       { signal: new AbortController().signal },
     );
     expect(answer).toEqual({});
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(performance.now() - started).toBeLessThan(200);
+    // On the hook path: not enumerated, not read, nothing reported yet.
+    expect([enumerations, reads, got.length]).toEqual([0, 0, 0]);
+    flush();
+    expect(got[0]).toMatchObject({ kind: "tool-result", toolUseId: "w", outputOmitted: "too-large" });
+    expect(got[0]).not.toHaveProperty("output");
+    // Off the hook path the walk stopped at the bound: a small share of the 300,000 values read.
+    expect(reads).toBeLessThan(AGENT_REPORT_INGRESS.chars / 8);
+  });
+
+  it("answers a synthetic oversized array at once, and leaves it out", async () => {
+    const got: AgentReportInput[] = [];
+    const { hooks, flush } = claudeSdkAuditHooks({ report: (r) => got.push(r), turnId: () => "t" });
+    const wide = new Array(10_000_000).fill("x");
+    const started = performance.now();
+    const answer = await hooks.PostToolUse![0]!.hooks[0]!(
+      {
+        ...base,
+        hook_event_name: "PostToolUse",
+        tool_name: "Read",
+        tool_input: {},
+        tool_use_id: "a",
+        tool_response: wide,
+      },
+      "a",
+      { signal: new AbortController().signal },
+    );
+    expect(answer).toEqual({});
+    expect(performance.now() - started).toBeLessThan(200);
+    flush();
+    expect(got[0]).toMatchObject({ outputOmitted: "too-large" });
+  });
+
+  it("keeps a result's record but leaves its output out as busy when too many outputs wait", async () => {
+    const got: AgentReportInput[] = [];
+    const { hooks, flush } = claudeSdkAuditHooks({ report: (r) => got.push(r), turnId: () => "t" });
+    const callback = hooks.PostToolUse![0]!.hooks[0]!;
+    const signal = new AbortController().signal;
+    for (let i = 0; i <= CLAUDE_SDK_AUDIT_DEFERRED_OUTPUTS; i++)
+      await callback(
+        {
+          ...base,
+          hook_event_name: "PostToolUse",
+          tool_name: "Read",
+          tool_input: {},
+          tool_use_id: `b${i}`,
+          tool_response: { i },
+        },
+        `b${i}`,
+        { signal },
+      );
+    flush();
+    expect(got).toHaveLength(CLAUDE_SDK_AUDIT_DEFERRED_OUTPUTS + 1);
+    expect(got.at(-1)).toMatchObject({ toolUseId: `b${CLAUDE_SDK_AUDIT_DEFERRED_OUTPUTS}`, outputOmitted: "busy" });
+    expect(got[0]).toMatchObject({ toolUseId: "b0", output: { i: 0 } });
   });
 });

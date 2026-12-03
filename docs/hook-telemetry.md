@@ -116,8 +116,16 @@ everywhere in ORCA, other encodings, transformations and fragments of a value ar
 where the session makes it and again where the engine takes it. An output past either bound is
 left out whole and stored as `{ "omitted": "too-large" }` or `"too-deep"`; a prompt or summary past
 it as `{ "omitted": "too-large" }`; any other text as a note of its length. The walk stops at the
-bound, so the work one report costs is bounded whatever Claude Code sent, and a report arriving
-while the session's buffer is full is dropped and counted before any work is done on it.
+bound, key by key and item by item, and a report arriving while the session's buffer is full is
+dropped and counted before any work is done on it.
+
+The hook itself does only work whose size is already known: reading the event's fields and
+checking each text's length. A structured tool output, whose size is not known without walking
+it, is never touched there: the hook keeps a reference, answers, and the output is prepared
+afterwards, off the hook path, in the order the hooks ran. At most 32 outputs wait at once; a
+result past that keeps its record, with `{ "omitted": "busy" }` for its output and nothing of it
+held, and past 1,000 waiting reports of any kind a report is dropped and counted. The session
+hands over whatever is still waiting before it counts as closed.
 
 These hooks never decide anything. Each answers nothing at once, whatever happens, and a report
 that cannot be built or kept is dropped; only `PreToolUse` decides (non-goal of #1145: blocking
