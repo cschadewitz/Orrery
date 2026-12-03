@@ -16,7 +16,7 @@
 import { assertNoUnownedFirstRunMutation } from "@orca/protocol/first-run-fence";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { OrcaError } from "@orca/core";
+import { OrcaError, workflowsDelegatedTo } from "@orca/core";
 import { enrolledCredentialFile, enrollRemote, readRemoteCredential, remoteFiles, remoteProfile } from "@orca/daemon";
 import { workspaceIdentity } from "@orca/store";
 import { advertisedEnrollmentKeys, readTailnet, tailnetEnabled } from "@orca/protocol/tailnet";
@@ -26,6 +26,19 @@ import type { CommandContext } from "./index.js";
 export async function remoteEnrollCommand(ctx: CommandContext): Promise<number> {
   const [, id, ...extra] = ctx.positionals;
   if (!id || extra.length) throw new OrcaError("CONFIG_INVALID", "remote enroll needs one remote id from remotes:");
+  return enrollConfiguredRemote(ctx, id);
+}
+
+/**
+ * Enroll the configured remote `id`. `confirmedKeys`: the host-key fingerprints the person
+ * already confirmed for it in the same run (the zero-touch setup, #1233), in place of
+ * `--host-key` or `--tailnet`.
+ */
+export async function enrollConfiguredRemote(
+  ctx: CommandContext,
+  id: string,
+  confirmedKeys?: readonly string[],
+): Promise<number> {
   const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
   try {
     assertNoUnownedFirstRunMutation(resolve(configDir));
@@ -41,20 +54,15 @@ export async function remoteEnrollCommand(ctx: CommandContext): Promise<number> 
   const remote = config.remotes.find((r) => r.id === id);
   if (!remote) throw new OrcaError("CONFIG_INVALID", `no remotes[] entry has id ${id}`);
   const profile = remoteProfile(remote);
-  const hostKeys = await enrollmentHostKeys(ctx, profile.destination);
+  const hostKeys = confirmedKeys ? [...confirmedKeys] : await enrollmentHostKeys(ctx, profile.destination);
   const files = remoteFiles(configDir, remote);
   // A saved credential is used as given. Without one the remote issues it: the credential an
   // earlier enrollment issued is reused while it is still bound to this route and host, and
   // `--issue` always replaces it.
   const rotate = ctx.flags.issue === true;
   const issue = rotate || !existsSync(files.credentialFile);
-  const workflows = [
-    ...new Set(
-      config.agents.flatMap((a) =>
-        a.type === "orca-daemon" && a.profile === id && a.workflow !== undefined ? [a.workflow] : [],
-      ),
-    ),
-  ].sort();
+  // Agents that name the remote, and those whose pool lists it (#1237).
+  const workflows = workflowsDelegatedTo(config, id);
   const record = await enrollRemote({
     remote,
     profile,

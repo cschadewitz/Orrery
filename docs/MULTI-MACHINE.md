@@ -211,6 +211,25 @@ tailnet or its policy. It runs no relay or coordination server, holds no Tailsca
 never treats tailnet membership as permission: every connection is still ORCA's own pinned SSH
 tunnel, and every daemon call still needs an ORCA credential.
 
+**Adding a host, step by step.** Each step is its own command or dialog today, and each one is
+safe to run again:
+
+1. On the host: install Tailscale and join your tailnet with Tailscale SSH on
+   (`sudo tailscale up --ssh`). A Windows host instead turns on its OpenSSH Server
+   ([Windows hosts](#windows-hosts)).
+2. From your machine: set it up as a managed server (`orca-cli remote add … --tailnet`, or
+   **Add a machine…** in the app).
+3. Put your repository there ([below](#putting-your-repository-there)).
+4. Install and sign in the agents it runs ([below](#installing-and-signing-in-agents)).
+5. Enroll it as a delegation worker of your daemon and add it to a pool
+   ([below](#delegating-to-it-and-pools)).
+6. Watch it in the app's Machines surface, which says whether it is online on your tailnet
+   (setup 3).
+
+> **Coming (#1233).** One resumable flow in the app that runs steps 2 to 6 for a machine you
+> pick, so nothing on the host is touched after step 1. This section will describe it once it
+> lands; until then use the steps above.
+
 **On the new host** (Linux x64): install Tailscale and join your tailnet with Tailscale SSH on.
 For a Windows x64 host, see [Windows hosts](#windows-hosts) below.
 
@@ -228,6 +247,36 @@ orca-cli remote add you@build-1 --tailnet --confirm CODE  # set it up
 orca-cli remote add you@build-1 --tailnet --push-bundle --confirm CODE   # host with no internet access
 orca-cli remote enroll build-1 --tailnet                  # a remotes[] entry whose host is build-1 (setup 4)
 ```
+
+**All of it in one command (#1233).** In your workspace, the same `remote add` carries on after
+the install: `--pool ID` (or `--join`, with `--remote-id ID` to choose the id) adds the machine
+to this workspace's `remotes[]` and that pool, editing `orca.config.yaml` in place (comments
+kept, no YAML to copy), and enrolls it as a delegation worker with the host keys you just
+confirmed; `--repo DIR` pushes a repository there, and each `--agent ID` installs that agent and
+signs it in (Claude Code prints the command to sign it in yourself). Then it sets the server's
+own `workspace:` (the pushed checkout) and `agents:` (the installed agents) in its config and
+applies them on its daemon, with the same plans as the app's Config surface: over the pinned ssh,
+the server's CLI issues a credential for this one change (`config.read` and `config.write` only,
+expiring in 15 minutes), and it is revoked as soon as the change is made; if the revoke cannot be
+confirmed, the command says so with the expiry and exits 1. A workspace or agent entry you wrote
+yourself is left as it is, with the reason, and the command exits 2. When the server's saved
+configuration is not the one its daemon runs (a change saved and not applied, or one that waits
+for a restart), nothing is written and the command says which: it never applies other saved
+changes along with its own.
+
+```sh
+orca-cli remote add you@build-1 --tailnet --pool builders --repo . --agent codex                 # inspect
+orca-cli remote add you@build-1 --tailnet --pool builders --repo . --agent codex --confirm CODE  # everything
+```
+
+Each step that finishes is recorded under `~/.local/state/orca/host-setup/` (or
+`$XDG_STATE_HOME`), bound to the machine's node ID, the account, the directory and the host keys
+you confirmed. Run the same command again after an interruption and it carries on after the last
+finished step, without asking you to confirm again; if the machine now presents another key,
+account or directory, nothing recorded is reused and the command stops until you check it and
+pass `--restart`. Enrollment waits (exit 4) until an agent delegates to the machine, through
+`pool:` or `profile:`; add one and run the command again. The config edit names the machine
+`remotes[]` and a running daemon uses it once the configuration is applied.
 
 **In the desktop app:** Connect to a daemon → **Add a machine…** lists the machines on your
 tailnet. Pick one, enter the account to log in as (`you@`), and save: the app checks the machine,
@@ -262,8 +311,9 @@ already runs a daemon.
   The host still checks the bundle's signature itself. Such a host is updated from the app, not
   by its own timer.
 
-**Putting your repository there** (#1235). The host needs no git credentials and no access to
-where your code is hosted:
+### Putting your repository there
+
+The host needs no git credentials and no access to where your code is hosted (#1235):
 
 ```sh
 cd ~/src/app
@@ -307,8 +357,9 @@ does not have yet (copy that one first), and a configuration that leaves `workfl
 `templates:` to their defaults. A template pack (`<pack>/<id>`) chosen at run time is not
 copied. There is no command-line equivalent yet.
 
-**Installing and signing in agents there** (#1236). The host needs no npm, no access to the npm
-registry and no terminal:
+### Installing and signing in agents
+
+The host needs no npm, no access to the npm registry and no terminal (#1236):
 
 ```sh
 orca-cli remote agent install you@build-1 --tailnet --agent codex      # or copilot, or claude
@@ -358,11 +409,176 @@ settings. Any other agent with that id, including one you configured yourself, i
 Config says why: remove or rename it to add the installed one. Review, save and
 apply it as with any other change (#1235).
 
-**Policy notes.** The default tailnet policy lets you SSH to machines you own. If you tag a host
-(for example `tag:orca-server`), it leaves `autogroup:self`, so add a narrow SSH rule for your
-own devices and the account ORCA logs in as. Avoid broad `autogroup:member` rules.
+> **Coming.** Showing which agents are installed and signed in on each machine in Machines
+> (#1236), and copying workflow files from this workspace to the host (#1235). Until then, use
+> `orca-cli remote agent status` and add workflows to the server's `orca.config.yaml` yourself.
 
-Without Tailscale, typed SSH profiles keep working over any VPN or LAN.
+### Delegating to it, and pools
+
+To hand steps to the new host (setup 4), add it to your daemon's `remotes:` and enroll it with
+the host keys your tailnet advertises, instead of a fingerprint read off its console (#1229).
+To spread steps over several hosts, group them in a pool (#1237):
+
+```yaml
+# this machine: orca.config.yaml
+remotes:
+  - id: build-1
+    destination: you@build-1          # its MagicDNS name on your tailnet
+    serverCommand: /home/you/.local/share/orca-server/orca   # the server command `remote add` printed
+  - id: build-2
+    destination: you@build-2
+    serverCommand: /home/you/.local/share/orca-server/orca
+pools:
+  - id: builders
+    remotes: [build-1, build-2]       # tried in this order
+agents:
+  - { id: remote-builder, type: orca-daemon, pool: builders, workflow: build, sessionMode: per-step }
+```
+
+```sh
+orca-cli remote enroll build-1 --tailnet
+orca-cli remote enroll build-2 --tailnet
+```
+
+`--tailnet` pins exactly the keys your tailnet advertises for the machine `destination` names,
+and the enrollment connection then refuses any other key. It refuses a name that matches no
+single machine, and a machine that advertises no keys (it does not run Tailscale SSH) or is
+shared in from another tailnet: those enroll with `--host-key` as before.
+
+A `type: orca-daemon` agent names either one remote (`profile:`) or a pool (`pool:`), not both.
+Each of a pool agent's steps goes to a member with a free slot under that worker's own session
+cap, the least used first; when every member is full the step waits with a message naming the
+pool. Once a step has gone to a member it stays there: a retried or reattached step goes back to
+the same worker, never to another one, so its gates, cancellation and artifacts stay with the
+worker that has them. So a pool agent opens a session per step (`sessionMode: per-step`, the
+default). Every member is enrolled as usual, must have the agent's `workflow`, and is listed in
+`remotes:` once. Adding a host to the pool adds capacity without changing any agent. Pools are
+part of the incubating `tailnet-hosts` flag: without it, a pool agent's step is refused and
+nothing is sent. Pools work for any enrolled remote, on a tailnet or not.
+
+**Check mode and unattended steps.** Your daemon logs in to a worker with nobody watching, so it
+cannot show a check-mode approval link the way the app and `remote add` do, and ORCA does not
+promise that a delegated step whose login needs approval waits for it: the step can fail with a
+refused or broken connection instead. Before you rely on a worker, approve a login yourself from
+this computer, to that machine, as the account in its `remotes:` entry (connect to its profile
+in the app, or `tailscale ssh you@build-1` here), then retry any step that failed. Under a rule
+with a check period (12 hours by default), that approval also covers this computer's later
+logins to that machine and account until the period ends; the daemon's logins come from this
+computer too. Under a rule that checks every time (`checkPeriod: always`), no approval carries
+over, so unattended delegation to that machine cannot work. For a worker that should take steps
+at any hour, the choice is yours to make in your policy: for example, an `accept` rule from only
+your own devices to only that host's tag and account. ORCA never changes it.
+
+> **Coming.** Enrolling from the tailnet list in the app's Config › Remote daemons (#1229);
+> adding a set-up host to a pool from the app, and showing pool membership and use in Machines
+> (#1237). Until then, edit `remotes:` and `pools:` in Config > Raw (or the file) and enroll from
+> the command line.
+
+### Trust and policy
+
+**What ORCA never does.** ORCA uses your tailnet the way you would by hand, from your own
+machine. It never:
+
+- hosts or operates a tailnet, coordination server, relay or tunnel service for you;
+- holds, asks for or creates a Tailscale auth key, OAuth client or admin API token;
+- edits your tailnet policy, or runs `tailscale up`, `set`, `serve` or `funnel` for you (it only
+  prints a command for you to run on the host, such as `sudo tailscale set --ssh`);
+- exposes the daemon on your tailnet: it still listens on the host's loopback only, reached
+  through ORCA's own SSH tunnel;
+- copies an agent's API key, token or sign-in from your machine to a host: agents sign in on the
+  host itself;
+- treats being on your tailnet as permission: every daemon call still needs an ORCA credential.
+
+**Policy notes.** The default tailnet policy lets you SSH to machines you own, with check mode
+(the browser approval above). If you tag a host (for example `tag:orca-server`), it leaves
+`autogroup:self`, so add a narrow SSH rule that lets only your own devices log in to that tag,
+as the account ORCA logs in as. Avoid broad rules such as `autogroup:member` as the source:
+they let everyone on your tailnet log in to the host, and from there to its agents' sign-ins.
+
+**Tailnet Lock.** Turn on [Tailnet Lock](https://tailscale.com/kb/1226/tailnet-lock) if you rely
+on advertised host keys. It means a new node key, and so a new machine under an old name, needs
+a signature from one of your own devices, not only your coordination server's word. It does not
+sign the advertised SSH host keys themselves (above), so they remain as trustworthy as your
+coordination server; Tailnet Lock narrows what that server can do on its own.
+
+**Headscale.** Discovery reads the same local client, so a Headscale tailnet lists its machines
+too. ORCA never assumes a `ts.net` name: it uses the names and node IDs your client reports.
+Set `ORCA_TAILNET_LOGIN_ORIGIN` to your control plane's https origin so a check-mode approval
+link from it is shown. Whether Tailscale SSH works and machines advertise their host keys
+depends on your Headscale version, so check both before you rely on them; where a machine
+advertises no keys, ORCA falls back to confirming the fingerprint by hand. The advertised keys
+are then as trustworthy as your Headscale server.
+
+**Machines shared in from another tailnet.** A machine someone shares with you is listed, but
+its advertised keys come from another tailnet's coordination server, so ORCA does not pin them:
+you confirm the fingerprint by hand (`remote add`), or enroll with `--host-key`. Tailscale SSH
+to a shared machine follows the owner's policy, not yours.
+
+**One tailnet at a time.** ORCA reads the tailnet this computer's Tailscale client is signed in
+to now. A profile bound to a machine on another tailnet does not connect while you are switched
+away; switch back with `tailscale switch`.
+
+**Other overlays.** Without Tailscale (WireGuard, ZeroTier, Nebula, a corporate VPN or a plain
+LAN), typed SSH profiles keep working: give the host's address, confirm its fingerprint, and
+everything above that does not say "tailnet" works the same.
+
+### Reaching a Linux host without SSH (HTTPS ingress)
+
+A client that cannot run SSH can reach a Linux daemon host over HTTPS through
+`tailscale serve` (#1644, #1645). The daemon opens a second listener on a private Unix socket;
+serve terminates TLS with the tailnet's certificate and proxies to it. The loopback API and SSH
+profiles are unchanged, and every request still needs an ORCA credential. The rules are in
+[daemon security](daemon-security.md#tailnet-ingress-behind-tailscale-serve-linux).
+
+Needs the `tailnet-hosts` flag, a running `tailscaled` on the host that is a release build of
+1.104.4 or a later 1.104.x with the `tailscale` CLI on the same release (other releases are not
+vetted yet; `orca serve` checks the running daemon with `tailscale version --daemon --json` and
+refuses to open the ingress otherwise), and MagicDNS with HTTPS certificates turned on for your
+tailnet.
+
+On the host, first check what Serve and Funnel already do. The command below takes over HTTPS
+port 443 on this machine: if `tailscale serve status` or `tailscale funnel status` shows anything
+on 443 that is not this daemon, stop and resolve that first rather than replacing it.
+
+```sh
+mkdir -m 0700 -p ~/.orca-ingress
+orca serve --tailnet-ingress ~/.orca-ingress/daemon.sock
+# orca serve prints this once it listens; run it once, as root (it survives restarts):
+sudo /usr/bin/tailscale serve --bg --https=443 unix:/home/you/.orca-ingress/daemon.sock
+# a credential for the client, shown once:
+orca auth issue laptop --preset client --expires-at 2027-06-01T00:00:00Z
+```
+
+On the client, connect to `https://<machine>.<tailnet>.ts.net` as a URL connection, with the
+credential in a file named by `ORCA_DAEMON_TOKEN_FILE` (mode `0600`), as for any remote URL
+([daemon connection](daemon-connection.md)).
+
+Three separate things let a client in, and each is needed:
+
+1. **Network access (tailnet policy).** A grant that lets the client devices reach TCP 443 on the
+   host. Keep it to a narrow, named group rather than everyone in the tailnet.
+2. **Optional app capability (tailnet policy).** A second grant that tells serve which of those
+   devices carry a capability under a domain you control. It gives no network access by itself.
+   Start the daemon with `--tailnet-app-capability example.com/cap/orca` (the printed serve
+   command then adds `--accept-app-caps`) and the daemon refuses requests without it.
+3. **The ORCA credential.** Always required. Tailnet membership and the capability only narrow
+   who may try; they never replace the credential.
+
+```json
+"groups": { "group:orca-clients": ["you@example.com"] },
+"tagOwners": { "tag:orca-server": ["you@example.com"] },
+"grants": [
+  { "src": ["group:orca-clients"], "dst": ["tag:orca-server"], "ip": ["tcp:443"] },
+  { "src": ["group:orca-clients"], "dst": ["tag:orca-server"], "app": { "example.com/cap/orca": [{}] } }
+]
+```
+
+Things to know:
+
+- The machine's `*.ts.net` name appears in public Certificate Transparency logs once serve gets
+  a certificate for it. Name the machine accordingly.
+- Funnel (public internet) requests are refused by the daemon. Do not turn Funnel on for it.
+- Windows hosts cannot use this: `tailscale serve` does not proxy to Unix sockets on Windows.
 
 ### Windows hosts
 
@@ -460,6 +676,27 @@ the host (`--push-bundle` is Linux only for now), and registers the scheduled ta
   logs on, and the setup says so; setting it up again while the account is an administrator
   moves it to boot.
 - A setup directory whose path has a space is refused for now.
+
+#### Alternative: WSL 2 with Tailscale SSH
+
+If you would rather not turn on the Windows OpenSSH Server, a WSL 2 distribution such as Ubuntu
+can join your tailnet as a Linux machine of its own, with `sudo tailscale up --ssh` inside it.
+ORCA then sets it up by the Linux path above and does not know it runs under Windows. WSL runs
+the Windows host's own architecture, so on an x64 Windows host the distribution is a Linux x64
+machine; the server bundle is Linux x64 only, so a distribution on an Arm64 Windows host cannot be
+set up. The distribution is a tailnet node of its own, and your tailnet's access rules and
+Tailscale SSH rules must allow your login to it: turning on Tailscale SSH there grants no access by
+itself. ORCA does not build for or test this setup, and it has costs you take on yourself:
+
+- Tailscale's own guide for WSL 2 recommends running Tailscale on the Windows host only, and
+  says WSL 2's default interface MTU (1280) is too small for Tailscale until you raise it.
+- The distribution is a second node on your tailnet, beside the Windows host if that runs
+  Tailscale too.
+- WSL stops a distribution once nothing is using it, and systemd services do not keep it
+  running. While it is stopped, the machine shows as offline and its daemon is not running, so
+  keeping it running is up to you.
+
+See [Install Tailscale on Windows with WSL 2](https://tailscale.com/kb/1295/install-windows-wsl2).
 
 ## How this is tested
 

@@ -191,9 +191,23 @@ export function applyMemoryEvent(state: MemoryState, event: MemoryEvent): Memory
       break;
     }
     case "memory.activated": {
+      // Admitted: by a person (who then vouches for it: `confirmed`, whatever the proposer called
+      // it, since a proposal is never a person's own statement), or by a named policy (#1403). A
+      // proposal that names a note it would replace replaces it now, and not before.
       const entry = existing(event.payload.entryId);
       if (entry.status !== "proposed") refuse(`entry is ${entry.status}, not proposed`, entry.id);
-      put(entry, { status: "active" });
+      const replaced = entry.replaces;
+      if (replaced !== undefined) {
+        const target = live(replaced);
+        if (target.status !== "active" && target.status !== "stale")
+          refuse(`entry ${replaced} is ${target.status}; only an active or stale entry is replaced`, entry.id);
+        put(target, { status: "superseded", supersededBy: entry.id });
+      }
+      put(entry, {
+        status: "active",
+        ...(replaced !== undefined ? { supersedes: [...entry.supersedes, replaced], replaces: undefined } : {}),
+        ...(event.origin.kind === "person" ? { trust: "confirmed" as const } : {}),
+      });
       break;
     }
     case "memory.confirmed": {
