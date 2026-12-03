@@ -291,11 +291,13 @@ export function claudeCodeSessionMeta(
  * - `sandbox` given as rules (#1136) is `sandbox: on` with the agent's own write paths and
  *   network allowlist added (`claudeSandboxSettings`); write paths that touch ORCA's protected
  *   paths, or any on an SSH host, refuse the session.
+ * - A host off the allowlist is refused unasked (a strict allowlist), unless `hostAsks`: the
+ *   session's judge may grant hosts (#1150, `host-grants.ts`), so Claude Code asks about them.
  */
 export function claudeSdkSettingOptions(
   config: ClaudeCodeConfig | undefined,
   protectedPaths: ProtectedPaths | undefined,
-  where: { remote?: boolean } = {},
+  where: { remote?: boolean; hostAsks?: boolean } = {},
 ): { settingSources: ClaudeSettingSource[]; sandbox?: Record<string, unknown> } {
   const problem =
     claudeCodeConfigProblem(config) ??
@@ -304,7 +306,7 @@ export function claudeSdkSettingOptions(
   return {
     settingSources: [...(config?.settingSources ?? [])],
     ...(claudeSandboxRequested(config)
-      ? { sandbox: claudeSandboxSettings(protectedPaths, sandboxRules(config), true) }
+      ? { sandbox: claudeSandboxSettings(protectedPaths, sandboxRules(config), where.hostAsks !== true) }
       : {}),
   };
 }

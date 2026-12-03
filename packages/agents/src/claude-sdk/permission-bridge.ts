@@ -116,12 +116,46 @@ export function declinedWith(note: string | undefined): string {
 
 /**
  * Claude Code's sandbox asking whether a sandboxed command may reach a host off its allowlist
- * (#1136). ORCA sets a strict allowlist, so Claude Code should never ask; if it does, the ask is
- * denied unasked: Claude Code would keep an allowed host for the rest of its session, past any
- * later change to ORCA's policy, so interactive host grants are held until their lifecycle and
- * revocation are decided (#1150).
+ * (#1136). Claude Code keeps a host it was allowed for the rest of its session, past any later
+ * change to ORCA's policy, so no person is asked and nothing answers yes but the judge's
+ * session grant (#1150, `hostGrants`): with the session's `networkHosts` judge on, a host the
+ * judge covers is allowed for this Claude Code process, and the grant is checked again against
+ * the policy as it is now at every call, every ask and before every prompt; once it no longer
+ * holds, the session stops Claude Code. Without that judge ORCA sets a strict allowlist, so
+ * Claude Code never asks, and an ask that comes anyway is denied unasked.
+ *
+ * This is the one place on this route where a judge's yes allows anything; its fetch and MCP
+ * verdicts are advice to a person (#1146, #1149). The difference is the bound: what the judge
+ * allows here is exactly what the sandbox's proxy then enforces, connections to that one host,
+ * which the rule's `network.hosts` names; any other host, a redirect's included, is a new ask,
+ * judged again. What a command sends to the host is not bounded, as with any host on the
+ * agent's own allowlist: a judged host rule says that host may be reached, nothing more.
  */
 export const CLAUDE_SANDBOX_NETWORK_ASK = "SandboxNetworkAccess";
+
+/**
+ * The protocol the judge is shown for a sandbox host ask (#1150): the ask names a host only, and
+ * the sandbox's proxy carries any traffic to it once it is allowed.
+ */
+export const CLAUDE_SANDBOX_HOST_PROTOCOL = "any";
+
+/** A host as a sandbox ask names it: a DNS name or IPv4 address, lower-cased; nothing else is judged. */
+const SANDBOX_HOST = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+
+/** The host a `SandboxNetworkAccess` ask names, lower-cased, or undefined when it is not one. */
+export function sandboxAskHost(input: unknown): string | undefined {
+  const raw = typeof input === "object" && input !== null ? (input as { host?: unknown }).host : undefined;
+  if (typeof raw !== "string") return undefined;
+  const host = raw.toLowerCase();
+  return SANDBOX_HOST.test(host) ? host : undefined;
+}
+
+/** Why a session's host grants (#1150) no longer hold: the session stops Claude Code for it. */
+export interface ClaudeSdkHostGrantRevoked {
+  readonly host: string;
+  /** `changed`: the policy no longer lets the judge allow it; `unreadable`: it could not be checked. */
+  readonly reason: "changed" | "unreadable";
+}
 
 /** Tools that touch nothing outside Claude's own session state. */
 const STATE_ONLY_TOOLS: ReadonlySet<string> = new Set(["TodoWrite"]);
@@ -162,6 +196,9 @@ export const CLAUDE_SDK_DENIALS = {
   /** Claude's plan (#1135) is longer than a person is shown whole. */
   sandboxNetwork:
     "ORCA allows sandboxed commands only the hosts on the agent's sandbox allowlist; this host is not on it, and nobody is asked.",
+  /** A judged host grant (#1150) no longer holds: Claude Code is being stopped. */
+  hostGrantRevoked:
+    "A host ORCA's judge allowed for this session is no longer allowed by ORCA's permission policy; the session is being restarted, and this tool call was denied.",
   planTooLong: `The plan is longer than ORCA shows a person whole (${CLAUDE_PLAN_REVIEW_LIMIT} characters), so nobody was asked to approve it. Keep planning, and ask again with a shorter plan.`,
 } as const;
 
@@ -327,6 +364,16 @@ export interface ClaudeSdkPermissionBridgeOptions {
    */
   redact?: ((text: string) => string) | undefined;
   /**
+   * Sandbox host asks (#1150): when set, a `SandboxNetworkAccess` ask is put to the `network`
+   * judge class (`judgeKinds.network`), and a covered host is allowed for the rest of this
+   * Claude Code process (a session grant; see `hostGrants`). The session sets it only with the
+   * sandbox on, that judge class on and Claude Code on ORCA's own machine, and then turns the
+   * sandbox's strict allowlist off so that Claude Code asks.
+   */
+  sandboxHostGrants?: boolean | undefined;
+  /** A host grant no longer holds (#1150): the session stops Claude Code. Called once. */
+  onHostGrantRevoked?: ((revoked: ClaudeSdkHostGrantRevoked) => void) | undefined;
+  /**
    * ORCA roles defined as Claude subagents (#1141): a tool call a role's subagent makes is
    * decided by that role's agent's rules as well as the session agent's, the stricter of the two
    * winning, and its ask names the role. `taskType` maps a subagent's id (Claude Code's task id)
@@ -390,6 +437,12 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   ) => Promise<McpRelayElicitationResult>;
   /** Claude Code's `onUserDialog`: only its offer to retry a refused turn on another model (#1135). */
   userDialog: OnUserDialog;
+  /**
+   * The judge's session grants of sandbox hosts (#1150): `check` reads the policy as it is now
+   * and tells whether every grant still holds (true with none); a grant that does not, or a
+   * policy that cannot be read, revokes them all and calls `onHostGrantRevoked` once.
+   */
+  hostGrants: { check: () => Promise<boolean>; size: () => number };
   /**
    * A `UserPromptSubmit` hook that judges an incoming prompt for advice (#1152), when this session
    * has one to judge; it answers nothing and never waits for the judge.
@@ -667,6 +720,124 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     );
   };
 
+  /**
+   * The sandbox hosts the judge allowed for this Claude Code process (#1150), by host. Claude
+   * Code keeps each one for the rest of its session whatever ORCA later decides, so a grant is
+   * only as good as the check that it still holds: the typed policy, with its allows taken away,
+   * still asks about the host, and the lane's `stillCovered` still holds (the same rule at the
+   * same revision, still matching, no typed restriction). Once one does not, or the policy cannot
+   * be read, every grant is dropped, `onHostGrantRevoked` stops Claude Code, and every later call
+   * and ask is denied. Nothing here is ever written down.
+   */
+  const hostGrants = new Map<
+    string,
+    { call: PolicyCall; judged: JudgedDecision; stillCovered: (policy: PermissionPolicy) => boolean }
+  >();
+  let hostsRevoked: ClaudeSdkHostGrantRevoked | undefined;
+  /** The typed answer for a host ask: a rule's allow never grants a host, so allows are taken away. */
+  const hostAnswer = (loaded: PermissionPolicy, call: PolicyCall) =>
+    explainPermission(withoutAllows(loaded), call, scope);
+  const revokeHosts = (revoked: ClaudeSdkHostGrantRevoked) => {
+    if (hostsRevoked) return;
+    hostsRevoked = revoked;
+    hostGrants.clear();
+    o.logger.warn("a judged sandbox host grant no longer holds; stopping Claude Code", { ...revoked });
+    try {
+      o.onHostGrantRevoked?.(revoked);
+    } catch {
+      // The session's own failure to stop is its to report; the grants are gone either way.
+    }
+  };
+  const checkHostGrants = async (): Promise<boolean> => {
+    if (hostsRevoked) return false;
+    if (hostGrants.size === 0) return true;
+    const seen = { unreadable: false };
+    let now: PermissionPolicy;
+    try {
+      now = await policy(seen);
+    } catch {
+      revokeHosts({ host: hostGrants.keys().next().value!, reason: "unreadable" });
+      return false;
+    }
+    if (seen.unreadable) {
+      revokeHosts({ host: hostGrants.keys().next().value!, reason: "unreadable" });
+      return false;
+    }
+    for (const [host, grant] of hostGrants) {
+      let holds: boolean;
+      try {
+        holds = hostAnswer(now, grant.call).decision === "ask" && grant.stillCovered(now);
+      } catch {
+        holds = false;
+      }
+      if (!holds) {
+        revokeHosts({ host, reason: "changed" });
+        return false;
+      }
+    }
+    return hostsRevoked === undefined;
+  };
+
+  /**
+   * A sandbox host ask (#1150): allowed for the rest of this Claude Code process only by a judged
+   * network rule that covers the host, through the network lane (#1184's checks: a typed deny or
+   * ask for it closes the lane, a description holding a session secret is not sent, the policy is
+   * read again after the verdict), and only while the turn that made it is live. Anything else is
+   * denied, and no person is asked.
+   */
+  const sandboxHostAsk = async (
+    call: PolicyCall,
+    toolInput: unknown,
+    toolUseId: string,
+    signal: AbortSignal,
+    refuse: (
+      decision: string,
+      message: string,
+      interrupt?: boolean,
+      rule?: PermissionRuleRecord,
+    ) => {
+      behavior: "deny";
+      message: string;
+      toolUseID: string;
+    },
+  ): Promise<Awaited<ReturnType<CanUseTool>>> => {
+    const host = sandboxAskHost(toolInput);
+    if (!o.sandboxHostGrants || !judged || !networkJudge || !localHost || host === undefined)
+      return refuse("deny:sandbox-network", CLAUDE_SDK_DENIALS.sandboxNetwork);
+    const turn = o.liveTurn();
+    if (!turn || signal.aborted) return refuse("ask:no-turn", CLAUDE_SDK_DENIALS.noTurn);
+    const live = () => o.liveTurn()?.id === turn.id && !signal.aborted && !hostsRevoked;
+    const seen = { unreadable: false };
+    const loaded = await policy(seen);
+    // A layer that could not be read may hold the restriction that would close the lane.
+    if (seen.unreadable) return refuse("deny:sandbox-network:unreadable", CLAUDE_SDK_DENIALS.sandboxNetwork);
+    const explain = (p: PermissionPolicy) => hostAnswer(p, call);
+    const operation = await judgedNetworkLane({
+      judge: networkJudge,
+      reload: () => policy(),
+      explain,
+      redact: judged.redact,
+    })(
+      loaded,
+      { host, protocol: CLAUDE_SANDBOX_HOST_PROTOCOL, request: call, ctx: scope },
+      AbortSignal.any([turn.signal, signal]),
+    ).catch(() => undefined);
+    if (!operation?.allowed) {
+      const note = operation?.judged
+        ? permissionRuleRecord({ ...explain(loaded), judged: operation.judged })
+        : ruleOf(explain(loaded));
+      return refuse("deny:sandbox-network", CLAUDE_SDK_DENIALS.sandboxNetwork, false, note);
+    }
+    // The policy as it is now, at the handoff: still asking only, the allowing rule still there.
+    const now = await policy(seen);
+    if (seen.unreadable || explain(now).decision !== "ask" || !operation.stillCovered(now) || !live())
+      return refuse("judged:changed-since", CLAUDE_SDK_DENIALS.sandboxNetwork, false, judgedRecord(operation.judged));
+    hostGrants.set(host, { call, judged: operation.judged, stillCovered: operation.stillCovered });
+    record(call, toolUseId, "judged:host-session", judgedRecord(operation.judged));
+    // Claude Code keeps the host for its session; `hostGrants` is what ORCA keeps checking.
+    return { behavior: "allow", updatedInput: asInput(toolInput), toolUseID: toolUseId };
+  };
+
   const deny = (reason: string): HookJSONOutput => ({
     hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason },
   });
@@ -716,6 +887,11 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       rule,
       call,
     });
+    // A host grant that no longer holds stops the session (#1150): nothing runs meanwhile.
+    if (!(await checkHostGrants())) {
+      record(call, toolUseId, "gate:deny:host-grant-revoked");
+      return gated(deny(CLAUDE_SDK_DENIALS.hostGrantRevoked), "deny", "host-grant-revoked");
+    }
     if (STATE_ONLY_TOOLS.has(toolName)) return gated({}, "allow", "state-only");
     if (o.typedResult === true && toolName === CLAUDE_STRUCTURED_OUTPUT_TOOL) return gated({}, "allow", "typed-result");
     // ORCA's own tool (#1142) decides at run time what it does; outside a live turn it is refused here.
@@ -834,10 +1010,11 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       record(call, toolUseId, decision, rule);
       return { behavior: "deny" as const, message, ...(interrupt ? { interrupt: true } : {}), toolUseID: toolUseId };
     };
+    if (!(await checkHostGrants()))
+      return refuse("ask:deny:host-grant-revoked", CLAUDE_SDK_DENIALS.hostGrantRevoked, true);
     if (CLAUDE_SDK_SEARCH_TOOLS.has(toolName)) return refuse("ask:deny:search", CLAUDE_SDK_DENIALS.search);
-    // Never a rule's or a person's to allow (#1136 review): see `CLAUDE_SANDBOX_NETWORK_ASK`.
-    if (toolName === CLAUDE_SANDBOX_NETWORK_ASK)
-      return refuse("deny:sandbox-network", CLAUDE_SDK_DENIALS.sandboxNetwork);
+    // Never a person's to allow (#1136 review); only the judge's session grant (#1150).
+    if (toolName === CLAUDE_SANDBOX_NETWORK_ASK) return sandboxHostAsk(call, toolInput, toolUseId, ctx.signal, refuse);
     const turn = o.liveTurn();
     if (!turn || ctx.signal.aborted) return refuse("ask:no-turn", CLAUDE_SDK_DENIALS.noTurn);
     if (toolName === CLAUDE_ASK_USER_QUESTION) return question(toolInput, toolUseId, turn, ctx.signal, refuse);
@@ -1500,6 +1677,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     authorizeMcp,
     elicitMcp,
     userDialog,
+    hostGrants: { check: checkHostGrants, size: () => hostGrants.size },
     ...(promptSubmitted ? { promptSubmitted } : {}),
     authorizeRead,
     currentPolicy: () => policy(),
@@ -1551,6 +1729,11 @@ function bounded<T>(p: Promise<T>, ms: number): Promise<T> {
 
 function errorName(e: unknown): string {
   return e instanceof Error ? e.name : typeof e;
+}
+
+/** What a judge's allow records: the sandbox host session grant (#1150) is its only use here. */
+function judgedRecord(judged: JudgedDecision): PermissionRuleRecord {
+  return permissionRuleRecord({ decision: "allow", basis: "judged", judged });
 }
 
 function ruleOf(explained: ReturnType<typeof explainPermission>): PermissionRuleRecord {

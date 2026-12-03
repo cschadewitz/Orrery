@@ -124,7 +124,13 @@ import {
   type ClaudeSdkPermissionBridgeOptions,
   type ClaudeSdkSubagentPolicy,
 } from "./permission-bridge.js";
-import { inProcessHookTelemetry } from "./tool-telemetry.js";
+import { inProcessHookTelemetry, type InProcessHookTelemetry } from "./tool-telemetry.js";
+import {
+  CLAUDE_SDK_HOST_GRANT_CHECK_MS,
+  claudeSdkHostGrantsOn,
+  claudeSdkRestartState,
+  confirmClaudeSdkStopped,
+} from "./host-grants.js";
 import { claudeSdkAuditHooks } from "./audit-hooks.js";
 import { fileEditObserver } from "./file-checkpoints.js";
 import {
@@ -526,7 +532,10 @@ export async function openClaudeSdkSession(options: ClaudeSdkSessionOptions): Pr
 
 async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promise<AgentSession> {
   // Checked before anything starts: a config ORCA cannot enforce as written is refused.
-  claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths, { remote: options.remote !== undefined });
+  claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths, {
+    remote: options.remote !== undefined,
+    hostAsks: claudeSdkHostGrantsOn(options),
+  });
   // A sandbox asked for and unable to start here is refused now, with what is missing (#1136).
   // Claude Code refuses it at startup too (`failIfUnavailable`); on an SSH host only that holds.
   if (claudeSandboxRequested(options.agent.claudeCode) && !options.remote) {
@@ -545,6 +554,10 @@ async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promis
   // A fork is always a required recovery: without the shared history it is not a fork.
   const required = options.requireContextRecovery === true || fork !== undefined;
   if (required && !resume && !fork) throw contextRecoveryFailure("missing-session-id");
+  const restart = claudeSdkHostGrantsOn(options)
+    ? claudeSdkRestartState(options.toolCallTelemetry === "keep")
+    : undefined;
+  const hooks = restart?.hooks ?? {};
   // The open decides the session and its continuity; only then is the observer told, outside the
   // load and its fallback. An observer that throws fails the open: the session it was told about
   // is closed and its process awaited, and the error is the caller's, never a load failure.
@@ -558,13 +571,16 @@ async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promis
         session.terminated ?? Promise.resolve(),
       );
     }
-    return session;
+    // With judged sandbox host grants (#1150), a grant that no longer holds stops Claude Code; the
+    // session then starts it again on the same transcript at its next prompt.
+    if (!restart) return session;
+    return restart.wrap(session, (next) => openClaudeSdkProcess(options, { resume: session.acpSessionId }, next));
   };
-  if (!resume && !fork) return opened(await openClaudeSdkProcess(options, {}), { mode: "fresh", reason: "new" });
+  if (!resume && !fork) return opened(await openClaudeSdkProcess(options, {}, hooks), { mode: "fresh", reason: "new" });
   if (fork || CLAUDE_SESSION_ID.test(resume!)) {
     let resumed: AgentSession | undefined;
     try {
-      resumed = await openClaudeSdkProcess(options, fork ? { fork } : { resume });
+      resumed = await openClaudeSdkProcess(options, fork ? { fork } : { resume }, hooks);
     } catch (error) {
       // A cancelled open, or one refused before Claude Code started, is the open's own failure.
       if (error instanceof OrcaError && error.code === "CANCELLED") throw error;
@@ -579,7 +595,19 @@ async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promis
     }
     if (resumed) return opened(resumed, { mode: "loaded", reason: "load-supported" });
   } else if (required) throw contextRecoveryFailure("load-failed");
-  return opened(await openClaudeSdkProcess(options, {}), { mode: "fresh", reason: "load-failed" });
+  return opened(await openClaudeSdkProcess(options, {}, hooks), { mode: "fresh", reason: "load-failed" });
+}
+
+/**
+ * What a restarting session (#1150) hands each Claude Code process it starts: one tool-call
+ * telemetry for all of them, finished by the session, and who to tell when a judged host grant no
+ * longer holds and this process was stopped for it.
+ */
+export interface ClaudeSdkProcessHooks {
+  sessionId?: string | undefined;
+  telemetry?: InProcessHookTelemetry | undefined;
+  /** Claude Code was stopped for a revoked host grant; `stopped` says whether that is confirmed. */
+  onHostGrantRevoked?: ((stopped: Promise<boolean>) => void) | undefined;
 }
 
 /**
@@ -589,6 +617,7 @@ async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promis
 async function openClaudeSdkProcess(
   options: ClaudeSdkSessionOptions,
   start: { resume?: string | undefined; fork?: ClaudeSdkFork | undefined },
+  hooks: ClaudeSdkProcessHooks = {},
 ): Promise<AgentSession> {
   const { resume, fork } = start;
   const clock = options.clock ?? systemClock;
@@ -639,7 +668,10 @@ async function openClaudeSdkProcess(
     throw new OrcaError("CANCELLED", `opening agent ${options.agent.id} was cancelled before it started`);
 
   // ---- what is fixed at start, and a prewarmed spare that matches it (#1143) -------------------
-  const telemetry = options.toolCallTelemetry === "keep" ? inProcessHookTelemetry() : undefined;
+  // A restarted Claude Code (#1150) shares the session's telemetry, which the session finishes.
+  const telemetry = options.toolCallTelemetry === "keep" ? (hooks.telemetry ?? inProcessHookTelemetry()) : undefined;
+  const ownTelemetry = hooks.telemetry === undefined;
+  const hostGrantsOn = claudeSdkHostGrantsOn(options);
   // Read once at start: whether Claude Code is told this session takes retry offers at all.
   const fallbackOfferDeclared = options.modelFallbackOffer
     ? (await options.modelFallbackOffer.state().catch(() => "off" as const)) !== "off"
@@ -653,6 +685,8 @@ async function openClaudeSdkProcess(
     env: { ...env },
     settingOptions: claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths, {
       remote: remote !== undefined,
+      // With judged sandbox host grants (#1150) Claude Code must ask about hosts.
+      hostAsks: hostGrantsOn,
     }),
     // A refused turn stays refused (#1135): no switch to another model, and, with no dialog
     // kinds declared, no offer of one either. Claude Code's own memory follows `ownMemory`
@@ -732,7 +766,8 @@ async function openClaudeSdkProcess(
   terminated.catch(() => undefined);
 
   // ---- input, permissions, the query --------------------------------------------------------
-  const id = newId("sess", clock.now());
+  // A restarted Claude Code (#1150) stays the same ORCA session, so its asks and events keep its id.
+  const id = hooks.sessionId ?? newId("sess", clock.now());
   /**
    * Claude Code's own session id: the transcript it keeps, and what a later session resumes. ORCA
    * chooses it for a session it starts; a claimed spare's comes with the claim.
@@ -758,6 +793,8 @@ async function openClaudeSdkProcess(
   let failAsk: (turnId: string, error: unknown) => void = () => undefined;
   /** Aborted when the session ends: its MCP servers serve nothing after it (#1125). */
   const sessionLive = new AbortController();
+  /** Set once the session is up: stops Claude Code when a judged host grant no longer holds (#1150). */
+  let stopForHostGrant: () => void = () => undefined;
   /**
    * Who takes the session's audit trail (#1145): tool results, denials, config changes,
    * subagents, prompts and compactions, kept with the tool calls, so reported only when they are.
@@ -863,6 +900,7 @@ async function openClaudeSdkProcess(
         }
       : {}),
     ...(telemetry ? { onToolCallTelemetry: (line: HookTelemetryLine) => telemetry.record(line) } : {}),
+    ...(hostGrantsOn ? { sandboxHostGrants: true, onHostGrantRevoked: () => stopForHostGrant() } : {}),
     // ORCA's own tools (#1142) decide what they do when they run.
     ...(stepHost || orcaRead
       ? {
@@ -874,7 +912,7 @@ async function openClaudeSdkProcess(
       : {}),
     logger,
   });
-  const { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog, promptSubmitted } = bridge;
+  const { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog, promptSubmitted, hostGrants } = bridge;
   // ORCA's MCP relay (#1125): the real servers run on ORCA's side, started only for a request
   // the bridge allows; Claude is told a name and nothing else.
   const mcpServers = options.mcpServers ?? [];
@@ -1017,6 +1055,8 @@ async function openClaudeSdkProcess(
       });
 
   let terminating: Promise<void> | undefined;
+  /** While a judged host grant exists (#1150), checked again on a timer too: a command may use it between calls. */
+  let hostGrantCheck: ReturnType<typeof setInterval> | undefined;
   let resolveClosed: () => void = () => undefined;
   const closed = new Promise<void>((r) => (resolveClosed = r));
   /** End the input, give claude `exitGraceMs` to exit, then kill its group. Settles either way. */
@@ -1047,7 +1087,8 @@ async function openClaudeSdkProcess(
       // The last reports and lines the hooks recorded are handed over before the session counts
       // as closed.
       audit.flush();
-      await telemetry?.finish();
+      if (hostGrantCheck) clearInterval(hostGrantCheck);
+      if (ownTelemetry) await telemetry?.finish();
       resolveClosed();
     })());
 
@@ -1518,6 +1559,37 @@ async function openClaudeSdkProcess(
     void terminate();
   };
 
+  // A judged host grant that no longer holds (#1150): Claude Code and every command it started are
+  // killed at once, the live turn fails saying why, and the session is retired. The grants went
+  // with the process; a restarting session starts a new one on the same transcript.
+  stopForHostGrant = () => {
+    if (ended && terminating) return;
+    const error = new OrcaError(
+      "AGENT_TRANSPORT",
+      `agent ${options.agent.id}: a host ORCA's judge allowed for this Claude session is no longer allowed by ORCA's permission policy; Claude Code was stopped, and the session restarts on its transcript`,
+      { agentId: options.agent.id, hostGrantRevoked: true },
+    );
+    ended ??= error;
+    if (proc.spawned && !remote) killGroup("SIGKILL");
+    if (activeTurn) settle(activeTurn, error);
+    void terminate();
+    // Host grants are only ever on for a local Claude Code; a remote one is never confirmed.
+    const stopped =
+      proc.spawned && !remote
+        ? confirmClaudeSdkStopped({ pid: proc.pid, exited, kill: () => killGroup("SIGKILL") })
+        : Promise.resolve(false);
+    try {
+      hooks.onHostGrantRevoked?.(stopped);
+    } catch {
+      // The session's bookkeeping; the process is stopped either way.
+    }
+  };
+  if (hostGrantsOn) {
+    hostGrantCheck = setInterval(() => {
+      if (activeTurn && hostGrants.size() > 0) void hostGrants.check().catch(() => undefined);
+    }, CLAUDE_SDK_HOST_GRANT_CHECK_MS);
+    hostGrantCheck.unref?.();
+  }
   /**
    * Claude Code's rewind of the files its edit tools changed since `checkpoint` (#1139), as a
    * preview (`dryRun`, which names the files) or for real (which names none). Never during a
@@ -1629,6 +1701,15 @@ async function openClaudeSdkProcess(
       : {}),
 
     async prompt(promptInput, promptOptions: PromptOptions = {}): Promise<TurnResult> {
+      // Before any work: every judged host grant must still hold (#1150).
+      // A grant that no longer holds stops Claude Code before the prompt is sent (`promptSent`), so a
+      // restarting session sends it to the next Claude Code instead.
+      if (hostGrantsOn && !ended && !terminating && !(await hostGrants.check()))
+        throw new OrcaError(
+          "AGENT_TRANSPORT",
+          `agent ${options.agent.id}: a host ORCA's judge allowed for this Claude session is no longer allowed; the prompt was not sent`,
+          { agentId: options.agent.id, hostGrantRevoked: true, promptSent: false },
+        );
       if (ended || terminating)
         throw new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
       if (activeTurn) throw new OrcaError("RUN_STATE", "a prompt turn is already active on this session");

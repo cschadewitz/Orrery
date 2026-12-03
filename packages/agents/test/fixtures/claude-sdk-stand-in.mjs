@@ -421,6 +421,21 @@ async function turn(text) {
       assistant([{ type: "text", text: JSON.stringify({ ok, failed }) }]);
       return result();
     }
+    case "hostask": {
+      // `hostask {"host":…,"hold":true}`: Claude Code's sandbox asking about a host (#1150). It
+      // asks `can_use_tool` directly, with no hook; with `hold`, the turn then runs on until
+      // interrupted (a command still using the host).
+      const c = JSON.parse(text.slice("hostask ".length));
+      const answer = await ask({
+        subtype: "can_use_tool",
+        tool_name: "SandboxNetworkAccess",
+        input: { host: c.host },
+        tool_use_id: `h${nextRequest++}`,
+      });
+      assistant([{ type: "text", text: JSON.stringify(answer) }]);
+      if (c.hold) await new Promise((r) => (interrupted = r));
+      return result();
+    }
     case "subagent": {
       // `subagent {"role":…,"call":{"name":…,"input":…,"asks":…}}` (#1141): the main thread starts
       // the role's subagent, which makes one tool call as Claude Code reports a subagent's.

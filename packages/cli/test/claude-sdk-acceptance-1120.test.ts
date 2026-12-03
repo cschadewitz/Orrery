@@ -46,6 +46,10 @@
  *   the rest outside the workspace is not, and one holding ORCA's store is refused; an allowed
  *   host is reached, and no other host is reached or asked about, with the rules or with
  *   `sandbox: on` alone (interactive host grants are held);
+ * - with a network judge (#1150), a host off the allowlist that a judged rule covers is reached
+ *   and not asked about again in that Claude session; once a typed rule closes the judge's lane,
+ *   Claude Code is restarted on the same transcript before the next prompt, and the host is not
+ *   reached again;
  * - an ORCA-run MCP server is served to Claude in process (#1125): the person is asked about the
  *   tool call once, ORCA's relay runs the real server, and a checkout's `.mcp.json` does not load;
  * - with `nativeToolHook: experimental` the pinned Claude Code is attested and opens (#1124), and
@@ -97,6 +101,7 @@ import {
   LocalHost,
   OWN_MEMORY_ACCEPTANCE_PAIRS,
   claudeSdkImageDir,
+  permissionPolicyPath,
   type AgentSession,
   type SessionUpdateEvent,
 } from "@orca/agents";
@@ -935,6 +940,96 @@ edges: [{from: s, to: work}, {from: work, to: end}]
         expect((await readFile(ran, "utf8")).split("\n").filter(Boolean)).toHaveLength(3);
       } finally {
         target.close();
+      }
+    });
+
+    it("lets the judge allow an unlisted host for the Claude session, and restarts it when that stops holding (#1150)", async () => {
+      const hits: string[] = [];
+      const target = createServer((req, res) => {
+        hits.push(req.url ?? "");
+        res.end("orca-1150-reached\n");
+      });
+      await new Promise<void>((r) => target.listen(0, "127.0.0.1", () => r()));
+      const port = (target.address() as AddressInfo).port;
+      const asked: string[] = [];
+      // A stand-in judge: every host a judged rule names is covered.
+      const verdict = vi.fn(async (input: { rules: { ruleId: string; ruleRevision: string }[] }) => ({
+        outcome: "allow" as const,
+        verdict: "covered" as const,
+        ruleId: input.rules[0]!.ruleId,
+        ruleRevision: input.rules[0]!.ruleRevision,
+        reasonCode: "matches-criterion",
+        verdicts: [],
+        judgeConfigRef: "judge-ref",
+      }));
+      const judge = verdict as never;
+      const configDir = join(root, "orca-1150");
+      await mkdir(configDir, { recursive: true });
+      const sidecar = permissionPolicyPath(configDir);
+      const ran = join(workspace, "judged-ran.txt");
+      const fetchVia = (session: AgentSession, tag: string) =>
+        session.prompt(
+          `CALL:${JSON.stringify({
+            name: "Bash",
+            input: {
+              command: `echo orca-1150 >> ${ran}; env -u no_proxy -u NO_PROXY curl -s -m 10 http://127.0.0.1:${port}/${tag} || true`,
+              description: "m",
+            },
+          })}`,
+        );
+      const session = await open(
+        {
+          askPermission: (request) => {
+            asked.push(request.toolCall.title ?? "");
+            return Promise.resolve(request.options.find((o) => o.kind === "allow_once")!.optionId);
+          },
+          judgePermission: judge,
+          judgeKinds: { network: judge },
+        },
+        {
+          default: "ask",
+          rules: [
+            { match: { kind: "execute", titlePattern: "orca-1150" }, decision: "allow" },
+            {
+              match: { kind: "fetch" },
+              network: { hosts: ["127.0.0.1"] },
+              judge: { criterion: "May reach the local test server." },
+            },
+          ],
+        },
+        { claudeCode: { settingSources: [], sandbox: "on" } },
+        configDir,
+      );
+      try {
+        const { id, acpSessionId } = session;
+        // Off the agent's allowlist: Claude Code's sandbox asks, and the judge allows it.
+        await fetchVia(session, "judged");
+        expect(hits).toContain("/judged");
+        expect(verdict).toHaveBeenCalledTimes(1);
+        // Claude Code keeps the host for its session: not asked about again.
+        await fetchVia(session, "kept");
+        expect(hits).toContain("/kept");
+        expect(verdict).toHaveBeenCalledTimes(1);
+
+        // A typed ask rule for fetches now closes the judge's lane: the grant no longer holds,
+        // so Claude Code is stopped before the next prompt and a new one resumes the transcript.
+        await writeFile(
+          sidecar,
+          JSON.stringify({ agents: { claude: { rules: [{ match: { kind: "fetch" }, decision: "ask" }] } } }),
+        );
+        const before = model.requests.length;
+        await fetchVia(session, "after");
+        expect(hits).not.toContain("/after");
+        expect(session.id).toBe(id);
+        expect(session.acpSessionId).toBe(acpSessionId);
+        // The model saw the earlier turns: the same transcript.
+        expect(JSON.stringify(model.requests.slice(before).map((r) => r.messages))).toContain("/judged");
+        expect(asked).toEqual([]);
+        expect((await readFile(ran, "utf8")).split("\n").filter(Boolean)).toHaveLength(3);
+      } finally {
+        await session.close();
+        target.close();
+        await rm(sidecar, { force: true });
       }
     });
 
