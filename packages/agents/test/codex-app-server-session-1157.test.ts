@@ -3912,7 +3912,13 @@ describe("forking a thread and rewinding it (#1175)", () => {
     }
   });
 
-  const SOURCE = { sessionId: "thr_src", sourceCwd: ELSEWHERE, sourceRoots: [ELSEWHERE], authorize: async () => {} };
+  const SOURCE = {
+    sessionId: "thr_src",
+    at: "t_b",
+    sourceCwd: ELSEWHERE,
+    sourceRoots: [ELSEWHERE],
+    authorize: async () => {},
+  };
 
   it("forks a thread through a turn, in the fork's own workspace, and reports where it came from", async () => {
     const t = threads();
@@ -3920,10 +3926,15 @@ describe("forking a thread and rewinding it (#1175)", () => {
     const authorize = vi.fn(async () => {});
     const seen: string[] = [];
     const session = await open(s.host, {
-      fork: { ...SOURCE, at: "t_b", authorize },
+      fork: { ...SOURCE, authorize },
       onUpdate: (e) => seen.push(e.raw.sessionUpdate),
     });
-    expect(authorize).toHaveBeenCalledTimes(1);
+    // Asked for the fixed boundary before the start, before the copy and before publishing.
+    expect(authorize.mock.calls).toEqual([
+      [{ sessionId: "thr_src", at: "t_b" }],
+      [{ sessionId: "thr_src", at: "t_b" }],
+      [{ sessionId: "thr_src", at: "t_b" }],
+    ]);
     const sent = s.peer.received.find((m) => m.method === "thread/fork")!;
     expect(sent.params).toMatchObject({
       threadId: "thr_src",
@@ -3964,6 +3975,7 @@ describe("forking a thread and rewinding it (#1175)", () => {
       [{ fork: SOURCE, resumeThreadId: "thr_src" }, "resume-and-fork"],
       [{ fork: { ...SOURCE, sessionId: " " } }, "source-id"],
       [{ fork: { ...SOURCE, at: " " } }, "fork-point"],
+      [{ fork: { ...SOURCE, at: undefined as unknown as string } }, "fork-point"],
       [{ fork: { ...SOURCE, authorize: denied } }, "history-authority"],
     ] as const)
       await expect(open(s.host, more), forkRefusal).rejects.toMatchObject({
@@ -3971,6 +3983,42 @@ describe("forking a thread and rewinding it (#1175)", () => {
         details: { forkRefusal },
       });
     expect(s.spawnAgent).not.toHaveBeenCalled();
+  });
+
+  it("holds the fork when authority is withdrawn while it opens, and copies only up to the boundary as the source goes on", async () => {
+    // Withdrawn right before the copy: Codex is never asked to fork.
+    for (const [refuseAt, forkSent] of [
+      [2, false],
+      [3, true],
+    ] as const) {
+      const t = threads();
+      const s = scriptedHost(t.table);
+      let calls = 0;
+      const authorize = vi.fn(async () => {
+        if (++calls === refuseAt) throw new OrcaErrorClass("NOT_SUPPORTED", "grant revoked");
+      });
+      const seen: unknown[] = [];
+      await expect(
+        open(s.host, { fork: { ...SOURCE, authorize }, onUpdate: (e) => seen.push(e.raw) }),
+        `refused at call ${refuseAt}`,
+      ).rejects.toMatchObject({ code: "CONFIG_INVALID", details: { forkRefusal: "history-authority" } });
+      expect(s.peer.received.some((m) => m.method === "thread/fork")).toBe(forkSent);
+      expect(seen).toEqual([]);
+    }
+    // The source takes another turn after the first check: the fork still ends at the boundary.
+    const t = threads();
+    const s = scriptedHost(t.table);
+    const authorize = vi.fn(async () => {
+      if (authorize.mock.calls.length === 1) t.turns.thr_src!.push("t_d");
+    });
+    const seen: string[] = [];
+    const session = await open(s.host, {
+      fork: { ...SOURCE, authorize },
+      onUpdate: (e) => seen.push(JSON.stringify(e.raw)),
+    });
+    expect(t.turns.thr_fork).toEqual(["t_a", "t_b"]);
+    expect(seen.join()).not.toMatch(/t_c|t_d/);
+    await session.close();
   });
 
   it("publishes none of the copied history when the fork is refused after Codex made it", async () => {
@@ -4003,10 +4051,9 @@ describe("forking a thread and rewinding it (#1175)", () => {
     for (const [label, table, details] of cases) {
       const s = scriptedHost(table);
       const seen: unknown[] = [];
-      await expect(
-        open(s.host, { fork: { ...SOURCE, at: "t_b" }, onUpdate: (e) => seen.push(e.raw) }),
-        label,
-      ).rejects.toMatchObject({ details });
+      await expect(open(s.host, { fork: SOURCE, onUpdate: (e) => seen.push(e.raw) }), label).rejects.toMatchObject({
+        details,
+      });
       expect(seen, label).toEqual([]);
       expect(
         s.peer.received.map((m) => m.method),

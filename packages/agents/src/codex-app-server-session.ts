@@ -280,8 +280,11 @@ export interface OpenCodexAppServerSessionOptions {
 export interface CodexFork {
   /** The `acpSessionId` (Codex thread id) of the session to branch. */
   sessionId: string;
-  /** The turn the fork keeps history up to, inclusive: a `forkPoint` the source reported. */
-  at?: string | undefined;
+  /**
+   * The turn the fork keeps history up to, inclusive: a `forkPoint` the source reported.
+   * Required: it is the fixed boundary of what the fork inherits and of what `authorize` approves.
+   */
+  at: string;
   /** The workspace the source session worked in. The fork must work somewhere else. */
   sourceCwd: string;
   /**
@@ -290,11 +293,12 @@ export interface CodexFork {
    */
   sourceRoots: readonly string[];
   /**
-   * The caller's check that the session being opened may read everything in the source's
-   * history (what the source was given, its secrets included), called before Codex is asked to
-   * copy it. Throwing refuses the fork.
+   * The caller's check, against current authority, that the session being opened may read
+   * everything in the source's history up to `boundary.at` (what the source was given, its
+   * secrets included). Called before the app-server starts, again right before Codex is asked
+   * to copy the history, and again before any of it is published. Throwing refuses the fork.
    */
-  authorize: () => Promise<void>;
+  authorize: (boundary: { sessionId: string; at: string }) => Promise<void>;
 }
 
 /**
@@ -311,10 +315,24 @@ export function codexForkRefusal(
   const fork = opts.fork;
   if (opts.resumeThreadId?.trim()) return refuse("a session is either resumed or forked, not both", "resume-and-fork");
   if (!fork.sessionId.trim()) return refuse("the source has no thread id", "source-id");
-  if (fork.at !== undefined && !fork.at.trim()) return refuse("the fork point is empty", "fork-point");
+  if (typeof fork.at !== "string" || !fork.at.trim())
+    return refuse("a fork needs the fixed turn it keeps history up to", "fork-point");
   if (!fork.sourceRoots.length)
     return refuse("ORCA does not know where the source could write", "unknown-source-roots");
   return codexForkWorkspaceRefusal(agentId, [opts.cwd], fork);
+}
+
+/** The caller's history authority for a fork (#1175), asked for the fork's fixed boundary; a refusal is the fork's. */
+async function authorizeFork(agentId: string, fork: CodexFork): Promise<void> {
+  try {
+    await fork.authorize({ sessionId: fork.sessionId, at: fork.at });
+  } catch (error) {
+    throw new OrcaError(
+      "CONFIG_INVALID",
+      `agent ${agentId}: cannot fork a Codex thread: the session is not allowed everything in the source's history`,
+      { agentId, forkRefusal: "history-authority", ...(error instanceof OrcaError ? { cause: error.code } : {}) },
+    );
+  }
 }
 
 /** The fork's workspace against the source's, as `codexForkRefusal` checks it. */
@@ -1107,20 +1125,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   if (opts.fork) {
     const refusal = codexForkRefusal(agent.id, { cwd: opts.cwd, resumeThreadId: opts.resumeThreadId, fork: opts.fork });
     if (refusal) throw refusal;
-    // Before Codex is asked to copy anything: may this session read all of the source's history?
-    try {
-      await opts.fork.authorize();
-    } catch (error) {
-      throw new OrcaError(
-        "CONFIG_INVALID",
-        `agent ${agent.id}: cannot fork a Codex thread: the session is not allowed everything in the source's history`,
-        {
-          agentId: agent.id,
-          forkRefusal: "history-authority",
-          ...(error instanceof OrcaError ? { cause: error.code } : {}),
-        },
-      );
-    }
+    // Before anything starts: may this session read the source's history up to the boundary?
+    await authorizeFork(agent.id, opts.fork);
   } else if (opts.requireContextRecovery && !opts.resumeThreadId?.trim())
     throw codexRecoveryFailure("missing-thread-id");
   // ORCA starts only a Codex build it verified for this machine (#1162): the file is checked
@@ -2463,6 +2469,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     }
     if (opts.fork) {
       const fork = opts.fork;
+      // Authority again, as it is now, right before Codex copies the history up to the boundary.
+      await authorizeFork(agent.id, fork);
       if (conn.foreignEnvironment) throw foreignEnvironmentRefusal();
       try {
         // The fork's own cwd is named: without it the new thread would work in the source's.
@@ -2470,7 +2478,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           "thread/fork",
           await conn.client.request("thread/fork", {
             threadId: fork.sessionId,
-            ...(fork.at !== undefined ? { lastTurnId: fork.at } : {}),
+            lastTurnId: fork.at,
             ...policyParams(),
             ...(conn.mcpServers
               ? { config: { mcp_servers: conn.mcpServers } as NonNullable<ThreadStartParams["config"]> }
@@ -2487,11 +2495,13 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         // at the turn asked for, is not opened. Nothing of it is published until it is checked.
         const ids: string[] = [];
         const history = await codexThreadHistory(conn.client, threadId, agent.id, ids);
-        if (fork.at !== undefined && ids.at(-1) !== fork.at)
+        if (ids.at(-1) !== fork.at)
           throw new OrcaError(
             "AGENT_PROTOCOL",
             `agent ${agent.id}: the fork does not end at the turn it was asked for`,
           );
+        // And once more, as it is now, before anything of it is published.
+        await authorizeFork(agent.id, fork);
         for (const update of history) emit(update);
         turnIds = ids;
         continuity = { mode: "loaded", reason: "load-supported" };
@@ -2952,9 +2962,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       const last = turnIds.at(-1);
       return last !== undefined && active?.turnId === last ? turnIds.at(-2) : last;
     },
-    ...(opts.fork
-      ? { forkedFrom: { sessionId: opts.fork.sessionId, ...(opts.fork.at !== undefined ? { at: opts.fork.at } : {}) } }
-      : {}),
+    ...(opts.fork ? { forkedFrom: { sessionId: opts.fork.sessionId, at: opts.fork.at } } : {}),
 
     rewindConversation: (at) =>
       redacted(async () => {

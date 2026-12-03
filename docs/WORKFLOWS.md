@@ -674,16 +674,20 @@ history is replayed as session updates, and a thread that cannot be resumed star
 unless recovery is required.
 
 A session can also branch a thread or take it back (#1175). Opened with `fork` (the source's
-thread id, a fork point, the source's workspace and every root it could write, and the caller's
-check that the new session may read everything in the source's history), it starts from
-`thread/fork`: the new thread keeps the source's turns up to and including the fork point and goes
-on independently, and the source never sees the fork's turns. A fork is refused before Codex is
-asked to copy anything when its workspace is in or around any of the source's roots, when a root
-on either side cannot be resolved, when the source's roots are not given, or when the caller's
-check refuses; and after, before any of the copied history is published, when the roots Codex
-reports for the fork meet the source's or the fork does not end at the turn asked for. The
-machine's shared `/tmp` and `$TMPDIR`, which any thread may write, are not counted as anyone's
-workspace. A fork is never turned into a fresh thread. A session's `workspaceRoots` are the roots
+thread id, the fixed turn the fork keeps history up to, the source's workspace and every root it
+could write, and the caller's check of authority for that history), it starts from `thread/fork`:
+the new thread keeps the source's turns up to and including that turn, whatever the source did
+since, and goes on independently; the source never sees the fork's turns. The caller's check is
+asked for that fixed boundary three times, against authority as it is each time: before the
+app-server starts, right before Codex copies the history, and before any of it is published. A
+fork is refused before Codex is asked to copy anything when it names no boundary, when its
+workspace is in or around any of the source's roots, when a root on either side cannot be
+resolved, when the source's roots are not given, or when the check refuses; and after, with none
+of the copied history published, when the roots Codex reports for the fork meet the source's, the
+fork does not end at the boundary, or the last check refuses. This keeps the two workspaces
+apart and nothing more: the machine's shared `/tmp` and `$TMPDIR`, which any thread may write,
+are left out of the comparison and are **not** isolated between a fork and its source. A fork is
+never turned into a fresh thread. A session's `workspaceRoots` are the roots
 it reported at the open, and its `forkPoint` is its thread's last turn that is not running, so
 read before a step's first turn it names the context the step began with. `rewindConversation`
 takes the session's thread back to such a point with `thread/revert`, dropping every later turn

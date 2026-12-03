@@ -116,7 +116,7 @@ describe.skipIf(!CODEX)("forking and rewinding a thread against the real pinned 
         at: point!,
         sourceCwd: join(root, "work"),
         sourceRoots: source.workspaceRoots!,
-        authorize: async () => {},
+        authorize: async (boundary) => void expect(boundary).toEqual({ sessionId: source.acpSessionId, at: point }),
       });
       try {
         expect(fork.acpSessionId).not.toBe(source.acpSessionId);
