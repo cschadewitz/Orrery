@@ -1,15 +1,16 @@
 /**
- * The Codex app-server driver option (#1154), as this step ships it: `driver: codex-app-server`
- * is accepted by config only where it can mean something, every entry point refuses the
- * session before anything starts (session factory, ACP launch, delegation), the launch finds
+ * The Codex app-server driver option (#1154): `driver: codex-app-server` is accepted by config
+ * only where it can mean something, the session factory opens it on ORCA's own machine only
+ * (logged as experimental and not qualified), the ACP launch and delegation refuse it before
+ * anything starts, the launch finds
  * the user's own Codex CLI and passes the agent's environment through unchanged, and the login
  * check maps Codex's `account/read` answer onto "run `codex login`".
  */
-import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, type OrcaError } from "@orca/core";
+import { AgentSpecSchema, silentLogger, type OrcaError } from "@orca/core";
 import {
   CODEX_ACCOUNT_READ_PARAMS,
   codexAccountKind,
@@ -58,7 +59,7 @@ describe("the option as config sees it", () => {
     expect(AgentSpecSchema.parse({ id: "codex", command: "codex-acp" }).driver).toBeUndefined();
   });
 
-  it("refuses an unknown driver, a missing command, a remote daemon, and either other Codex route", () => {
+  it("refuses an unknown driver, a missing command, a remote daemon, and the hook route", () => {
     expect(issuesOf({ id: "c", command: "codex", driver: "codex-sdk" })).not.toEqual([]);
     expect(issuesOf({ id: "c", driver: "codex-app-server" })).toEqual([
       "command: driver: codex-app-server needs the Codex CLI to start (codex, or a path to it)",
@@ -71,9 +72,19 @@ describe("the option as config sees it", () => {
     expect(issuesOf({ id: "c", command: "codex", driver: "codex-app-server", nativeToolHook: "experimental" })).toEqual(
       ["driver: driver: codex-app-server does not take nativeToolHook yet (#1161); an agent takes one of them"],
     );
-    expect(issuesOf({ id: "c", command: "codex", driver: "codex-app-server", codexExecGate: "experimental" })).toEqual([
-      "driver: driver: codex-app-server does not take codexExecGate yet (#1171); an agent takes one of them",
-    ]);
+    // With the gate it is the exec gate route (#1171), which the schema takes and the factory refuses.
+    expect(issuesOf({ id: "c", command: "codex", driver: "codex-app-server", codexExecGate: "experimental" })).toEqual(
+      [],
+    );
+    expect(
+      issuesOf({
+        id: "c",
+        command: "codex",
+        driver: "codex-app-server",
+        codexExecGate: "experimental",
+        nativeToolHook: "experimental",
+      }),
+    ).not.toEqual([]);
     // Claude Code's own settings would be dropped on this route, so they are refused.
     expect(
       issuesOf({ id: "c", command: "codex", driver: "codex-app-server", claudeCode: { settingSources: [] } }),
@@ -84,23 +95,84 @@ describe("the option as config sees it", () => {
   });
 });
 
-describe("every entry point refuses the session before anything starts", () => {
-  it("the session factory, on this machine: the route is not qualified yet", async () => {
+describe("where a session opens, and where it is refused before anything starts", () => {
+  it("the session factory, on this machine: opens the driver, never ACP, and says it is experimental", async () => {
     const open = vi.fn();
     const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
     const { host, spawned } = watchedHost();
-    const error = (await factory({ host, agent: codex(), cwd: root }).catch((e: unknown) => e)) as OrcaError;
-    expect(error.code).toBe("NOT_SUPPORTED");
-    expect(error.message).toBe(
-      "agent codex has driver: codex-app-server, but the route is not qualified yet (#1165). " +
-        "ORCA refuses the session; remove driver, and set command back to the ACP adapter (for example codex-acp) " +
-        "if it names the Codex CLI, to run Codex through its ACP adapter.",
+    const warn = vi.fn();
+    const logger = { ...silentLogger, warn };
+    // A Codex that is not there: the driver's own launch refuses it, which shows the route ran.
+    const error = (await factory({
+      host,
+      agent: codex({ command: join(root, "no-such-codex") }),
+      cwd: root,
+      logger,
+    }).catch((e: unknown) => e)) as OrcaError;
+    expect(error.code).toBe("AGENT_NOT_FOUND");
+    expect(error.message).not.toMatch(/not qualified yet/);
+    expect(error.message).toMatch(/no-such-codex/);
+    expect(warn).toHaveBeenCalledWith(
+      "agent runs on the experimental Codex app-server driver, which is not qualified as a guard (#1165)",
+      { agentId: "codex" },
     );
     expect(open).not.toHaveBeenCalled();
     expect(spawned).not.toHaveBeenCalled();
   });
 
-  it("the session factory, on an SSH host: refused until qualified, as on this machine (#1166)", async () => {
+  it("the session factory refuses an executor Codex would take from its environment, before any spawn or secret read (#1171 review)", async () => {
+    // An inert fixture: a "codex" that exists but must never run, and a secret source that must
+    // never be read. Each way Codex could be handed CODEX_EXEC_SERVER_URL or a relay setting of
+    // the same family is refused on the plain local route, which passes no executor.
+    const codexBin = join(root, "codex");
+    const ran = join(root, "codex-ran");
+    await writeFile(codexBin, `#!/bin/sh\ntouch '${ran}'\n`);
+    await chmod(codexBin, 0o755);
+    const secretFile = join(root, "secret-was-read");
+    const open = vi.fn();
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
+    const cases: { name: string; env?: Record<string, unknown>; parent?: string }[] = [
+      { name: "CODEX_EXEC_SERVER_URL", env: { CODEX_EXEC_SERVER_URL: "ws://127.0.0.1:1/" } },
+      { name: "codex_exec_server_url", env: { codex_exec_server_url: "ws://127.0.0.1:1/" } },
+      { name: "CODEX_EXEC_SERVER_NOISE_REGISTRY_URL", env: { CODEX_EXEC_SERVER_NOISE_REGISTRY_URL: "https://x/" } },
+      { name: "CODEX_EXEC_SERVER_URL", env: { CODEX_EXEC_SERVER_URL: { secret: "exec" } } },
+      { name: "CODEX_EXEC_SERVER_URL", parent: "ws://127.0.0.1:1/" },
+    ];
+    for (const c of cases) {
+      const { host, spawned } = watchedHost();
+      const before = process.env["CODEX_EXEC_SERVER_URL"];
+      if (c.parent) process.env["CODEX_EXEC_SERVER_URL"] = c.parent;
+      try {
+        const error = (await factory({
+          host,
+          agent: codex({ command: codexBin, ...(c.env ? { env: c.env } : {}) }),
+          cwd: root,
+          secrets: { exec: { host: "local", provider: "file", path: secretFile } },
+        } as never).catch((e: unknown) => e)) as OrcaError;
+        expect(error.code).toBe("NOT_SUPPORTED");
+        expect(error.details).toMatchObject({ reason: "codex-exec-server-override", name: c.name });
+      } finally {
+        if (before === undefined) delete process.env["CODEX_EXEC_SERVER_URL"];
+        else process.env["CODEX_EXEC_SERVER_URL"] = before;
+      }
+      expect(spawned).not.toHaveBeenCalled();
+    }
+    expect(open).not.toHaveBeenCalled();
+    await expect(stat(ran)).rejects.toThrow();
+  });
+
+  it("the session factory refuses the exec gate route (#1171) at the gate's admission, starting nothing", async () => {
+    const open = vi.fn();
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
+    const { host, spawned } = watchedHost();
+    await expect(factory({ host, agent: codex({ codexExecGate: "experimental" }), cwd: root })).rejects.toThrow(
+      /has codexExecGate: experimental, and ORCA refuses the session/,
+    );
+    expect(open).not.toHaveBeenCalled();
+    expect(spawned).not.toHaveBeenCalled();
+  });
+
+  it("the session factory, on an SSH host: still refused until the route is qualified (#1166)", async () => {
     const open = vi.fn();
     const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
     const ssh = new LocalHost({ id: "box", type: "ssh" } as never);
@@ -159,7 +231,7 @@ describe("every entry point refuses the session before anything starts", () => {
 
   it("an agent that does not ask for the driver is refused nowhere", () => {
     const acp = AgentSpecSchema.parse({ id: "codex", command: "codex-acp" });
-    for (const where of ["session-factory", "non-local-host", "launch", "remote-delegation"] as const)
+    for (const where of ["non-local-host", "launch", "remote-delegation"] as const)
       expect(codexAppServerRefused(acp, where)).toBeUndefined();
   });
 });

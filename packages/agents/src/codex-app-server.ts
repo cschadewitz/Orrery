@@ -37,7 +37,7 @@ export function codexAppServerRequested(agent: { driver?: DriverSetting }): bool
 
 /** Where a session for the driver is refused. */
 export type CodexAppServerBoundary =
-  /** The session factory, on ORCA's own host. */
+  /** The session factory, for an agent on an SSH host (#1166): refused until the route is qualified. */
   | "session-factory"
   /** The session factory, for an agent on another host. */
   | "non-local-host"

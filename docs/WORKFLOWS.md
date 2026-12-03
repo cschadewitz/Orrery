@@ -503,7 +503,7 @@ remove `codexExecGate` to run the agent without it. The reasons, in order:
 
 The route claims no support tier.
 
-#### Codex through its app-server (`driver: codex-app-server`, experimental, refused for now)
+#### Codex through its app-server (`driver: codex-app-server`, experimental)
 
 A second way to talk to Codex (#1154, tracking #1189): instead of starting the `codex-acp`
 adapter, ORCA is to start the user's installed Codex CLI as `codex app-server` and speak its
@@ -523,11 +523,16 @@ configured, sets no Codex variable of its own (so Codex reads the usual `CODEX_H
 signs in, never asks Codex to refresh a token and never reads Codex's credential files. A
 Codex that needs a login and reports none is to be refused with "run `codex login`".
 
-**Every session that asks for it is refused today**, before anything starts: the session driver
-exists and answers Codex's asks through ORCA's policy, but the route is not qualified yet
-(#1165), it runs only on ORCA's own machine or an SSH host (#1166), and config rejects it on an
-`orca-daemon` agent and together with `nativeToolHook` or `codexExecGate`. The factory's
-options for it are mapped and tested: a session gets ORCA's permission files and protected
+**It is experimental and not qualified as a guard (#1165).** The session factory opens it on
+ORCA's own machine, logging for every session that the driver is experimental and not
+qualified; on an SSH host (#1166) the factory still refuses it until the route is qualified, and
+config rejects it on an `orca-daemon` agent and together with `nativeToolHook`. Together with
+`codexExecGate: experimental` it is the exec gate route (#1171), where ORCA's gate is each
+thread's only executor; that route is refused at the gate's admission, with every reason, as on
+the ACP route, and runs only on ORCA's own machine. On every session of this driver, a `CODEX_EXEC_SERVER_*` variable
+(such as `CODEX_EXEC_SERVER_URL`) in Codex's environment, ORCA's own included, or as a secret
+reference refuses the session before anything starts, since Codex would take its executor from
+it. The factory's options for it: a session gets ORCA's permission files and protected
 paths, its answerer, judge advice on commands, resume and the run's secrets (each
 app-server's secret values reach the run's redaction before ORCA sends it anything), with
 `on-request` and a `workspace-write` sandbox, and is refused, rather than run without, when
@@ -670,6 +675,14 @@ the turn's id. With no turn running, a cancelled or code review turn, or a steer
 the words go ahead of the next prompt the same way a decline note does, and a steer with no
 usable answer is not sent again. Empty guidance, and guidance to a closed or stopped session, is
 refused.
+
+In the app, a running Codex step's Live session section has a Guidance box: its words are the
+`steer` live control (`runs.controlSession`, at most 16,384 bytes). The daemon answers where the
+words went (into the running turn, held for the next prompt, or sent without Codex confirming the
+turn took them), and the run's log keeps that line, never the words. Guidance to a step that has
+let go of its session is refused and nothing is sent. Guidance held for the next prompt is the
+step's own: if the step ends without another prompt, it is dropped unsent (the log says so), so
+another step handed the same pooled session never receives it.
 
 When the app-server exits under a session, the running turn fails, an ask it raised is never
 answered, and the next prompt starts a new app-server on the same thread (`thread/resume`, held
@@ -899,8 +912,9 @@ test:
 - Each stream keeps at most 1 MiB. A secret value the run's sessions read is redacted before the
   output is stored.
 - Only the Codex app-server driver (`driver: codex-app-server`, held, #1189) runs one, with
-  Codex's `command/exec` in the sandbox ORCA checked when the thread started. On any other agent
-  the step fails with `NOT_SUPPORTED` before anything runs.
+  Codex's `command/exec` in the sandbox ORCA checked when the thread started. On any other agent,
+  and on the exec gate route (`codexExecGate`, #1171), where `command/exec` would bypass ORCA's
+  gate, the step fails with `NOT_SUPPORTED` before anything runs.
 
 ## Usage holds (`usageLimits`)
 

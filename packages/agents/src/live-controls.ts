@@ -136,7 +136,8 @@ export interface LiveControlScope {
 
 /** One setting a step's controls changed, put back for the next step. */
 export interface LiveSettingRestored {
-  kind: "model" | "effort";
+  /** `steer`: guidance the step queued for its next prompt, dropped unsent when the step let go. */
+  kind: "model" | "effort" | "steer";
   /** ORCA's own line for the run log. */
   record: string;
 }
@@ -144,7 +145,8 @@ export interface LiveSettingRestored {
 /**
  * The settings a step's controls may change, as they were when the step took the session. A
  * step's model and effort switches are the step's own: `restore` puts them back before another
- * step is handed the session, and says what it put back.
+ * step is handed the session, and says what it put back. So is guidance it queued for its next
+ * prompt (#1174): `restore` drops what is still unsent.
  */
 export interface LiveSettingsCheckpoint {
   restore(): LiveSettingRestored[];

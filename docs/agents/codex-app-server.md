@@ -1,15 +1,15 @@
-# Codex through its app-server (experimental, not yet available)
+# Codex through its app-server (experimental)
 
 `driver: codex-app-server` is a second way for ORCA to talk to Codex (#1154, tracking #1189).
 Instead of starting the `codex-acp` adapter, ORCA starts your installed Codex CLI as
 `codex app-server` and speaks its protocol directly. This page says what it needs and what it
 does not fix. The full description is in
-[WORKFLOWS.md](../WORKFLOWS.md#codex-through-its-app-server-driver-codex-app-server-experimental-refused-for-now),
+[WORKFLOWS.md](../WORKFLOWS.md#codex-through-its-app-server-driver-codex-app-server-experimental),
 and the evidence is in the [hook coverage page](../agent-hook-coverage.md#evidence-for-the-codex-app-server-drivers-asks-1165).
 
-**It is experimental, and not available yet.** ORCA refuses every session that asks for it until
-the route is qualified, and it is never the default. It claims no support tier and is not a
-guard. To use Codex today, use the ACP adapter (`codex-acp`) with no `driver`.
+**It is experimental.** ORCA opens it on its own machine only, never by default, and logs for
+every session that it is experimental and not qualified (#1165). It claims no support tier and
+is not a guard. The ACP adapter (`codex-acp`) with no `driver` stays the default way to run Codex.
 
 ## What it needs
 
@@ -64,7 +64,8 @@ signed in.
 - **A person's reason for a decline reaches the model** (#1174). The note written beside a
   declined ask is sent into the running turn with `turn/steer`, or with the next prompt.
 - **Guidance into a running turn** (#1174). A person's words reach the turn that is running
-  with `turn/steer`, or go ahead of the next prompt when no turn can take them.
+  with `turn/steer`, or go ahead of the next prompt when no turn can take them. In the app, a
+  running step's Live session section has a Guidance box for this (the `steer` live control).
 - **Fork or rewind a thread** (#1175). A session can open as a fork of another thread
   (`thread/fork`), in its own workspace, and can take its own thread back to an earlier turn
   (`thread/revert`). A rewind changes only the conversation: files stay as the dropped turns
@@ -92,7 +93,8 @@ signed in.
   an explicit allow (a rule you wrote, or a person's one-time allow); a deny wins, and a default
   or a judge alone sends nothing. Its exit code and output are recorded as an artifact. A
   command the step stops is terminated; unless Codex answers with the command's final result
-  within the cancel grace, ORCA runs nothing further on that session.
+  within the cancel grace, ORCA runs nothing further on that session. On the exec gate route a
+  command step is refused, since `command/exec` runs on Codex's own executor, not the gate.
   See [WORKFLOWS.md](../WORKFLOWS.md#command-steps-command).
 - **Codex's questions and MCP servers' forms reach a person** (#1170). Codex's
   `request_user_input` and a form one of the agent's MCP servers asks for during a call are shown
