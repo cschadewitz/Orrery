@@ -496,8 +496,13 @@ async function openClaudeSdkProcess(
       permissionMode: "default",
       ...claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths),
       // The `--settings` layer outranks the user's, project and local settings files and the
-      // agent's environment, so the switch holds whatever they say (`own-memory.ts`).
-      ...(options.ownMemory ? { settings: claudeOwnMemorySettings(options.ownMemory) } : {}),
+      // agent's environment, so what ORCA sets there holds whatever they say. A refused turn
+      // stays refused (#1135): no switch to another model, and, with no dialog kinds declared,
+      // no offer of one either. Claude Code's own memory follows `ownMemory` (`own-memory.ts`).
+      settings: {
+        ...CLAUDE_REFUSAL_SETTINGS,
+        ...(options.ownMemory ? claudeOwnMemorySettings(options.ownMemory) : {}),
+      },
       // Kept, so that a later session can continue it (#1121), as Claude Code does over ACP.
       persistSession: true,
       ...(resume ? { resume } : { sessionId: acpSessionId }),
@@ -508,9 +513,6 @@ async function openClaudeSdkProcess(
       strictMcpConfig: true,
       systemPrompt: { type: "preset", preset: "claude_code" },
       canUseTool,
-      // A refused turn stays refused (#1135): no switch to another model, and, with no dialog
-      // kinds declared, no offer of one either.
-      settings: { ...CLAUDE_REFUSAL_SETTINGS },
       hooks: { PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }] },
       spawnClaudeCodeProcess: spawnClaude,
     },
