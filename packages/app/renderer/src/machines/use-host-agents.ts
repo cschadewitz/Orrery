@@ -10,6 +10,9 @@
  *   reads tailnet presence only while it is open (#1230), and this adds no polling.
  * - **One read per machine in this window.** Through Config's queue (`queued`), so a Config read
  *   and this one wait for each other instead of one being refused.
+ * - **Only the newest read of a profile lands.** Each read takes a generation; a reply, or the
+ *   profile list taken for it, from an older generation is dropped before it touches any state,
+ *   so two reads that return out of order never leave the older one on screen.
  * - **A reply is checked when it arrives.** The profiles are listed again, and the reply is kept
  *   only if the epoch is the one it was asked under and the profile still has the binding it was
  *   asked with; otherwise it is dropped, and the new binding is read in its turn.
@@ -46,10 +49,10 @@ export function useHostAgents(
   machines: readonly FleetMachine[],
   profiles: readonly RemoteProfileView[],
   epoch: number,
-  onProfiles: (profiles: RemoteProfileView[]) => void,
+  /** Lists the profiles again, keeping the list only if no newer listing started; returns it. */
+  listProfiles: () => Promise<RemoteProfileView[] | undefined>,
 ): { agentsFor: (machine: FleetMachine) => MachineAgents | undefined; check: (profileId: string) => void } {
   const read = bridge.profiles?.hostAgents;
-  const list = bridge.profiles?.list;
   const [reports, setReports] = useState<Record<string, AgentReport>>({});
   const [reading, setReading] = useState<Record<string, true>>({});
   const live = useRef(true);
@@ -76,7 +79,7 @@ export function useHostAgents(
 
   const start = useCallback(
     (id: string, binding: string, at: number) => {
-      if (!read || !list) return;
+      if (!read) return;
       const token = (latest.current.get(id) ?? 0) + 1;
       latest.current.set(id, token);
       setReading((now) => ({ ...now, [id]: true }));
@@ -84,22 +87,22 @@ export function useHostAgents(
         .catch(() => ({ ok: false as const, message: "The app could not ask that machine." }))
         .then(async (result) => {
           // Checked at the moment it would be shown: the epoch, and the profile as it is now.
-          const now = await list().catch(() => undefined);
-          if (!live.current) return;
-          if (latest.current.get(id) === token)
-            setReading((was) => {
-              const { [id]: _done, ...rest } = was;
-              return rest;
-            });
+          const now = await listProfiles();
+          // Only the newest read of this profile writes anything: an older one that answers (or
+          // lists the profiles) after it would otherwise put back what it saw.
+          if (!live.current || latest.current.get(id) !== token) return;
+          setReading((was) => {
+            const { [id]: _done, ...rest } = was;
+            return rest;
+          });
           if (!now) return;
-          onProfiles(now);
           const profile = now.find((p) => p.id === id);
           const report: AgentReport = { profileId: id, epoch: at, binding, at: new Date().toISOString(), result };
           if (bridge.read().epoch !== at || !reportBelongs(report, at, profile)) return;
           setReports((was) => ({ ...was, [id]: report }));
         });
     },
-    [bridge, read, list, onProfiles],
+    [bridge, read, listProfiles],
   );
 
   useEffect(() => {

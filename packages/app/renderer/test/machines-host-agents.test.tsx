@@ -347,6 +347,74 @@ describe("agents on a managed server, in Machines", () => {
     expect(within(group("Alpha")).getAllByRole("listitem")).toHaveLength(1);
   });
 
+  it("lets only the newer of two reads land when their answers come back out of order", async () => {
+    install();
+    await renderSurface();
+    // From here each read's profile list answers only when the test says.
+    const lists: ((value: RemoteProfileView[]) => void)[] = [];
+    connection.profiles!.list = vi.fn(() => new Promise<RemoteProfileView[]>((resolve) => lists.push(resolve)));
+    // A second read of the same profile while the first is in flight.
+    await act(async () => {
+      target = { ...target, epoch: 2 };
+      for (const listener of targetListeners) listener(target);
+    });
+    // The surface's own listing for the new epoch answers with the profile as it is.
+    await act(async () => {
+      for (const resolve of lists.splice(0)) resolve([profile("alpha")]);
+    });
+    await answer({ ok: true, value: AGENTS.slice(0, 1) });
+    await answer({ ok: true, value: AGENTS.slice(1, 2) });
+    const [older, newer] = lists.splice(0, 2);
+    expect(older && newer).toBeTruthy();
+    // The newer read's check answers first, and lands.
+    await act(async () => {
+      newer!([profile("alpha")]);
+    });
+    expect(
+      within(group("Alpha"))
+        .getAllByRole("listitem")
+        .map((row) => row.getAttribute("aria-label")),
+    ).toEqual(["signed in, Codex (codex), Codex · codex · version 0.171.0"]);
+    // The older one answers last, with the profile as it was then: neither its profiles nor its
+    // report may replace the newer ones.
+    await act(async () => {
+      older!([profile("alpha", { destination: "a@before.example" })]);
+    });
+    await act(async () => {});
+    expect(
+      within(group("Alpha"))
+        .getAllByRole("listitem")
+        .map((row) => row.getAttribute("aria-label")),
+    ).toEqual(["signed in, Codex (codex), Codex · codex · version 0.171.0"]);
+    expect(hostAgents).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Checking its agents/)).toBeNull();
+  });
+
+  it("keeps only the newest profile listing when two answer out of order", async () => {
+    install();
+    await renderSurface();
+    await answer({ ok: true, value: AGENTS.slice(1, 2) });
+    const lists: ((value: RemoteProfileView[]) => void)[] = [];
+    connection.profiles!.list = vi.fn(() => new Promise<RemoteProfileView[]>((resolve) => lists.push(resolve)));
+    // Two listings (the watch menu opened, closed and opened again); the older answers last, with a
+    // repointed profile.
+    for (let i = 0; i < 3; i++)
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Watch a machine" }));
+      });
+    expect(lists.length).toBe(2);
+    const [older, newer] = lists.splice(0, 2);
+    await act(async () => {
+      newer!([profile("alpha")]);
+    });
+    await act(async () => {
+      older!([profile("alpha", { destination: "a@before.example" })]);
+    });
+    // The report still belongs, and nothing was read again for the older binding.
+    expect(within(group("Alpha")).getAllByRole("listitem")).toHaveLength(1);
+    expect(hostAgents).toHaveBeenCalledTimes(1);
+  });
+
   it("drops a reply when the profile is no longer a managed server", async () => {
     install();
     await renderSurface();
