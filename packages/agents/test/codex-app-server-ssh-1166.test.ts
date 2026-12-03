@@ -31,7 +31,7 @@ import {
   type CodexSshPins,
   type CodexSshReport,
 } from "../src/index.js";
-import { CONFIG_ANSWERS, WRITE_SANDBOX } from "./codex-config-fixture.js";
+import { CONFIG_ANSWERS, WRITE_SANDBOX, configRead } from "./codex-config-fixture.js";
 
 const STAND_IN = fileURLToPath(new URL("./fixtures/codex-app-server-stand-in.mjs", import.meta.url));
 const TARGET = `linux-${process.arch}`;
@@ -281,7 +281,6 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
     expect(error.message).toContain(
       `the thread could write ${ws}, which overlaps ORCA's protected ${join(ws, ".orca")}`,
     );
-    // apart from the roots: the session opens
     // apart from the roots (this test's directory is under /tmp, itself a root): the session opens
     await (await open({ protectedPaths: ["/orca-1166-nowhere/config"] })).close();
   });
@@ -290,13 +289,36 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
     const local = () => ({
       bootId: readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim(),
       mntNs: "mnt:[0]",
-      mountinfo: "",
     });
     const error = await errorOf(open({ protectedPaths: ["/orca-1166-nowhere/config"], remoteLocalView: local }));
     expect(error.message).toContain(
       "ORCA cannot establish that the thread's writable roots on host build-box are apart from its protected files (host build-box runs on ORCA's own kernel in another mount namespace",
     );
     expect(marked()).toEqual([]);
+  });
+
+  it("refuses a session that can write on another kernel, and opens a read-only one there", async () => {
+    // A synthetic host on another kernel: its storage could be anything, so nothing tells its
+    // roots apart from ORCA's protected files.
+    const elsewhere = () => ({ bootId: "another-kernel", mntNs: "mnt:[1]" });
+    const error = await errorOf(open({ protectedPaths: ["/orca-1166-nowhere/config"], remoteLocalView: elsewhere }));
+    expect(error.message).toContain(
+      "ORCA cannot establish that the thread's writable roots on host build-box are apart from its protected files (host build-box runs another kernel",
+    );
+    expect(marked()).toEqual([]);
+    const answers = JSON.parse(await readFile(join(dir, "answers.json"), "utf8")) as {
+      "thread/start": { sandbox: unknown };
+      "config/read": unknown;
+    };
+    answers["thread/start"].sandbox = { type: "readOnly" };
+    answers["config/read"] = configRead({ sandbox_mode: "read-only" });
+    await writeFile(join(dir, "answers.json"), JSON.stringify(answers));
+    const session = await open({
+      protectedPaths: ["/orca-1166-nowhere/config"],
+      remoteLocalView: elsewhere,
+      thread: { approvalPolicy: "on-request", sandbox: "read-only" },
+    });
+    await session.close();
   });
 
   it("keeps a launch fenced while ssh is gone and the host cannot confirm the stop", async () => {
@@ -435,7 +457,7 @@ describe("the host's report (#1166)", () => {
   };
   const b64 = (s: string) => Buffer.from(s).toString("base64");
   const read = (lines: string[]): CodexSshReport => {
-    const report: CodexSshReport = { files: new Map(), real: new Map() };
+    const report: CodexSshReport = { files: new Map() };
     for (const l of lines) expect(codexSshReportLine(`ORCA-CODEX-SSH ${l}`, report)).not.toBe(false);
     return report;
   };
@@ -446,9 +468,7 @@ describe("the host's report (#1166)", () => {
     "bwrap ok",
     "tmpdir -",
     `cwd ${b64("/work")}`,
-    `real ${b64("/tmp")} ${b64("/tmp")}`,
     `host 0f0e-boot ${b64("mnt:[4026531841]")}`,
-    `mounts ${b64("22 1 8:1 / / rw - ext4 /dev/sda1 rw\n")}`,
   ];
 
   it("accepts a pinned build and package, and names the version", () => {
@@ -456,8 +476,7 @@ describe("the host's report (#1166)", () => {
       version: "0.171.0",
       target: "linux-x64",
       cwd: "/work",
-      real: { "/tmp": "/tmp" },
-      view: { bootId: "0f0e-boot", mntNs: "mnt:[4026531841]", mountinfo: "22 1 8:1 / / rw - ext4 /dev/sda1 rw\n" },
+      view: { bootId: "0f0e-boot", mntNs: "mnt:[4026531841]" },
     });
   });
 
@@ -485,7 +504,7 @@ describe("the host's report (#1166)", () => {
   });
 
   it("refuses a line it does not know, a repeated one, and text that is not base64", () => {
-    const report: CodexSshReport = { files: new Map(), real: new Map() };
+    const report: CodexSshReport = { files: new Map() };
     expect(codexSshReportLine("hello", report)).toBe(false);
     expect(codexSshReportLine("ORCA-CODEX-SSH target Linux x86_64", report)).toBe(true);
     expect(codexSshReportLine("ORCA-CODEX-SSH target Linux x86_64", report)).toBe(false);
@@ -526,46 +545,29 @@ describe("the host's report (#1166)", () => {
 });
 
 describe("telling an SSH host's writable roots apart from ORCA's protected files (#1166)", () => {
-  const mounts = (...m: [string, string][]) =>
-    m.map(([at, fs], i) => `${20 + i} 1 0:${i} / ${at.replace(/ /g, "\\040")} rw - ${fs} src rw`).join("\n") + "\n";
-  const here = { bootId: "here", mntNs: "mnt:[1]", mountinfo: mounts(["/", "ext4"], ["/home/me/net", "nfs4"]) };
-  const there = (mountinfo: string, bootId = "there", mntNs = "mnt:[9]") => ({ bootId, mntNs, mountinfo });
-  const realOf = (root: string) => ({ "/work": "/work", "/tmp": "/tmp" })[root];
-  const sep = (remote: ReturnType<typeof there>, roots = ["/work", "/tmp"], prot = ["/home/me/.orca"]) =>
-    codexSshSeparation("h", remote, here, roots, realOf, prot);
+  const here = { bootId: "here", mntNs: "mnt:[1]" };
 
   it("is the same view on this kernel in this mount namespace: the local check applies", () => {
-    expect(sep(there("", "here", "mnt:[1]"))).toBe("same-view");
+    expect(codexSshSeparation("h", { bootId: "here", mntNs: "mnt:[1]" }, here)).toBe("same-view");
   });
 
-  it("is unknown on this kernel in another mount namespace, such as a container", () => {
-    expect(sep(there("", "here", "mnt:[2]"))).toEqual({
+  it("is unknown on this kernel in another mount namespace, such as a container, or one it did not name", () => {
+    expect(codexSshSeparation("h", { bootId: "here", mntNs: "mnt:[2]" }, here)).toEqual({
+      problem: expect.stringContaining("another mount namespace") as unknown,
+    });
+    expect(codexSshSeparation("h", { bootId: "here", mntNs: "" }, { bootId: "here", mntNs: "" })).toEqual({
       problem: expect.stringContaining("another mount namespace") as unknown,
     });
   });
 
-  it("is separate on another kernel when every root there and every protected path here is on local storage", () => {
-    expect(sep(there(mounts(["/", "ext4"], ["/tmp", "tmpfs"])))).toBe("separate");
-  });
-
-  it("is unknown when a root there, or a mount below it, is a network file system", () => {
-    expect(sep(there(mounts(["/", "ext4"], ["/work", "nfs4"])))).toEqual({ problem: "on host h, /work is on nfs4" });
-    expect(sep(there(mounts(["/", "ext4"], ["/work/share dir", "cifs"])))).toEqual({
-      problem: "on host h, /work/share dir, below /work, is on cifs",
-    });
-  });
-
-  it("is unknown for a root the host did not report on, or a protected path here on a network file system", () => {
-    expect(sep(there(mounts(["/", "ext4"])), ["/work", "/opt/extra"])).toEqual({
-      problem: "the writable root /opt/extra is not one host h reported on",
-    });
-    expect(sep(there(mounts(["/", "ext4"])), ["/work"], ["/home/me/net/.orca"])).toEqual({
-      problem: "on ORCA's own machine, /home/me/net/.orca is on nfs4",
+  it("is never separate on another kernel: ORCA has no trusted evidence of where that storage is", () => {
+    expect(codexSshSeparation("h", { bootId: "there", mntNs: "mnt:[1]" }, here)).toEqual({
+      problem: expect.stringContaining("runs another kernel") as unknown,
     });
   });
 
   it("is unknown when ORCA cannot read its own machine's view", () => {
-    expect(codexSshSeparation("h", there(""), undefined, ["/work"], realOf, ["/p"])).toMatchObject({
+    expect(codexSshSeparation("h", { bootId: "here", mntNs: "mnt:[1]" }, undefined)).toMatchObject({
       problem: expect.stringContaining("cannot read its own machine") as unknown,
     });
   });

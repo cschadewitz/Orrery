@@ -128,21 +128,22 @@ Refused on an SSH host, before ssh runs:
 - **Secret references** in `env` or in an MCP server's `env`. Set those values in the Codex
   login's own environment there instead.
 
-**ORCA's protected files stay out of reach.** The thread's writable roots there (the working
-directory, that machine's `/tmp` and `$TMPDIR`) must be shown apart from ORCA's own protected
-files, or the session is refused:
+**ORCA's protected files stay out of reach.** A session that can write (`workspace-write`) must
+show that its writable roots there (the working directory, that machine's `/tmp` and `$TMPDIR`)
+are apart from ORCA's own protected files, or it is refused:
 
 - When the host runs on ORCA's own kernel in ORCA's own mount namespace (an SSH login to the same
   machine), paths mean the same files on both ends. The roots are then checked against the
   protected paths exactly as on ORCA's own machine.
-- When the host runs another kernel, every root there, and every mount below it, must be on a
-  local file system there (ext4, xfs, btrfs, zfs, f2fs, tmpfs, overlay). Every protected path
-  here, and every mount below it, must likewise be on a local file system here. A network file
-  system on either side (NFS, SMB, sshfs) could share storage between the two machines, so it
-  is refused.
-- Anything else is refused: the same kernel in another mount namespace (a container), a writable
-  root Codex adds that the host did not report on, or a daemon that cannot read its own mounts
-  (on Windows or macOS today).
+- **Not supported yet: a session that can write on another machine.** When the host runs another
+  kernel, ORCA has no trusted evidence of where that machine's storage lives. A file system type
+  the host reports, or its mount table, does not show that a disk is not also mounted on ORCA's
+  machine (an iSCSI or shared block device, a VM's disk image on ORCA's own file system, a bind
+  of a network share). So ORCA refuses it rather than guess.
+- Anything else is refused too: the same kernel in another mount namespace (a container), or a
+  daemon that cannot read its own kernel and mount namespace (on Windows or macOS today).
+
+A `read-only` session writes nothing, so it runs on any qualified SSH host.
 
 ```yaml
 hosts:

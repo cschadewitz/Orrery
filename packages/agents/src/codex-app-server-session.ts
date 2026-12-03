@@ -142,7 +142,6 @@ import {
   codexConfigCheck,
   codexSessionFlags,
   codexWritableRoots,
-  codexResolvedPath,
   codexWritableRootsProblem,
   type CodexThreadPolicy,
   type CodexVerifiedConfig,
@@ -2362,8 +2361,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     if (roots === undefined || sandbox !== SANDBOX_TYPES[opts.thread.sandbox])
       throw configRefusal(refuse("sandbox", sandbox));
     // On an SSH host ORCA's protected files are this machine's: the roots there are checked
-    // against them as here when the host shares this machine's view of its files, and otherwise
-    // only once they are known to be apart (`codexSshSeparation`); unknown is refused.
+    // against them as here when the host shares this machine's view of its files; anything else
+    // that can write is refused (`codexSshSeparation`).
     const overlap = remote ? remoteOverlap(roots) : codexWritableRootsProblem(roots, opts.protectedPaths ?? []);
     if (overlap)
       throw configRefusal(
@@ -2377,30 +2376,19 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       effort: typeof t.reasoningEffort === "string" ? t.reasoningEffort : null,
     };
   };
-  /** On an SSH host: why the thread's writable roots may reach ORCA's protected files, or undefined. */
+  /**
+   * On an SSH host: why the thread's writable roots may reach ORCA's protected files, or
+   * undefined. A read-only thread has none. Otherwise the host must share this machine's kernel
+   * and mount namespace, so the roots are checked as here; on another kernel ORCA has no trusted
+   * evidence of where the host's storage lives, so a session there that can write is refused.
+   */
   const remoteOverlap = (roots: readonly string[]): string | undefined => {
     const guarded = opts.protectedPaths ?? [];
-    if (guarded.length === 0) return undefined;
+    if (guarded.length === 0 || roots.length === 0) return undefined;
     const start = remoteStart;
     if (!start) return `ORCA has no report from host ${opts.host.id} to check the thread's writable roots against`;
-    const protectedReal: string[] = [];
-    for (const p of guarded) {
-      const real = codexResolvedPath(p);
-      if (real === undefined) return `ORCA could not resolve where its protected ${p} is`;
-      protectedReal.push(real);
-    }
-    const realOf = (root: string) =>
-      root === opts.cwd || root === start.cwd ? start.cwd : (start.real[root] ?? undefined);
-    const separation = codexSshSeparation(
-      opts.host.id,
-      start.view,
-      (opts.remoteLocalView ?? codexLocalView)(),
-      roots,
-      realOf,
-      protectedReal,
-    );
+    const separation = codexSshSeparation(opts.host.id, start.view, (opts.remoteLocalView ?? codexLocalView)());
     if (separation === "same-view") return codexWritableRootsProblem(roots, guarded);
-    if (separation === "separate") return undefined;
     return `ORCA cannot establish that the thread's writable roots on host ${opts.host.id} are apart from its protected files (${separation.problem})`;
   };
   /**
