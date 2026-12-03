@@ -48,8 +48,9 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await Promise.all(sessions.splice(0).map((s) => s.close()));
-  for (const p of pools.splice(0)) p.close();
-  await rm(dir, { recursive: true, force: true });
+  // Every spare gone before the folder it writes in is removed.
+  await Promise.all(pools.splice(0).map((p) => p.close()));
+  await rm(dir, { recursive: true, force: true, maxRetries: 5 });
 });
 
 function pool(o: ConstructorParameters<typeof ClaudeSdkSparePool>[0] = {}): ClaudeSdkSparePool {
@@ -367,7 +368,7 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
       expect(turn.stopReason).toBe("end_turn");
       const prompted = (await lines()).filter((l) => (l.in as { type?: string } | undefined)?.type === "user");
       expect(prompted).toHaveLength(1);
-      p.close();
+      await p.close();
     }
   });
 
@@ -494,7 +495,7 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
     await until(async () => (await parkedStarts()).length === 2);
     const pids = (await parkedStarts()).map((l) => l.pid as number);
     await until(() => pids.every(alive));
-    p.close();
+    await p.close();
     await until(() => pids.every((pid) => !alive(pid)));
   });
 });

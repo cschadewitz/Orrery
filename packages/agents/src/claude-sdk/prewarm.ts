@@ -165,6 +165,9 @@ export interface ClaudeSdkSpare {
   bind(callbacks: ClaudeSdkSessionCallbacks): void;
 }
 
+/** The longest `close()` waits for the spares' processes to exit. */
+const CLOSE_WAIT_MS = 7_000;
+
 /** Answers for a spare nobody has claimed: every call denied, nothing answered. */
 const UNCLAIMED_DENIAL = "this Claude Code process has not been given to a session yet";
 
@@ -204,6 +207,9 @@ export class ClaudeSdkSparePool {
     for (const state of this.keys.values()) for (const p of state.parked) p.process.killGroup("SIGKILL");
   };
   private exitHooked = false;
+  /** Spares' processes no session has taken (starting or parked), and the starts still running. */
+  private readonly unclaimed = new Set<OwnedClaudeProcess>();
+  private readonly starting = new Set<Promise<void>>();
 
   constructor(o: ClaudeSdkSparePoolOptions = {}) {
     this.idleMs = o.idleMs ?? CLAUDE_SDK_SPARE_IDLE_MS;
@@ -224,7 +230,11 @@ export class ClaudeSdkSparePool {
     if (!state) return undefined;
     while (state.parked.length > 0) {
       const p = state.parked.shift()!;
-      if (!p.process.exitObserved) return p;
+      if (!p.process.exitObserved) {
+        // The session owns it from now on.
+        this.unclaimed.delete(p.process);
+        return p;
+      }
     }
     return undefined;
   }
@@ -251,7 +261,9 @@ export class ClaudeSdkSparePool {
     const want = Math.max(0, Math.min(CLAUDE_SDK_PREWARM_MAX, Math.floor(count)));
     for (let n = state.parked.length + state.starting; n < want; n++) {
       state.starting++;
-      void this.start(h, key, state, logger);
+      const started = this.start(h, key, state, logger);
+      this.starting.add(started);
+      void started.finally(() => this.starting.delete(started));
     }
   }
 
@@ -261,10 +273,25 @@ export class ClaudeSdkSparePool {
     if (state) state.failures++;
   }
 
-  /** Close every spare and start no more. */
-  close(): void {
+  /**
+   * Close every spare and start no more. Settles once the starts still running have ended and
+   * every spare's process has exited (each is killed with its group if it has not within 5 s),
+   * or after `CLOSE_WAIT_MS` at most.
+   */
+  async close(): Promise<void> {
     this.closed = true;
     for (const key of [...this.keys.keys()]) this.drop(key, "ORCA is closing");
+    await Promise.allSettled([...this.starting]);
+    const exits = [...this.unclaimed].filter((p) => p.spawned).map((p) => p.exited);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.all(exits),
+      new Promise<void>((r) => {
+        timer = setTimeout(r, CLOSE_WAIT_MS);
+        timer.unref?.();
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
     if (this.exitHooked) process.removeListener("exit", this.onExit);
     this.exitHooked = false;
   }
@@ -285,6 +312,8 @@ export class ClaudeSdkSparePool {
 
   private async start(h: ClaudeSdkHostLevel, key: string, state: KeyState, logger: Logger): Promise<void> {
     const proc = ownedClaudeProcess({ agentId: h.agentId, executable: h.executable });
+    this.unclaimed.add(proc);
+    void proc.exited.then(() => this.unclaimed.delete(proc));
     // Exited means its group goes too.
     void proc.exited.then(() => proc.killGroup("SIGKILL"));
     const abort = new AbortController();
