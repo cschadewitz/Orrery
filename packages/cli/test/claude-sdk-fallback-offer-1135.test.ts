@@ -3,7 +3,7 @@
  * `claudeCode.modelFallbackOffer` wins when set; left out, it is off and a person is asked once,
  * and their answer is remembered in the store, per agent, for every later session.
  */
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -35,6 +35,13 @@ describe("the retry-offer setting (#1135)", () => {
         b: { asked: true, enabled: false, at: "2026-12-03T04:00:00.000Z" },
       },
     });
+  });
+
+  it("publishes the file with mode 0600 and leaves no staging file behind", async () => {
+    await setting("a").answered(true);
+    if (process.platform !== "win32")
+      expect((await stat(join(storeDir, FALLBACK_OFFER_FILE))).mode & 0o777).toBe(0o600);
+    expect((await readdir(storeDir)).filter((n) => n.endsWith(".tmp"))).toEqual([]);
   });
 
   it("lets the agent's config win over a remembered answer", async () => {

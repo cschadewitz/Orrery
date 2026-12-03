@@ -12,7 +12,7 @@
  * store, sees an answer as soon as it is written. Writes take the file's lock and replace the
  * file whole.
  */
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { withFileLock } from "@orca/store";
@@ -74,10 +74,17 @@ export function claudeSdkFallbackOfferSetting(o: {
       await withFileLock(`${file}.lock`, async (stillHeld) => {
         const current = await readRemembered(file);
         current.agents[o.agentId] = { asked: true, enabled, at: now().toISOString() };
+        // Staged in a file this writer creates itself (`wx`), so its mode is the one given here,
+        // then renamed over the old file; on failure only that staging file is removed.
         const tmp = `${file}.${randomUUID()}.tmp`;
-        await writeFile(tmp, `${JSON.stringify(current, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
-        await stillHeld();
-        await rename(tmp, file);
+        await writeFile(tmp, `${JSON.stringify(current, null, 2)}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
+        try {
+          await stillHeld();
+          await rename(tmp, file);
+        } catch (error) {
+          await unlink(tmp).catch(() => undefined);
+          throw error;
+        }
       });
     },
   };
