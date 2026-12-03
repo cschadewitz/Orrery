@@ -303,7 +303,7 @@ jobs:
       # builds its own typed-lint program, and a release check is worth more than its speed.
       - name: Lint
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=6144
           ESLINT_CONCURRENCY: "off"
         run: pnpm run lint
 
