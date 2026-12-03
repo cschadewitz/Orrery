@@ -329,7 +329,7 @@ export interface ConsolidationCheckOptions {
 
 const spaced = (text: string) => text.replace(/\s+/g, " ").trim();
 /** Two notes say the same when their words do, whatever the case, spacing and punctuation. */
-const sameWords = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ");
+export const memoryWords = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ");
 
 /**
  * Check a consolidator's `candidates` (its answer, untrusted) against the `evidence` it was shown
@@ -400,7 +400,7 @@ export function checkConsolidation(
       return confirm(target, "confirms");
     }
 
-    const words = sameWords(candidate.text);
+    const words = memoryWords(candidate.text);
     let target: MemoryEntry | undefined;
     if (candidate.action !== "add") {
       target = entryById.get(candidate.entry);
@@ -409,10 +409,10 @@ export function checkConsolidation(
         return drop(index, `would replace ${target.id}, which is ${target.status}`);
       if (options.writable && !options.writable(target))
         return drop(index, `would replace ${target.id}, which is kept where this consolidation does not write`);
-      if (sameWords(target.text) === words) return confirm(target, "repeats");
+      if (memoryWords(target.text) === words) return confirm(target, "repeats");
     }
     // Reconcile before adding: the same words as a note the reader has confirm it, or add nothing.
-    const duplicate = live.find((entry) => entry.id !== target?.id && sameWords(entry.text) === words);
+    const duplicate = live.find((entry) => entry.id !== target?.id && memoryWords(entry.text) === words);
     if (duplicate) {
       if (duplicate.status === "active") return confirm(duplicate, "repeats");
       return drop(index, `repeats ${duplicate.id}, which is ${duplicate.status}`);

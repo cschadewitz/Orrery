@@ -313,7 +313,11 @@ export function memoryConsolidateExecutor(
           try {
             admission = await source!.memory.admit(
               written.proposed,
-              { place, origins: new Map(evidence.evidence.items.map((item) => [item.id, item.origin])) },
+              {
+                place,
+                evidence: evidence.evidence.items,
+                owner: { person: reader.person, principal: reader.principal },
+              },
               { consolidationRunId: ctx.run.id, guard },
             );
           } catch (error) {

@@ -195,10 +195,14 @@ it, and admits a proposal only when every rule holds:
   repository when memory knows one, else the workspace);
 - it changes no other note: it names none it would replace, copies none, supersedes none;
 - it is not about a person (`kind: person`);
-- it rests on at least two different events of the request's record, and every one of its
-  sources is a person's own words there. A note that cites an agent's mark, a failure ORCA
-  recorded or a request taken from an issue only ever waits, so text planted in a repository file
-  or a web page can never become active without a person.
+- it rests on at least two different actions of that person in the request's record, each cited
+  with a quote of words they typed themselves that shares words with the note. Each item cited
+  must be in the record exactly once, carry the verified actor of the run that works for the
+  note's owner (another person's answer is never taken as the owner's), and hold typed words: a
+  choice among a gate's options with no note of their own holds none. Two actions in the same
+  words count once, so a duplicate or a replay is not a second source. A note that cites an
+  agent's mark, a failure ORCA recorded or a request taken from an issue only ever waits, so text
+  planted in a repository file or a web page can never become active without a person.
 
 The policy is code, not a model: the rules above are the rules applied, and the first that fails
 is the reason the note waits. Everything else waits for a person, and some things are never the
@@ -215,7 +219,8 @@ name and the consolidation run that made it.
 - **Accept and reject.** Only a person answers a proposal, and only one they may change (a shared
   note, or their own). Accepting makes it active with trust `confirmed`, recording who accepted
   it; a proposal that names a note it would replace replaces it then, and is refused if that note
-  is gone. Accepting in your own words replaces the accepted note with yours. Rejecting forgets it.
+  is gone. Accepting in your own words keeps yours instead (trust `stated`): one write that replaces the
+  proposal and the note it named, so an interrupted accept changes neither. Rejecting forgets it.
 - **Pausing learning.** `memory.learningPaused: true` stops consolidation, and so admission, from
   starting or writing, checked again at the write like `memory.consolidate.enabled`. Nothing
   already in memory changes; the digest, accept, reject and undo still work.

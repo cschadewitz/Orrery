@@ -262,6 +262,11 @@ export class MemoryService {
    * root with no actor, a delegated root, or a principal that is nobody.
    */
   async personForRun(runId: string): Promise<string | undefined> {
+    return (await this.ownerOfRun(runId))?.person;
+  }
+
+  /** The person run `runId` works for, with the verified principal of its root run (#1403). */
+  private async ownerOfRun(runId: string): Promise<{ person: string; principal: string } | undefined> {
     const seen = new Set<string>();
     let current = runId;
     for (let depth = 0; depth < MAX_RUN_DEPTH; depth++) {
@@ -284,7 +289,8 @@ export class MemoryService {
         sealed.payload.actor?.principalId !== created.payload.actor?.principalId
       )
         return undefined;
-      return this.personOf(sealed.payload.actor);
+      const person = this.personOf(sealed.payload.actor);
+      return person === undefined ? undefined : { person, principal: sealed.payload.actor!.principalId };
     }
     return undefined;
   }
@@ -384,10 +390,13 @@ export class MemoryService {
   async consolidationReader(
     runId: string,
     place: MemorySessionPlace,
-  ): Promise<{ person: string; entries: MemoryEntry[]; writable: (entry: MemoryEntry) => boolean } | undefined> {
+  ): Promise<
+    { person: string; principal: string; entries: MemoryEntry[]; writable: (entry: MemoryEntry) => boolean } | undefined
+  > {
     this.open();
-    const person = await this.personForRun(runId);
-    if (person === undefined) return undefined;
+    const owner = await this.ownerOfRun(runId);
+    if (owner === undefined) return undefined;
+    const { person, principal } = owner;
     const scoped = selectMemory(
       await this.entriesFor(person),
       { person, place },
@@ -396,6 +405,7 @@ export class MemoryService {
     // Overridden entries are still notes the person has: a candidate repeating one adds nothing.
     return {
       person,
+      principal,
       entries: [...scoped.entries, ...scoped.overridden.map((item) => item.entry)],
       // A consolidation writes to the workspace journal only: a user's note placed everywhere is
       // kept in their home, where it can be neither replaced nor confirmed by one.
@@ -594,7 +604,7 @@ export class MemoryService {
     const person = this.requirePerson(actor);
     const target = await this.find(entryId);
     this.mayChangeOwner(person, target.owner, entryId);
-    return this.addEntry(actor, write, [entryId], options, target.journalId, target.owner);
+    return this.addEntry(actor, write, [entryId], options, target.journalId, [target.owner]);
   }
 
   /**
@@ -638,9 +648,10 @@ export class MemoryService {
 
   /**
    * A person accepts a proposal (#1403): it becomes active with trust `confirmed` and the person
-   * recorded, and replaces the note it names, if any. With `text`, the accepted note is then
-   * replaced by the person's own wording (trust `stated`). Only a person, over a proposal that is
-   * theirs or shared.
+   * recorded, and replaces the note it names, if any. With `text` in other words, the person's
+   * wording is kept instead (trust `stated`): one new note that supersedes the proposal and the note
+   * it names, in a single journal event, so an interrupted accept changes neither. Only a person,
+   * over a proposal that is theirs or shared, and a replaced note they may change too.
    */
   async accept(
     actor: MutationActor,
@@ -660,19 +671,13 @@ export class MemoryService {
         refuse("replaced-gone", `the note ${entry.replaces} it would replace is no longer active; reject it instead`, {
           entryId,
         });
+      this.mayChangeOwner(person, replaced!.owner, entry.replaces);
       owners.push(replaced!.owner);
     }
-    await this.append(
-      target.journalId,
-      { type: "memory.activated", origin: this.origin(actor), payload: { entryId } },
-      options.guard ? { guard: options.guard } : {},
-      owners,
-    );
     const text = options.text?.trim();
     if (text && text !== entry.text)
-      return this.supersede(
+      return this.addEntry(
         actor,
-        entryId,
         {
           kind: entry.kind,
           text,
@@ -682,8 +687,17 @@ export class MemoryService {
           place: entry.place,
           visibility: entry.visibility,
         },
+        entry.replaces !== undefined ? [entryId, entry.replaces] : [entryId],
         options,
+        target.journalId,
+        owners,
       );
+    await this.append(
+      target.journalId,
+      { type: "memory.activated", origin: this.origin(actor), payload: { entryId } },
+      options.guard ? { guard: options.guard } : {},
+      owners,
+    );
     return (await this.find(entryId)).entry!;
   }
 
@@ -823,7 +837,7 @@ export class MemoryService {
     supersedes: string[],
     options: MemoryAppendOptions,
     sameJournalAs?: string,
-    replacedOwner?: MemoryOwner,
+    replacedOwners: MemoryOwner[] = [],
   ): Promise<MemoryEntry> {
     this.open();
     const person = this.personOf(actor);
@@ -877,7 +891,7 @@ export class MemoryService {
       { type: "memory.added", origin: entry.origin, payload: { entry } },
       options,
       // A replacement also changes the replaced entry's status, which its owner's readers see.
-      replacedOwner ? [owner, replacedOwner] : [owner],
+      [owner, ...replacedOwners],
     );
     return (event as Extract<MemoryEvent, { type: "memory.added" }>).payload.entry;
   }

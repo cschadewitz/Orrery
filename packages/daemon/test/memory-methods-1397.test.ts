@@ -368,8 +368,8 @@ describe("admission's methods (#1403)", () => {
           place: { kind: "project", workspace: WORKSPACE },
           text: "Use pnpm.",
           sources: [
-            { kind: "event", ref: "ev_1" },
-            { kind: "event", ref: "ev_2" },
+            { kind: "event", ref: "ev_1", quote: "use pnpm" },
+            { kind: "event", ref: "ev_2", quote: "pnpm" },
           ],
           trust: "inferred",
           level: "L1",
@@ -384,13 +384,23 @@ describe("admission's methods (#1403)", () => {
         },
       },
     });
-    const origins = new Map([
-      ["ev_1", "person" as const],
-      ["ev_2", "person" as const],
-    ]);
-    expect(
-      await service.admit([id], { place: { workspace: WORKSPACE }, origins }, { consolidationRunId: "run_c" }),
-    ).toEqual({ admitted: [id], waiting: [] });
+    const said = (id: string, text: string) => ({
+      id,
+      kind: "human.answered",
+      origin: "person" as const,
+      actor: "owner-principal",
+      at: now,
+      text,
+    });
+    const context = {
+      place: { workspace: WORKSPACE },
+      evidence: [said("ev_1", "Please use pnpm."), said("ev_2", "pnpm again, please.")],
+      owner: { person: OWNER_PERSON, principal: "owner-principal" },
+    };
+    expect(await service.admit([id], context, { consolidationRunId: "run_c" })).toEqual({
+      admitted: [id],
+      waiting: [],
+    });
     const digest = await call(tokens.owner, "memory.digest");
     expect(digest.result!.admitted).toMatchObject([{ entryId: id, undoable: true, entry: { text: "Use pnpm." } }]);
     // Another principal, who is nobody, sees no one's own notes in a digest.

@@ -152,7 +152,8 @@ runs, and what was learned in one repository must not leak into another.
 - **Admission** (#1403). A deterministic policy, not a model, decides which consolidated
   proposals become active without review: an inferred L1 note, one person's own, private, at the
   narrowest place it was learned, changing no other note, not about a person, and resting on two
-  different events that are all that person's own words. Anything an agent, ORCA or outside text
+  distinct verified actions of that same person, each quoted from words they typed (never another
+  person's, a bare choice, or a duplicate). Anything an agent, ORCA or outside text
   said can only ever propose. Every admission names its policy; a digest lists what was admitted,
   with undo, and the proposals waiting for a person to accept (trust `confirmed`) or reject.
   Learning can be paused without forgetting anything.

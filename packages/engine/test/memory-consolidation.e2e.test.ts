@@ -47,7 +47,12 @@ afterEach(async () => {
 });
 
 /** A request whose program run (by `actor`) ended after a person corrected the agent twice the same way. */
-async function endedRequest(stores: Stores, actor: string | undefined = OWNER, id = "req_c") {
+async function endedRequest(
+  stores: Stores,
+  actor: string | undefined = OWNER,
+  id = "req_c",
+  said: { note?: string; by?: string }[] = [{ note: "Use pnpm, not npm." }, { note: "Again: pnpm, not npm." }],
+) {
   const runId = `run_${id}`;
   if (actor)
     await stores.execution.putInputs({
@@ -70,7 +75,7 @@ async function endedRequest(stores: Stores, actor: string | undefined = OWNER, i
     },
   });
   const answers: string[] = [];
-  for (const [i, note] of ["Use pnpm, not npm.", "Again: pnpm, not npm."].entries()) {
+  for (const [i, { note, by = OWNER }] of said.entries()) {
     await stores.events.append({
       type: "human.requested",
       runId,
@@ -89,7 +94,13 @@ async function endedRequest(stores: Stores, actor: string | undefined = OWNER, i
     const answered = await stores.events.append({
       type: "human.answered",
       runId,
-      payload: { stepRunId: `s${i}`, requestId: `hr${i}`, answer: "reject", note, actor: { principalId: OWNER } },
+      payload: {
+        stepRunId: `s${i}`,
+        requestId: `hr${i}`,
+        answer: "reject",
+        ...(note !== undefined ? { note } : {}),
+        actor: { principalId: by },
+      },
     });
     answers.push(answered.id);
   }
@@ -609,6 +620,78 @@ describe("admission after consolidation (#1403)", () => {
     const state = await f.stores.memory!.state(WORKSPACE);
     expect(state.entries[kept.id]).toMatchObject({ status: "superseded", supersededBy: proposal!.id });
     expect(state.entries[proposal!.id]).toMatchObject({ status: "active", supersedes: [kept.id] });
+  });
+
+  it.each<[string, { note?: string; by?: string }[], RegExp]>([
+    [
+      "another person's answer",
+      [{ note: "Use pnpm, not npm." }, { note: "pnpm, not npm", by: "dana" }],
+      /another person's/,
+    ],
+    ["a bare choice with no words", [{ note: "Use pnpm, not npm." }, {}], /no words the person typed/],
+    ["the same words twice", [{ note: "Use pnpm, not npm." }, { note: "Use pnpm, not npm." }], /rests on 1/],
+  ])("queues a note resting on %s, and says why", async (_label, said, reason) => {
+    const answer: { current: Answer } = { current: () => [] };
+    const f = await fixture(answer);
+    const { request, answers } = await endedRequest(f.stores, OWNER, "req_c", said);
+    // A bare choice can only be cited without a quote: the check drops a quote of words it lacks.
+    answer.current = () => [
+      {
+        ...pnpm(answers),
+        citations: answers.map((event, i) => ({
+          event,
+          kind: "human.answered",
+          ...(said[i]!.note !== undefined ? { quote: "pnpm, not npm" } : {}),
+        })),
+      },
+    ];
+    f.consolidator.settled(request);
+    await f.consolidator.idle();
+    const state = await f.orchestrator.getState(f.launched[0]!);
+    expect(state.run.status).toBe("completed");
+    const output = JSON.stringify(state);
+    expect(output).toMatch(reason);
+    expect((await f.memory.digest(owner)).waiting).toMatchObject([{ text: "Use pnpm, not npm.", status: "proposed" }]);
+    expect((await f.memory.digest(owner)).admitted).toEqual([]);
+  });
+
+  it("accepts a replacement in the person's words in one write: interrupted, both notes are as they were", async () => {
+    const answer: { current: Answer } = { current: () => [] };
+    const f = await fixture(answer);
+    const { request, answers } = await endedRequest(f.stores);
+    const kept = await f.memory.add(owner, {
+      kind: "convention",
+      text: "Use npm.",
+      owner: "user",
+      place: { kind: "project", workspace: WORKSPACE },
+    });
+    answer.current = () => [{ ...pnpm(answers), action: "update", entry: kept.id }];
+    f.consolidator.settled(request);
+    await f.consolidator.idle();
+    const [proposal] = (await f.memory.digest(owner)).waiting;
+    const journal = f.stores.memory!;
+    const before = await journal.state(WORKSPACE);
+    // Stopped at the write (learning paused, the daemon stopping): nothing changes.
+    await expect(
+      f.memory.accept(owner, proposal!.id, {
+        text: "Always use pnpm.",
+        guard: () => {
+          throw new Error("stopped");
+        },
+      }),
+    ).rejects.toThrow(/stopped/);
+    const after = await journal.state(WORKSPACE);
+    expect(after.entries).toEqual(before.entries);
+    expect(after.entries[proposal!.id]!.status).toBe("proposed");
+    expect(after.entries[kept.id]!.status).toBe("active");
+    // Done, it is one event: the person's words replace the proposal and the note it named.
+    const events = (await journal.read(WORKSPACE)).length;
+    const edited = await f.memory.accept(owner, proposal!.id, { text: "Always use pnpm." });
+    expect((await journal.read(WORKSPACE)).length).toBe(events + 1);
+    expect(edited).toMatchObject({ trust: "stated", status: "active", supersedes: [proposal!.id, kept.id] });
+    const done = await journal.state(WORKSPACE);
+    expect(done.entries[proposal!.id]).toMatchObject({ status: "superseded", supersededBy: edited.id });
+    expect(done.entries[kept.id]).toMatchObject({ status: "superseded", supersededBy: edited.id });
   });
 
   it("admits nothing once learning is paused or consolidation turned off before the activation", async () => {
