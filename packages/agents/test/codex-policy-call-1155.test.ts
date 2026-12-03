@@ -12,7 +12,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PermissionPolicy } from "@orca/core";
 import {
   CODEX_ASK_OPTIONS,
@@ -245,6 +245,12 @@ const ROWS: Row[] = [
         kind: "other",
         input: { title: "x" },
         locations: [],
+        // The tool Codex names is a claim ORCA cannot check (#1021): no allow decides it.
+        mcpClaim: {
+          source: "codex-app-server-elicitation",
+          verified: false,
+          identity: { server: "github", tool: "create_issue" },
+        },
         // The tool and its description are Codex's account, kept unverified (#1021).
         context: {
           mcp: {
@@ -309,7 +315,7 @@ const effectsOf = (row: Row): CodexAskEffect[] => {
 
 /** The call less what only Codex says: what an ACP ask for it carries. */
 const core = (c: PolicyCall) => {
-  const { reason: _reason, context: _context, ...rest } = c;
+  const { reason: _reason, context: _context, mcpClaim: _claim, ...rest } = c;
   return rest;
 };
 
@@ -323,16 +329,21 @@ describe("each Codex ask kind maps to the neutral call shape (#1155)", () => {
     expect(row.acp().map(policyCallFromAcp)).toEqual(effects.map((e) => core(e.call)));
   });
 
-  it("keeps the MCP tool Codex names as an unverified account, not a claim that refuses every allow", () => {
+  it("marks the MCP tool Codex names as an unverified claim, in the call the policy decides", () => {
     const [e] = effectsOf(ROWS.find((r) => r.method === "mcpServer/elicitation/request")!);
     expect(e!.call.context?.mcp).toMatchObject({ verified: false, serverConfigured: true });
-    // Decided as the ACP route decides Claude's `server: tool` ask: an allow rule can allow it.
-    expect(e!.call.mcpClaim).toBeUndefined();
+    expect(e!.call.mcpClaim).toEqual({
+      source: "codex-app-server-elicitation",
+      verified: false,
+      identity: { server: "github", tool: "create_issue" },
+    });
   });
 });
 
 describe("the same decision and the same answer as the ACP route", () => {
-  for (const row of ROWS)
+  // An MCP ask is a claim on this route (#1155 review) and decided as one: its own controls are
+  // below, not parity with an ACP ask whose title ORCA would take at its word.
+  for (const row of ROWS.filter((r) => r.method !== "mcpServer/elicitation/request"))
     for (const [policyName, policy] of POLICIES)
       it(`${row.name}, under ${policyName}`, async () => {
         const effects = effectsOf(row);
@@ -385,6 +396,53 @@ describe("the same decision and the same answer as the ACP route", () => {
     const policy: PermissionPolicy = { default: "ask", rules: [{ match: { titlePattern: "^ls$" }, decision: "deny" }] };
     const got = await resolvePermission(policy, { request: shown, call: e!.call, scope });
     expect(got.decision).toBe("deny");
+  });
+});
+
+describe("an MCP tool Codex names is decided as a claim (#1021, #1155 review)", () => {
+  const mcp = () => effectsOf(ROWS.find((r) => r.method === "mcpServer/elicitation/request")!)[0]!;
+  const decide = (policy: PermissionPolicy, ask?: () => Promise<string | undefined>) =>
+    resolvePermission(policy, { request: mcp().request, call: mcp().call, scope, ...(ask ? { ask } : {}) });
+
+  it.each<[string, PermissionPolicy]>([
+    ["a default allow", { default: "allow", rules: [] }],
+    [
+      "an allow for every call of its kind",
+      { default: "deny", rules: [{ match: { kind: "other" }, decision: "allow" }] },
+    ],
+    [
+      "an allow for its exact `server: tool` title",
+      {
+        default: "ask",
+        rules: [{ match: { kind: "other", titlePattern: "^github: create_issue$" }, decision: "allow" }],
+      },
+    ],
+    ["an allow for any title", { default: "ask", rules: [{ match: { titlePattern: ".*" }, decision: "allow" }] }],
+  ])("is not allowed by %s, and runs nothing with nobody to ask", async (_what, policy) => {
+    const decision = explainPermission(policy, mcp().call, scope).decision;
+    expect(decision).not.toBe("allow");
+    // With nobody to ask, nothing runs.
+    const nobody = await decide(policy);
+    expect(nobody.response.outcome).not.toEqual({ outcome: "selected", optionId: "accept" });
+    // Where it is asked, a person can still allow this one call, once.
+    if (decision === "ask") {
+      const once = await decide(policy, async () => "accept");
+      expect(once.response.outcome).toEqual({ outcome: "selected", optionId: "accept" });
+    }
+  });
+
+  it.each<[string, PermissionPolicy]>([
+    [
+      "a deny for its `server: tool` title",
+      { default: "allow", rules: [{ match: { titlePattern: "^github: " }, decision: "deny" }] },
+    ],
+    ["a deny by kind", { default: "allow", rules: [{ match: { kind: "other" }, decision: "deny" }] }],
+    ["a default deny", { default: "deny", rules: [] }],
+  ])("is denied by %s, without asking anybody", async (_what, policy) => {
+    const asked = vi.fn(async () => "accept");
+    const got = await decide(policy, asked);
+    expect(got.response.outcome).toEqual({ outcome: "selected", optionId: "decline" });
+    expect(asked).not.toHaveBeenCalled();
   });
 });
 

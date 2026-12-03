@@ -22,9 +22,13 @@ describe("every case is run or excluded with a reason on each neutral path", () 
       }
       // An exclusion names a real case.
       for (const id of Object.keys(path.excluded)) expect(SCENARIOS[id], id).toBeTypeOf("function");
-      // The lifecycle cases decide whether a grant, a revocation or an expiry holds: none is left out.
+      // The lifecycle cases decide whether a grant, a revocation or an expiry holds: none is left
+      // out, except where the path has no grant that can allow at all (an MCP claim, #1021).
       for (const c of catalogue.cases.filter((x) => x.category === "lifecycle"))
-        expect(runs.has(c.id), `${path.id} runs ${c.id}`).toBe(true);
+        expect(
+          runs.has(c.id) || (c.needs.includes("mcp-grant-allows") && !path.capabilities.includes("mcp-grant-allows")),
+          `${path.id} runs ${c.id}`,
+        ).toBe(true);
     });
 });
 

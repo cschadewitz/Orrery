@@ -2696,7 +2696,7 @@ describe("MCP servers ORCA configures (#1163)", () => {
     await session.close();
   });
 
-  it("declines a call ORCA's policy denies, and allows one it allows, without asking anybody", async () => {
+  it("declines a call ORCA's policy denies without asking anybody, and asks a person even under an allow (an MCP claim, #1021)", async () => {
     const askPermission = vi.fn(async () => "accept");
     const denied = calling([ASK()]);
     const d = scriptedHost(denied.table);
@@ -2714,8 +2714,9 @@ describe("MCP servers ORCA configures (#1163)", () => {
     const a = scriptedHost(allowed.table);
     const allow = await open(a.host, { agent: withServers({ default: "allow" }), askPermission });
     await allow.prompt("go");
+    // The tool Codex names is a claim ORCA cannot verify: no allow decides it, a person does.
     expect(allowed.answers).toEqual([ACCEPT]);
-    expect(askPermission).not.toHaveBeenCalled();
+    expect(askPermission).toHaveBeenCalledTimes(1);
     await allow.close();
   });
 

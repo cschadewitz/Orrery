@@ -15,6 +15,7 @@
  */
 import { isDeepStrictEqual } from "node:util";
 import type * as acp from "@agentclientprotocol/sdk";
+import type { McpToolClaim } from "@orca/core";
 import type { CommandAction } from "./codex-protocol/0.171.0/v2/CommandAction.js";
 import type { FileUpdateChange } from "./codex-protocol/0.171.0/v2/FileUpdateChange.js";
 import type { PolicyCall, PolicyCallContext, PolicyCommandAction } from "./policy-call.js";
@@ -147,6 +148,8 @@ interface EffectShape {
   input?: unknown;
   /** Left out where the ACP ask names none (a command), empty where it names an empty list. */
   locations?: readonly string[];
+  /** An MCP tool Codex names and ORCA cannot verify: decided as a claim (#1021). */
+  mcpClaim?: McpToolClaim;
 }
 
 /** What only Codex says about an effect: kept with the call, never decided by. */
@@ -170,6 +173,7 @@ function effect(sessionId: string, toolCallId: string, shape: EffectShape, accou
     locations,
     ...(account.reason ? { reason: account.reason } : {}),
     ...(context ? { context } : {}),
+    ...(shape.mcpClaim ? { mcpClaim: shape.mcpClaim } : {}),
   };
   return {
     call,
@@ -576,15 +580,25 @@ function mcpAsk(sessionId: string, p: Record<string, unknown>, ctx: CodexAskCont
   const target = { threadId: p.threadId, turnId: call.turnId, itemId: call.itemId };
   const title = `${call.server}: ${call.tool}`;
   const description = str(meta.tool_description);
-  // Decided by its title, `server: tool`, as the ACP route decides the same call from Claude's
-  // title for it, so an allow can decide it there and here alike. The tool's name and
-  // description are Codex's account and stay marked unverified in the context; the server is
-  // one ORCA configured (checked above). Not an `mcpClaim`: that would refuse every allow,
-  // which is a decision rule changing with the route (#1155 non-goal).
+  // Titled `server: tool`, but decided as a claim (#1021, #1155 review): the server is one ORCA
+  // configured (checked above), yet the tool's name, arguments and description are Codex's
+  // account, which ORCA cannot bind to what the server will do. So no allow of any kind decides
+  // it (a typed or default allow included), while a deny or ask written for `server: tool` still
+  // applies, and the call is asked each time unless something denies it.
   const only = effect(
     sessionId,
     call.itemId,
-    { title, kind: "other", input: call.arguments, locations: [] },
+    {
+      title,
+      kind: "other",
+      input: call.arguments,
+      locations: [],
+      mcpClaim: {
+        source: "codex-app-server-elicitation",
+        verified: false,
+        identity: { server: call.server, tool: call.tool },
+      },
+    },
     {
       context: {
         mcp: {

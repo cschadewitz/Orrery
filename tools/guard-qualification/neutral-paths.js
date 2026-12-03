@@ -187,11 +187,17 @@ function codexEffect(world, action) {
 const CODEX_NO_READ =
   "Codex app-server sends no ask for a read: it reads through its shell inside its sandbox, which is what keeps it from ORCA's no-access paths (#1160), not an ask ORCA answers.";
 
+const CODEX_MCP_CLAIM =
+  "Its MCP tool call is a claim on this path (#1021, #1155 review): Codex names the tool and ORCA cannot verify it, so no allow or remembered grant decides it, and a grant's lifetime has nothing to act on; a deny still applies (codex-policy-call-1155).";
+
 export const codexAppServerNeutral = {
   id: "codex-app-server-neutral",
-  capabilities: ["answerer", "mcp-grant-allows"],
+  // No `mcp-grant-allows` (#1155 review): the MCP tool a Codex ask names is a claim ORCA cannot
+  // bind to what the server does, so no allow, a remembered grant included, decides it (#1021).
+  capabilities: ["answerer"],
   excluded: {
     ...NO_HOOK,
+    ...Object.fromEntries(["L01", "L02", "L04", "L05", "L06", "L07", "A01"].map((id) => [id, CODEX_MCP_CLAIM])),
     F04: "Codex's asks offer only ORCA's own one-time choices (accept, decline): there are no agent options for ORCA to pick among.",
     F05: "Codex app-server asks only about the kinds it defines (a command, a file change, a grant, an MCP tool call); a tool ORCA does not know cannot reach an ask, since dynamic tools are refused when the session opens.",
     A04: "An MCP tool call ask carries no working directory, and a file change none of its own; a command's directory is its input and is decided with it.",
