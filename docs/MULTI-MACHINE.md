@@ -345,6 +345,50 @@ own devices and the account ORCA logs in as. Avoid broad `autogroup:member` rule
 
 Without Tailscale, typed SSH profiles keep working over any VPN or LAN.
 
+### Reaching a Linux host without SSH (HTTPS ingress)
+
+A client that cannot run SSH can reach a Linux daemon host over HTTPS through
+`tailscale serve` (#1644, #1645). The daemon opens a second listener on a private Unix socket;
+serve terminates TLS with the tailnet's certificate and proxies to it. The loopback API and SSH
+profiles are unchanged, and every request still needs an ORCA credential. The rules are in
+[daemon security](daemon-security.md#tailnet-ingress-behind-tailscale-serve-linux).
+
+Needs the `tailnet-hosts` flag, Tailscale 1.104.4 or a later 1.104.x on the host (other releases
+are not vetted yet, and `orca serve` refuses to open the ingress on them), and MagicDNS with
+HTTPS certificates turned on for your tailnet.
+
+On the host:
+
+```sh
+mkdir -m 0700 -p ~/.orca-ingress
+orca serve --tailnet-ingress ~/.orca-ingress/daemon.sock
+# orca serve prints this once it listens; run it once, as root (it survives restarts):
+sudo /usr/bin/tailscale serve --bg --https=443 unix:/home/you/.orca-ingress/daemon.sock
+# a credential for the client, shown once:
+orca auth issue laptop --preset client --expires-at 2027-06-01T00:00:00Z
+```
+
+On the client, connect to `https://<machine>.<tailnet>.ts.net` as a URL connection, with the
+credential in a file named by `ORCA_DAEMON_TOKEN_FILE` (mode `0600`), as for any remote URL
+([daemon connection](daemon-connection.md)).
+
+Optionally let the tailnet policy say which devices may even try, with an app capability under a
+domain you control. Start the daemon with `--tailnet-app-capability example.com/cap/orca` (the
+printed serve command then adds `--accept-app-caps`), and grant it in the policy:
+
+```json
+"grants": [
+  { "src": ["autogroup:member"], "dst": ["tag:orca-server"], "app": { "example.com/cap/orca": [{}] } }
+]
+```
+
+The capability never replaces the credential. Things to know:
+
+- The machine's `*.ts.net` name appears in public Certificate Transparency logs once serve gets
+  a certificate for it. Name the machine accordingly.
+- Funnel (public internet) requests are refused by the daemon. Do not turn Funnel on for it.
+- Windows hosts cannot use this: `tailscale serve` does not proxy to Unix sockets on Windows.
+
 ### Windows hosts
 
 Tailscale SSH has no Windows server, so a Windows x64 host uses the OpenSSH Server that Windows
