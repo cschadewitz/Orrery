@@ -3871,13 +3871,17 @@ export class Orchestrator {
    * members it may take, else undefined. The members are those of the configuration generation
    * the run is bound to. A delegation an earlier attempt already sent goes back to the member
    * it went to, and only there: that is `{ member }`, waited for like a `profile:` remote.
+   *
+   * A draining member (`pools[].draining`, see `poolDraining`) is offered no new step, but a
+   * bound step still goes back to it. When every member left is draining, the step is refused
+   * here, before any slot or session.
    */
   private delegatedPool(
     rc: RunContext,
     step: StepRun,
     agent: { id: string },
     tried: ReadonlyMap<string, OrcaError> = new Map(),
-  ): { id: string; remotes: readonly string[] } | { member: string } | undefined {
+  ): { id: string; remotes: readonly string[]; draining: () => readonly string[] } | { member: string } | undefined {
     const spec = agent as { type?: string; pool?: string };
     if (spec.type !== "orca-daemon" || spec.pool === undefined) return undefined;
     const id = spec.pool;
@@ -3902,19 +3906,45 @@ export class Orchestrator {
       if (failed) throw failed;
       return { member: bound };
     }
+    const draining = () => this.poolDraining(rc, id);
+    if (pool.remotes.every((member) => draining().includes(member)))
+      throw new OrcaError(
+        "DELEGATION_REFUSED",
+        `every member of pool ${id} is draining (${pool.remotes.join(", ")}), so it takes no new steps. Nothing was sent. ` +
+          `Add a member, or take one out of pools[].draining.`,
+        { reason: "pool-draining", profile: id },
+      );
     const left = pool.remotes.filter((member) => !tried.has(member));
-    if (left.length === 0)
+    const open = left.filter((member) => !draining().includes(member));
+    if (open.length === 0)
       throw new OrcaError(
         "DELEGATION_REFUSED",
         `No member of pool ${id} could take this step. Nothing was sent to run. ` +
-          [...tried].map(([member, error]) => `${member}: ${error.message}`).join(" "),
+          [...tried].map(([member, error]) => `${member}: ${error.message}`).join(" ") +
+          (left.length > 0 ? ` Draining, so not tried: ${left.join(", ")}.` : ""),
         {
           reason: "pool-exhausted",
           profile: id,
           members: Object.fromEntries([...tried].map(([m, e]) => [m, e.details?.reason ?? e.code])),
         },
       );
-    return { id, remotes: left };
+    return { id, remotes: left, draining };
+  }
+
+  /**
+   * The members of pool `id` that are draining (#1237): those its entry lists under `draining`
+   * in the run's configuration generation or in the current one (or `remotePools` with no
+   * generations). The current configuration counts so an operator draining a host reaches
+   * runs bound to an older generation too; either one saying so is enough. Read again on
+   * every pass of the slot queue, so a step already waiting does not go to a member that
+   * started draining meanwhile.
+   */
+  private poolDraining(rc: RunContext, id: string): readonly string[] {
+    const own = this.contextGenerations.get(rc);
+    const current = this.generations?.current;
+    const sources = [own, current].flatMap((g) => (g ? [g.snapshot.config.pools] : []));
+    if (sources.length === 0) sources.push(this.remotePools?.() ?? []);
+    return [...new Set(sources.flatMap((pools) => pools.find((p) => p.id === id)?.draining ?? []))];
   }
 
   /** The remote daemon a delegating agent's sessions go to (#884), else undefined. */

@@ -302,6 +302,22 @@ export const OrcaConfigSchema = z
           });
         members.add(member);
       });
+      const draining = new Set<string>();
+      pool.draining?.forEach((member, j) => {
+        if (!members.has(member))
+          ctx.addIssue({
+            code: "custom",
+            path: ["pools", i, "draining", j],
+            message: `remote ${member} is not a member of pool ${pool.id}, so it cannot be draining there`,
+          });
+        if (draining.has(member))
+          ctx.addIssue({
+            code: "custom",
+            path: ["pools", i, "draining", j],
+            message: `remote ${member} is listed twice under draining in pool ${pool.id}`,
+          });
+        draining.add(member);
+      });
     });
     config.agents.forEach((agent, i) => {
       if (agent.type === "orca-daemon" && agent.pool !== undefined && !pools.has(agent.pool))

@@ -45,7 +45,7 @@ describe("SessionSlots", () => {
     expect(held.every(Boolean)).toBe(true);
     expect(slots.view()).toEqual({
       limits: { agents: {}, hosts: {} },
-      inUse: { total: 50, agents: { a: 50 }, hosts: { local: 50 } },
+      inUse: { total: 50, agents: { a: 50 }, hosts: { local: 50 }, remotes: {} },
       queued: 0,
       teardownUnconfirmed: 0,
     });
@@ -352,7 +352,7 @@ describe("Orchestrator session slots", () => {
     for (const r of runs) expect(waits(await orchestrator.events(r.run.id))).toEqual([]);
     expect(orchestrator.sessionSlots.view()).toEqual({
       limits: { agents: {}, hosts: {} },
-      inUse: { total: 0, agents: {}, hosts: {} },
+      inUse: { total: 0, agents: {}, hosts: {}, remotes: {} },
       queued: 0,
       teardownUnconfirmed: 0,
     });
@@ -1000,6 +1000,82 @@ describe("pools of remote daemons (#1237)", () => {
     for (let i = 0; i < 5; i++) expect(slots.tryAcquire(pooled(["a"], {}))!.remoteId).toBe("a");
   });
 
+  describe("draining a member", () => {
+    const draining = (remotes: string[], caps: Record<string, number | undefined>, drain: () => string[]) =>
+      request(
+        "w",
+        "local",
+        { poolMember: (id: string) => caps[id] },
+        { pool: { id: "builders", remotes, draining: drain } },
+      );
+
+    it("gives a draining member no new pool step, and counts each remote's slots in the view", () => {
+      const slots = new SessionSlots();
+      // a is the least used and listed first, and still never chosen.
+      const granted = [1, 2, 3].map(() => slots.tryAcquire(draining(["a", "b"], {}, () => ["a"]))!.remoteId);
+      expect(granted).toEqual(["b", "b", "b"]);
+      // A step bound to a (a receipt-bound retry) still goes there.
+      expect(slots.tryAcquire(request("w", "local", { remote: 1 }, { remoteId: "a" }))!.remoteId).toBe("a");
+      expect(slots.view().inUse.remotes).toEqual({ a: 1, b: 3 });
+    });
+
+    it("re-reads draining while a step waits, and never blocks a bound step on the draining member", async () => {
+      const slots = new SessionSlots();
+      const caps = { a: 1, b: 1 };
+      let drain: string[] = [];
+      const held = [
+        slots.tryAcquire(draining(["a", "b"], caps, () => drain))!,
+        slots.tryAcquire(draining(["a", "b"], caps, () => drain))!,
+      ];
+      expect(held.map((h) => h.remoteId)).toEqual(["a", "b"]);
+      let granted: string | undefined;
+      void slots.acquire(draining(["a", "b"], caps, () => drain)).then((slot) => (granted = slot.remoteId));
+      await settled();
+      drain = ["a"];
+      held[0]!.release();
+      await settled();
+      // a came free, but it is draining: the waiter does not take it...
+      expect(granted).toBeUndefined();
+      expect(slots.view().queued).toBe(1);
+      // ...nor hold up a step bound to a.
+      const bound = slots.tryAcquire(request("w", "local", { remote: 1 }, { remoteId: "a" }));
+      expect(bound?.remoteId).toBe("a");
+      held[1]!.release();
+      await settled();
+      expect(granted).toBe("b");
+      bound!.release();
+      expect(slots.view().inUse.remotes).toEqual({ b: 1 });
+    });
+
+    it("refuses a pool step at once when every member is draining, and a waiting one once the last starts", async () => {
+      const slots = new SessionSlots();
+      const refusal = {
+        code: "DELEGATION_REFUSED",
+        message: expect.stringMatching(/^every member of pool builders is draining \(a, b\)/),
+        details: { reason: "pool-draining", profile: "builders" },
+      };
+      expect(slots.tryAcquire(draining(["a", "b"], {}, () => ["a", "b"]))).toBeUndefined();
+      const reasons: string[] = [];
+      await expect(
+        slots.acquire({ ...draining(["a", "b"], {}, () => ["b", "a"]), onWait: (r: string) => void reasons.push(r) }),
+      ).rejects.toMatchObject(refusal);
+      expect(reasons).toEqual([]);
+      expect(slots.view().queued).toBe(0);
+      // Waiting on a full member when the other one starts draining too: refused, not left waiting.
+      const caps = { a: 1, b: 1 };
+      let drain = ["a"];
+      const held = slots.tryAcquire(draining(["a", "b"], caps, () => drain))!;
+      expect(held.remoteId).toBe("b");
+      const waiting = slots.acquire(draining(["a", "b"], caps, () => drain));
+      await settled();
+      expect(slots.view().queued).toBe(1);
+      drain = ["a", "b"];
+      slots.pump();
+      await expect(waiting).rejects.toMatchObject(refusal);
+      expect(slots.view().queued).toBe(0);
+    });
+  });
+
   describe("through the orchestrator", () => {
     const delegating = { type: "orca-daemon", command: "", workflow: "remote-task", pool: "builders" };
     const pools = [{ id: "builders", remotes: ["box-a", "box-b"] }];
@@ -1166,6 +1242,89 @@ describe("pools of remote daemons (#1237)", () => {
         });
         expect((await other.orchestrator.startAndRun({ workflowId: "one-worker" })).run.status).toBe("failed");
         expect(other.attempts.map((a) => a.profile)).toEqual(["box-a"]);
+      } finally {
+        restore();
+      }
+    });
+
+    it("sends no new step to a draining member, but a bound retry still goes back to it", async () => {
+      flag(true);
+      try {
+        const drained = [{ id: "builders", remotes: ["box-a", "box-b"], draining: ["box-a"] }];
+        const fresh = fake({ agents: [{ id: "worker", ...delegating }], options: { remotePools: () => drained } });
+        for (let i = 0; i < 2; i++)
+          expect((await fresh.orchestrator.startAndRun({ workflowId: "one-worker" })).run.status).toBe("completed");
+        expect(fresh.attempts.map((a) => a.profile)).toEqual(["box-b", "box-b"]);
+        const bound = fake({
+          agents: [{ id: "worker", ...delegating }],
+          options: { remotePools: () => drained, delegatedMember: () => "box-a" },
+        });
+        expect((await bound.orchestrator.startAndRun({ workflowId: "one-worker" })).run.status).toBe("completed");
+        expect(bound.specs.map((s) => s.profile)).toEqual(["box-a"]);
+      } finally {
+        restore();
+      }
+    });
+
+    it("moves a waiting step off a member that starts draining, while the step running there finishes", async () => {
+      flag(true);
+      try {
+        const caps: Record<string, number | undefined> = { "box-a": 1, "box-b": 1 };
+        let current: { id: string; remotes: string[]; draining?: string[] }[] = pools;
+        let release!: () => void;
+        const gate = new Promise<void>((r) => (release = r));
+        const { orchestrator, specs } = fake({
+          agents: [{ id: "worker", ...delegating }],
+          remoteSessionCap: (id) => caps[id],
+          options: { remotePools: () => current },
+          turn: () => gate,
+        });
+        const runs = Promise.all([1, 2, 3].map(() => orchestrator.startAndRun({ workflowId: "one-worker" })));
+        await until(() => specs.length === 2 && orchestrator.sessionSlots.view().queued === 1);
+        expect(orchestrator.sessionSlots.view().inUse.remotes).toEqual({ "box-a": 1, "box-b": 1 });
+        current = [{ id: "builders", remotes: ["box-a", "box-b"], draining: ["box-a"] }];
+        orchestrator.sessionSlots.pump();
+        release();
+        expect((await runs).map((r) => r.run.status)).toEqual(["completed", "completed", "completed"]);
+        expect(specs.map((s) => s.profile)).toEqual(["box-a", "box-b", "box-b"]);
+        // box-a's step finished, and the view shows it idle.
+        expect(orchestrator.sessionSlots.view().inUse.remotes).toEqual({});
+      } finally {
+        restore();
+      }
+    });
+
+    it("refuses a pool step whose every member is draining before opening anything", async () => {
+      flag(true);
+      try {
+        const { orchestrator, attempts } = fake({
+          agents: [{ id: "worker", ...delegating }],
+          options: {
+            remotePools: () => [{ id: "builders", remotes: ["box-a", "box-b"], draining: ["box-b", "box-a"] }],
+          },
+        });
+        const { run } = await orchestrator.startAndRun({ workflowId: "one-worker" });
+        expect(run.status).toBe("failed");
+        expect(JSON.stringify(run)).toMatch(/every member of pool builders is draining \(box-a, box-b\)/);
+        expect(attempts).toEqual([]);
+        expect(orchestrator.sessionSlots.view().queued).toBe(0);
+      } finally {
+        restore();
+      }
+    });
+
+    it("does not fall back to a draining member when the open fails on the others", async () => {
+      flag(true);
+      try {
+        const { orchestrator, attempts } = fake({
+          agents: [{ id: "worker", ...delegating }],
+          options: { remotePools: () => [{ id: "builders", remotes: ["box-a", "box-b"], draining: ["box-b"] }] },
+          openFailsFor: (agent) => (agent.profile === "box-a" ? refusedBy("box-a") : undefined),
+        });
+        const { run } = await orchestrator.startAndRun({ workflowId: "one-worker" });
+        expect(run.status).toBe("failed");
+        expect(attempts.map((a) => a.profile)).toEqual(["box-a"]);
+        expect(JSON.stringify(run)).toMatch(/Draining, so not tried: box-b/);
       } finally {
         restore();
       }
