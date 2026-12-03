@@ -244,6 +244,13 @@ function validateNode(
         const m = checkTemplate(s.path);
         if (m) err(m, `.produces[${i}].path`);
       });
+      // A fork (#1140) branches the session of an agent step of the same graph.
+      if (n.fork) {
+        const source = graph.nodes[n.fork.from];
+        if (!source) err(`fork references unknown node '${n.fork.from}'`, ".fork.from");
+        else if (n.fork.from === id) err("a step cannot fork its own session", ".fork.from");
+        else if (source.type !== "agent") err(`fork.from '${n.fork.from}' is not an agent node`, ".fork.from");
+      }
       if (n.output) {
         const m = stepOutputSchemaProblem(n.output.schema);
         if (m) err(m, ".output.schema");

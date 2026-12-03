@@ -5,7 +5,13 @@
  */
 import { type AgentHost, shellQuote } from "@orca/agents";
 import { OrcaError, type Workspace } from "@orca/core";
-import { gitRefRefusal, type ProvisionInput, WORK_ITEM_BRANCH_PREFIX, type WorkspaceProvider } from "./provider.js";
+import {
+  gitRefRefusal,
+  type ForkWorkspaceInput,
+  type ProvisionInput,
+  WORK_ITEM_BRANCH_PREFIX,
+  type WorkspaceProvider,
+} from "./provider.js";
 import { OwnedRootWorktree } from "./owned-root-worktree.js";
 
 export interface GitWorktreeProviderOptions {
@@ -66,6 +72,51 @@ export class GitWorktreeProvider implements WorkspaceProvider {
     const r = await host.exec(cmd, { cwd: this.o.repo });
     if (r.code !== 0) throw new OrcaError("INTERNAL", `git worktree add failed: ${r.stderr.trim()}`, { cmd, dir });
     return { hostId: host.id, cwd: dir, repo: this.o.repo, branch, provider: this.name };
+  }
+
+  /**
+   * A fork step's own worktree (#1140): `<worktreeRoot>/forks/<stepRunId>` on a new branch
+   * `<branchPrefix>forks/<stepRunId>`, from the commit the run's workspace has checked out now.
+   * Uncommitted changes in the run's workspace are not carried over. An attempt that was
+   * interrupted finds its own worktree again; anything else already at that path is refused.
+   */
+  async forkWorkspace(input: ForkWorkspaceInput): Promise<Workspace> {
+    const host = this.o.host;
+    const base = input.base;
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(input.stepRunId))
+      throw new OrcaError("INTERNAL", "a fork's step run id cannot name a worktree", { stepRunId: input.stepRunId });
+    if (base.hostId !== host.id)
+      throw new OrcaError("NOT_SUPPORTED", `a fork's worktree is made on host ${host.id}, not ${base.hostId}`, {
+        hostId: base.hostId,
+      });
+    const root =
+      this.o.worktreeRoot ??
+      host.joinPath(this.o.repo, "..", `${this.o.repo.split(/[\\/]/).filter(Boolean).pop() ?? "repo"}-worktrees`);
+    const dir = host.joinPath(root, "forks", input.stepRunId);
+    const branch = `${this.o.branchPrefix ?? WORK_ITEM_BRANCH_PREFIX}forks/${input.stepRunId}`;
+    const workspace: Workspace = { hostId: host.id, cwd: dir, repo: this.o.repo, branch, provider: this.name };
+    if (await host.fs.exists(dir)) {
+      const on = await host.exec("git symbolic-ref --short -q HEAD", { cwd: dir });
+      if (on.code === 0 && on.stdout.trim() === branch) return workspace;
+      throw new OrcaError(
+        "RUN_STATE",
+        `a fork's worktree path is taken by something ORCA did not make for it: ${dir}`,
+        {
+          dir,
+        },
+      );
+    }
+    const head = await host.exec("git rev-parse --verify HEAD^{commit}", { cwd: base.cwd });
+    const commit = head.stdout.trim();
+    if (head.code !== 0 || !/^[0-9a-f]{40,64}$/.test(commit))
+      throw new OrcaError("RUN_STATE", "the run's workspace has no commit checked out to fork from", {
+        cwd: base.cwd,
+      });
+    await host.fs.mkdirp(host.joinPath(root, "forks"));
+    const cmd = `git worktree add -b ${shellQuote(branch)} ${shellQuote(dir)} ${shellQuote(commit)}`;
+    const r = await host.exec(cmd, { cwd: this.o.repo });
+    if (r.code !== 0) throw new OrcaError("INTERNAL", `git worktree add failed: ${r.stderr.trim()}`, { cmd, dir });
+    return workspace;
   }
 
   async validate(ws: Workspace): Promise<void> {

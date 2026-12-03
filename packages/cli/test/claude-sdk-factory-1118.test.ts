@@ -51,6 +51,20 @@ exec "${process.execPath}" "${STAND_IN}" "$@"
     expect(open).not.toHaveBeenCalled();
   });
 
+  it("refuses a fork for an agent that is not on the SDK route before anything opens (#1140)", async () => {
+    const { open, factory } = factoryWithSpy();
+    const agent = AgentSpecSchema.parse({ id: "acp", command: "unused" });
+    await expect(
+      factory({
+        host: new LocalHost({ id: "local", type: "local" }),
+        agent,
+        cwd: dir,
+        fork: { sessionId: crypto.randomUUID(), sourceCwd: join(dir, "elsewhere"), sourceAdditionalDirectories: [] },
+      }),
+    ).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it("refuses nativeToolHook: on before anything runs, and with experimental an unverified Claude Code before it runs at all (#1123, #1124)", async () => {
     const claude = join(dir, "claude");
     const marker = join(dir, "ran");
