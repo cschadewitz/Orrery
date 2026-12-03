@@ -1219,6 +1219,48 @@ nodes:
   `secretEnv` mapping, and the launch is refused with `reason: unsupported`. A daemon with
   no use check refuses it with `reason: unauthorized`, as for any reference.
 
+### Forking an earlier step's session
+
+An agent step can branch the agent session of an earlier step of the same run instead of
+starting with no history (#1140, held branch `feature/claude-agent-sdk`). Use it to start a
+reviewer from the exact context a step began with, or to try a second approach from where a
+step finished:
+
+```yaml
+nodes:
+  implement: { type: agent, agent: { role: coder }, template: implement }
+  review:
+    type: agent
+    agent: { role: coder }
+    template: review
+    fork: { from: implement, at: start }   # or at: end
+```
+
+- **What it branches.** The session that ran the latest completed step of `from` in this run.
+  `at: start` (the default) keeps that session's history up to the moment that step's first
+  turn began; `at: end` keeps it up to where that step's last turn ended. Whatever came after
+  that point is not part of the fork, and the source session is not changed.
+- **A checkout of its own.** The fork works in its own git worktree,
+  `<worktreeRoot>/forks/<stepRunId>` on branch `<branchPrefix>forks/<stepRunId>`, made from the
+  commit the run's workspace has checked out when the step starts. Uncommitted changes are not
+  carried over. Its deliverables are written and read there. A workspace provider that gives a
+  fork no checkout of its own (the shared `local` one) refuses the step with `NOT_SUPPORTED`.
+- **A session of its own.** The fork step opens its own session, even for a `per-run` agent,
+  and does not take or leave a pooled one. It must run on the agent and host that ran the
+  source session, which keep its transcript.
+- **Which agents.** Only an agent whose sessions can be forked (`driver: claude-agent-sdk`). Any
+  other agent, or a source step whose session did not record where its turns began and ended,
+  refuses the step before anything starts. A fork that the agent cannot open is never
+  replaced by a fresh session. The one exception: if the source step began with no history
+  (`at: start` on the run's first turn), the fork starts fresh in its own checkout and the log
+  says `empty`.
+- **In the run log.** `agent.session.opened` of the fork has
+  `fork: { fromStepRunId, fromSessionId, at }`. A forkable session's `agent.session.opened`
+  has its `acpSessionId`, and its `agent.turn.started` and `agent.turn.completed` events have
+  the `forkPoint` they began and ended at.
+- **Checked when the workflow is validated.** `fork.from` must name another agent node of the
+  same graph.
+
 ## Templates
 
 Markdown files with front matter (`id`, `name`, `description`, `version`, `requires`,

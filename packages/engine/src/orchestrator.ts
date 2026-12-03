@@ -544,6 +544,19 @@ function canonicalJson(value: unknown): string {
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
 }
 
+/** What a step that forks an earlier step's session opens (#1140): see `Orchestrator.prepareFork`. */
+export interface StepFork {
+  /** The fork's own checkout. */
+  workspace: Workspace;
+  /** The agent and host that ran the source session, which keep its transcript. */
+  agentId: string;
+  hostId: string;
+  /** The session factory's `fork`; absent when the source step began with no history. */
+  open?: { sessionId: string; at?: string; sourceCwd: string };
+  /** `agent.session.opened`'s `fork`. */
+  record: { fromStepRunId: string; fromSessionId: string; at?: string; empty?: true };
+}
+
 export class Orchestrator {
   runtimeActivity?: ExecutionActivity;
   get attachedExecutionCount(): number {
@@ -2536,7 +2549,8 @@ export class Orchestrator {
           own?.removeEventListener("abort", onOwnAbort);
         }
       },
-      openSession: (selector) => self.openSession(rc, step, selector),
+      openSession: (selector, options) => self.openSession(rc, step, selector, options),
+      prepareFork: (fork) => self.prepareFork(rc, step, fork),
     };
     return ctx;
   }
@@ -3084,11 +3098,91 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * What a step that forks an earlier step's session (#1140) opens: the source step's session
+   * (from the run's log), the point to branch at, and a checkout of its own from the run's
+   * workspace provider. Refused before anything starts when the source step never completed, its
+   * session cannot be forked, or the provider gives a fork no checkout of its own.
+   */
+  private async prepareFork(
+    rc: RunContext,
+    step: StepRun,
+    fork: { from: string; at: "start" | "end" },
+  ): Promise<StepFork> {
+    const refuse = (code: "NOT_SUPPORTED" | "RUN_STATE", why: string) =>
+      new OrcaError(code, `step ${step.nodeId} cannot fork the session of '${fork.from}': ${why}`, {
+        stepRunId: step.id,
+        from: fork.from,
+      });
+    const sourceStep = [...rc.state.stepOrder]
+      .reverse()
+      .map((id) => rc.state.steps[id])
+      .find((s) => s?.nodeId === fork.from && s.status === "completed" && !s.reusedFrom);
+    if (!sourceStep) throw refuse("RUN_STATE", "that step has not completed in this run");
+    const events = await this.stores.events.read(rc.id);
+    const started = events.filter(
+      (e): e is Extract<OrcaEvent, { type: "agent.turn.started" }> =>
+        e.type === "agent.turn.started" && e.payload.stepRunId === sourceStep.id,
+    );
+    const completed = events.filter(
+      (e): e is Extract<OrcaEvent, { type: "agent.turn.completed" }> =>
+        e.type === "agent.turn.completed" && e.payload.stepRunId === sourceStep.id,
+    );
+    const sessionId = started[0]?.payload.sessionId;
+    // One session per step: a step whose turns ran on more than one cannot name one to fork.
+    if (!sessionId || started.some((e) => e.payload.sessionId !== sessionId))
+      throw refuse("RUN_STATE", "that step's turns did not run on one agent session");
+    const opened = events.find(
+      (e): e is Extract<OrcaEvent, { type: "agent.session.opened" }> =>
+        e.type === "agent.session.opened" && e.payload.sessionId === sessionId,
+    );
+    if (!opened?.payload.acpSessionId) throw refuse("NOT_SUPPORTED", "its agent's sessions cannot be forked");
+    let at: string | undefined;
+    let empty = false;
+    if (fork.at === "start") {
+      const point = started[0]!.payload.forkPoint;
+      if (point === undefined) throw refuse("NOT_SUPPORTED", "its session did not report where its first turn began");
+      if (point === null) empty = true;
+      else at = point;
+    } else {
+      at = completed.at(-1)?.payload.forkPoint;
+      if (at === undefined) throw refuse("RUN_STATE", "its session did not report where its last turn ended");
+    }
+    const generation = this.contextGenerations.get(rc);
+    const provider =
+      generation && this.generationWorkspaceProvider
+        ? this.generationWorkspaceProvider(generation)
+        : this.workspaceProvider;
+    if (!provider.forkWorkspace)
+      throw refuse("NOT_SUPPORTED", `the '${provider.name}' workspace gives a fork no checkout of its own`);
+    const workspace = await provider.forkWorkspace({ base: rc.workspace, runId: rc.id, stepRunId: step.id });
+    if (workspace.cwd === opened.payload.cwd || workspace.cwd === rc.workspace.cwd)
+      throw refuse("RUN_STATE", "the workspace provider gave the fork the source's own checkout");
+    return {
+      workspace,
+      agentId: opened.payload.agentId,
+      hostId: opened.payload.hostId,
+      // A source step that began with no history: the fork starts fresh, in its own checkout.
+      ...(empty
+        ? {}
+        : { open: { sessionId: opened.payload.acpSessionId, ...(at ? { at } : {}), sourceCwd: opened.payload.cwd } }),
+      record: {
+        fromStepRunId: sourceStep.id,
+        fromSessionId: sessionId,
+        ...(at ? { at } : {}),
+        ...(empty ? { empty: true as const } : {}),
+      },
+    };
+  }
+
   private async openSession(
     rc: RunContext,
     step: StepRun,
     selector: AgentSelector,
+    options: { workspace?: Workspace; fork?: StepFork } = {},
   ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
+    const fork = options.fork;
+    const cwd = fork?.workspace.cwd ?? options.workspace?.cwd ?? rc.workspace.cwd;
     const registry = this.contextGenerations.get(rc)?.agents ?? this.agents;
     const { agent, host } = registry.withOverrides(rc.state.run.overrides).resolve(selector);
     if (
@@ -3106,7 +3200,15 @@ export class Orchestrator {
     // A step that hands its agent a secret gets a process of its own, opened for that step
     // under the grant and the value as they are now, and closed with it (#363): it neither
     // takes a pooled session nor leaves its own in the pool for the next step.
-    const pooling = agent.sessionMode === "per-run" && !secretEnv;
+    // A fork (#1140) is a session of its own too, in its own checkout, never left in the pool.
+    const pooling = agent.sessionMode === "per-run" && !secretEnv && !fork;
+    // The transcript a fork branches is kept by the agent that ran it, where it ran.
+    if (fork && (fork.agentId !== agent.id || fork.hostId !== host.id))
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `step ${step.nodeId} forks a session of agent ${fork.agentId} on host ${fork.hostId}, but runs agent ${agent.id} on host ${host.id}`,
+        { stepRunId: step.id },
+      );
     // Asked at every open, pooled or not: a revoked grant stops the next step (#337).
     const delivered = await this.deliverCatalog(rc, step, agent, host, capabilities);
     const { mcpServers, authorize } = delivered;
@@ -3250,7 +3352,8 @@ export class Orchestrator {
             }
           : {}),
         origin: this.sessionOrigin(rc),
-        cwd: rc.workspace.cwd,
+        cwd,
+        ...(fork?.open ? { fork: fork.open } : {}),
         logger: rc.logger,
         clock: this.clock,
         // Secret references are read on the session's own host, at this open, every time (#336).
@@ -3501,6 +3604,16 @@ export class Orchestrator {
     // Until the release function or pool takes ownership, every startup failure
     // must close the newly created session, including a failed opened-event append.
     try {
+      // A factory that does not take `fork` would have opened a session without the shared
+      // history: that is not the fork this step asked for (#1140).
+      if (fork?.open && session.forkedFrom?.sessionId !== fork.open.sessionId)
+        throw new OrcaError(
+          "AGENT_PROTOCOL",
+          `agent ${agent.id} opened a session that is not the fork step ${step.nodeId} asked for`,
+          {
+            stepRunId: step.id,
+          },
+        );
       handshake.ok();
       // The run's model goes on before any turn does; a model nobody offers fails the step here.
       if (model !== undefined) await applyModel(session, agent, model);
@@ -3512,8 +3625,11 @@ export class Orchestrator {
           sessionId: session.id,
           agentId: agent.id,
           hostId: host.id,
-          cwd: rc.workspace.cwd,
+          cwd,
           ...(applied !== undefined ? { model: applied } : {}),
+          // A session that can be forked says its own id, which a later fork names (#1140).
+          ...("forkPoint" in session ? { acpSessionId: session.acpSessionId } : {}),
+          ...(fork ? { fork: fork.record } : {}),
           ...(continuity ? { continuity } : {}),
           ...(session.ownMemory ? { ownMemory: session.ownMemory } : {}),
         },

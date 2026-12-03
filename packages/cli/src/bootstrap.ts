@@ -396,6 +396,13 @@ export function makeSessionFactory(
     // Claude through the Claude Agent SDK (#1118, held on feature/claude-agent-sdk): the
     // person's own `claude` and login, checked before anything starts, then a session over
     // one streaming `query()` (#1120).
+    // Only the Claude Agent SDK route can fork a session (#1140); any other refuses before it starts.
+    if (options.fork && !claudeSdkRequested(options.agent))
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `agent ${options.agent.id} cannot fork a session: only an agent with driver: claude-agent-sdk can`,
+        { agentId: options.agent.id },
+      );
     if (claudeSdkRequested(options.agent)) {
       // ORCA's own machine, or an SSH host where only `claude` runs (#1130): the SDK and the
       // permission bridge stay here.
@@ -485,6 +492,7 @@ export function makeSessionFactory(
         }),
         resumeSessionId: options.resumeSessionId,
         requireContextRecovery: options.requireContextRecovery,
+        ...(options.fork ? { fork: options.fork } : {}),
         onSessionContinuity: options.onSessionContinuity,
         signal: options.origin?.signal,
         logger: options.logger,

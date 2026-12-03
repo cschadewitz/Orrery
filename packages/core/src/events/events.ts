@@ -280,6 +280,24 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
        * with project memory on (incubating flag `project-memory`).
        */
       ownMemory: AgentOwnMemoryRecordSchema.optional(),
+      /**
+       * The agent's own id for this conversation (#1140), which a later fork of it names: only
+       * for a session that can be forked (`driver: claude-agent-sdk`).
+       */
+      acpSessionId: z.string().optional(),
+      /**
+       * What this session branched (#1140): the step whose session it forked, that session, and
+       * the transcript entry it kept history up to (absent: the source's whole history). `empty`:
+       * the source step began with no history, so this session started fresh in its own workspace.
+       */
+      fork: z
+        .object({
+          fromStepRunId: z.string(),
+          fromSessionId: z.string(),
+          at: z.string().optional(),
+          empty: z.literal(true).optional(),
+        })
+        .optional(),
     }),
   ),
   base(
@@ -290,6 +308,11 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
       promptHash: z.string(),
       promptPreview: z.string(),
       followUp: z.number().int().nonnegative(),
+      /**
+       * Where a fork of the session taken before this turn would branch (#1140): the last entry of
+       * its transcript, or `null` when it had none yet. Only for a session that can be forked.
+       */
+      forkPoint: z.string().nullable().optional(),
     }),
   ),
   base("agent.update", z.object({ stepRunId: z.string(), sessionId: z.string(), update: AgentUpdateSummarySchema })),
@@ -399,7 +422,14 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
   ),
   base(
     "agent.turn.completed",
-    z.object({ stepRunId: z.string(), sessionId: z.string(), stopReason: z.string(), durationMs: z.number() }),
+    z.object({
+      stepRunId: z.string(),
+      sessionId: z.string(),
+      stopReason: z.string(),
+      durationMs: z.number(),
+      /** The transcript entry this turn ended at (#1140): only for a session that can be forked. */
+      forkPoint: z.string().optional(),
+    }),
   ),
   base(
     "agent.session.closed",

@@ -91,6 +91,21 @@ export const AgentNodeSchema = NodeBaseSchema.extend({
   completion: CompletionPolicySchema.default({ mode: "turn-end", maxFollowUps: 1, maxAttempts: 1 }),
   /** Extra values exposed to the template as `vars.*` (evaluated as expressions when prefixed with `=`). */
   vars: z.record(z.string(), z.unknown()).default({}),
+  /**
+   * Fork an earlier step's agent session (#1140): this step's session branches the session that
+   * ran the latest completed step of node `from` in this run, with that step's history up to its
+   * `start` (the context it began with: a reviewer from the same point) or its `end` (another
+   * approach from where it finished), and works in a workspace of its own. Only an agent whose
+   * sessions can be forked (`driver: claude-agent-sdk`) takes it, and only with a workspace
+   * provider that gives a fork its own checkout (`git-worktree`).
+   */
+  fork: z
+    .object({
+      from: z.string().min(1),
+      at: z.enum(["start", "end"]).default("start"),
+    })
+    .strict()
+    .optional(),
 });
 export type AgentNode = z.infer<typeof AgentNodeSchema>;
 

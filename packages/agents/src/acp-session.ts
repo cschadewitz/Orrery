@@ -202,6 +202,13 @@ export interface OpenSessionOptions {
   requireContextRecovery?: boolean;
   onSessionContinuity?: (state: SessionContinuity) => void;
   /**
+   * Branch an earlier session instead of opening a new one (#1140): `sessionId` is its
+   * `acpSessionId`, `at` a `forkPoint` it reported (absent: all of its history), `sourceCwd` the
+   * workspace it worked in. Only a route whose sessions can be forked takes it; every other one
+   * refuses the open with `NOT_SUPPORTED` before anything starts.
+   */
+  fork?: { sessionId: string; at?: string | undefined; sourceCwd: string } | undefined;
+  /**
    * Permission sidecars to layer under the agent's configured rules (ADR 0009), in
    * precedence order: the workspace `orca.permissions.json` first, a user-scoped one after
    * it. Omitted — an in-memory or test wiring with no config directory — evaluates the
