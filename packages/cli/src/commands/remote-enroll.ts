@@ -16,7 +16,7 @@
 import { assertNoUnownedFirstRunMutation } from "@orca/protocol/first-run-fence";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { OrcaError } from "@orca/core";
+import { OrcaError, workflowsDelegatedTo } from "@orca/core";
 import { enrolledCredentialFile, enrollRemote, readRemoteCredential, remoteFiles, remoteProfile } from "@orca/daemon";
 import { workspaceIdentity } from "@orca/store";
 import { advertisedEnrollmentKeys, readTailnet, tailnetEnabled } from "@orca/protocol/tailnet";
@@ -48,13 +48,8 @@ export async function remoteEnrollCommand(ctx: CommandContext): Promise<number> 
   // `--issue` always replaces it.
   const rotate = ctx.flags.issue === true;
   const issue = rotate || !existsSync(files.credentialFile);
-  const workflows = [
-    ...new Set(
-      config.agents.flatMap((a) =>
-        a.type === "orca-daemon" && a.profile === id && a.workflow !== undefined ? [a.workflow] : [],
-      ),
-    ),
-  ].sort();
+  // Agents that name the remote, and those whose pool lists it (#1237).
+  const workflows = workflowsDelegatedTo(config, id);
   const record = await enrollRemote({
     remote,
     profile,

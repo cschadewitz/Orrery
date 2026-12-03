@@ -538,6 +538,49 @@ location / {
 Bind the daemon to an interface only the proxy can reach, and list the proxy's address,
 for example `trustedProxies: ["10.0.0.10"]`.
 
+### Tailnet ingress, behind `tailscale serve` (Linux)
+
+A client that cannot use SSH can reach a daemon over the owner's own tailnet through a
+**second, opt-in listener** on a Unix socket (#1644; design in
+[research/tailnet-https-ingress.md](research/tailnet-https-ingress.md)). The loopback
+listener above is unchanged. `tailscale serve` terminates TLS on the host and proxies to the
+socket: `tailscale serve --bg --https=443 [--accept-app-caps <name>] unix:<socket>`.
+
+`startDaemon({ tailnetIngress: { socketPath, appCapability? } })` opens it. It refuses to start
+unless:
+
+- the daemon uses token authentication (never `loopback-unauthenticated`), and the host is Linux;
+- the socket's directory already exists, is a real directory (not a symlink) owned by the
+  daemon's user with mode `0700`, and every directory above it is owned by that user or root
+  and not writable by others (a root-owned sticky directory such as `/tmp` is allowed);
+- the socket path is free, or holds a socket of the daemon's user that no longer accepts
+  connections (left by a killed daemon), which is removed. A file, a symlink, a live socket
+  or another user's socket is never replaced.
+
+The socket is created with mode `0600`. Requests on it pass these rules instead of the
+trusted-proxy and loopback `Host` rules (serve sends `Host: localhost` to a Unix backend):
+
+| Rule | Refused as (audit reason) |
+| --- | --- |
+| `X-Forwarded-Proto` must be `https`. Serve sets it only over TLS and strips client copies. | 403 `ingress-not-https` |
+| A `Tailscale-Funnel-Request` header (public internet through Funnel) is refused. | 403 `ingress-funnel` |
+| With `appCapability` set, `Tailscale-App-Capabilities` must be a JSON object holding that capability. Serve writes it only with `--accept-app-caps`, from the tailnet policy, and strips client copies. | 403 `ingress-app-capability` |
+| `Origin`, no credential in the URL, and a valid bearer credential, as on every listener. | as above |
+
+`X-Forwarded-For` (the tailnet peer's address, set by serve) is the audit record's `remote`.
+Tailscale identity is never an ORCA principal: the credential is the only identity, and the app
+capability only narrows which tailnet devices may try.
+
+Only root (tailscaled) and the daemon's own user can connect to the socket. A process running
+as the daemon's user can also forge serve's headers on it; it can already read
+`local-client.token`, so this adds no exposure.
+
+Whoever enables the ingress decides that the host's Tailscale release is vetted; the daemon
+does not check it. Serve's Unix-socket backends and app-capability forwarding had security
+fixes in 2026 (TS-2026-005, TS-2026-016, TS-2026-017), so the minimum is Tailscale 1.104.4, and
+the CLI leaves the ingress disabled outside the vetted range (#1645). Windows hosts cannot use
+this route: serve does not proxy to Unix sockets there.
+
 ## Audit
 
 The audit trail is `audit.jsonl`, created with mode `0600` before the daemon listens. Each
