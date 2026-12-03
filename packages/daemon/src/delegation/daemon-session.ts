@@ -171,6 +171,13 @@ export interface OpenDaemonSessionOptions {
    * admitted there, even after the workflow has left the catalog.
    */
   requireWorkflow?: boolean;
+  /**
+   * Asked immediately before new work is submitted (a reserved receipt about to be sent):
+   * throws to refuse it. Set for a pool member picked for this open (#1237), which throws once
+   * that member has begun draining; the reservation is then backed out, so nothing was sent
+   * and no receipt binds the step to the member. Never for a retry bound to its member.
+   */
+  beforeAdmit?: () => void;
   agent: AgentSpec;
   /** The host the step's deliverables are collected on; artifacts are written there. */
   host: AgentHost;
@@ -832,6 +839,15 @@ class DaemonSession implements AgentSession {
     wait: (what: string) => Promise<void>,
   ): Promise<DelegationReceipt | undefined> {
     if (!(await this.enrollmentGate(reserved, wait))) return undefined;
+    // Nothing is awaited between this check and handing runs.admit to the transport, except a
+    // protected task's hello on the connection it is sent on (`admitProtected`).
+    if (this.options.beforeAdmit)
+      try {
+        this.options.beforeAdmit();
+      } catch (error) {
+        this.options.receipts.unreserve(reserved);
+        throw error;
+      }
     const { previous: _p, version: _v, updatedAt: _u, ...rest } = reserved;
     const submitting = this.store({ ...rest, state: "submitting" });
     return this.submit(submitting, task, deadline, signal);

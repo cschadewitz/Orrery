@@ -284,6 +284,8 @@ export interface DelegationOrigin {
   remotes?: readonly RemoteDaemonSpec[];
   /** Set when this open picked a member of this pool (#1237), never for a bound retry: see `requireWorkflow`. */
   pool?: string;
+  /** With `pool`: throws once the picked member began draining (#1237). See `beforeAdmit`. */
+  checkPick?: () => void;
 }
 export type SessionFactoryLike = (options: OpenSessionOptions & { origin?: DelegationOrigin }) => Promise<AgentSession>;
 
@@ -385,6 +387,7 @@ export function delegatingSessionFactory(base: SessionFactoryLike, options: Dele
       profile: id,
       remoteName: profile.name,
       ...(open.origin?.pool !== undefined ? { requireWorkflow: true } : {}),
+      ...(open.origin?.pool !== undefined && open.origin.checkPick ? { beforeAdmit: open.origin.checkPick } : {}),
       transport: tunnelTransport(tunnel),
       token,
       binding,

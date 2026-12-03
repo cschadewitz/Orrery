@@ -192,6 +192,11 @@ interface Fake {
   specs: OpenSessionOptions["agent"][];
   /** Every open the factory was asked for, failed ones included: its profile and origin pool. */
   attempts: { profile: string | undefined; pool: string | undefined }[];
+  /**
+   * The member each delegated turn admitted new work on, as the delegating session does: it
+   * asks `origin.checkPick` (a fresh pool pick only) right before, and admits nothing if it throws.
+   */
+  admitted: string[];
 }
 
 /** One single-step workflow per agent, `one-<agent>`, plus any extra workflow a test brings. */
@@ -227,6 +232,8 @@ function fake(opts: {
   openFails?: (n: number) => Error | boolean;
   /** Fail an open by what it was opened for (a pool member, #1237), before anything starts. */
   openFailsFor?: (agent: OpenSessionOptions["agent"]) => Error | undefined;
+  /** Called at a turn's start, before its admission is checked (a pause before admission). */
+  beforeAdmit?: (agent: OpenSessionOptions["agent"]) => void;
   /**
    * How the fake's agent process ends. `cleanupMs`: the process outlives the connection by
    * this long after close (the real session reports `closed` before owned-process cleanup
@@ -252,6 +259,7 @@ function fake(opts: {
   const opened: string[] = [];
   const specs: OpenSessionOptions["agent"][] = [];
   const attempts: { profile: string | undefined; pool: string | undefined }[] = [];
+  const admitted: string[] = [];
   let n = 0;
   const bump = (agentId: string, hostId: string, d: number) => {
     live.total += d;
@@ -276,7 +284,7 @@ function fake(opts: {
     ),
     templates: new TemplateRegistry(),
     workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
-    sessionFactory: async (o: OpenSessionOptions & { origin?: { pool?: string } }) => {
+    sessionFactory: async (o: OpenSessionOptions & { origin?: { pool?: string; checkPick?: () => void } }) => {
       n++;
       attempts.push({ profile: o.agent.profile, pool: o.origin?.pool });
       const refused = opts.openFailsFor?.(o.agent);
@@ -313,6 +321,11 @@ function fake(opts: {
         configOptions: [],
         setConfigOption: async () => [],
         prompt: async () => {
+          if (o.agent.type === "orca-daemon") {
+            opts.beforeAdmit?.(o.agent);
+            o.origin?.checkPick?.();
+            admitted.push(o.agent.profile!);
+          }
           if (crashes) {
             dropConnection();
             throw new OrcaError("AGENT_TRANSPORT", "agent connection closed");
@@ -337,7 +350,7 @@ function fake(opts: {
       return session;
     },
   });
-  return { orchestrator, peak, opened, specs, attempts, stores, bump };
+  return { orchestrator, peak, opened, specs, attempts, admitted, stores, bump };
 }
 
 const waits = (events: OrcaEvent[]) =>
@@ -1296,6 +1309,92 @@ describe("pools of remote daemons (#1237)", () => {
         expect(specs.map((s) => s.profile)).toEqual(["box-a", "box-b", "box-b"]);
         // box-a's step finished, and the view shows it idle.
         expect(orchestrator.sessionSlots.view().inUse.remotes).toEqual({});
+      } finally {
+        restore();
+      }
+    });
+
+    it("rechecks a fresh pick once it is open: a member that began draining meanwhile gets nothing, and the step goes on", async () => {
+      flag(true);
+      try {
+        let current: { id: string; remotes: string[]; draining?: string[] }[] = pools;
+        const { orchestrator, attempts, admitted } = fake({
+          agents: [{ id: "worker", ...delegating }],
+          options: { remotePools: () => current },
+          // The pause between the slot grant and admission: box-a begins draining while it opens.
+          openFailsFor: (agent) => {
+            if (agent.profile === "box-a") current = [{ ...pools[0]!, draining: ["box-a"] }];
+            return undefined;
+          },
+        });
+        const { run } = await orchestrator.startAndRun({ workflowId: "one-worker" });
+        expect(run.status).toBe("completed");
+        expect(attempts).toEqual([
+          { profile: "box-a", pool: "builders" },
+          { profile: "box-b", pool: "builders" },
+        ]);
+        expect(admitted).toEqual(["box-b"]);
+        await expect.poll(() => orchestrator.sessionSlots.view().inUse.total).toBe(0);
+      } finally {
+        restore();
+      }
+    });
+
+    it("refuses the step when the pick and every other member began draining before admission", async () => {
+      flag(true);
+      try {
+        let current: { id: string; remotes: string[]; draining?: string[] }[] = pools;
+        const { orchestrator, attempts, admitted } = fake({
+          agents: [{ id: "worker", ...delegating }],
+          options: { remotePools: () => current },
+          openFailsFor: () => {
+            current = [{ ...pools[0]!, draining: ["box-a", "box-b"] }];
+            return undefined;
+          },
+        });
+        const { run } = await orchestrator.startAndRun({ workflowId: "one-worker" });
+        expect(run.status).toBe("failed");
+        expect(attempts.map((a) => a.profile)).toEqual(["box-a"]);
+        expect(admitted).toEqual([]);
+        expect(JSON.stringify(run)).toMatch(/every member of pool builders is draining/);
+      } finally {
+        restore();
+      }
+    });
+
+    it("refuses new work on a pick that began draining after it opened, right before admission", async () => {
+      flag(true);
+      try {
+        let current: { id: string; remotes: string[]; draining?: string[] }[] = pools;
+        const { orchestrator, admitted } = fake({
+          agents: [{ id: "worker", ...delegating }],
+          options: { remotePools: () => current },
+          beforeAdmit: () => {
+            current = [{ ...pools[0]!, draining: ["box-a"] }];
+          },
+        });
+        const { run } = await orchestrator.startAndRun({ workflowId: "one-worker" });
+        expect(run.status).toBe("failed");
+        expect(admitted).toEqual([]);
+        expect(JSON.stringify(run)).toMatch(/Remote box-a began draining from pool builders/);
+      } finally {
+        restore();
+      }
+    });
+
+    it("never asks a bound retry whether its member is draining: it is recovered there", async () => {
+      flag(true);
+      try {
+        const { orchestrator, attempts, admitted } = fake({
+          agents: [{ id: "worker", ...delegating }],
+          options: {
+            remotePools: () => [{ ...pools[0]!, draining: ["box-a"] }],
+            delegatedMember: () => "box-a",
+          },
+        });
+        expect((await orchestrator.startAndRun({ workflowId: "one-worker" })).run.status).toBe("completed");
+        expect(attempts).toEqual([{ profile: "box-a", pool: undefined }]);
+        expect(admitted).toEqual(["box-a"]);
       } finally {
         restore();
       }

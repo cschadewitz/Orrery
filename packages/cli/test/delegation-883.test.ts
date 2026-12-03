@@ -20,7 +20,7 @@ import { connect, createServer, type Server, type Socket } from "node:net";
 import { hostname, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AgentSpecSchema, isOrcaError, RemoteDaemonSpecSchema, silentLogger, type Logger } from "@orca/core";
+import { AgentSpecSchema, isOrcaError, OrcaError, RemoteDaemonSpecSchema, silentLogger, type Logger } from "@orca/core";
 import { helloOffer } from "@orca/protocol";
 import { LocalHost } from "@orca/agents";
 import {
@@ -1365,6 +1365,55 @@ describe("delegation through a proxy the test controls (#883)", () => {
     await expect(readFile(retried, "utf8")).resolves.toContain("Remote report for: task run_pool_bound");
     expect(await runsOf("remote-removable")).toHaveLength(admitted);
     proxy.state.rules.answer = undefined;
+    await bound.close();
+    await proxy.close();
+  }, 120_000);
+
+  it("refuses new work on a picked pool member that began draining before admission, admitting nothing, and still recovers a bound step there (#1237)", async () => {
+    const proxy = await proxied();
+    const receipts = new DelegationReceipts(join(work, "receipts-pool-drain"));
+    let draining = false;
+    // What the engine hands a fresh pool pick (`origin.checkPick`): throws once it drains.
+    const beforeAdmit = () => {
+      if (draining)
+        throw new OrcaError("DELEGATION_REFUSED", "Remote direct began draining from pool builders.", {
+          reason: "member-draining",
+          profile: "direct",
+        });
+    };
+    // A step admitted on the member while it was still open to new work.
+    const earlier = await open(proxy.transport(), receipts, { requireWorkflow: true, beforeAdmit });
+    const first = join(work, "pool-drain-bound", "report.md");
+    await earlier.prompt("ignored", { timeoutMs: 60_000, turn: turn("run_pool_drain_bound", first) });
+    await earlier.close();
+    const before = (await runsOf("remote-task")).length;
+    const admits = () => proxy.state.methodsByStream.flat().filter((m) => m === "runs.admit").length;
+    const sent = admits();
+
+    // A new pick opens on the member; it begins draining before the first turn admits anything.
+    const picked = await open(proxy.transport(), receipts, { requireWorkflow: true, beforeAdmit });
+    draining = true;
+    const error = await picked
+      .prompt("ignored", { timeoutMs: 30_000, turn: turn("run_pool_drain", join(work, "pool-drain", "report.md")) })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      code: "DELEGATION_REFUSED",
+      details: { reason: "member-draining", profile: "direct" },
+    });
+    expect(admits()).toBe(sent);
+    expect(await runsOf("remote-task")).toHaveLength(before);
+    // The reservation was backed out: nothing binds the step to the draining member.
+    expect(receipts.read("run_pool_drain", "run_pool_drain_step1")).toBeUndefined();
+    await picked.close();
+
+    // The step admitted earlier is bound to the member by its receipt: its retry is no pick, so
+    // it is not asked, and it recovers its run there without a new admission.
+    const bound = await open(proxy.transport(), receipts);
+    const retried = join(work, "pool-drain-bound-retried", "report.md");
+    await bound.prompt("ignored", { timeoutMs: 60_000, turn: turn("run_pool_drain_bound", retried, 2) });
+    await expect(readFile(retried, "utf8")).resolves.toContain("Remote report for: task run_pool_drain_bound");
+    expect(await runsOf("remote-task")).toHaveLength(before);
+    expect(admits()).toBe(sent);
     await bound.close();
     await proxy.close();
   }, 120_000);

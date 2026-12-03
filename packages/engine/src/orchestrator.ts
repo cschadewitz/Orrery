@@ -182,6 +182,13 @@ export interface SessionOrigin {
    */
   pool?: string;
   /**
+   * With `pool`: throws `DELEGATION_REFUSED` (reason `member-draining`) once the member picked
+   * for this open has begun draining (#1237). The delegating session calls it immediately
+   * before it submits new work to the member, and refuses the step there if it throws, with
+   * nothing sent. Never set for a bound retry.
+   */
+  checkPick?: () => void;
+  /**
    * The `review` settings of the generation the run is bound to (#701), present exactly when
    * `generationId` is. A session's plain-rule judge is prepared from these, never from boot config.
    */
@@ -3446,7 +3453,9 @@ export class Orchestrator {
           ...this.sessionOrigin(rc),
           // Only a member picked from the pool for this open is asked for the workflow: a bound
           // retry goes back to the run it already admitted, whatever the catalog says now.
-          ...(isPoolAgent(agent) && this.poolPicks.has(slot) ? { pool: (agent as { pool: string }).pool } : {}),
+          ...(isPoolAgent(agent) && this.poolPicks.has(slot)
+            ? { pool: (agent as { pool: string }).pool, checkPick: () => this.checkPick(rc, agent, slot) }
+            : {}),
         },
         cwd: rc.workspace.cwd,
         logger: rc.logger,
@@ -3706,6 +3715,14 @@ export class Orchestrator {
     // must close the newly created session, including a failed opened-event append.
     try {
       handshake.ok();
+      // A member picked from its pool may have begun draining while the session opened
+      // (#1237): close it and let `openSession` pick another, before anything is sent there.
+      if (isPoolAgent(agent) && this.poolPicks.has(slot))
+        try {
+          this.checkPick(rc, agent, slot);
+        } catch (error) {
+          throw markPoolMember(error, slot.remoteId);
+        }
       // The run's model goes on before any turn does; a model nobody offers fails the step here.
       if (model !== undefined) await applyModel(session, agent, model);
       const applied = model ?? currentModel(session);
@@ -3939,6 +3956,22 @@ export class Orchestrator {
         },
       );
     return { id, remotes: left, draining };
+  }
+
+  /**
+   * Refuse new work on the member `slot` was picked from its pool on, once that member has
+   * begun draining (#1237). Only for a fresh pick: a step bound to its member is never asked.
+   */
+  private checkPick(rc: RunContext, agent: { id: string }, slot: SessionSlot): void {
+    const pool = (agent as { pool?: string }).pool;
+    const member = slot.remoteId;
+    if (pool === undefined || member === undefined) return;
+    if (!this.poolDraining(rc, pool).includes(member)) return;
+    throw new OrcaError(
+      "DELEGATION_REFUSED",
+      `Remote ${member} began draining from pool ${pool} after it was picked for this step, so it takes no new work. Nothing was sent to it.`,
+      { reason: "member-draining", profile: member },
+    );
   }
 
   /**
