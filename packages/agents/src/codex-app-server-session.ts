@@ -2344,10 +2344,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         })),
       },
     };
+    // Any protected value listed for the step holds advice too, whatever the form says: a search of the form's text
+    // could miss a value written differently, so absence is never inferred from one.
     const disclosable =
-      turn?.protection !== undefined &&
-      !turn.protection.sensitive &&
-      !turn.protection.values.some((v) => v !== "" && JSON.stringify(evidence).includes(v));
+      turn?.protection !== undefined && !turn.protection.sensitive && turn.protection.values.length === 0;
     if (elicitationAdvice && opts.askElicitation && turn && !turn.review && disclosable) {
       judged = await elicitationAdvice(
         await policyForAsk(),

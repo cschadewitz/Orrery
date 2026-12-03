@@ -5426,8 +5426,9 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
       }
     });
 
-    it("shows the judge nothing of a form repeating a value the step protects, even on a turn not marked sensitive", async () => {
-      const PROTECTED = "dummy-protected-value-7f3a";
+    it("shows the judge nothing of a form in a step listing a protected value, even one JSON writes differently", async () => {
+      // A quote, a backslash and a newline: JSON-encoded, the value no longer appears as written.
+      const PROTECTED = 'dummy"protected\\value\n7f3a';
       const elicitation = advising();
       const askElicitation = vi.fn(async () => ({ action: "decline" as const }));
       const c = sending([callStarted, form(FORM({ message: `Use ${PROTECTED}` }))]);
