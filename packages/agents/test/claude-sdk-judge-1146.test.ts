@@ -1,0 +1,189 @@
+/**
+ * The plain-language rule judge on the Claude Agent SDK route (#1146, #1147): what it may say
+ * about Claude's asks, and that it never answers one on its own where it only advises.
+ *
+ * `claude` is the stand-in (fixtures/claude-sdk-stand-in.mjs): its `call` script makes one tool
+ * use the way Claude Code does (hook first, then its own ask) and reports the hook's decision and
+ * the permission answer. No account and no model are involved; the judge is a fake.
+ */
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type * as acp from "@agentclientprotocol/sdk";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { JudgedDecision, PermissionRule } from "@orca/core";
+import {
+  openClaudeSdkSession,
+  type AgentSession,
+  type ClaudeSdkSessionOptions,
+  type PermissionRuleRecord,
+  type SessionUpdateEvent,
+} from "../src/index.js";
+import type { JudgePermission, PlainRuleJudgeOutcome } from "../src/review-judge/plain-rule.js";
+
+const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", import.meta.url));
+
+let dir: string;
+let ws: string;
+let claude: string;
+const sessions: AgentSession[] = [];
+beforeEach(async () => {
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-judge-")));
+  ws = join(dir, "ws");
+  await mkdir(join(ws, "docs"), { recursive: true });
+  await writeFile(join(ws, "docs", "a.md"), "before\n");
+  claude = join(dir, "claude");
+  await writeFile(claude, `#!/bin/sh\ncd "${ws}"\nexec "${process.execPath}" "${STAND_IN}" "$@"\n`);
+  await chmod(claude, 0o755);
+});
+afterEach(async () => {
+  await Promise.all(sessions.splice(0).map((s) => s.close()));
+  await rm(dir, { recursive: true, force: true });
+});
+
+function fakeJudge(answer?: Partial<PlainRuleJudgeOutcome>) {
+  return vi.fn<JudgePermission>(async (input) => ({
+    outcome: "allow",
+    verdict: "covered",
+    ruleId: input.rules[0]!.ruleId,
+    ruleRevision: input.rules[0]!.ruleRevision,
+    reasonCode: "matches-criterion",
+    verdicts: [],
+    judgeConfigRef: "judge-ref",
+    ...answer,
+  }));
+}
+
+type Seen = {
+  asked: acp.RequestPermissionRequest[];
+  advice: (JudgedDecision | undefined)[];
+  decisions: { decision: string; rule?: PermissionRuleRecord | undefined }[];
+};
+
+async function open(rules: PermissionRule[], extra: Partial<ClaudeSdkSessionOptions>, answer = "reject") {
+  const seen: Seen = { asked: [], advice: [], decisions: [] };
+  const session = await openClaudeSdkSession({
+    agent: { id: "claude-sdk", cancelGraceMs: 2_000, permissions: { default: "ask", rules } },
+    hostId: "local",
+    cwd: ws,
+    preflight: { executable: claude, env: { PATH: process.env.PATH ?? "" } },
+    startupTimeoutMs: 10_000,
+    exitGraceMs: 2_000,
+    // As the CLI binds them: the target check needs to know ORCA's own files.
+    protectedPaths: { readOnly: [], noAccess: [join(dir, "orca")] },
+    askPermission: async (request, _invocation, judged) => {
+      seen.asked.push(request);
+      seen.advice.push(judged);
+      return answer;
+    },
+    onPermission: (info) => seen.decisions.push({ decision: info.decision, rule: info.rule }),
+    ...extra,
+  });
+  sessions.push(session);
+  return { session, seen };
+}
+
+type CallResult = { ran: string; answer: { hook: string | null; behavior: string } | null };
+
+async function call(session: AgentSession, c: { name: string; input: Record<string, unknown>; asks?: boolean }) {
+  const events: SessionUpdateEvent[] = [];
+  const off = session.onUpdate((e) => events.push(e));
+  try {
+    await session.prompt(`call ${JSON.stringify(c)}`);
+  } finally {
+    off();
+  }
+  const text = events
+    .filter((e) => e.summary.kind === "agent_message_chunk")
+    .map((e) => e.summary.text ?? "")
+    .at(-1)!;
+  return JSON.parse(text) as CallResult;
+}
+
+const EDIT_RULE = { match: { kind: "edit", pathPrefix: "docs" }, judge: { criterion: "Editing the docs." } };
+const COMMAND_RULE = { match: { kind: "execute", command: "git *" }, judge: { criterion: "Read-only git." } };
+const edit = () => ({
+  name: "Edit",
+  input: { file_path: join(ws, "docs", "a.md"), old_string: "before", new_string: "after" },
+});
+const bash = (command: string) => ({ name: "Bash", input: { command } });
+
+describe("the judge's advice on Claude's asks (#1146)", () => {
+  it("shows an edit judge's verdict with the ask, and the person still answers", async () => {
+    const judge = fakeJudge();
+    const { session, seen } = await open([EDIT_RULE as PermissionRule], {
+      judgePermission: fakeJudge(),
+      judgeKinds: { edit: judge },
+    });
+    const r = await call(session, edit());
+    // The person declined: the judge's covered verdict decided nothing.
+    expect(r.answer).toMatchObject({ hook: "ask", behavior: "deny" });
+    expect(seen.asked).toHaveLength(1);
+    expect(seen.advice).toEqual([
+      expect.objectContaining({ kind: "edit", advisory: true, verdict: "covered", reasonCode: "matches-criterion" }),
+    ]);
+    // ORCA's own words and the verified workspace-relative path: never the agent's text.
+    expect(judge.mock.calls[0]![0].action).toMatchObject({
+      kind: "edit",
+      title: "Write docs/a.md",
+      locations: ["docs/a.md"],
+    });
+    expect(JSON.stringify(judge.mock.calls[0]![0])).not.toContain("after");
+    expect(seen.decisions.map((d) => d.decision)).toEqual(["judged:advisory", "ask:reject_once"]);
+    expect(seen.decisions[0]!.rule).toMatchObject({ judge: { kind: "edit", advisory: true, verdict: "covered" } });
+  });
+
+  it("shows a command judge's verdict with the ask; it never allows the command", async () => {
+    const command = fakeJudge({ outcome: "advise" });
+    const { session, seen } = await open([COMMAND_RULE as PermissionRule], {
+      judgePermission: fakeJudge(),
+      judgeKinds: { command },
+    });
+    const r = await call(session, bash("git status"));
+    expect(r.answer).toMatchObject({ hook: "ask", behavior: "deny" });
+    expect(seen.advice).toEqual([expect.objectContaining({ kind: "command", advisory: true, verdict: "covered" })]);
+    expect(command.mock.calls[0]![0].action).toMatchObject({
+      kind: "execute",
+      title: "Run a command",
+      command: "git status",
+    });
+  });
+
+  it("asks nothing of a judge for a class that is off, or with no judge at all", async () => {
+    const read = fakeJudge();
+    const off = await open([EDIT_RULE as PermissionRule, COMMAND_RULE as PermissionRule], {
+      judgePermission: read,
+    });
+    await call(off.session, edit());
+    await call(off.session, bash("git status"));
+    expect(read).not.toHaveBeenCalled();
+    expect(off.seen.advice).toEqual([undefined, undefined]);
+
+    const none = await open([EDIT_RULE as PermissionRule], { judgeKinds: { edit: fakeJudge() } });
+    await call(none.session, edit());
+    expect(none.seen.advice).toEqual([undefined]);
+  });
+
+  it("keeps the lane closed under a typed ask rule, and never sends a call that holds a session secret", async () => {
+    const judge = fakeJudge();
+    const restricted = await open(
+      [EDIT_RULE as PermissionRule, { match: { kind: "edit", pathPrefix: "docs" }, decision: "ask" }],
+      { judgePermission: fakeJudge(), judgeKinds: { edit: judge } },
+    );
+    await call(restricted.session, edit());
+    expect(judge).not.toHaveBeenCalled();
+    expect(restricted.seen.advice).toEqual([expect.objectContaining({ verdict: "hard-boundary" })]);
+
+    const command = fakeJudge({ outcome: "advise" });
+    const secret = await open([COMMAND_RULE as PermissionRule], {
+      judgePermission: fakeJudge(),
+      judgeKinds: { command },
+      secretValues: ["hunter2-token"],
+    });
+    await call(secret.session, bash("git push https://hunter2-token@example.com"));
+    expect(command).not.toHaveBeenCalled();
+    expect(secret.seen.advice).toEqual([expect.objectContaining({ verdict: "outside-envelope" })]);
+  });
+});

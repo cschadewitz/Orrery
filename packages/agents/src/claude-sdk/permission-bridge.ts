@@ -63,12 +63,15 @@ import {
   existingDirectoryWithin,
   explainPermission,
   loadEffectivePermissionPolicy,
+  permissionRuleRecord,
   resolvePermission,
   type PermissionEvalContext,
   type PermissionRuleRecord,
   type ProtectedPaths,
 } from "../permissions.js";
 import type { PolicyCall } from "../policy-call.js";
+import { judgedEditAdvice, judgedLane } from "../judged-lane.js";
+import type { JudgePermission } from "../review-judge/plain-rule.js";
 import { claudeLabel } from "./config-options.js";
 import { CLAUDE_ASK_USER_QUESTION, answeredAskUserQuestion, askUserQuestionForm } from "./questions.js";
 import {
@@ -213,6 +216,30 @@ export interface ClaudeSdkPermissionBridgeOptions {
   remoteWorkspace?: boolean | undefined;
   /** One line per call the hook decided, when the agent keeps tool-call telemetry (#1123, #1000). */
   onToolCallTelemetry?: ((line: HookTelemetryLine) => void) | undefined;
+  /**
+   * The judge for this agent's plain-language rules (#701), as on the ACP route: the `read`
+   * class. Here it only stands for "a judge was prepared for this session"; every class below is
+   * used only alongside it, as on the ACP route. Omitted, no judge is asked anything.
+   */
+  judgePermission?: JudgePermission | undefined;
+  /**
+   * The experimental classes (#701 per-kind switches) on this route (#1146, #1147), each its own
+   * judge with its own disclosure grant, each off unless the owner turned it on:
+   * - `edit`: advice on Claude's ask to write an existing file in the workspace; a person answers.
+   * - `command`: advice on Claude's ask to run a command; a person answers.
+   */
+  judgeKinds?:
+    | {
+        edit?: JudgePermission | undefined;
+        mcp?: JudgePermission | undefined;
+        command?: JudgePermission | undefined;
+      }
+    | undefined;
+  /**
+   * Replaces the session's secret values in a text; a change means the text held one. Required
+   * for any judge: a call holding a secret is never sent to one (`disclosable`).
+   */
+  redact?: ((text: string) => string) | undefined;
   logger: Logger;
 }
 
@@ -286,6 +313,47 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     ...claudeToolPolicyCall({ toolName, toolInput: asInput(toolInput), cwd: o.cwd }),
     ...extra,
   });
+
+  /**
+   * The judge's advice on Claude's ask (#701 per-kind switches, #1146): for a command, and for a
+   * write to an existing file in the workspace. Advice only: the person still answers, and it is
+   * shown with the ask. Only on ORCA's own machine, where the workspace is the one ORCA checks.
+   */
+  const judged = o.judgePermission && o.redact ? { judge: o.judgePermission, redact: o.redact } : undefined;
+  const localHost = o.remoteWorkspace !== true;
+  const commandAdvice =
+    judged && o.judgeKinds?.command
+      ? judgedLane({
+          judge: judged.judge,
+          command: o.judgeKinds.command,
+          // Advice never allows: nothing reloaded after it decides anything.
+          reload: () => policy(),
+          localHost,
+          redact: judged.redact,
+          // Claude carries out what it asks for itself: no read is allowed through this lane.
+          reads: false,
+        })
+      : undefined;
+  const editJudge = judged && o.judgeKinds?.edit ? o.judgeKinds.edit : undefined;
+  const advise = async (
+    loaded: PermissionPolicy,
+    call: PolicyCall,
+    signal: AbortSignal,
+  ): Promise<JudgedDecision | undefined> => {
+    if (!judged) return undefined;
+    if (call.kind === "execute" && commandAdvice) {
+      const lane = await commandAdvice(loaded, call, scope, signal);
+      return lane.judged?.kind === "command" ? lane.judged : undefined;
+    }
+    if (call.kind === "edit" && editJudge)
+      return judgedEditAdvice({
+        judge: editJudge,
+        localHost,
+        explain: (p) => explainPermission(p, call, scope),
+        redact: judged.redact,
+      })(loaded, { request: call, ctx: scope }, signal);
+    return undefined;
+  };
 
   const deny = (reason: string): HookJSONOutput => ({
     hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason },
@@ -461,7 +529,15 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     let resolved: Awaited<ReturnType<typeof resolvePermission>>;
     try {
       const loaded = await policy();
-      resolved = await resolvePermission(personOnly ? withoutAllows(loaded) : loaded, {
+      const decided = personOnly ? withoutAllows(loaded) : loaded;
+      // Only for a call a person will be asked about: advice decides nothing (#1146).
+      const typed = explainPermission(decided, call, scope);
+      const advice =
+        o.askPermission && typed.decision === "ask"
+          ? await advise(decided, call, invocation.signal).catch(() => undefined)
+          : undefined;
+      if (advice) record(call, toolUseId, "judged:advisory", permissionRuleRecord({ ...typed, judged: advice }));
+      resolved = await resolvePermission(decided, {
         request: askRequest(o.sessionId, toolUseId, call, toolInput, ctx),
         call,
         signal: invocation.signal,
@@ -469,9 +545,10 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         ...(o.askPermission
           ? {
               ask: async (request: acp.RequestPermissionRequest, judged?: JudgedDecision) => {
+                const said = judged ?? advice;
                 try {
-                  return await (judged
-                    ? o.askPermission!(request, invocation, judged)
+                  return await (said
+                    ? o.askPermission!(request, invocation, said)
                     : o.askPermission!(request, invocation));
                 } catch (error) {
                   // A retired ask has nothing left to fail; a live one fails its turn.
