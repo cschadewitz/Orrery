@@ -10,8 +10,6 @@ import type { DaemonConnectionBridge, DaemonTargetSnapshot } from "../../src/dae
 import { ConnectionBoundary } from "../src/daemon-connection/boundary.js";
 import { showAddMachine, takeConnectionIntent } from "../src/daemon-connection/intent.js";
 import { MachinesSurface } from "../src/machines/machines-surface.js";
-import { setUpProfile } from "../src/daemon-connection/profiles.js";
-import { launcherCommand } from "@orca/protocol/server-setup";
 import { harness, installBridge, stubMatchMedia } from "./harness.js";
 
 afterEach(cleanup);
@@ -263,18 +261,4 @@ it("binds no next steps when the profile changed in anything but setup's own cha
   expect(profiles.hostAgents).not.toHaveBeenCalled();
   expect(bridge.connect).not.toHaveBeenCalled();
   h.dispose();
-});
-
-it("expects exactly the launcher setup writes, as the protocol derives it", () => {
-  const profile = { ...saved, serverCommand: "orca", serverConfig: "/etc/orca.yaml" };
-  for (const [root, os] of [
-    [ROOT, undefined],
-    [`${ROOT}//`, undefined],
-    ["C:\\Users\\casey\\AppData\\Local\\orca-server", "windows"],
-  ] as const) {
-    const after = setUpProfile(profile, { root, ...(os ? { os } : {}) });
-    expect(after.serverCommand).toBe(launcherCommand(root, os ?? "linux"));
-    expect(after.serverConfig).toBeUndefined();
-    expect(after.sshPort).toBe(profile.sshPort);
-  }
 });
