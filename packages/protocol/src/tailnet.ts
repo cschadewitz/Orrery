@@ -596,17 +596,44 @@ export type IngressTailscaleCheck =
   { ok: true; version: string } | { ok: false; reason: "absent" | "unreadable" | "unverified"; detail: string };
 
 const VERSION = /^(\d{1,4})\.(\d{1,4})\.(\d{1,6})$/;
+/**
+ * A stamped release build's long version: `major.minor.patch-t<commit>`, optionally followed by
+ * `-g<commit>` for a supplemental repository. Development (`-dev…`), dirty or otherwise
+ * unrecognized builds do not match and are unverifiable.
+ */
+const LONG_VERSION = /^(\d{1,4})\.(\d{1,4})\.(\d{1,6})-t[0-9a-f]{7,40}(?:-g[0-9a-f]{7,40})?$/;
 
-/** The release from `tailscale version --json` (`majorMinorPatch`), or undefined. */
-export function parseTailscaleVersion(json: string): [number, number, number] | undefined {
+/**
+ * What `tailscale version --daemon --json` says about the CLI and, separately, about the
+ * running `tailscaled` (`daemonLong`, which is the one that terminates HTTPS for serve).
+ */
+export interface TailscaleVersions {
+  /** The CLI's release, from `majorMinorPatch`, when it is a stamped release build. */
+  cli?: [number, number, number];
+  /** The running daemon's release, from `daemonLong`, when it is a stamped release build. */
+  daemon?: [number, number, number];
+}
+
+/**
+ * Read `tailscale version --daemon --json`. The CLI counts only when it is not a development
+ * build (`isDev` absent or false, `short` equal to `majorMinorPatch`); the daemon only when
+ * `daemonLong` is a stamped release version. Anything else is left out, never repaired.
+ */
+export function parseTailscaleVersions(json: string): TailscaleVersions {
   let parsed: Record<string, unknown> | undefined;
   try {
     parsed = record(JSON.parse(json));
   } catch {
-    return undefined;
+    return {};
   }
-  const match = typeof parsed?.majorMinorPatch === "string" ? VERSION.exec(parsed.majorMinorPatch) : null;
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
+  if (!parsed) return {};
+  const triple = (m: RegExpExecArray | null): [number, number, number] | undefined =>
+    m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined;
+  const mmp = typeof parsed.majorMinorPatch === "string" ? parsed.majorMinorPatch : undefined;
+  const cliRelease = mmp !== undefined && parsed.isDev !== true && parsed.short === mmp;
+  const cli = cliRelease ? triple(VERSION.exec(mmp)) : undefined;
+  const daemon = typeof parsed.daemonLong === "string" ? triple(LONG_VERSION.exec(parsed.daemonLong)) : undefined;
+  return { ...(cli ? { cli } : {}), ...(daemon ? { daemon } : {}) };
 }
 
 /** Whether a release is inside `VETTED_INGRESS_TAILSCALE`. */
@@ -618,8 +645,11 @@ export function ingressTailscaleVetted(version: readonly [number, number, number
 }
 
 /**
- * Check the host's Tailscale client before the ingress listener is enabled. Never throws; an
- * absent client, unreadable output or a release outside the vetted range all refuse.
+ * Check the host's Tailscale before the ingress listener is enabled. The release that matters
+ * is the running `tailscaled`, which terminates HTTPS and proxies to the socket; the CLI must be
+ * a release build of the same version. Never throws; an absent client, a daemon that does not
+ * answer, a development, unrecognized or mismatched build, or a release outside the vetted range
+ * all refuse.
  */
 export async function checkIngressTailscale(options: ReadTailnetOptions = {}): Promise<IngressTailscaleCheck> {
   const vetted = `${VETTED_INGRESS_TAILSCALE.minimum.join(".")} or a later ${VETTED_INGRESS_TAILSCALE.line.join(".")}.x release`;
@@ -628,21 +658,33 @@ export async function checkIngressTailscale(options: ReadTailnetOptions = {}): P
     return { ok: false, reason: "absent", detail: "the Tailscale client is not installed at its standard path" };
   let run: TailscaleRun;
   try {
-    run = await (options.run ?? execRunner)(cli, ["version", "--json"]);
+    run = await (options.run ?? execRunner)(cli, ["version", "--daemon", "--json"]);
   } catch {
     run = { kind: "failed", reason: "spawn" };
   }
-  const version = run.kind === "exited" && run.code === 0 ? parseTailscaleVersion(run.stdout) : undefined;
-  if (!version)
-    return { ok: false, reason: "unreadable", detail: `could not read the Tailscale version; needs ${vetted}` };
-  const text = version.join(".");
-  if (!ingressTailscaleVetted(version))
+  const versions = run.kind === "exited" && run.code === 0 ? parseTailscaleVersions(run.stdout) : {};
+  if (!versions.daemon)
+    return {
+      ok: false,
+      reason: "unreadable",
+      detail: `could not verify the running Tailscale daemon's release (it must be running a release build); needs ${vetted}`,
+    };
+  const daemon = versions.daemon.join(".");
+  if (!versions.cli)
+    return { ok: false, reason: "unreadable", detail: `could not verify the Tailscale CLI's release; needs ${vetted}` };
+  if (versions.cli.join(".") !== daemon)
     return {
       ok: false,
       reason: "unverified",
-      detail: `Tailscale ${text} is not vetted for the tailnet ingress; needs ${vetted}`,
+      detail: `the Tailscale CLI (${versions.cli.join(".")}) and the running daemon (${daemon}) differ; restart tailscaled after updating`,
     };
-  return { ok: true, version: text };
+  if (!ingressTailscaleVetted(versions.daemon))
+    return {
+      ok: false,
+      reason: "unverified",
+      detail: `Tailscale ${daemon} is not vetted for the tailnet ingress; needs ${vetted}`,
+    };
+  return { ok: true, version: daemon };
 }
 
 /**

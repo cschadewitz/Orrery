@@ -577,8 +577,10 @@ as the daemon's user can also forge serve's headers on it; it can already read
 
 From a shell: `orca serve --tailnet-ingress <socket> [--tailnet-app-capability <domain/name>]`
 (with the incubating `tailnet-hosts` flag). It refuses to start unless token authentication is
-on and the host's Tailscale client, read with `tailscale version --json` at its fixed install
-path, is a vetted release. Once listening it prints the one root command that points serve at
+on and the running `tailscaled` (the process that terminates HTTPS) is a vetted release build,
+with the CLI on the same release. Both are read with `tailscale version --daemon --json` from the
+CLI's fixed install path; a daemon that does not answer, a development or unrecognized build, or
+a CLI and daemon on different releases refuse. Once listening it prints the one root command that points serve at
 the socket, `sudo /usr/bin/tailscale serve --bg --https=443 [--accept-app-caps=<name>]
 unix:<socket>`, and warns when the tailnet lists no HTTPS certificate domain yet. ORCA never
 runs serve itself and never edits tailnet policy.
