@@ -21,6 +21,7 @@ import { PreferencesSection } from "./preferences-section.js";
 import { RemotesSection } from "./remotes-section.js";
 import { HostAgentsSection } from "./host-agents-section.js";
 import { HostRepositoriesSection } from "./host-repositories-section.js";
+import { HostWorkflowsSection } from "./host-workflows-section.js";
 import { StorageSection } from "./storage-section.js";
 import { JudgeSetup } from "./judge-setup.js";
 import { agentPolicies } from "./config-model.js";
@@ -94,6 +95,10 @@ export function ConfigurationStudioSurface({
   // Every disabled state of Apply names its own reason, never a stale "save first" (#1210).
   const applyBlocked = studio ? (studio.busyReason ?? studio.reason("apply")) : undefined;
   const canSave = !launch && studio?.review !== undefined && !studio.busy && studio.reason("save") === undefined;
+  // Turning on an experimental flag that carries a warning (the Claude Agent SDK route) needs the
+  // person to accept it for this exact review; the studio holds that choice, bound to the review.
+  const warnings = studio?.experimentalWarnings() ?? [];
+  const risksAccepted = studio?.experimentalWarningsAccepted() ?? false;
   useEffect(() => {
     if (!canSave || templates) return;
     return keyboard.register({
@@ -318,6 +323,23 @@ export function ConfigurationStudioSurface({
                           Confirm the reviewed permission-policy changes
                         </label>
                       )}
+                      {warnings.length > 0 && (
+                        <div role="group" aria-label="Experimental features this change turns on">
+                          {warnings.map((flag) => (
+                            <Text key={flag.name} as="p" style="body">
+                              <Text style="mono-id">{flag.name}</Text> is experimental. {flag.warning}
+                            </Text>
+                          ))}
+                          <label className={textClass("caption")}>
+                            <input
+                              type="checkbox"
+                              checked={risksAccepted}
+                              onChange={(event) => studio.acceptExperimentalWarnings(event.target.checked)}
+                            />
+                            I understand, and turn {warnings.length === 1 ? "it" : "them"} on at my own risk
+                          </label>
+                        </div>
+                      )}
                     </>
                   )}
                   {studio.dirty && (
@@ -338,8 +360,17 @@ export function ConfigurationStudioSurface({
                       </Button>
                       <Button
                         tone="primary"
-                        disabled={!canSave || (!!review && studio.policyChange() && !policyConfirmed)}
-                        disabledReason={studio.reason("save") ?? "Validate and review this draft before saving."}
+                        disabled={
+                          !canSave ||
+                          (!!review && studio.policyChange() && !policyConfirmed) ||
+                          (warnings.length > 0 && !risksAccepted)
+                        }
+                        disabledReason={
+                          studio.reason("save") ??
+                          (canSave && warnings.length > 0 && !risksAccepted
+                            ? "Accept the experimental feature warning before saving."
+                            : "Validate and review this draft before saving.")
+                        }
                         onClick={() => {
                           void studio.save(policyConfirmed);
                         }}
@@ -433,6 +464,8 @@ export function ConfigurationStudioSurface({
             <HostAgentsSection />
             {/* Repositories pushed to this managed server (#1235); only while connected to its profile. */}
             <HostRepositoriesSection />
+            {/* This computer's workflows, to copy to this managed server (#1235); only while connected to its profile. */}
+            <HostWorkflowsSection />
             <StorageSection />
             <PreferencesSection surfaces={SURFACES.map((surface) => ({ id: surface.id, label: surface.label }))} />
           </Fragment>

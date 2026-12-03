@@ -131,6 +131,27 @@ backend makes no durability promise (`durable: false`).
   file has a new inode, so another process's tail cache is not trusted. A complete line that
   does not parse fails the purge instead of being dropped. Purging an entry that is not forgotten
   is `MEMORY_INVALID`; purging one with nothing left to remove returns `0` and writes nothing.
+- **Where a purged entry can still exist.** A purge removes the text from the live journal only.
+  Each other copy, and what is done about it:
+
+  | Where | What is done |
+  |---|---|
+  | Store backups that copy the whole store: `format-backups/` (made by a format change) and the Windows backup slot archive | Not reached; they hold the `memory/` journal as it was. Delete a backup made before the purge to remove the text from it. |
+  | `orca store sqlite backup` files | They never hold the memory journal itself, which is JSONL outside the database. They do hold run and plan records, which can carry copies of memory text (below): treat a backup made before the purge as holding those copies. |
+  | Backups of the user-memory home | Not reached, for the same reason. Store backups never include the home. |
+  | Run event logs and artifacts of runs that were given the entry in a brief (#1396) | Not reached: they record what a run saw. Delete those runs to remove it. |
+  | An agent's own transcripts or memory outside ORCA | Not reached. ORCA turns agent auto memory off where the driver allows (#1399). |
+  | Scratch files `<journalId>.jsonl.rewrite` | One holds the output of the purge that wrote it, and an interrupted purge can leave one behind. The next purge of that journal replaces it; an old one may hold text the journal had then, so delete a leftover one after purging again. |
+  | Disk blocks freed by the rename, file-system snapshots, OS or cloud file backups | Outside ORCA's control. |
+  | Replicas (#1410) and export bundles (#1409) | Do not exist yet; each must carry purges when it is added. |
+
+- **Redaction.** `append(journalId, input, { secrets })` takes the secret values in the shape run
+  redaction does (`ExecutionSensitivity.secrets`: nested values and their keys, numbers and booleans)
+  and redacts them from the event's text (an entry's text, why and source quotes, a reason) with
+  the redaction run records get, `[REDACTED]` for each occurrence, before the event is checked
+  or written. The caller (#1395) passes the resolved secrets of the run or session the memory
+  came from. Ids, topics, refs, owners and places are trusted metadata and are not scanned: the
+  caller must keep secrets out of them, and must enforce that before it enables writes.
 - **Errors:** an unknown journal reads as empty.
 
 ## Capability matrix

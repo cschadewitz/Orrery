@@ -28,7 +28,7 @@ function ed25519Key(): string {
 }
 const hostKey = ed25519Key();
 
-const ON = { env: { ORCA_INCUBATING: "tailnet-hosts" } };
+const ON = { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } };
 const binding = { node: "nBuild1", name: "build-1.example-tailnet.ts.net" };
 
 function tailnet(peers: Record<string, unknown>[], features: FeatureContext = ON): ReadTailnetOptions {
@@ -82,7 +82,7 @@ describe("tailnet profiles", () => {
     const { profiles } = store(tailnet([], { env: {} }));
     expect(() =>
       profiles.save({ name: "Build 1", destination: "casey@build-1.example-tailnet.ts.net", tailnet: binding }),
-    ).toThrow(/not available in this build/);
+    ).toThrow(/turned off\. Turn on Tailnet hosts/);
     expect(profiles.list()).toEqual([]);
   });
 
@@ -180,6 +180,6 @@ describe("setting up a server from this computer's copy (#1234)", () => {
     profiles.save({ name: "Lab", destination: "casey@lab" });
     await expect(
       profiles.setUpServer("lab", { version: "0.9.0", scripts: "/nowhere", confirmation: "x", pushBundle: true }),
-    ).rejects.toThrow(/not available in this build/);
+    ).rejects.toThrow(/turned off\. Turn on Tailnet hosts/);
   });
 });

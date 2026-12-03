@@ -11,7 +11,14 @@ import {
   closedUpdateOwnsConfiguredRoots,
 } from "./update-bootstrap.js";
 import { enterClosedFirstRunInspection } from "@orca/protocol/update-window";
-import { admissionRetryFaults, CONFIG_FILENAMES, LEGACY_CONFIG_FILENAMES } from "@orca/core";
+import {
+  admissionRetryFaults,
+  CONFIG_FILENAMES,
+  experimentalOptIns,
+  LEGACY_CONFIG_FILENAMES,
+  releaseAssets,
+  setProcessOptIns,
+} from "@orca/core";
 import { DIAGNOSTICS_DIR, FileRetryClaimStore, HOOK_SESSION_DIR, STORE_FORMAT_BACKUP_DIR } from "@orca/store";
 import { enterDaemonStoreFormat } from "./desktop-carryover.js";
 import {
@@ -30,7 +37,7 @@ import {
 
 import { createHash, randomUUID } from "node:crypto";
 
-import { readFile, stat, realpath } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse as parseYaml } from "yaml";
@@ -87,6 +94,7 @@ import {
   Orchestrator,
   PausingHumanInput,
   PlanService,
+  type MemoryService,
   ProgramService,
   type HumanInputPort,
   type OrcaPlugin,
@@ -100,7 +108,7 @@ import {
   type PluginRestorationIdentityVerifier,
 } from "@orca/engine";
 import { KeplerTaskWorkspaceProvider } from "@orca/integrations";
-import { delegatingSessionFactory, RemoteCapacity, validateRemotes } from "@orca/daemon";
+import { delegatingSessionFactory, receiptMember, RemoteCapacity, validateRemotes } from "@orca/daemon";
 import {
   adoptLegacyStoreDir,
   fileStores,
@@ -197,6 +205,8 @@ export interface OrcaApp {
   checkpointAdmissions?: CheckpointAdmissionService | undefined;
   submissionAuthority?: SubmissionAuthority | undefined;
   plan: PlanService;
+  /** Project memory's one writer (#1395); set by `orca serve`, and only with `project-memory` on. */
+  memory?: MemoryService | undefined;
   workflows: WorkflowRegistry;
   templates: TemplateRegistry;
   agents: AgentRegistry;
@@ -213,6 +223,8 @@ export interface OrcaApp {
    * behalf, such as enrolling a remote (#1206), require it to be still held.
    */
   firstRunWriter?: FirstRunWriterHold | undefined;
+  /** What this daemon has learned of each remote's session cap (#884), for `agents.list`'s pools (#1237). */
+  remoteCapacity?: RemoteCapacity | undefined;
 }
 
 export async function findConfig(
@@ -266,6 +278,8 @@ export async function loadConfig(
   const configDir = dirname(resolve(file));
   const config = await withAdoptedStoreDir(parsed, configDir, options.adoptStoreDir);
   await enterConfiguredUpdateBootstrap(configDir, resolve(configDir, config.storeDir));
+  // A command runs with the experimental features its workspace turned on (#1225).
+  setProcessOptIns(experimentalOptIns(config));
   return { config, configDir, configFile: resolve(file) };
 }
 
@@ -281,6 +295,22 @@ async function withAdoptedStoreDir(config: OrcaConfig, configDir: string, adopt 
   const storeDir = resolve(configDir, config.storeDir);
   const opened = await adoptLegacyStoreDir(storeDir, { appVersion: storeWriterVersion() });
   return opened === storeDir ? config : { ...config, storeDir: opened };
+}
+
+/**
+ * The `experimental:` opt-ins of the workspace configuration `cwd` (or `configPath`) names, for a
+ * command that does not otherwise load it (`orca remote add` outside `--pool`, say). None when
+ * there is no configuration or it cannot be read: such a command then runs with the features the
+ * environment turns on (`ORCA_EXPERIMENTAL`), and a workspace it cannot read turns nothing on.
+ */
+export async function workspaceOptIns(cwd: string, configPath?: string): Promise<Record<string, boolean>> {
+  try {
+    const file = configPath ?? (await findConfig(cwd));
+    if (!file) return {};
+    return experimentalOptIns(parseConfigFile(file, await readFile(file, "utf8")));
+  } catch {
+    return {};
+  }
 }
 
 /** Match the initial loader when checking startup bytes too (JSON permits duplicate keys). */
@@ -682,6 +712,8 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
         configFile: undefined,
       }
     : await loadConfig(cwd, opts.configPath, { adoptStoreDir: !opts.ephemeral });
+  // The experimental features this daemon runs with (#1225): `experimental:` waits for a restart.
+  setProcessOptIns(experimentalOptIns(config));
   const firstRunLaunch = process.env.ORCA_FIRST_RUN_LAUNCH;
   delete process.env.ORCA_FIRST_RUN_LAUNCH;
   // The desktop app asks for its store's switch to SQLite on one launch (#339); never inherited.
@@ -935,6 +967,8 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
     plan,
     logger,
     remoteSessionCap: (remoteId) => remoteCapacity.cap(remoteId),
+    // A pool step's earlier attempt went to one member; its receipt says which (#1237).
+    delegatedMember: receiptMember(resolve(configDir, config.storeDir, "delegations")),
     // An ephemeral bootstrap deliberately gets none: it is a one-shot over in-memory stores
     // (`orca agent ping`), and standing grants a workspace recorded for its real runs are
     // durable workspace state of exactly the kind `ephemeral` means to leave alone.
@@ -1068,6 +1102,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
   return {
     config,
     generations,
+    remoteCapacity,
     submissionAuthority: submission?.authority,
     retryClaims,
     retryClaimStore,
@@ -1180,16 +1215,5 @@ function stripUndefined<T extends object>(o: T): { [K in keyof T]?: Exclude<T[K]
   };
 }
 
-/** Resolve shipped paths once; a running process never follows the moving release pointer. */
-export async function releaseAssets(
-  config: Pick<OrcaConfig, "templates" | "workflows">,
-): Promise<Pick<OrcaConfig, "templates" | "workflows">> {
-  const release = process.env.ORCA_RELEASE ? await realpath(process.env.ORCA_RELEASE) : undefined;
-  const paths = (items: string[]) =>
-    items.map((path) => {
-      if (!path.includes("${ORCA_RELEASE}")) return path;
-      if (!release) throw new Error("ORCA_RELEASE must name a concrete managed release");
-      return path.replaceAll("${ORCA_RELEASE}", release);
-    });
-  return { templates: paths(config.templates), workflows: paths(config.workflows) };
-}
+/** Shipped asset paths, resolved against the concrete release; shared with the daemon (`@orca/core`). */
+export { releaseAssets };

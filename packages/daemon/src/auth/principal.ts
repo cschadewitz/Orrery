@@ -12,6 +12,7 @@
  *   artifacts the call may see or touch: a scope per principal.
  */
 import { z } from "zod";
+import { featureEnabled } from "@orca/core";
 
 /**
  * The operation grants. Each daemon method needs exactly one of these (operations.ts has the
@@ -40,7 +41,7 @@ export const PERMISSIONS = [
   "permissions.grant",
   /** claims.release. */
   "claims.release",
-  /** The nine plan reads and plan.changed. */
+  /** The nine plan reads and plan.changed; plan-scoped principals hold it for their plans (#366). */
   "plan.read",
   /** dependencies.waive, decisions.decide, decisions.reopen, risks.update. */
   "plan.write",
@@ -60,9 +61,26 @@ export const PERMISSIONS = [
   "secrets.use",
   /** The principal's runs may be given the catalog MCP servers its `capabilities` grant names (#337). */
   "capabilities.use",
+  /** Project memory reads (#1395, incubating flag `project-memory`); never in the bounded client preset. */
+  "memory.read",
+  /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
+  "memory.write",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
+
+/**
+ * Project memory's grants (#1395). A credential gets them with the owner preset only while the
+ * `project-memory` flag is on (`ownerPresetPermissions`): a release from before them refuses a
+ * credentials file that names a permission it does not know, so a credential issued with the
+ * flag off must not hold them. Promoting the flag needs that downgrade answered first.
+ */
+export const MEMORY_PERMISSIONS: readonly Permission[] = ["memory.read", "memory.write"];
+
+/** The owner preset's permissions as issued now: the memory grants only with `project-memory` on. */
+export function ownerPresetPermissions(): Permission[] {
+  return [...PRESETS.owner.permissions, ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : [])];
+}
 
 /**
  * Permissions over things that belong to the whole workspace rather than to a run: the
@@ -82,6 +100,8 @@ export const WORKSPACE_PERMISSIONS: readonly Permission[] = [
   "config.write",
   "daemon.maintenance",
   "secrets.read",
+  "memory.read",
+  "memory.write",
 ];
 
 /**
@@ -93,10 +113,15 @@ export const WORKSPACE_PERMISSIONS: readonly Permission[] = [
  * of those workflows (`all`) or only the runs it started itself, and their descendants
  * (`owned`). Runs that predate authentication have no owner, so only an `all` principal sees
  * them.
+ *
+ * `plans` (#366) limits the plan methods to the plans it names, each by id or key. Absent is
+ * `"*"`, which is what every record issued before it meant. A list makes the scope restricted
+ * (workspace grants are refused) and is the only way a restricted scope holds a plan grant.
  */
 export const ResourceScopeSchema = z.object({
   workflows: z.union([z.literal("*"), z.array(z.string().min(1))]),
   runs: z.enum(["all", "owned"]),
+  plans: z.union([z.literal("*"), z.array(z.string().min(1))]).optional(),
 });
 export type ResourceScope = z.infer<typeof ResourceScopeSchema>;
 
@@ -317,9 +342,31 @@ export function capabilityGrantCovers(
   );
 }
 
+/** Every workflow, every run and every plan: the scope that skips resource checks entirely. */
 export function isUnrestricted(scope: ResourceScope): boolean {
+  return runsUnrestricted(scope) && (scope.plans ?? "*") === "*";
+}
+
+/**
+ * Every workflow and every run, whatever the plan scope says. The run checks only ask this:
+ * a plan list narrows the plans, not the runs.
+ */
+export function runsUnrestricted(scope: ResourceScope): boolean {
   return scope.workflows === "*" && scope.runs === "all";
 }
+
+/** Whether the scope names its plans, so the plan methods check each plan against it (#366). */
+export function plansRestricted(scope: ResourceScope): scope is ResourceScope & { plans: string[] } {
+  return Array.isArray(scope.plans);
+}
+
+/** Whether a plan, known by its id and key, is in the scope. An entry may name either. */
+export function planAllowed(scope: ResourceScope, plan: { id: string; key: string }): boolean {
+  return !plansRestricted(scope) || scope.plans.includes(plan.id) || scope.plans.includes(plan.key);
+}
+
+/** The grants a plan-scoped principal may hold, for its own plans only. */
+export const PLAN_PERMISSIONS: readonly Permission[] = ["plan.read", "plan.write"];
 
 export interface Principal {
   /** Stable across credential rotation: ownership and audit are recorded against this. */
@@ -348,6 +395,18 @@ export function holds(principal: Principal, permission: Permission): boolean {
   return !WORKSPACE_PERMISSIONS.includes(permission) || isUnrestricted(principal.scope);
 }
 
+/**
+ * Whether the principal holds a plan grant for the plan methods (#366): as `holds` says, or,
+ * for a scope that names its plans, from its record alone. Each call is then checked against
+ * the plan it names. Use it only where that per-plan check follows.
+ */
+export function holdsPlan(principal: Principal, permission: Permission): boolean {
+  if (holds(principal, permission)) return true;
+  return (
+    PLAN_PERMISSIONS.includes(permission) && principal.permissions.has(permission) && plansRestricted(principal.scope)
+  );
+}
+
 /** The root of an inline graph id (`parent::node`) - what a workflow allowlist names. */
 export function rootWorkflowId(workflowId: string): string {
   return workflowId.split("::")[0]!;
@@ -364,7 +423,7 @@ export function workflowAllowed(scope: ResourceScope, workflowId: string): boole
 export const PRESETS = {
   /** Existing operator authority, excluding explicit opt-in host telemetry. Local bootstrap credential. */
   owner: {
-    permissions: PERMISSIONS.filter((p) => p !== "host.telemetry.read"),
+    permissions: PERMISSIONS.filter((p) => p !== "host.telemetry.read" && !MEMORY_PERMISSIONS.includes(p)),
     scope: UNRESTRICTED,
     secrets: "*",
     capabilities: EVERY_CAPABILITY,
@@ -415,7 +474,7 @@ export const PRESET_NAMES = Object.keys(PRESETS) as PresetName[];
 export const LOCAL_PRINCIPAL: Principal = {
   id: "local-unauthenticated",
   kind: "local",
-  permissions: new Set(PRESETS.owner.permissions),
+  permissions: new Set(ownerPresetPermissions()),
   scope: UNRESTRICTED,
   secrets: "*",
   capabilities: EVERY_CAPABILITY,

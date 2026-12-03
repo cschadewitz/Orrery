@@ -24,7 +24,7 @@
  *   coordination server, unsigned: Tailnet Lock signs node keys only, not these. That is a new
  *   trust root, so it is always shown as "advertised by your tailnet" and stays optional.
  *
- * Everything here sits behind the incubating `tailnet-hosts` flag: with it off, `readTailnet`
+ * Everything here sits behind the experimental `tailnet-hosts` flag: with it off, `readTailnet`
  * never starts the Tailscale CLI.
  */
 import { execFile } from "node:child_process";
@@ -33,6 +33,9 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { dirname } from "node:path";
 import { featureEnabled, type FeatureContext } from "@orca/core";
+
+/** For the desktop app's main process, which records its own opt-ins (its preferences) at start. */
+export { setProcessOptIns } from "@orca/core";
 import {
   markPinEnrolled,
   pinState,
@@ -46,7 +49,14 @@ export type { TailnetBinding } from "./remote-access.js";
 /** The workstream's flag (packages/core/src/features.ts). */
 export const TAILNET_FLAG = "tailnet-hosts";
 
-/** Whether the `tailnet-hosts` flag is on here (off by default: incubating). */
+/**
+ * How a command line or daemon turns the feature on, for a refusal to name. The desktop app has
+ * its own switch (Config, App preferences) and says so itself.
+ */
+export const TAILNET_TURN_ON =
+  "Turn on the experimental tailnet-hosts feature: experimental: { tailnet-hosts: true } in orca.config.yaml (the daemon reads it when it starts), or ORCA_EXPERIMENTAL=tailnet-hosts.";
+
+/** Whether the `tailnet-hosts` flag is on here (off by default: experimental). */
 export function tailnetEnabled(features?: FeatureContext): boolean {
   return featureEnabled(TAILNET_FLAG, features);
 }
@@ -292,7 +302,8 @@ export type TailscaleRun =
 /** Runs the CLI. Never rejects: every failure is a `failed` run. */
 export type TailscaleRunner = (file: string, args: readonly string[]) => Promise<TailscaleRun>;
 
-const execRunner: TailscaleRunner = (file, args) =>
+/** The product's runner: the fixed-path CLI with a timeout and an output cap. */
+export const execRunner: TailscaleRunner = (file, args) =>
   new Promise((resolve) => {
     execFile(
       file,
@@ -480,27 +491,54 @@ export function findTailnetPeer(snapshot: TailnetSnapshot, name: string): Tailne
 }
 
 /**
+ * Why the tailnet gives no keys to enroll with: no single machine by that name, one shared in
+ * from another tailnet, or one that advertises none. `message` words it for the CLI; another
+ * front end (the app's Remote daemons, #1229) words it from `reason`.
+ */
+export type AdvertisedEnrollmentRefusal = "unknown" | "shared-in" | "none-advertised";
+
+/**
  * The host-key fingerprints to enroll a delegation remote with (#1229), from what the tailnet
- * advertises for the machine its `destination` names: in place of fingerprints read off the
- * worker's console. Refuses a machine that is unknown, shared in from another tailnet, or
- * advertises no keys (no Tailscale SSH): those keep the `--host-key` route.
+ * advertises for the machine its `destination` names, or for a remote bound to a node, that node
+ * (found by its stable ID only, never by name): in place of fingerprints read off the worker's
+ * console. Refuses a machine that is unknown, shared in from another tailnet, or advertises no
+ * keys (no Tailscale SSH): those keep the `--host-key` route.
  */
 export function advertisedEnrollmentKeys(
   snapshot: TailnetSnapshot,
   destination: string,
-): { ok: true; peer: TailnetPeer; fingerprints: string[] } | { ok: false; message: string } {
+  node?: string,
+):
+  | { ok: true; peer: TailnetPeer; fingerprints: string[] }
+  | { ok: false; reason: AdvertisedEnrollmentRefusal; host: string; message: string } {
   const host = destination.slice(destination.lastIndexOf("@") + 1);
-  const peer = findTailnetPeer(snapshot, host);
-  if (!peer) return { ok: false, message: `No single machine named ${host} on your tailnet.` };
+  const peer =
+    node !== undefined
+      ? snapshot.peers.find((candidate) => candidate.nodeId === node)
+      : findTailnetPeer(snapshot, host);
+  if (!peer)
+    return {
+      ok: false,
+      reason: "unknown",
+      host,
+      message:
+        node !== undefined
+          ? `The tailnet node ${node} that remote is bound to (${host}) is not on your tailnet.`
+          : `No single machine named ${host} on your tailnet.`,
+    };
   if (peer.sharedIn)
     return {
       ok: false,
+      reason: "shared-in",
+      host: peer.dnsName,
       message: `${peer.dnsName} is shared from another tailnet; pass its fingerprint with --host-key instead.`,
     };
   const keys = peer.sshHostKeys.filter((key) => parseAdvertisedHostKey(key) === key);
   if (!keys.length)
     return {
       ok: false,
+      reason: "none-advertised",
+      host: peer.dnsName,
       message: `${peer.dnsName} advertises no SSH host keys (it does not run Tailscale SSH); pass its fingerprint with --host-key instead.`,
     };
   return { ok: true, peer, fingerprints: keys.map(hostKeyFingerprint) };
@@ -575,4 +613,129 @@ export function writeAdvertisedPin(
   const lines = [...new Set(keys as string[])].map((key) => `${hostKeyAlias} ${key}\n`).join("");
   writeFileSync(knownHostsFile, lines, { mode: 0o600, flag: "wx" });
   markPinEnrolled(knownHostsFile);
+}
+
+// ---------------------------------------------------------------------------------------
+// Tailnet ingress (#1645): which Tailscale releases may front the daemon's ingress listener
+// ---------------------------------------------------------------------------------------
+
+/**
+ * The Tailscale releases vetted to front the tailnet ingress listener (#1644) with
+ * `tailscale serve` to a Unix socket. 1.104.4 carries the fixes for TS-2026-005 (Unix-socket
+ * targets root-only), TS-2026-016 (Unix-socket dial guard) and TS-2026-017 (app capabilities
+ * across mounts); see docs/archive/research/tailnet-https-ingress.md. Only the 1.104 line has been
+ * checked against the bulletins: a newer minor is unverified until this range is raised in a
+ * reviewed change. It is a constant on purpose, never a setting.
+ */
+export const VETTED_INGRESS_TAILSCALE = { minimum: [1, 104, 4], line: [1, 104] } as const;
+
+export type IngressTailscaleCheck =
+  { ok: true; version: string } | { ok: false; reason: "absent" | "unreadable" | "unverified"; detail: string };
+
+const VERSION = /^(\d{1,4})\.(\d{1,4})\.(\d{1,6})$/;
+/**
+ * A stamped release build's long version: `major.minor.patch-t<commit>`, optionally followed by
+ * `-g<commit>` for a supplemental repository. Development (`-dev…`), dirty or otherwise
+ * unrecognized builds do not match and are unverifiable.
+ */
+const LONG_VERSION = /^(\d{1,4})\.(\d{1,4})\.(\d{1,6})-t[0-9a-f]{7,40}(?:-g[0-9a-f]{7,40})?$/;
+
+/**
+ * What `tailscale version --daemon --json` says about the CLI and, separately, about the
+ * running `tailscaled` (`daemonLong`, which is the one that terminates HTTPS for serve).
+ */
+export interface TailscaleVersions {
+  /** The CLI's release, from `majorMinorPatch`, when it is a stamped release build. */
+  cli?: [number, number, number];
+  /** The running daemon's release, from `daemonLong`, when it is a stamped release build. */
+  daemon?: [number, number, number];
+}
+
+/**
+ * Read `tailscale version --daemon --json`. The CLI counts only when it is not a development
+ * build (`isDev` absent or false, `short` equal to `majorMinorPatch`); the daemon only when
+ * `daemonLong` is a stamped release version. Anything else is left out, never repaired.
+ */
+export function parseTailscaleVersions(json: string): TailscaleVersions {
+  let parsed: Record<string, unknown> | undefined;
+  try {
+    parsed = record(JSON.parse(json));
+  } catch {
+    return {};
+  }
+  if (!parsed) return {};
+  const triple = (m: RegExpExecArray | null): [number, number, number] | undefined =>
+    m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined;
+  const mmp = typeof parsed.majorMinorPatch === "string" ? parsed.majorMinorPatch : undefined;
+  const cliRelease = mmp !== undefined && parsed.isDev !== true && parsed.short === mmp;
+  const cli = cliRelease ? triple(VERSION.exec(mmp)) : undefined;
+  const daemon = typeof parsed.daemonLong === "string" ? triple(LONG_VERSION.exec(parsed.daemonLong)) : undefined;
+  return { ...(cli ? { cli } : {}), ...(daemon ? { daemon } : {}) };
+}
+
+/** Whether a release is inside `VETTED_INGRESS_TAILSCALE`. */
+export function ingressTailscaleVetted(version: readonly [number, number, number]): boolean {
+  const { minimum, line } = VETTED_INGRESS_TAILSCALE;
+  if (version[0] !== line[0] || version[1] !== line[1]) return false;
+  for (let i = 0; i < 3; i++) if (version[i] !== minimum[i]) return version[i]! > minimum[i]!;
+  return true;
+}
+
+/**
+ * Check the host's Tailscale before the ingress listener is enabled. The release that matters
+ * is the running `tailscaled`, which terminates HTTPS and proxies to the socket; the CLI must be
+ * a release build of the same version. Never throws; an absent client, a daemon that does not
+ * answer, a development, unrecognized or mismatched build, or a release outside the vetted range
+ * all refuse.
+ */
+export async function checkIngressTailscale(options: ReadTailnetOptions = {}): Promise<IngressTailscaleCheck> {
+  const vetted = `${VETTED_INGRESS_TAILSCALE.minimum.join(".")} or a later ${VETTED_INGRESS_TAILSCALE.line.join(".")}.x release`;
+  const cli = options.cliPath ?? TAILSCALE_CLI[options.platform ?? process.platform];
+  if (!cli || !(options.exists ?? existsSync)(cli))
+    return { ok: false, reason: "absent", detail: "the Tailscale client is not installed at its standard path" };
+  let run: TailscaleRun;
+  try {
+    run = await (options.run ?? execRunner)(cli, ["version", "--daemon", "--json"]);
+  } catch {
+    run = { kind: "failed", reason: "spawn" };
+  }
+  const versions = run.kind === "exited" && run.code === 0 ? parseTailscaleVersions(run.stdout) : {};
+  if (!versions.daemon)
+    return {
+      ok: false,
+      reason: "unreadable",
+      detail: `could not verify the running Tailscale daemon's release (it must be running a release build); needs ${vetted}`,
+    };
+  const daemon = versions.daemon.join(".");
+  if (!versions.cli)
+    return { ok: false, reason: "unreadable", detail: `could not verify the Tailscale CLI's release; needs ${vetted}` };
+  if (versions.cli.join(".") !== daemon)
+    return {
+      ok: false,
+      reason: "unverified",
+      detail: `the Tailscale CLI (${versions.cli.join(".")}) and the running daemon (${daemon}) differ; restart tailscaled after updating`,
+    };
+  if (!ingressTailscaleVetted(versions.daemon))
+    return {
+      ok: false,
+      reason: "unverified",
+      detail: `Tailscale ${daemon} is not vetted for the tailnet ingress; needs ${vetted}`,
+    };
+  return { ok: true, version: daemon };
+}
+
+/**
+ * The one root command that points `tailscale serve` at the ingress socket: HTTPS on 443, a
+ * single mount (`/`, so no other mount's capabilities can apply), in the background so it
+ * survives restarts. ORCA prints it; the owner (or a setup step that already runs as root)
+ * runs it. ORCA never edits tailnet policy.
+ */
+export function tailscaleServeArgs(socketPath: string, appCapability?: string): string[] {
+  return [
+    "serve",
+    "--bg",
+    "--https=443",
+    ...(appCapability ? [`--accept-app-caps=${appCapability}`] : []),
+    `unix:${socketPath}`,
+  ];
 }

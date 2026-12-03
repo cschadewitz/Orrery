@@ -6,7 +6,7 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,7 @@ const cipher: SecretCipher = {
   encryptString: (value) => Buffer.from(value),
   decryptString: (value) => value.toString(),
 };
-const ON = { env: { ORCA_INCUBATING: "tailnet-hosts" } };
+const ON = { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } };
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -77,6 +77,8 @@ function store(features: { env: Record<string, string> } = ON, rig: Rig = {}) {
           });
           return { code: result.status ?? 255, stdout: result.stdout ?? "", serverLines: [] };
         },
+        upload: async (path: string, remotePath: string) =>
+          copyFileSync(path, remotePath.startsWith("/") ? remotePath : join(home, remotePath)),
         close: async () => rig.closed?.(),
       } as unknown as SshTunnel;
     },
@@ -123,7 +125,7 @@ describe("agents on a profile's server", () => {
   it("is refused with the flag off, before the server is set up, and for an unknown agent", async () => {
     const off = store({ env: {} });
     off.pin();
-    await expect(off.profiles.hostAgents("lab", scripts)).rejects.toThrow(/not available in this build/);
+    await expect(off.profiles.hostAgents("lab", scripts)).rejects.toThrow(/turned off\. Turn on Tailnet hosts/);
     const unpinned = store();
     await expect(unpinned.profiles.hostAgents("lab", scripts)).rejects.toThrow(/Set up the ORCA server/);
     await expect(unpinned.profiles.installHostAgent("lab", "gemini", scripts)).rejects.toThrow(
@@ -178,9 +180,43 @@ describe("repositories on a profile's server", () => {
 
       const off = store({ env: {} });
       off.pin();
-      await expect(off.profiles.hostRepositories("lab")).rejects.toThrow(/not available in this build/);
+      await expect(off.profiles.hostRepositories("lab")).rejects.toThrow(/turned off\. Turn on Tailnet hosts/);
       const unpinned = store();
       await expect(unpinned.profiles.hostRepositories("lab")).rejects.toThrow(/Set up the ORCA server/);
+      expect([...off.opened, ...unpinned.opened]).toEqual([]);
+    },
+  );
+});
+
+describe("workflow copies on a profile's server", () => {
+  it.skipIf(process.platform === "win32")(
+    "go under copied/ over a pinned-only connection, only with the flag on and the server set up",
+    async () => {
+      const { profiles, opened, pin, home } = store();
+      pin();
+      const root = join(home, ".local/share/orca-server");
+      await expect(profiles.workflowServerRoot("lab")).resolves.toBe(root);
+      const file = join(temp(), "build.yaml");
+      writeFileSync(file, "id: build\n");
+      const digest = createHash("sha256").update("id: build\n").digest("hex");
+      const dest = `${root}/copied/workflows/build.${digest.slice(0, 16)}.yaml`;
+      await expect(profiles.copyWorkflowFiles("lab", [{ file, sha256: digest, dest }])).resolves.toEqual({
+        installed: [dest],
+        notInstalled: [],
+      });
+      expect(readFileSync(dest, "utf8")).toBe("id: build\n");
+      expect(opened.every((options) => options.pinnedOnly)).toBe(true);
+
+      const off = store({ env: {} });
+      off.pin();
+      await expect(off.profiles.workflowServerRoot("lab")).rejects.toThrow(/turned off\. Turn on Tailnet hosts/);
+      await expect(off.profiles.copyWorkflowFiles("lab", [{ file, sha256: digest, dest }])).rejects.toThrow(
+        /turned off\. Turn on Tailnet hosts/,
+      );
+      const unpinned = store();
+      await expect(unpinned.profiles.copyWorkflowFiles("lab", [{ file, sha256: digest, dest }])).rejects.toThrow(
+        /Set up the ORCA server/,
+      );
       expect([...off.opened, ...unpinned.opened]).toEqual([]);
     },
   );
@@ -219,7 +255,7 @@ describe("agent work on a profile", () => {
     const held = heldFetch();
     const off = store({ env: {} }, { fetch: held.fetch });
     off.pin();
-    await expect(off.profiles.installHostAgent("lab", "codex", scripts)).rejects.toThrow(/not available/);
+    await expect(off.profiles.installHostAgent("lab", "codex", scripts)).rejects.toThrow(/turned off/);
     const unpinned = store(ON, { fetch: held.fetch });
     await expect(unpinned.profiles.installHostAgent("lab", "codex", scripts)).rejects.toThrow(/Set up the ORCA server/);
     await expect(unpinned.profiles.installHostAgent("gone", "codex", scripts)).rejects.toThrow(/no longer exists/);

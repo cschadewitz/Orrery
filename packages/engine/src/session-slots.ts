@@ -48,6 +48,24 @@
  * reports it. This daemon counts the sessions it holds open to each remote and waits, like
  * for any other cap, once that count reaches the remote's. The remote still enforces its cap
  * itself, which is what bounds several parents sharing it.
+ *
+ * Pools (#1237, experimental `tailnet-hosts`). A pool agent's session may go to any member of its pool
+ * (`SessionSlotRequest.pool`): it is granted when the daemon, agent and host caps have room
+ * and at least one member has room that no earlier waiter is queued for, and it takes the
+ * least used of those members (the first listed on a tie). The granted slot names the member
+ * (`SessionSlot.remoteId`), and the session goes there. When every member is full, the
+ * waiter is blocked on every member's cap, so a later step for one of them does not overtake
+ * it. A pool wait is proven impossible (or possibly stuck) only when *every* member is full
+ * and every slot of each is pinned as above; one member that can come free is enough to wait.
+ * A retried step bound to the member it went to is an ordinary `remoteId` request.
+ *
+ * Draining (#1237). A pool member the operator marked draining (`pools[].draining`) is not
+ * considered for a pool request: it is neither granted nor waited on, and it is read again on
+ * every pass, so a step already queued when its member starts draining goes elsewhere. A
+ * `remoteId` request for it (a step bound to it) is untouched, so work already there finishes.
+ * A pool request whose every member is draining is refused at once with `DELEGATION_REFUSED`
+ * rather than left to wait for a member that will never take it. `view().inUse.remotes`
+ * counts the slots held on each remote, so a draining member can be seen to be idle.
  */
 import { OrcaError } from "@orca/core";
 
@@ -58,6 +76,8 @@ export interface SessionSlotCaps {
   host?: number | undefined;
   /** The cap of the remote daemon the session delegates to (`SessionSlotRequest.remoteId`). */
   remote?: number | undefined;
+  /** For a pool request: each member's cap, by its `remotes[]` id (absent is unlimited). */
+  poolMember?: ((remoteId: string) => number | undefined) | undefined;
 }
 
 /** What the daemon is configured with, for the read model. Only what is set appears. */
@@ -71,7 +91,13 @@ export interface ConfiguredSessionLimits {
 
 export interface SessionSlotsView {
   limits: ConfiguredSessionLimits;
-  inUse: { total: number; agents: Record<string, number>; hosts: Record<string, number> };
+  inUse: {
+    total: number;
+    agents: Record<string, number>;
+    hosts: Record<string, number>;
+    /** Remote id -> slots held for sessions delegated to it; remotes with none are left out. */
+    remotes: Record<string, number>;
+  };
   /** Steps waiting for a slot right now. */
   queued: number;
   /**
@@ -86,6 +112,18 @@ export interface SessionSlotRequest {
   hostId: string;
   /** The remote daemon (its `remotes[]` id) a delegating agent's session goes to (#884). */
   remoteId?: string | undefined;
+  /**
+   * Instead of `remoteId`: the pool a pool agent's session goes to (#1237), with its members'
+   * `remotes[]` ids in order. The slot is granted on one member, which it names.
+   */
+  pool?:
+    | {
+        id: string;
+        remotes: readonly string[];
+        /** The members draining now, asked again on every pass like `caps`. */
+        draining?: (() => readonly string[]) | undefined;
+      }
+    | undefined;
   /**
    * The caps this open is subject to, asked again on every pass over the queue so a cap the
    * operator raised or lowered while the step waits takes effect for it too.
@@ -109,6 +147,8 @@ export interface SessionSlotRequest {
 }
 
 export interface SessionSlot {
+  /** The remote the slot is counted under: `remoteId`, or the member a pool request was granted. */
+  readonly remoteId?: string | undefined;
   /** Return the slot. Safe to call any number of times; only the first counts. */
   release(): void;
   /** The session is being torn down: it will come back on its own, so nobody counts on it staying. */
@@ -157,14 +197,17 @@ export class SessionSlots {
 
   /** A slot at once when one is free and nobody is queued for it; otherwise undefined. */
   tryAcquire(request: SessionSlotRequest): SessionSlot | undefined {
-    if (this.blockers(request, this.queuedBlocks()).length > 0) return undefined;
-    return this.take(request);
+    const queued = this.queuedBlocks();
+    if (this.blockers(request, queued).length > 0) return undefined;
+    return this.take(request, queued);
   }
 
   /** A slot, waiting for one when needed. Rejects with `CANCELLED` when `signal` aborts first. */
   acquire(request: SessionSlotRequest): Promise<SessionSlot> {
     const immediate = this.tryAcquire(request);
     if (immediate) return Promise.resolve(immediate);
+    const refused = poolRefusal(request);
+    if (refused) return Promise.reject(refused);
     if (request.signal?.aborted) return Promise.reject(new OrcaError("CANCELLED", "cancelled"));
     return new Promise<SessionSlot>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -219,6 +262,12 @@ export class SessionSlots {
   /** Grant whoever can go now. Call after anything that may have freed room (a cap raised). */
   pump(): void {
     for (const waiter of [...this.waiters]) {
+      const refused = poolRefusal(waiter.request);
+      if (!refused) continue;
+      this.waiters = this.waiters.filter((w) => w !== waiter);
+      waiter.reject(refused);
+    }
+    for (const waiter of [...this.waiters]) {
       const impossible = this.provenImpossible(waiter.request);
       if (impossible === undefined) continue;
       this.waiters = this.waiters.filter((w) => w !== waiter);
@@ -230,7 +279,7 @@ export class SessionSlots {
       const reasons = this.blockers(waiter.request, blocked);
       if (reasons.length === 0) {
         this.waiters = this.waiters.filter((w) => w !== waiter);
-        waiter.resolve(this.take(waiter.request));
+        waiter.resolve(this.take(waiter.request, blocked));
         continue;
       }
       for (const { key, reason } of reasons) if (!blocked.has(key)) blocked.set(key, reason);
@@ -257,6 +306,7 @@ export class SessionSlots {
         total: this.total,
         agents: Object.fromEntries([...this.byAgent].filter(([, n]) => n > 0)),
         hosts: Object.fromEntries([...this.byHost].filter(([, n]) => n > 0)),
+        remotes: Object.fromEntries([...this.byRemote].filter(([, n]) => n > 0)),
       },
       queued: this.waiters.length,
       teardownUnconfirmed: [...this.held].filter((h) => h.unconfirmed).length,
@@ -275,7 +325,50 @@ export class SessionSlots {
         if (ahead !== undefined) out.push({ key, reason: ahead });
       }
     }
+    if (request.pool && this.poolMember(request, queued) === undefined) {
+      const members = this.poolMembers(request);
+      // Every member draining: nothing to wait on, and `poolRefusal` refuses it.
+      if (members.length === 0)
+        out.push({ key: `pool:${request.pool.id}`, reason: `every member of pool ${request.pool.id} is draining` });
+      const reason =
+        `waiting for an agent slot in pool ${request.pool.id}: every member is in use or has an earlier step waiting (` +
+        members
+          .map(
+            ({ id, cap, used }) =>
+              `${id}: ${used} of ${cap === undefined ? "unlimited" : cap}${queued.has(remoteKey(id)) ? ", queued" : ""}`,
+          )
+          .join("; ") +
+        ")";
+      for (const { id } of members) out.push({ key: remoteKey(id), reason });
+    }
     return out;
+  }
+
+  /** A pool request's members that are not draining, with each one's cap and use. */
+  private poolMembers(request: SessionSlotRequest): { id: string; cap: number | undefined; used: number }[] {
+    const caps = request.caps();
+    const draining = new Set(request.pool?.draining?.() ?? []);
+    return (request.pool?.remotes ?? [])
+      .filter((id) => !draining.has(id))
+      .map((id) => ({
+        id,
+        cap: caps.poolMember?.(id),
+        used: this.byRemote.get(id) ?? 0,
+      }));
+  }
+
+  /**
+   * The member a pool request would be granted on now: one with room that no earlier waiter is
+   * queued for, the least used of them, the first listed on a tie. Undefined when none has.
+   */
+  private poolMember(request: SessionSlotRequest, queued: ReadonlyMap<Key, string>): string | undefined {
+    let best: { id: string; used: number } | undefined;
+    for (const { id, cap, used } of this.poolMembers(request)) {
+      if (cap !== undefined && used >= cap) continue;
+      if (queued.has(remoteKey(id))) continue;
+      if (best === undefined || used < best.used) best = { id, used };
+    }
+    return best?.id;
   }
 
   /** The caps this request is subject to, with their use and where they apply. */
@@ -321,7 +414,40 @@ export class SessionSlots {
       );
       if (pinned.length >= cap) return { used, cap, where, agents: [...new Set(pinned.map((h) => h.agentId))] };
     }
-    return undefined;
+    return this.poolPinnedFull(request, runs);
+  }
+
+  /**
+   * For a pool request: every member full, each with every slot pinned by one of `runs` and
+   * not closing. One member with room, an unlimited one or one with an unpinned slot is
+   * capacity that can still come free, so the pool is not blocked.
+   */
+  private poolPinnedFull(
+    request: SessionSlotRequest,
+    runs: ReadonlySet<string>,
+  ): { used: number; cap: number; where: string; agents: string[] } | undefined {
+    if (!request.pool) return undefined;
+    const members = this.poolMembers(request);
+    if (members.length === 0) return undefined;
+    let used = 0;
+    let cap = 0;
+    const agents = new Set<string>();
+    for (const member of members) {
+      if (member.cap === undefined || member.used < member.cap) return undefined;
+      const pinned = [...this.held].filter(
+        (h) => h.pinnedTo !== undefined && !h.closing && runs.has(h.pinnedTo) && h.remoteId === member.id,
+      );
+      if (pinned.length < member.cap) return undefined;
+      used += member.used;
+      cap += member.cap;
+      for (const h of pinned) agents.add(h.agentId);
+    }
+    return {
+      used,
+      cap,
+      where: `on every member of pool ${request.pool.id} (their limits.maxAgentSessions)`,
+      agents: [...agents],
+    };
   }
 
   /** Why this request can never be granted, when that is proven (see the file comment). */
@@ -394,8 +520,9 @@ export class SessionSlots {
     return out;
   }
 
-  private take(request: SessionSlotRequest): SessionSlot {
-    const { agentId, hostId, remoteId } = request;
+  private take(request: SessionSlotRequest, queued: ReadonlyMap<Key, string>): SessionSlot {
+    const { agentId, hostId } = request;
+    const remoteId = request.pool ? this.poolMember(request, queued) : request.remoteId;
     const record: Held = {
       agentId,
       hostId,
@@ -409,6 +536,7 @@ export class SessionSlots {
     if (remoteId !== undefined) this.byRemote.set(remoteId, (this.byRemote.get(remoteId) ?? 0) + 1);
     let held = true;
     return {
+      ...(remoteId !== undefined ? { remoteId } : {}),
       release: () => {
         if (!held) return;
         held = false;
@@ -429,6 +557,23 @@ export class SessionSlots {
       },
     };
   }
+}
+
+/**
+ * The refusal of a pool request whose every member is draining (#1237): no member will take a
+ * new step, so it is refused rather than queued. Undefined for any other request.
+ */
+function poolRefusal(request: SessionSlotRequest): OrcaError | undefined {
+  const pool = request.pool;
+  if (!pool) return undefined;
+  const draining = new Set(pool.draining?.() ?? []);
+  if (!pool.remotes.every((id) => draining.has(id))) return undefined;
+  return new OrcaError(
+    "DELEGATION_REFUSED",
+    `every member of pool ${pool.id} is draining (${pool.remotes.join(", ")}), so it takes no new steps. Nothing was sent. ` +
+      `Add a member, or take one out of pools[].draining.`,
+    { reason: "pool-draining", profile: pool.id },
+  );
 }
 
 function sameKey(key: Key, held: Held): boolean {

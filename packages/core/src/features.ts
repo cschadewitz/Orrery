@@ -29,6 +29,11 @@ export interface FeatureFlag {
   readonly issue: number;
   /** One line: what turning it on does. */
   readonly summary: string;
+  /**
+   * Shown to the owner whenever they turn the flag on (the app's review before saving, first
+   * run, the daemon's log), for an `experimental` flag whose risk they must accept knowingly.
+   */
+  readonly warning?: string;
 }
 
 /**
@@ -37,6 +42,21 @@ export interface FeatureFlag {
  */
 export const FEATURES: readonly FeatureFlag[] = [
   {
+    name: "claude-agent-sdk",
+    stage: "experimental",
+    issue: 1153,
+    summary:
+      "Run Claude through the Claude Agent SDK: agents with driver: claude-agent-sdk open sessions instead of being refused.",
+    warning: "The Claude Agent SDK integration is not officially approved by Anthropic. Use it at your own risk.",
+  },
+  {
+    name: "codex-app-server",
+    stage: "experimental",
+    issue: 1189,
+    summary:
+      "Run Codex through its app-server: agents with driver: codex-app-server open sessions instead of being refused.",
+  },
+  {
     name: "project-memory",
     stage: "incubating",
     issue: 1387,
@@ -44,9 +64,10 @@ export const FEATURES: readonly FeatureFlag[] = [
   },
   {
     name: "tailnet-hosts",
-    stage: "incubating",
+    stage: "experimental",
     issue: 1225,
-    summary: "Find, pin and set up remote daemon hosts from the user's own Tailscale tailnet.",
+    summary:
+      "Find, pin and set up remote daemon hosts from the user's own Tailscale tailnet, and group delegation workers in pools.",
   },
 ];
 
@@ -98,9 +119,65 @@ export function featureRegistry(flags: readonly FeatureFlag[]) {
   };
 }
 
+/**
+ * The owner's opt-ins in a configuration (`experimental:` in `orca.config.yaml`), by flag name,
+ * as `FeatureContext.optIns` takes them. Anything that is not a `true` under a name reads as off.
+ */
+export function experimentalOptIns(config: unknown): Record<string, boolean> {
+  const section =
+    config && typeof config === "object" ? (config as { experimental?: unknown }).experimental : undefined;
+  if (!section || typeof section !== "object" || Array.isArray(section)) return {};
+  const optIns: Record<string, boolean> = {};
+  for (const [name, value] of Object.entries(section)) if (value === true) optIns[name] = true;
+  return optIns;
+}
+
+/**
+ * The flags with a `warning` that `after` turns on and `before` did not (both parsed
+ * configurations, either possibly absent or malformed), in name order: what a person must be
+ * shown before a change that flips one on is saved.
+ */
+export function experimentalWarningsTurnedOn(
+  before: unknown,
+  after: unknown,
+  flags: readonly FeatureFlag[] = FEATURES,
+): FeatureFlag[] {
+  const was = experimentalOptIns(before);
+  const now = experimentalOptIns(after);
+  return flags
+    .filter((flag) => flag.stage === "experimental" && flag.warning && now[flag.name] && !was[flag.name])
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** A product flag's `warning`, or an empty string when it has none. An unknown name throws. */
+export function featureWarning(name: string): string {
+  return registry.get(name).warning ?? "";
+}
+
 const registry = featureRegistry(FEATURES);
 
-/** Whether the product feature `name` is on (see the stages above). */
-export const featureEnabled = registry.enabled;
+/**
+ * The opt-ins this process was started with: the `experimental:` section of the configuration a
+ * daemon or CLI command loaded, or the desktop app's own preferences. Set once at start, because
+ * `experimental:` is not reloadable (a change to it waits for a restart), so a check anywhere in
+ * the process reads the same answer the process started with. A caller that passes its own
+ * `optIns` is not affected.
+ */
+let processOptIns: Readonly<Record<string, boolean>> = Object.freeze({});
+
+/** Record the opt-ins this process runs with (see `processOptIns`). Only `true` entries count. */
+export function setProcessOptIns(optIns: Readonly<Record<string, unknown>>): void {
+  const next: Record<string, boolean> = {};
+  for (const [name, value] of Object.entries(optIns)) if (value === true) next[name] = true;
+  processOptIns = Object.freeze(next);
+}
+
+/**
+ * Whether the product feature `name` is on (see the stages above). Without `optIns` in the
+ * context, an experimental flag reads the opt-ins this process started with.
+ */
+export function featureEnabled(name: string, context: FeatureContext = {}): boolean {
+  return registry.enabled(name, context.optIns === undefined ? { ...context, optIns: processOptIns } : context);
+}
 /** The product's flags at a stage. */
 export const featuresAt = registry.atStage;

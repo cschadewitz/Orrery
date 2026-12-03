@@ -84,7 +84,7 @@ const Port = z.number().int().min(1).max(65535);
 /**
  * A profile picked from the user's own tailnet (#1226): the peer's stable node ID, which is what
  * the person picked and what the tunnel dials (its current address, looked up at connect time),
- * and the MagicDNS name it had then, kept to explain a refusal. Only written while the incubating
+ * and the MagicDNS name it had then, kept to explain a refusal. Only written while the experimental
  * `tailnet-hosts` flag is on (`@orca/protocol/tailnet`).
  */
 export const TailnetBindingSchema = z

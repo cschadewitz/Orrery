@@ -7,23 +7,40 @@
  * takes a canary and no key, and the tests look for the canary everywhere it must not be.
  */
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { once } from "node:events";
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  open as openFile,
+  readFile,
+  readdir,
+  readlink,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import {
+  MARK_HEADER,
+  MAX_MARKS,
   PROVIDERS,
   STAND_IN_CANARY,
   STAND_IN_CANARY_ENV,
   costMicroUsd,
   priceProblems,
+  stagedAs,
   startProviderProxy,
+  isMark,
   startStandInProxy,
   worstCaseMicroUsd,
 } from "../benchmarks/memory/provider-proxy.js";
@@ -206,6 +223,23 @@ const until = async (holds) => {
   for (let i = 0; i < 200 && !holds(); i++) await delay(10);
   expect(holds()).toBe(true);
 };
+/**
+ * Waits until a proxy that was started as a program takes calls on `socketPath`. The socket
+ * file is there from the moment the proxy binds it, which is before it listens, before it has
+ * written its first state and before it takes a signal as being told to end. It has its mode
+ * once the proxy listens, so that is what is waited for, and not the file.
+ */
+const listens = async (socketPath) => {
+  let ready = false;
+  for (let i = 0; i < 200 && !ready; i++) {
+    await delay(10);
+    ready = await stat(socketPath).then(
+      (found) => found.isSocket() && (found.mode & 0o777) === 0o600,
+      () => false,
+    );
+  }
+  expect(ready).toBe(true);
+};
 
 describe("memory benchmark: the provider proxy", () => {
   it("forwards the listed paths with the key, and only the headers it names", async () => {
@@ -226,6 +260,8 @@ describe("memory benchmark: the provider proxy", () => {
         "accept-encoding": "gzip",
         "x-forwarded-for": "10.0.0.1",
         cookie: "a=b",
+        // What the call is said to be for is read here, and is none of the provider's.
+        [MARK_HEADER]: "a-task/a-configuration/an-arm/0/r1",
       },
       body: { model: "model-a", messages: [], tools: [{ name: "Write", input_schema: {} }] },
     });
@@ -1006,6 +1042,201 @@ describe("memory benchmark: the provider proxy", () => {
     });
   });
 
+  it("keeps what the calls of each mark cost by its own measure, and what the calls that named none did", async () => {
+    const stream = [
+      { type: "message_start", message: { usage: { input_tokens: 2_000, output_tokens: 1 } } },
+      { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 300 } },
+      { type: "message_stop" },
+    ];
+    /** 2000 x $4 + 300 x $20 per million = $0.014. */
+    const STREAM_COST = 14_000;
+    const upstream = await provider((got) =>
+      got.url.endsWith("count_tokens")
+        ? { body: { input_tokens: 1 } }
+        : JSON.parse(got.body).stream
+          ? { stream }
+          : { body: { usage: USAGE } },
+    );
+    const proxy = await proxyFor(upstream);
+    // A state that has counted nothing says so, and not that it has no such counts.
+    expect(proxy.state()).toMatchObject({ marks: {}, unmarked: { calls: 0, costMicroUsd: 0 } });
+
+    const marked = (mark, rest = {}) => call(proxy, { ...rest, headers: { [MARK_HEADER]: mark } });
+    const first = "smoke/hosted/no-memory/3/r1";
+    const second = "smoke/hosted/no-memory/3/r2";
+    const ofRun = "smoke/hosted/no-memory/3";
+    for (const response of [
+      await marked(first),
+      await marked(second, { body: { model: "model-a", stream: true } }),
+      await marked(first),
+      await marked(ofRun),
+      // A path that is not billed is counted as a call of its mark, and costs nothing.
+      await marked(second, { path: "/v1/messages/count_tokens" }),
+      await call(proxy),
+      // A name that every object has is a mark like another, with a count of its own.
+      await marked("constructor"),
+    ])
+      expect(response.status).toBe(200);
+
+    const state = proxy.state();
+    expect(state.marks).toEqual({
+      [first]: { calls: 2, costMicroUsd: 2 * USAGE_COST },
+      [second]: { calls: 2, costMicroUsd: STREAM_COST },
+      [ofRun]: { calls: 1, costMicroUsd: USAGE_COST },
+      constructor: { calls: 1, costMicroUsd: USAGE_COST },
+    });
+    expect(Object.hasOwn(state.marks, "constructor")).toBe(true);
+    expect(state.unmarked).toEqual({ calls: 1, costMicroUsd: USAGE_COST });
+    // The same calls and the same costs as are counted by model and in all.
+    const each = [...Object.values(state.marks), state.unmarked];
+    const sum = (field) => each.reduce((n, of) => n + of[field], 0);
+    expect(sum("calls")).toBe(7);
+    expect([state.forwarded, state.models["model-a"].calls]).toEqual([7, 7]);
+    expect(sum("costMicroUsd")).toBe(5 * USAGE_COST + STREAM_COST);
+    expect([state.spentMicroUsd, state.models["model-a"].costMicroUsd]).toEqual([
+      sum("costMicroUsd"),
+      sum("costMicroUsd"),
+    ]);
+    // No mark reached the provider, in a header or anywhere else.
+    expect(upstream.seen).toHaveLength(7);
+    for (const got of upstream.seen) expect(got.headers[MARK_HEADER]).toBeUndefined();
+    expect(JSON.stringify(upstream.seen)).not.toContain("no-memory");
+    // What a state gives is a copy: nothing done to it changes the proxy's counts.
+    state.marks[first].calls = 99;
+    state.unmarked.calls = 99;
+    expect(proxy.state().marks[first].calls).toBe(2);
+    expect(proxy.state().unmarked.calls).toBe(1);
+  });
+
+  it("keeps a reservation that it kept as spend under no mark: it is no measured cost", async () => {
+    const upstream = await provider((_, nth) =>
+      nth === 2
+        ? { status: 429, body: { type: "error", error: { type: "rate_limit_error" } } }
+        : { body: { usage: USAGE } },
+    );
+    const proxy = await proxyFor(upstream);
+    const mark = "smoke/hosted/no-memory/3/r1";
+    expect((await call(proxy, { headers: { [MARK_HEADER]: mark } })).status).toBe(200);
+    expect((await call(proxy, { headers: { [MARK_HEADER]: mark } })).status).toBe(429);
+    const state = proxy.state();
+    expect(state.stopped).not.toBeNull();
+    // Both calls were forwarded for the mark. What the second cost is not known, so the mark
+    // has the first one's cost, as the model has, and the whole reservation is spend.
+    expect(state.marks).toEqual({ [mark]: { calls: 2, costMicroUsd: USAGE_COST } });
+    expect(state.models["model-a"]).toMatchObject({ calls: 2, costMicroUsd: USAGE_COST });
+    expect(state.spentMicroUsd).toBe(USAGE_COST + WORST);
+    expect(state.unmarked).toEqual({ calls: 0, costMicroUsd: 0 });
+  });
+
+  it("does not forward a call that names something that is no mark, and counts no mark for a call it refuses", async () => {
+    const upstream = await provider();
+    const proxy = await proxyFor(upstream);
+    const notMarks = [
+      "",
+      " ",
+      "Smoke/hosted",
+      "smoke/Hosted",
+      "smoke hosted",
+      "/smoke",
+      "smoke/",
+      "smoke//hosted",
+      "-smoke",
+      "smoke/-hosted",
+      "smoke_hosted",
+      "smoke.hosted",
+      "smoke/hosted?r1",
+      "smoke/hosted#r1",
+      "smoke%2Fhosted",
+      "__proto__",
+      "smoke,hosted",
+      "a".repeat(513),
+    ];
+    for (const mark of notMarks) {
+      expect([mark, isMark(mark)]).toEqual([mark, false]);
+      expect([mark, refusedAs(await call(proxy, { headers: { [MARK_HEADER]: mark } }))]).toEqual([
+        mark,
+        [400, "bad-request"],
+      ]);
+    }
+    // Space around a header's value is not part of it, so this one is asked of the shape alone.
+    for (const value of ["smoke/hosted ", " smoke", undefined, null, 7, ["smoke"], { mark: "smoke" }])
+      expect([value, isMark(value)]).toEqual([value, false]);
+    // A header that came twice names no one mark, whatever each of the two is.
+    expect(refusedAs(await call(proxy, { headers: { [MARK_HEADER]: ["smoke", "smoke"] } }))).toEqual([
+      400,
+      "bad-request",
+    ]);
+    // Nor is it read on a path the proxy does not forward: that is refused as it always was.
+    expect(refusedAs(await call(proxy, { path: "/v1/models", headers: { [MARK_HEADER]: "Smoke" } }))).toEqual([
+      404,
+      "not-forwarded",
+    ]);
+    // A call that names a mark and is refused for something else leaves no count of the mark.
+    expect(
+      refusedAs(await call(proxy, { body: { model: "model-z" }, headers: { [MARK_HEADER]: "smoke/hosted" } })),
+    ).toEqual([400, "unpriced-model"]);
+    expect(upstream.seen).toHaveLength(0);
+    expect(proxy.state()).toMatchObject({
+      forwarded: 0,
+      refused: { "bad-request": notMarks.length + 1, "not-forwarded": 1, "unpriced-model": 1 },
+      marks: {},
+      unmarked: { calls: 0, costMicroUsd: 0 },
+      spentMicroUsd: 0,
+      reservedMicroUsd: 0,
+    });
+    // The longest mark there is, and the shortest, are marks.
+    for (const mark of ["a".repeat(512), "0", "a/b/c/0/r1"]) {
+      expect([mark.length, isMark(mark)]).toEqual([mark.length, true]);
+      expect((await call(proxy, { headers: { [MARK_HEADER]: mark } })).status).toBe(200);
+    }
+    expect(Object.keys(proxy.state().marks).sort()).toEqual(["0", "a/b/c/0/r1", "a".repeat(512)]);
+  });
+
+  it("keeps a count for no more marks than it says, and gives back what it reserved for a call of one more", async () => {
+    const upstream = await provider((got) =>
+      got.url.endsWith("count_tokens") ? { body: { input_tokens: 1 } } : { body: { usage: USAGE } },
+    );
+    const proxy = await proxyFor(upstream);
+    const counted = (mark, rest = {}) =>
+      call(proxy, { path: "/v1/messages/count_tokens", ...rest, headers: { [MARK_HEADER]: mark } });
+    // As many marks as it keeps, some at a time.
+    for (let from = 0; from < MAX_MARKS; from += 64) {
+      const answers = await Promise.all(
+        Array.from({ length: Math.min(64, MAX_MARKS - from) }, (_, i) => counted(`m/${from + i}`)),
+      );
+      expect(answers.every((answer) => answer.status === 200)).toBe(true);
+    }
+    expect(Object.keys(proxy.state().marks)).toHaveLength(MAX_MARKS);
+    const before = proxy.state();
+
+    // One more, on the path that is not billed and on the one that is.
+    expect(refusedAs(await counted("m/one-more"))).toEqual([400, "too-many-marks"]);
+    expect(refusedAs(await call(proxy, { headers: { [MARK_HEADER]: "m/another" } }))).toEqual([400, "too-many-marks"]);
+    const after = proxy.state();
+    expect(after.refused).toEqual({ "too-many-marks": 2 });
+    expect(after.marks).toEqual(before.marks);
+    // Neither reached the provider, and nothing is held or spent for the billed one.
+    expect(upstream.seen).toHaveLength(MAX_MARKS);
+    expect([after.forwarded, after.spentMicroUsd, after.reservedMicroUsd, after.waiting, after.stopped]).toEqual([
+      MAX_MARKS,
+      0,
+      0,
+      0,
+      null,
+    ]);
+
+    // A call of a mark it keeps, and a call that names none, go on as before.
+    expect((await call(proxy, { headers: { [MARK_HEADER]: "m/0" } })).status).toBe(200);
+    expect((await call(proxy)).status).toBe(200);
+    expect(proxy.state()).toMatchObject({
+      forwarded: MAX_MARKS + 2,
+      spentMicroUsd: 2 * USAGE_COST,
+      unmarked: { calls: 1, costMicroUsd: USAGE_COST },
+    });
+    expect(proxy.state().marks["m/0"]).toEqual({ calls: 2, costMicroUsd: USAGE_COST });
+    expect(Object.keys(proxy.state().marks)).toHaveLength(MAX_MARKS);
+  }, 120_000);
+
   it("writes its counts where it is told, and the key nowhere", async () => {
     const upstream = await provider(() => ({ body: { usage: USAGE, echoed: "nothing" } }));
     const stateFile = join(scratch, "state.json");
@@ -1176,6 +1407,111 @@ describe("memory benchmark: the provider proxy", () => {
     await until(() => proxy.state().answered === 1);
     await until(() => proxy.state().reservedMicroUsd === 0);
     expect(await written()).toMatchObject({ closed: false, forwarded: 1, answered: 1, spentMicroUsd: USAGE_COST });
+  });
+
+  it("puts each state in the file's place whole, so that a reader finds one state there or the next", async () => {
+    const upstream = await provider(() => ({ body: { usage: USAGE } }));
+    const dir = await mkdtemp(join(scratch, "whole-"));
+    const stateFile = join(dir, "state.json");
+    const proxy = await proxyFor(upstream, { stateFile });
+    // A reader that has the file open, as one that is reading it while the proxy runs has.
+    const first = await readFile(stateFile, "utf8");
+    const reader = await openFile(stateFile, "r");
+    try {
+      expect((await reader.stat()).nlink).toBe(1);
+      expect((await call(proxy)).status).toBe(200);
+      // The file by its name holds the next state. What the reader has open is no longer the
+      // file of that name, and is still the state it was, to its last byte: nothing was
+      // written into it.
+      expect(JSON.parse(await readFile(stateFile, "utf8"))).toEqual(proxy.state());
+      expect(proxy.state().forwarded).toBe(1);
+      expect((await reader.stat()).nlink).toBe(0);
+      expect(await reader.readFile("utf8")).toBe(first);
+      expect(JSON.parse(first)).toMatchObject({ forwarded: 0, closed: false });
+    } finally {
+      await reader.close();
+    }
+    // Nothing is left beside the file, while the proxy runs or once it is closed.
+    expect(await readdir(dir)).toEqual(["state.json"]);
+    expect((await stat(stateFile)).mode & 0o777).toBe(0o600);
+    expect(await proxy.close()).toBe(true);
+    expect(await readdir(dir)).toEqual(["state.json"]);
+    expect(JSON.parse(await readFile(stateFile, "utf8"))).toMatchObject({ forwarded: 1, closed: true });
+    expect((await stat(stateFile)).mode & 0o777).toBe(0o600);
+  });
+
+  it("writes a state to a file it made itself, and to none that was there, whatever was there", async () => {
+    const upstream = await provider(() => ({ body: { usage: USAGE } }));
+    const dir = await mkdtemp(join(scratch, "staged-"));
+    const stateFile = join(dir, "state.json");
+    // What is there before the proxy is, and is nothing a proxy made: a file under the first
+    // name a state would be written to, open to every account to read; a link under the
+    // second name, to a file of somebody's; and a file under the state file's own name.
+    const [taken, linked] = [stagedAs(stateFile, 0), stagedAs(stateFile, 1)];
+    const victim = join(dir, "somebody's");
+    await writeFile(taken, "not a state\n", { mode: 0o644 });
+    await writeFile(victim, "not the proxy's\n", { mode: 0o644 });
+    await symlink(victim, linked);
+    await writeFile(stateFile, "not a state either\n", { mode: 0o644 });
+    const before = { taken: await stat(taken), victim: await stat(victim) };
+    const untouched = async () => {
+      expect(await readFile(taken, "utf8")).toBe("not a state\n");
+      expect(await readFile(victim, "utf8")).toBe("not the proxy's\n");
+      for (const [name, path] of [
+        ["taken", taken],
+        ["victim", victim],
+      ]) {
+        const now = await stat(path);
+        expect([name, now.ino, now.mode, now.mtimeMs]).toEqual([
+          name,
+          before[name].ino,
+          before[name].mode,
+          before[name].mtimeMs,
+        ]);
+      }
+      expect((await lstat(linked)).isSymbolicLink()).toBe(true);
+      expect(await readlink(linked)).toBe(victim);
+      // Nothing more is there than was, and the state file.
+      expect((await readdir(dir)).sort()).toEqual(
+        ["somebody's", "state.json", basename(taken), basename(linked)].sort(),
+      );
+    };
+    /** The state file is the proxy's own state, in a file of mode 600 that is none of the others. */
+    const published = async (proxy) => {
+      const live = await lstat(stateFile);
+      expect(live.isFile()).toBe(true);
+      expect(live.mode & 0o777).toBe(0o600);
+      expect(live.nlink).toBe(1);
+      expect([before.taken.ino, before.victim.ino]).not.toContain(live.ino);
+      expect(JSON.parse(await readFile(stateFile, "utf8"))).toEqual(proxy.state());
+    };
+
+    // As it starts, after a call, and as it is closed: three states, each put in place.
+    const proxy = await proxyFor(upstream, { stateFile });
+    await published(proxy);
+    await untouched();
+    expect((await call(proxy)).status).toBe(200);
+    expect(proxy.state().forwarded).toBe(1);
+    await published(proxy);
+    await untouched();
+    expect(await proxy.close()).toBe(true);
+    expect(proxy.state().closed).toBe(true);
+    await published(proxy);
+    await untouched();
+  });
+
+  it("leaves no file of its own behind where a state cannot take the state file's place", async () => {
+    const upstream = await provider();
+    const dir = await mkdtemp(join(scratch, "no-place-"));
+    // A directory where the state file is to be: nothing can be moved over it.
+    const stateFile = join(dir, "state.json");
+    await mkdir(stateFile);
+    await expect(proxyFor(upstream, { stateFile })).rejects.toThrow(/EISDIR|ENOTDIR|EEXIST|ENOTEMPTY/);
+    expect(await readdir(dir)).toEqual(["state.json"]);
+    expect(await readdir(stateFile)).toEqual([]);
+    // And where no file can be made beside it at all, that is what the proxy says.
+    await expect(proxyFor(upstream, { stateFile: join(dir, "no-directory", "state.json") })).rejects.toThrow("ENOENT");
+    expect(await readdir(dir)).toEqual(["state.json"]);
   });
 
   it("says it is no stand-in where it is the provider's own, which a stand-in cannot say", async () => {
@@ -1398,6 +1734,64 @@ describe("memory benchmark: the provider proxy", () => {
       );
   });
 
+  it("runs from the command line as the provider's own where it is given no stand-in's address, and its state says which it is", async () => {
+    // What the scheduled job's step starts: the provider, a key in the environment, and nothing
+    // that names a host. The key here is a made-up string, and the proxy is asked for nothing
+    // it forwards, so nothing leaves this machine: it is started, it refuses one call by
+    // itself, its state is read, and it is told to end.
+    const dir = await mkdtemp(join(scratch, "cli-own-"));
+    const files = { prices: join(dir, "prices.json"), state: join(dir, "state.json"), job: join(dir, "job.json") };
+    const socketPath = join(dir, "cli.sock");
+    await writeFile(files.prices, JSON.stringify({ anthropic: PRICES, openai: {} }));
+    await writeFile(files.job, JSON.stringify(JOB));
+    const child = spawn(
+      process.execPath,
+      [
+        PROXY_FILE,
+        ...["--provider", "anthropic", "--prices", files.prices, "--ceiling-micro-usd", "10000000"],
+        ...["--socket", socketPath, "--state-file", files.state, "--job", files.job],
+      ],
+      {
+        env: { PATH: process.env.PATH, [PROVIDERS.anthropic.keyEnv]: "a-key-in-a-test" },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let said = "";
+    child.stdout.on("data", (chunk) => (said += chunk));
+    child.stderr.on("data", (chunk) => (said += chunk));
+    const exited = once(child, "exit");
+    try {
+      await listens(socketPath);
+      // A proxy that listens has not yet written its first state, and does not yet take a
+      // signal as being told to end: both come before it answers its first call, and neither
+      // has a sign of its own. So it is asked for something it does not forward. It writes
+      // its state before it answers, and writes nothing more until it is told to end.
+      const refused = await call({ socketPath }, { method: "GET" });
+      expect(refusedAs(refused)).toEqual([404, "not-forwarded"]);
+      expect(JSON.parse(await readFile(files.state, "utf8"))).toMatchObject({
+        provider: "anthropic",
+        standIn: false,
+        job: JOB,
+        closed: false,
+        forwarded: 0,
+        refused: { "not-forwarded": 1 },
+      });
+    } finally {
+      child.kill("SIGTERM");
+    }
+    expect((await exited)[0]).toBe(0);
+    const written = await readFile(files.state, "utf8");
+    expect(JSON.parse(written)).toMatchObject({
+      provider: "anthropic",
+      standIn: false,
+      job: JOB,
+      closed: true,
+      forwarded: 0,
+      refused: { "not-forwarded": 1 },
+    });
+    expect(`${said}${written}`).not.toContain("a-key-in-a-test");
+  });
+
   it("ends with 1 from the command line, and leaves a state that does not say closed, where a call is not accounted for in time", async () => {
     let release;
     const held = new Promise((resolve) => (release = resolve));
@@ -1425,7 +1819,7 @@ describe("memory benchmark: the provider proxy", () => {
     child.stderr.on("data", (chunk) => (said += chunk));
     const exited = once(child, "exit");
     try {
-      await until(() => existsSync(socketPath));
+      await listens(socketPath);
       const inFlight = call({ socketPath }).catch(() => "its connection was ended");
       await until(() => upstream.seen.length === 1);
       // Told to end while the provider has not answered: it waits its 50 ms and no longer.

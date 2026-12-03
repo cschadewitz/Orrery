@@ -15,6 +15,8 @@ import {
   CapabilityGrantSchema,
   type DisclosureGrant,
   DisclosureGrantSchema,
+  ownerPresetPermissions,
+  PermissionSchema,
 } from "@orca/daemon";
 import { isAbsoluteCommand, mcpServerDefinitionDigest, secretHostBinding, secretSourceBinding } from "@orca/agents";
 import { plainRuleDisclosureQuery, type PlainRuleActionClass } from "@orca/agents/review-judge";
@@ -250,6 +252,9 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
       const workflowIds = ctx.flags["workflow-scope"] as string[] | undefined;
       if (workflowIds?.some((id) => !id || id === "*"))
         throw new OrcaError("CONFIG_INVALID", "--workflow-scope requires workflow ids; omit it for all workflows");
+      const planIds = ctx.flags["plan-scope"] as string[] | undefined;
+      if (planIds?.some((id) => !id || id === "*"))
+        throw new OrcaError("CONFIG_INVALID", "--plan-scope requires plan ids or keys; omit it for all plans");
       const secrets = secretGrant(ctx, config);
       const capabilities = capabilityGrant(ctx, config, configDir);
       const disclosures = disclosureGrant(ctx, config);
@@ -258,15 +263,43 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
       const added = [
         ...(secrets !== undefined ? (["secrets.use"] as const) : []),
         ...(capabilities !== undefined ? (["capabilities.use"] as const) : []),
+        // Naming plans is asking to coordinate them (#366): read them and decide on them.
+        ...(planIds ? (["plan.read", "plan.write"] as const) : []),
       ];
+      // `--permission` (repeatable) names exactly the permissions to hold, in place of the
+      // preset's; the preset still sets the scope. For a credential that may do one thing, such
+      // as the zero-touch setup's config change (#1233): config.read and config.write only.
+      const only = ctx.flags.permission as string[] | undefined;
+      const exact = only?.map((name) => {
+        const parsed = PermissionSchema.safeParse(name);
+        if (!parsed.success) throw new OrcaError("CONFIG_INVALID", `--permission ${name} is not a permission`);
+        return parsed.data;
+      });
+      if (exact && preset === "owner")
+        throw new OrcaError("CONFIG_INVALID", "--permission narrows a bounded preset; it does not combine with owner");
       const issued = await auth.credentials.issue({
         principal: value,
         preset,
         ...(secrets !== undefined ? { secrets } : {}),
         ...(capabilities !== undefined ? { capabilities } : {}),
         ...(disclosures !== undefined ? { disclosures } : {}),
-        ...(added.length ? { permissions: [...new Set([...PRESETS[preset].permissions, ...added])] } : {}),
-        scope: { workflows: workflowIds ? [...new Set(workflowIds)] : PRESETS[preset].scope.workflows, runs },
+        ...(exact
+          ? { permissions: [...new Set([...exact, ...added])] }
+          : added.length
+            ? {
+                permissions: [
+                  ...new Set([
+                    ...(preset === "owner" ? ownerPresetPermissions() : PRESETS[preset].permissions),
+                    ...added,
+                  ]),
+                ],
+              }
+            : {}),
+        scope: {
+          workflows: workflowIds ? [...new Set(workflowIds)] : PRESETS[preset].scope.workflows,
+          runs,
+          ...(planIds ? { plans: [...new Set(planIds)] } : {}),
+        },
         label: ctx.flags.label as string | undefined,
         expiresAt: expiry(ctx),
       });
@@ -285,7 +318,7 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
               ? "expired"
               : "active";
           ctx.out(
-            `${c.id} ${c.principal} ${state} workflows=${c.scope.workflows === "*" ? "*" : c.scope.workflows.join(",")} runs=${c.scope.runs}${c.secrets === undefined ? "" : ` secrets=${c.secrets === "*" ? "*" : c.secrets.map((g) => `${g.secret}(${g.provider})@${g.host}`).join(",")}`}${c.capabilities === undefined ? "" : ` capabilities=${c.capabilities === "*" ? "mcpServer:*" : c.capabilities.map(grantLabel).join(",")}`}${c.disclosures === undefined ? "" : ` judge-disclosures=${c.disclosures.map((d) => d.destination).join(",")}`}${c.expiresAt ? ` expires=${c.expiresAt}` : ""}${c.label ? ` label=${c.label}` : ""}`,
+            `${c.id} ${c.principal} ${state} workflows=${c.scope.workflows === "*" ? "*" : c.scope.workflows.join(",")} runs=${c.scope.runs}${c.scope.plans === undefined ? "" : ` plans=${c.scope.plans === "*" ? "*" : c.scope.plans.join(",")}`}${c.secrets === undefined ? "" : ` secrets=${c.secrets === "*" ? "*" : c.secrets.map((g) => `${g.secret}(${g.provider})@${g.host}`).join(",")}`}${c.capabilities === undefined ? "" : ` capabilities=${c.capabilities === "*" ? "mcpServer:*" : c.capabilities.map(grantLabel).join(",")}`}${c.disclosures === undefined ? "" : ` judge-disclosures=${c.disclosures.map((d) => d.destination).join(",")}`}${c.expiresAt ? ` expires=${c.expiresAt}` : ""}${c.label ? ` label=${c.label}` : ""}`,
           );
         }
       return 0;

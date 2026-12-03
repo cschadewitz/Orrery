@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SshTunnelOptions } from "@orca/protocol/remote-access";
+import { setProcessOptIns } from "@orca/core";
 import { remoteCommand } from "../src/commands/remote.js";
 import type { CommandContext } from "../src/commands/index.js";
 
@@ -45,7 +46,7 @@ const env = {
   GIT_CONFIG_VALUE_1: "0",
 };
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
-const ON = { features: { env: { ORCA_INCUBATING: "tailnet-hosts" } } };
+const ON = { features: { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } } };
 
 function ctx(positionals: string[], flags: CommandContext["flags"], cwd: string) {
   const lines: string[] = [];
@@ -100,9 +101,25 @@ describe("orca remote push-repo", () => {
     const { local, tunnel, opened } = setup();
     const { context } = ctx(["push-repo", "casey@lab"], {}, local);
     await expect(remoteCommand(context, { tunnel, tailnet: { features: { env: {} } } })).rejects.toThrow(
-      /not available in this build/,
+      /needs? the tailnet-hosts feature/,
     );
     expect(opened).toEqual([]);
+  });
+
+  it("is on where the workspace's configuration opts in to tailnet-hosts (#1225)", async () => {
+    const saved = process.env.ORCA_EXPERIMENTAL;
+    delete process.env.ORCA_EXPERIMENTAL;
+    try {
+      const { local, tunnel } = setup();
+      const { context } = ctx(["push-repo", "casey@lab"], { ref: ["main"] }, local);
+      await expect(remoteCommand(context, { tunnel })).rejects.toThrow(/needs? the tailnet-hosts feature/);
+      writeFileSync(join(local, "orca.config.yaml"), "experimental:\n  tailnet-hosts: true\n");
+      // Past the feature check: the next refusal is the ref's own.
+      await expect(remoteCommand(context, { tunnel })).rejects.toThrow(/not a full branch or tag name/);
+    } finally {
+      setProcessOptIns({});
+      if (saved !== undefined) process.env.ORCA_EXPERIMENTAL = saved;
+    }
   });
 
   it("refuses a ref that is not a full branch or tag, before connecting", async () => {

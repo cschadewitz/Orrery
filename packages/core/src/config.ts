@@ -12,11 +12,34 @@ import {
   HostSpecSchema,
   LOCAL_HOST_ID,
   RemoteDaemonSpecSchema,
+  RemotePoolSpecSchema,
   SecretsConfigSchema,
   validateCapabilitiesConfig,
   validateSecretReferences,
 } from "./model/agent.js";
 import { RiskMatrixInputSchema, SchedulingPolicySchema } from "./model/plan.js";
+import { FEATURES } from "./features.js";
+
+/**
+ * `experimental:` - the owner's opt-ins to `experimental` feature flags (packages/core/src/features.ts),
+ * by flag name: `experimental: { claude-agent-sdk: true }`. Each is off unless set to `true` here.
+ * A name that is not an experimental flag is refused, so a typo or an incubating flag (which only a
+ * developer's environment turns on) fails loudly instead of reading as on.
+ */
+export const ExperimentalOptInsSchema = z.record(
+  z.string().superRefine((name, ctx) => {
+    const flag = FEATURES.find((candidate) => candidate.name === name);
+    if (flag?.stage === "experimental" || flag?.stage === "stable") return;
+    const known = FEATURES.filter((candidate) => candidate.stage === "experimental").map((candidate) => candidate.name);
+    ctx.addIssue({
+      code: "custom",
+      message: flag
+        ? `"${name}" is ${flag.stage}, not experimental: it cannot be turned on from configuration`
+        : `"${name}" is not an experimental feature; known: ${known.join(", ") || "none"}`,
+    });
+  }),
+  z.boolean(),
+);
 
 export const WorkspaceProviderConfigSchema = z.discriminatedUnion("provider", [
   /** Use `root` (or the current directory) as-is for every run. */
@@ -186,6 +209,11 @@ export const OrcaConfigSchema = z
     agents: z.array(AgentSpecSchema).default([]),
     /** Other ORCA daemons that `type: orca-daemon` agents delegate steps to (#883). */
     remotes: z.array(RemoteDaemonSpecSchema).default([]),
+    /**
+     * Named groups of `remotes` that `type: orca-daemon` agents target with `pool:` (#1237,
+     * experimental flag `tailnet-hosts`).
+     */
+    pools: z.array(RemotePoolSpecSchema).default([]),
     /** Explicit role -> agent id mapping. Falls back to the first agent listing the role. */
     roles: z.record(z.string(), z.string()).default({}),
     /** Glob patterns (relative to the config file) for workflow YAML files. */
@@ -215,6 +243,98 @@ export const OrcaConfigSchema = z
     humanInput: HumanInputConfigSchema.default({ mode: "pause" }),
     /** Plugin module specifiers (ESM) loaded at startup; see docs/EXTENSIBILITY.md. */
     plugins: z.array(z.string()).default([]),
+    /**
+     * Opt-ins to experimental features, by flag name, each off unless `true` (`ExperimentalOptInsSchema`).
+     * `claude-agent-sdk` lets agents with `driver: claude-agent-sdk` run; that integration is not
+     * officially approved by Anthropic and is used at your own risk. `codex-app-server` lets agents
+     * with `driver: codex-app-server` run. Read when each session opens, so an applied edit reaches
+     * the next session.
+     */
+    experimental: ExperimentalOptInsSchema.optional(),
+    /** Project memory (#1395, #1396; incubating flag `project-memory`): read only with the flag on. */
+    memory: z
+      .object({
+        /**
+         * Whether entries marked `private` may be given to agent sessions in this workspace. ORCA
+         * does not know whether a repository is public, so the default is that they may not.
+         */
+        privateEntries: z.boolean().default(false),
+        /**
+         * The remote that names this workspace's repository, for entries placed in a repo. Set
+         * here by the owner, never read from the checkout, which an agent can change. Absent:
+         * no entry is placed in a repo here, and repo entries reach no session here.
+         */
+        repo: z.string().optional(),
+        /** A step's brief, pinned core included, in tokens (estimated at four characters each). */
+        briefTokens: z.number().int().positive().max(8000).default(1500),
+        /**
+         * Whether agent steps may search project memory mid-turn with ORCA's `memory_search` tool
+         * (#1398). A separate disclosure path from the brief, so off unless the owner opts in.
+         */
+        search: z.boolean().default(false),
+        /**
+         * Whether agent steps may leave marks on the record and propose notes, with ORCA's
+         * `memory_mark` and `memory_propose` tools (#1401). Off unless the owner opts in.
+         */
+        marks: z.boolean().default(false),
+        /**
+         * Pause learning (#1403): no consolidation and no admission while on, so nothing new is
+         * learned or made active; what memory holds is still read, briefed and searched.
+         */
+        learningPaused: z.boolean().default(false),
+        /**
+         * How a learned note becomes active (#1403): `ask` (default), a person accepts every one;
+         * `auto`, the admission policy makes the narrowest ones active, those their owner said word
+         * for word in two different actions (undoable from the digest). One name per method in
+         * `MEMORY_ADMISSION_METHODS` (memory/admission.ts), which must name exactly these; it applies
+         * only while the run's admitted configuration agrees.
+         */
+        admission: z.enum(["ask", "auto"]).default("ask"),
+        /**
+         * Consolidation (#1402): after a request ends, a built-in workflow reads its record and
+         * proposes notes for the person it worked for. It spends an agent turn per request, so it
+         * is off unless the owner opts in. It runs only in the daemon that owns the workspace.
+         */
+        consolidate: z
+          .object({
+            enabled: z.boolean().default(false),
+            /** The workflow that consolidates; the shipped one is `memory-consolidate`. */
+            workflow: z.string().min(1).default("memory-consolidate"),
+            /** The agent that fills the workflow's `reviewer` role in this run only; absent: the config's reviewer. */
+            agent: z.string().min(1).optional(),
+            /** The model it runs, for that agent. */
+            model: z.string().min(1).optional(),
+            /**
+             * An evidence-size limit: the most of a request's record the agent is shown, in
+             * characters. It bounds the input, not what the agent turn costs; there is no spend cap.
+             */
+            evidenceChars: z.number().int().positive().max(100_000).default(24_000),
+          })
+          .default({ enabled: false, workflow: "memory-consolidate", evidenceChars: 24_000 }),
+        /**
+         * The promotion ladder's rules (#1404; `memory/promotion.ts`), applied after each
+         * consolidation. Starting values from the design, to be tuned against the benchmark.
+         */
+        promotion: z
+          .object({
+            /**
+             * The kinds the promotion policy may pin to the core (L3) by itself, once a note is
+             * read and confirmed often enough. Empty (the default): every pin is a person's, and a
+             * note that qualifies is only suggested. Kinds are written out here, as in
+             * `MemoryKindSchema` (which this file does not import), less `person`: a note about a
+             * person is never pinned by a policy.
+             */
+            pinKinds: z.array(z.enum(["preference", "convention", "lesson", "rationale", "context"])).default([]),
+            /** How many times later work must have confirmed a note before it may be pinned. */
+            pinConfirmations: z.number().int().positive().max(1000).default(2),
+            /** How many briefs or search results must have carried a note before it may be pinned. */
+            pinReads: z.number().int().positive().max(100_000).default(5),
+            /** An inferred note never confirmed and not read for this many days fades (is marked stale). */
+            fadeDays: z.number().int().positive().max(3650).default(90),
+          })
+          .default({ pinKinds: [], pinConfirmations: 2, pinReads: 5, fadeDays: 90 }),
+      })
+      .optional(),
   })
   .superRefine((config, ctx) => {
     // Catalog references in the config scopes are checked here, so a typo fails the config
@@ -226,6 +346,12 @@ export const OrcaConfigSchema = z
       if (remotes.has(remote.id))
         ctx.addIssue({ code: "custom", path: ["remotes", i, "id"], message: `duplicate remote id ${remote.id}` });
       remotes.add(remote.id);
+      if (remote.tailnet && remote.jump)
+        ctx.addIssue({
+          code: "custom",
+          path: ["remotes", i, "tailnet"],
+          message: `remote ${remote.id} is bound to a tailnet node, which is dialled directly: remove jump`,
+        });
     });
     if (config.version < CONFIG_COMMAND_RULES_VERSION)
       config.agents.forEach((agent, i) =>
@@ -238,7 +364,47 @@ export const OrcaConfigSchema = z
             });
         }),
       );
+    const pools = new Set<string>();
+    config.pools.forEach((pool, i) => {
+      if (pools.has(pool.id))
+        ctx.addIssue({ code: "custom", path: ["pools", i, "id"], message: `duplicate pool id ${pool.id}` });
+      pools.add(pool.id);
+      const members = new Set<string>();
+      pool.remotes.forEach((member, j) => {
+        if (!remotes.has(member))
+          ctx.addIssue({
+            code: "custom",
+            path: ["pools", i, "remotes", j],
+            message: `no remotes[] entry has id ${member}`,
+          });
+        if (members.has(member))
+          ctx.addIssue({
+            code: "custom",
+            path: ["pools", i, "remotes", j],
+            message: `remote ${member} is listed twice in pool ${pool.id}`,
+          });
+        members.add(member);
+      });
+      const draining = new Set<string>();
+      pool.draining?.forEach((member, j) => {
+        if (!members.has(member))
+          ctx.addIssue({
+            code: "custom",
+            path: ["pools", i, "draining", j],
+            message: `remote ${member} is not a member of pool ${pool.id}, so it cannot be draining there`,
+          });
+        if (draining.has(member))
+          ctx.addIssue({
+            code: "custom",
+            path: ["pools", i, "draining", j],
+            message: `remote ${member} is listed twice under draining in pool ${pool.id}`,
+          });
+        draining.add(member);
+      });
+    });
     config.agents.forEach((agent, i) => {
+      if (agent.type === "orca-daemon" && agent.pool !== undefined && !pools.has(agent.pool))
+        ctx.addIssue({ code: "custom", path: ["agents", i, "pool"], message: `no pools[] entry has id ${agent.pool}` });
       if (agent.type === "orca-daemon" && agent.profile !== undefined && !remotes.has(agent.profile))
         ctx.addIssue({
           code: "custom",

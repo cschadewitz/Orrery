@@ -27,7 +27,7 @@ import {
   tailnetPresence,
 } from "../src/tailnet.js";
 
-const ON = { env: { ORCA_INCUBATING: "tailnet-hosts" } };
+const ON = { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } };
 
 /** A real ed25519 public key in authorized_keys form: `ssh-ed25519 <base64 wire blob>`. */
 function ed25519Key(): string {
@@ -496,13 +496,34 @@ describe("advertisedEnrollmentKeys (#1229)", () => {
   });
 
   it.each([
-    ["an unknown host", "dev@nope", /No single machine named nope/],
-    ["a host without Tailscale SSH", "plain", /advertises no SSH host keys/],
-    ["a shared-in host", "gpu.other.ts.net", /shared from another tailnet/],
-  ])("refuses %s, leaving --host-key as the route", (_, destination, message) => {
+    ["an unknown host", "dev@nope", /No single machine named nope/, "unknown", "nope"],
+    [
+      "a host without Tailscale SSH",
+      "plain",
+      /advertises no SSH host keys/,
+      "none-advertised",
+      "plain.example-tailnet.ts.net",
+    ],
+    ["a shared-in host", "gpu.other.ts.net", /shared from another tailnet/, "shared-in", "gpu.other.ts.net"],
+  ])("refuses %s, leaving --host-key as the route", (_, destination, message, reason, host) => {
     const found = advertisedEnrollmentKeys(snapshot, destination);
     expect(found.ok).toBe(false);
     expect(found.ok ? "" : found.message).toMatch(message);
+    // The app words its own refusal from these (#1229).
+    expect(found).toMatchObject({ reason, host });
+  });
+
+  it("finds a remote bound to a node by its node ID only, never by the name it was bound under", () => {
+    // Bound to nBuild1: found even when the destination names another machine now.
+    expect(advertisedEnrollmentKeys(snapshot, "dev@plain", "nBuild1")).toMatchObject({
+      ok: true,
+      peer: { nodeId: "nBuild1" },
+      fingerprints: [hostKeyFingerprint(buildKey), hostKeyFingerprint(otherKey)],
+    });
+    // A node that left is unknown, even though a machine still holds the name.
+    const gone = advertisedEnrollmentKeys(snapshot, "dev@build-1", "nLeft");
+    expect(gone).toMatchObject({ ok: false, reason: "unknown", host: "build-1" });
+    expect(gone.ok ? "" : gone.message).toMatch(/node nLeft .* is not on your tailnet/);
   });
 });
 

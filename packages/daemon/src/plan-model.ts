@@ -345,9 +345,13 @@ export class PlanModel {
    * `plans.list`: every plan in the store with its counts. One schedule per plan, which is
    * what `counts` costs; a store holds a handful of plans, not a run's worth.
    */
-  async plansList(): Promise<PlansListResult> {
+  async plansList(
+    /** Which plans the caller may see (#366): applied before any plan's view is built. */
+    allowed?: (plan: { id: string; key: string }) => boolean,
+  ): Promise<PlansListResult> {
     const asOf = this.clock.isoNow();
-    const plans = await this.svc.listPlans();
+    // A plan the caller may not see costs it nothing: no snapshot, no schedule, no failure.
+    const plans = (await this.svc.listPlans()).filter((p) => !allowed || allowed(p));
     plans.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
     const views: PlanView[] = [];
     for (const p of plans) views.push(await this.planView(p.id, new PlanPass(this.svc, this.orc, asOf)));
@@ -445,7 +449,11 @@ export class PlanModel {
    * this call, rather than the two snapshots that method takes. The lines are identical, and
    * a test asserts that against the CLI's own output rather than leaving it to inspection.
    */
-  async scheduleExplain(params: ScheduleExplainParams): Promise<ScheduleExplainResult> {
+  async scheduleExplain(
+    params: ScheduleExplainParams,
+    /** Whether the caller may see a run; absent, every run (#366). */
+    runVisible?: (runId: string) => Promise<boolean>,
+  ): Promise<ScheduleExplainResult> {
     const pass = this.pass();
     const item = await this.svc.requireItem(params.planId, params.workItemId);
     const snap = await pass.snapshot(params.planId);
@@ -457,7 +465,10 @@ export class PlanModel {
       );
     for (const r of snap.risks.filter((r) => r.affects.includes(item.id)))
       lines.push(`risk ${r.key}: ${r.status} (L${r.likelihood} x I${r.impact})`);
-    if (item.runId && item.status === "in-progress") lines.push(...(await this.svc.agentSlotWaits(item.runId)));
+    // What the item's run is waiting on is that run's to tell: a caller who cannot see the run
+    // (#366) gets the plan's lines without it.
+    if (item.runId && item.status === "in-progress" && (!runVisible || (await runVisible(item.runId))))
+      lines.push(...(await this.svc.agentSlotWaits(item.runId)));
     return { lines, asOf: pass.asOf };
   }
 
