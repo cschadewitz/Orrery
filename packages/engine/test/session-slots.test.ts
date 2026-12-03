@@ -188,6 +188,8 @@ interface Fake {
   bump: (agentId: string, hostId: string, d: number) => void;
   peak: { total: number; byAgent: Record<string, number>; byHost: Record<string, number> };
   opened: string[];
+  /** The agent spec each session was opened with, in order. */
+  specs: OpenSessionOptions["agent"][];
 }
 
 /** One single-step workflow per agent, `one-<agent>`, plus any extra workflow a test brings. */
@@ -215,6 +217,8 @@ function fake(opts: {
   maxAgentSessions?: number;
   agentSlotWaitMs?: number;
   remoteSessionCap?: (remoteId: string) => number | undefined;
+  /** More orchestrator options (pools: `remotePools`, `delegatedMember`). */
+  options?: object;
   workflow?: string | string[];
   /** Held open until this resolves; defaults to a short timer so sessions overlap. */
   turn?: (agentId: string) => Promise<void>;
@@ -242,6 +246,7 @@ function fake(opts: {
   const live = { total: 0, byAgent: {} as Record<string, number>, byHost: {} as Record<string, number> };
   const peak = { total: 0, byAgent: {} as Record<string, number>, byHost: {} as Record<string, number> };
   const opened: string[] = [];
+  const specs: OpenSessionOptions["agent"][] = [];
   let n = 0;
   const bump = (agentId: string, hostId: string, d: number) => {
     live.total += d;
@@ -259,6 +264,7 @@ function fake(opts: {
     ...(opts.maxAgentSessions === undefined ? {} : { maxAgentSessions: opts.maxAgentSessions }),
     ...(opts.agentSlotWaitMs === undefined ? {} : { agentSlotWaitMs: opts.agentSlotWaitMs }),
     ...(opts.remoteSessionCap ? { remoteSessionCap: opts.remoteSessionCap } : {}),
+    ...opts.options,
     workflows: workflows(
       opts.workflow,
       registry.listAgents().map((a) => a.id),
@@ -272,6 +278,7 @@ function fake(opts: {
       if (fails) throw new OrcaError("AGENT_TRANSPORT", "spawn refused");
       bump(o.agent.id, o.host.id, 1);
       opened.push(o.agent.id);
+      specs.push(o.agent);
       let dropConnection!: () => void;
       const closed = new Promise<void>((r) => (dropConnection = r));
       let exit!: () => void;
@@ -322,7 +329,7 @@ function fake(opts: {
       return session;
     },
   });
-  return { orchestrator, peak, opened, stores, bump };
+  return { orchestrator, peak, opened, specs, stores, bump };
 }
 
 const waits = (events: OrcaEvent[]) =>
@@ -895,5 +902,218 @@ describe("configuration", () => {
     ]);
     expect(moved.steps.s1).toMatchObject({ waitingOn: "agent-turn" });
     expect(moved.steps.s1).not.toHaveProperty("waitingDetail");
+  });
+});
+
+// ------------------------------------------------------------------ pools (#1237)
+
+describe("pools of remote daemons (#1237)", () => {
+  const pooled = (remotes: string[], caps: Record<string, number | undefined>, extra: object = {}) =>
+    request("w", "local", { poolMember: (id: string) => caps[id] }, { pool: { id: "builders", remotes }, ...extra });
+
+  it("grants on the least used member with room, the first listed on a tie, and names it", () => {
+    const slots = new SessionSlots();
+    const caps = { a: 2, b: 2 };
+    const first = slots.tryAcquire(pooled(["a", "b"], caps))!;
+    const second = slots.tryAcquire(pooled(["a", "b"], caps))!;
+    const third = slots.tryAcquire(pooled(["a", "b"], caps))!;
+    expect([first.remoteId, second.remoteId, third.remoteId]).toEqual(["a", "b", "a"]);
+    // A member's slots count against that remote, as a session sent to it by profile would.
+    expect(slots.tryAcquire(request("x", "local", { remote: 2 }, { remoteId: "a" }))).toBeUndefined();
+    expect(slots.tryAcquire(pooled(["a", "b"], caps))!.remoteId).toBe("b");
+    expect(slots.tryAcquire(pooled(["a", "b"], caps))).toBeUndefined();
+  });
+
+  it("waits when every member is full, saying so, and takes the first member that frees", async () => {
+    const slots = new SessionSlots();
+    const caps = { a: 1, b: 1 };
+    const held = [slots.tryAcquire(pooled(["a", "b"], caps))!, slots.tryAcquire(pooled(["a", "b"], caps))!];
+    const reasons: string[] = [];
+    const waiting = slots.acquire({ ...pooled(["a", "b"], caps), onWait: (r: string) => void reasons.push(r) });
+    await settled();
+    expect(reasons).toEqual([
+      "waiting for an agent slot in pool builders: every member is in use or has an earlier step waiting (a: 1 of 1; b: 1 of 1)",
+    ]);
+    held[1]!.release();
+    expect((await waiting).remoteId).toBe("b");
+  });
+
+  it("does not let a later step for one member overtake a pool step waiting on it", async () => {
+    const slots = new SessionSlots();
+    const caps = { a: 1 };
+    const held = slots.tryAcquire(pooled(["a"], caps))!;
+    const order: string[] = [];
+    void slots.acquire(pooled(["a"], caps)).then(() => order.push("pool"));
+    await settled();
+    expect(slots.tryAcquire(request("x", "local", { remote: 1 }, { remoteId: "a" }))).toBeUndefined();
+    void slots.acquire(request("x", "local", { remote: 1 }, { remoteId: "a" })).then(() => order.push("profile"));
+    // Another remote is not held up by the pool's wait.
+    expect(slots.tryAcquire(request("x", "local", { remote: 1 }, { remoteId: "c" }))).toBeDefined();
+    held.release();
+    await settled();
+    expect(order).toEqual(["pool"]);
+  });
+
+  it("fails a pool wait as impossible only when every member is full of this run's own per-run sessions", async () => {
+    const pinnedTo = (remoteId: string, run: string) =>
+      request("p", "local", { remote: 1 }, { remoteId, pinnedTo: run, runs: [run] });
+    // One member, its one slot pinned by this run: no deadline, and still refused at once.
+    const single = new SessionSlots();
+    expect(single.tryAcquire(pinnedTo("a", "run_1"))).toBeDefined();
+    await expect(single.acquire(pooled(["a"], { a: 1 }, { runs: ["run_1"] }))).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message: expect.stringMatching(/on every member of pool builders[\s\S]*per-run sessions of this same run \(p\)/),
+    });
+    // Both members pinned by this run: refused as well.
+    const both = new SessionSlots();
+    both.tryAcquire(pinnedTo("a", "run_1"));
+    both.tryAcquire(pinnedTo("b", "run_1"));
+    await expect(both.acquire(pooled(["a", "b"], { a: 1, b: 1 }, { runs: ["run_1"] }))).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+    });
+    // One member pinned by this run, the other full but held by another run: that one can come
+    // free, so the step waits and gets it.
+    const healthy = new SessionSlots();
+    healthy.tryAcquire(pinnedTo("a", "run_1"));
+    const other = healthy.tryAcquire(request("q", "local", { remote: 1 }, { remoteId: "b", runs: ["run_2"] }))!;
+    let granted: string | undefined;
+    void healthy
+      .acquire(pooled(["a", "b"], { a: 1, b: 1 }, { runs: ["run_1"] }))
+      .then((slot) => (granted = slot.remoteId));
+    await settled();
+    expect(healthy.view().queued).toBe(1);
+    other.release();
+    await settled();
+    expect(granted).toBe("b");
+  });
+
+  it("treats a member with no known cap as unlimited", () => {
+    const slots = new SessionSlots();
+    for (let i = 0; i < 5; i++) expect(slots.tryAcquire(pooled(["a"], {}))!.remoteId).toBe("a");
+  });
+
+  describe("through the orchestrator", () => {
+    const delegating = { type: "orca-daemon", command: "", workflow: "remote-task", pool: "builders" };
+    const pools = [{ id: "builders", remotes: ["box-a", "box-b"] }];
+    let saved: string | undefined;
+    const flag = (on: boolean) => {
+      saved = process.env.ORCA_INCUBATING;
+      if (on) process.env.ORCA_INCUBATING = "tailnet-hosts";
+      else delete process.env.ORCA_INCUBATING;
+    };
+    const restore = () => {
+      if (saved === undefined) delete process.env.ORCA_INCUBATING;
+      else process.env.ORCA_INCUBATING = saved;
+    };
+
+    it("spreads a pool agent's steps over the members with room and opens each on its member", async () => {
+      flag(true);
+      try {
+        const caps: Record<string, number | undefined> = { "box-a": 1, "box-b": 1 };
+        let release!: () => void;
+        const gate = new Promise<void>((r) => (release = r));
+        const { orchestrator, specs, peak } = fake({
+          agents: [{ id: "worker", ...delegating }],
+          remoteSessionCap: (id) => caps[id],
+          options: { remotePools: () => pools },
+          turn: () => gate,
+        });
+        const runs = Promise.all([1, 2, 3].map(() => orchestrator.startAndRun({ workflowId: "one-worker" })));
+        await until(() => specs.length === 2);
+        expect(orchestrator.sessionSlots.view().queued).toBe(1);
+        expect(specs.map((s) => [s.profile, s.pool])).toEqual([
+          ["box-a", undefined],
+          ["box-b", undefined],
+        ]);
+        release();
+        expect((await runs).map((r) => r.run.status)).toEqual(["completed", "completed", "completed"]);
+        expect(specs).toHaveLength(3);
+        expect(peak.byAgent.worker).toBe(2);
+      } finally {
+        restore();
+      }
+    });
+
+    it("sends a delegation an earlier attempt already sent back to that member only", async () => {
+      flag(true);
+      try {
+        const asked: [string, string][] = [];
+        const { orchestrator, specs } = fake({
+          agents: [{ id: "worker", ...delegating }],
+          options: {
+            remotePools: () => pools,
+            delegatedMember: (runId: string, delegationId: string) => {
+              asked.push([runId, delegationId]);
+              return "box-b";
+            },
+          },
+        });
+        const { run } = await orchestrator.startAndRun({ workflowId: "one-worker" });
+        expect(run.status).toBe("completed");
+        expect(specs.map((s) => s.profile)).toEqual(["box-b"]);
+        expect(asked).toHaveLength(1);
+        expect(asked[0]![0]).toBe(run.id);
+      } finally {
+        restore();
+      }
+    });
+
+    it("waits for a bound retry's member as for a profile: remote, even when another member is free", async () => {
+      flag(true);
+      try {
+        const caps: Record<string, number | undefined> = { "box-a": 1, "box-b": 1 };
+        let release!: () => void;
+        const gate = new Promise<void>((r) => (release = r));
+        let turns = 0;
+        const { orchestrator, specs } = fake({
+          agents: [
+            { id: "worker", ...delegating },
+            { id: "to-b", type: "orca-daemon", command: "", workflow: "remote-task", profile: "box-b" },
+          ],
+          remoteSessionCap: (id) => caps[id],
+          options: {
+            remotePools: () => pools,
+            delegatedMember: () => "box-b",
+          },
+          turn: () => (++turns === 1 ? gate : Promise.resolve()),
+        });
+        const holding = orchestrator.startAndRun({ workflowId: "one-to-b" });
+        await until(() => specs.length === 1);
+        const retried = orchestrator.startAndRun({ workflowId: "one-worker" });
+        await until(() => orchestrator.sessionSlots.view().queued === 1);
+        release();
+        const [first, second] = await Promise.all([holding, retried]);
+        expect([first.run.status, second.run.status]).toEqual(["completed", "completed"]);
+        expect(specs.map((s) => s.profile)).toEqual(["box-b", "box-b"]);
+        expect(waits(await orchestrator.events(second.run.id))).toEqual([
+          "waiting for an agent slot: 1 of 1 in use on remote box-b (its limits.maxAgentSessions)",
+        ]);
+      } finally {
+        restore();
+      }
+    });
+
+    it("refuses a pool step before opening anything while tailnet-hosts is off, and a pool that is not configured", async () => {
+      flag(false);
+      try {
+        const off = fake({ agents: [{ id: "worker", ...delegating }], options: { remotePools: () => pools } });
+        const refused = await off.orchestrator.startAndRun({ workflowId: "one-worker" });
+        expect(refused.run.status).toBe("failed");
+        expect(JSON.stringify(refused.run)).toMatch(/pools are not turned on here/);
+        expect(off.specs).toHaveLength(0);
+      } finally {
+        restore();
+      }
+      flag(true);
+      try {
+        const missing = fake({ agents: [{ id: "worker", ...delegating }], options: { remotePools: () => [] } });
+        const refused = await missing.orchestrator.startAndRun({ workflowId: "one-worker" });
+        expect(refused.run.status).toBe("failed");
+        expect(JSON.stringify(refused.run)).toMatch(/no pools\[\] entry has id builders/);
+        expect(missing.specs).toHaveLength(0);
+      } finally {
+        restore();
+      }
+    });
   });
 });

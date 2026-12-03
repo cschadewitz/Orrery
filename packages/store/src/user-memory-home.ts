@@ -17,19 +17,24 @@
  * On POSIX every part must be this user's own and closed to everyone else. On Windows the home
  * keeps the ACLs it inherits from the profile (`%LOCALAPPDATA%`); nothing here validates them.
  *
- * Ordinary store backups do not include the home, and purging its journal does not reach any
- * copy made before the purge.
+ * Ordinary store backups do not include the home: it has its own, account-scoped backup
+ * (`UserMemoryHome.backup`, `restoreUserMemoryHome`), one owner-only file holding owner,
+ * identity and journal together. Purging the journal does not reach a backup made before the
+ * purge.
  *
  * Several daemons (one per workspace) may hold a home open at once: the journal is sequenced
  * on disk under its file lock, as every JSONL journal is. Nothing opens a home unless the flag
  * is on.
  */
 import { randomUUID } from "node:crypto";
-import { isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
-import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rmdir, writeFile } from "node:fs/promises";
+import { z } from "zod";
 import {
+  MemoryEventSchema,
   OrcaError,
+  reduceMemory,
   type Clock,
   type Logger,
   type MemoryEvent,
@@ -37,7 +42,7 @@ import {
   type MemoryState,
 } from "@orca/core";
 import { withFileLock } from "./file-lock.js";
-import { replaceFile } from "./durable-file.js";
+import { createDurable, replaceFile, syncDirectory } from "./durable-file.js";
 import { JsonlMemoryJournal, MEMORY_JOURNAL_DIR, type MemoryAppendOptions } from "./memory-store.js";
 
 /** The directory name under the state directory. */
@@ -88,6 +93,12 @@ export interface UserMemoryHome {
   state(): Promise<MemoryState>;
   /** Remove a forgotten entry's content from the home's journal (see `MemoryJournal.purge`). */
   purge(entryId: string): Promise<number>;
+  /**
+   * Write the whole home (owner, identity and every journal event, read under the journal's
+   * lock) to a NEW owner-only file at `file`, flushed before it returns. An existing file is
+   * never overwritten. Restore it with `restoreUserMemoryHome`.
+   */
+  backup(file: string): Promise<void>;
 }
 
 /**
@@ -138,7 +149,108 @@ export async function openUserMemoryHome(
     read: () => journal.read(id),
     state: () => journal.state(id),
     purge: (entryId) => journal.purge(id, entryId),
+    async backup(file) {
+      if (!isAbsolute(file)) throw new OrcaError("MEMORY_INVALID", "a home backup is written to an absolute path");
+      const events = await journal.snapshot(id);
+      const backup: UserMemoryHomeBackup = { format: BACKUP_FORMAT, version: 1, id, owner, events };
+      await createDurable(file, JSON.stringify(backup) + "\n");
+      await syncDirectory(dirname(file));
+    },
   };
+}
+
+const BACKUP_FORMAT = "orca-user-memory-home";
+
+const UserMemoryHomeBackupSchema = z.strictObject({
+  format: z.literal(BACKUP_FORMAT),
+  version: z.literal(1),
+  id: z.string().regex(UUID),
+  owner: z
+    .string()
+    .min(1)
+    .refine((owner) => !owner.includes("\n")),
+  events: z.array(MemoryEventSchema),
+});
+type UserMemoryHomeBackup = z.infer<typeof UserMemoryHomeBackupSchema>;
+
+/**
+ * Put the home backed up in `file` in place at `dir`, for `owner`, and open it. The backup must
+ * name `owner`, its journal must replay, and every entry in it must be one a home keeps:
+ * `owner`'s own, placed everywhere (a purged entry, whose place is gone, still `owner`'s).
+ *
+ * A backup is not authenticated: the owner it names is a field, not proof. Restore only a
+ * backup you trust, and keep backups where only their owner can read them (on Windows they
+ * get the ACLs of the folder they are written to, which nothing here verifies).
+ *
+ * A restore is a return to the time of the backup. A backup taken before an entry was
+ * forgotten brings that entry back as it was, active, because it holds no record of the
+ * forget; that is why a restore only ever fills an empty place and never replaces the home
+ * that did forget it. Take a new backup after a purge.
+ *
+ * `dir` must not exist or be an empty directory: a restore never merges into or replaces a home. The home is assembled, owner-only, in a sibling
+ * directory (`<dir>.restore-<uuid>`) and renamed into place whole, so a home that opens is a
+ * complete one; an interrupted restore leaves only that sibling, which can be deleted.
+ */
+export async function restoreUserMemoryHome(
+  file: string,
+  dir: string,
+  owner: string,
+  options: { clock?: Clock; logger?: Logger } = {},
+): Promise<UserMemoryHome> {
+  if (!isAbsolute(dir)) throw new OrcaError("MEMORY_INVALID", `the user-memory home must be an absolute path`, { dir });
+  let backup: UserMemoryHomeBackup;
+  try {
+    backup = UserMemoryHomeBackupSchema.parse(JSON.parse(await readFile(file, "utf8")));
+  } catch (error) {
+    throw new OrcaError("MEMORY_INVALID", `${file} is not a user-memory home backup`, { file }, { cause: error });
+  }
+  if (backup.owner !== owner)
+    throw new OrcaError("MEMORY_INVALID", `the backup ${file} is of another principal's home`, { file });
+  backup.events.forEach((event, seq) => {
+    if (event.seq !== seq)
+      throw new OrcaError("MEMORY_INVALID", `the backup ${file} has a journal out of sequence`, { file, seq });
+  });
+  reduceMemory(backup.events); // throws MEMORY_INVALID for a journal that does not replay
+  // Replay is a check of any journal; a home also keeps only its owner's entries placed
+  // everywhere, as `append` enforces. A purged add has no place left, but still its owner.
+  for (const event of backup.events) {
+    const entry =
+      event.type === "memory.added"
+        ? event.payload.entry
+        : event.type === "memory.redacted" && event.payload.was === "memory.added"
+          ? event.payload.entry
+          : undefined;
+    if (!entry) continue;
+    const placedEverywhere = event.type !== "memory.added" || event.payload.entry.place.kind === "everywhere";
+    if (entry.owner.kind !== "user" || entry.owner.principal !== owner || !placedEverywhere)
+      throw new OrcaError(
+        "MEMORY_INVALID",
+        `the backup ${file} holds an entry a user-memory home does not keep: ${entry.id}`,
+        { file, entryId: entry.id, seq: event.seq },
+      );
+  }
+  if ((await present(dir)) && (await readdir(dir)).length > 0)
+    throw new OrcaError("MEMORY_INVALID", `${dir} is not empty; a restore never merges into a home`, { dir });
+
+  const parent = dirname(dir);
+  await mkdir(parent, { recursive: true });
+  const staging = join(parent, `${basename(dir)}.restore-${randomUUID()}`);
+  await mkdir(staging, { mode: 0o700 });
+  await createDurable(join(staging, MARKER), "1\n");
+  await mkdir(join(staging, IDENTITY), { mode: 0o700 });
+  await createDurable(join(staging, IDENTITY, "owner"), `${owner}\n`);
+  await createDurable(join(staging, IDENTITY, "id"), `${backup.id}\n`);
+  await mkdir(join(staging, MEMORY_JOURNAL_DIR), { mode: 0o700 });
+  await createDurable(
+    join(staging, MEMORY_JOURNAL_DIR, `${backup.id}.jsonl`),
+    backup.events.map((event) => JSON.stringify(event) + "\n").join(""),
+  );
+  for (const synced of [join(staging, IDENTITY), join(staging, MEMORY_JOURNAL_DIR), staging])
+    await syncDirectory(synced);
+  if (await present(dir)) await rmdir(dir); // empty, checked above; a home created since makes this fail
+  await replaceFile(staging, dir);
+  await syncDirectory(parent);
+  return openUserMemoryHome(dir, owner, options);
 }
 
 /** Under the home's lock: initialize a brand-new home, or check an initialized one whole. Returns its id. */

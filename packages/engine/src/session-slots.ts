@@ -48,6 +48,16 @@
  * reports it. This daemon counts the sessions it holds open to each remote and waits, like
  * for any other cap, once that count reaches the remote's. The remote still enforces its cap
  * itself, which is what bounds several parents sharing it.
+ *
+ * Pools (#1237, incubating). A pool agent's session may go to any member of its pool
+ * (`SessionSlotRequest.pool`): it is granted when the daemon, agent and host caps have room
+ * and at least one member has room that no earlier waiter is queued for, and it takes the
+ * least used of those members (the first listed on a tie). The granted slot names the member
+ * (`SessionSlot.remoteId`), and the session goes there. When every member is full, the
+ * waiter is blocked on every member's cap, so a later step for one of them does not overtake
+ * it. A pool wait is proven impossible (or possibly stuck) only when *every* member is full
+ * and every slot of each is pinned as above; one member that can come free is enough to wait.
+ * A retried step bound to the member it went to is an ordinary `remoteId` request.
  */
 import { OrcaError } from "@orca/core";
 
@@ -58,6 +68,8 @@ export interface SessionSlotCaps {
   host?: number | undefined;
   /** The cap of the remote daemon the session delegates to (`SessionSlotRequest.remoteId`). */
   remote?: number | undefined;
+  /** For a pool request: each member's cap, by its `remotes[]` id (absent is unlimited). */
+  poolMember?: ((remoteId: string) => number | undefined) | undefined;
 }
 
 /** What the daemon is configured with, for the read model. Only what is set appears. */
@@ -87,6 +99,11 @@ export interface SessionSlotRequest {
   /** The remote daemon (its `remotes[]` id) a delegating agent's session goes to (#884). */
   remoteId?: string | undefined;
   /**
+   * Instead of `remoteId`: the pool a pool agent's session goes to (#1237), with its members'
+   * `remotes[]` ids in order. The slot is granted on one member, which it names.
+   */
+  pool?: { id: string; remotes: readonly string[] } | undefined;
+  /**
    * The caps this open is subject to, asked again on every pass over the queue so a cap the
    * operator raised or lowered while the step waits takes effect for it too.
    */
@@ -109,6 +126,8 @@ export interface SessionSlotRequest {
 }
 
 export interface SessionSlot {
+  /** The remote the slot is counted under: `remoteId`, or the member a pool request was granted. */
+  readonly remoteId?: string | undefined;
   /** Return the slot. Safe to call any number of times; only the first counts. */
   release(): void;
   /** The session is being torn down: it will come back on its own, so nobody counts on it staying. */
@@ -157,8 +176,9 @@ export class SessionSlots {
 
   /** A slot at once when one is free and nobody is queued for it; otherwise undefined. */
   tryAcquire(request: SessionSlotRequest): SessionSlot | undefined {
-    if (this.blockers(request, this.queuedBlocks()).length > 0) return undefined;
-    return this.take(request);
+    const queued = this.queuedBlocks();
+    if (this.blockers(request, queued).length > 0) return undefined;
+    return this.take(request, queued);
   }
 
   /** A slot, waiting for one when needed. Rejects with `CANCELLED` when `signal` aborts first. */
@@ -230,7 +250,7 @@ export class SessionSlots {
       const reasons = this.blockers(waiter.request, blocked);
       if (reasons.length === 0) {
         this.waiters = this.waiters.filter((w) => w !== waiter);
-        waiter.resolve(this.take(waiter.request));
+        waiter.resolve(this.take(waiter.request, blocked));
         continue;
       }
       for (const { key, reason } of reasons) if (!blocked.has(key)) blocked.set(key, reason);
@@ -275,7 +295,44 @@ export class SessionSlots {
         if (ahead !== undefined) out.push({ key, reason: ahead });
       }
     }
+    if (request.pool && this.poolMember(request, queued) === undefined) {
+      const members = this.poolMembers(request);
+      const reason =
+        `waiting for an agent slot in pool ${request.pool.id}: every member is in use or has an earlier step waiting (` +
+        members
+          .map(
+            ({ id, cap, used }) =>
+              `${id}: ${used} of ${cap === undefined ? "unlimited" : cap}${queued.has(remoteKey(id)) ? ", queued" : ""}`,
+          )
+          .join("; ") +
+        ")";
+      for (const { id } of members) out.push({ key: remoteKey(id), reason });
+    }
     return out;
+  }
+
+  /** A pool request's members, with each one's cap and use. */
+  private poolMembers(request: SessionSlotRequest): { id: string; cap: number | undefined; used: number }[] {
+    const caps = request.caps();
+    return (request.pool?.remotes ?? []).map((id) => ({
+      id,
+      cap: caps.poolMember?.(id),
+      used: this.byRemote.get(id) ?? 0,
+    }));
+  }
+
+  /**
+   * The member a pool request would be granted on now: one with room that no earlier waiter is
+   * queued for, the least used of them, the first listed on a tie. Undefined when none has.
+   */
+  private poolMember(request: SessionSlotRequest, queued: ReadonlyMap<Key, string>): string | undefined {
+    let best: { id: string; used: number } | undefined;
+    for (const { id, cap, used } of this.poolMembers(request)) {
+      if (cap !== undefined && used >= cap) continue;
+      if (queued.has(remoteKey(id))) continue;
+      if (best === undefined || used < best.used) best = { id, used };
+    }
+    return best?.id;
   }
 
   /** The caps this request is subject to, with their use and where they apply. */
@@ -321,7 +378,40 @@ export class SessionSlots {
       );
       if (pinned.length >= cap) return { used, cap, where, agents: [...new Set(pinned.map((h) => h.agentId))] };
     }
-    return undefined;
+    return this.poolPinnedFull(request, runs);
+  }
+
+  /**
+   * For a pool request: every member full, each with every slot pinned by one of `runs` and
+   * not closing. One member with room, an unlimited one or one with an unpinned slot is
+   * capacity that can still come free, so the pool is not blocked.
+   */
+  private poolPinnedFull(
+    request: SessionSlotRequest,
+    runs: ReadonlySet<string>,
+  ): { used: number; cap: number; where: string; agents: string[] } | undefined {
+    if (!request.pool) return undefined;
+    const members = this.poolMembers(request);
+    if (members.length === 0) return undefined;
+    let used = 0;
+    let cap = 0;
+    const agents = new Set<string>();
+    for (const member of members) {
+      if (member.cap === undefined || member.used < member.cap) return undefined;
+      const pinned = [...this.held].filter(
+        (h) => h.pinnedTo !== undefined && !h.closing && runs.has(h.pinnedTo) && h.remoteId === member.id,
+      );
+      if (pinned.length < member.cap) return undefined;
+      used += member.used;
+      cap += member.cap;
+      for (const h of pinned) agents.add(h.agentId);
+    }
+    return {
+      used,
+      cap,
+      where: `on every member of pool ${request.pool.id} (their limits.maxAgentSessions)`,
+      agents: [...agents],
+    };
   }
 
   /** Why this request can never be granted, when that is proven (see the file comment). */
@@ -394,8 +484,9 @@ export class SessionSlots {
     return out;
   }
 
-  private take(request: SessionSlotRequest): SessionSlot {
-    const { agentId, hostId, remoteId } = request;
+  private take(request: SessionSlotRequest, queued: ReadonlyMap<Key, string>): SessionSlot {
+    const { agentId, hostId } = request;
+    const remoteId = request.pool ? this.poolMember(request, queued) : request.remoteId;
     const record: Held = {
       agentId,
       hostId,
@@ -409,6 +500,7 @@ export class SessionSlots {
     if (remoteId !== undefined) this.byRemote.set(remoteId, (this.byRemote.get(remoteId) ?? 0) + 1);
     let held = true;
     return {
+      ...(remoteId !== undefined ? { remoteId } : {}),
       release: () => {
         if (!held) return;
         held = false;

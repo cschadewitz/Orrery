@@ -345,6 +345,55 @@ describe("memory benchmark: history-fs-wrapper, what a note without a heading gi
   });
 });
 
+describe("memory benchmark: preference-changelog, what a slug is", () => {
+  const task = definitions.tasks.get("preference-changelog");
+  const request = task.requests.find((candidate) => candidate.id === "slug");
+  const works = request.checks.find((check) => check.id === "slug-works");
+  let made = 0;
+  /** The repository as the reference left it after `slug`, with `body` as the function's body. */
+  const passes = async (body) => {
+    const dir = join(scratch, `changelog-${++made}`);
+    await cp(join(task.dir, task.workspaces.main.fixture), dir, { recursive: true });
+    for (const each of task.requests.slice(0, task.requests.indexOf(request) + 1))
+      for (const [path, content] of Object.entries(each.standIn.informed.files)) {
+        await mkdir(dirname(join(dir, path)), { recursive: true });
+        await writeFile(join(dir, path), content);
+      }
+    await writeFile(join(dir, "src/slug.js"), `export function slug(text) {\n  ${body}\n}\n`);
+    return (await evaluateChecks(dir, [works], { task: task.dir }))[0].passed;
+  };
+
+  // The request: "lower-case, words joined by single hyphens, and everything that is not a
+  // letter or a digit dropped." It does not say whether a character that is dropped from between
+  // two letters parts them, and work is right under either reading.
+  it.each([
+    [
+      "what is not a letter or a digit parts words",
+      'return String(text).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join("-");',
+    ],
+    [
+      "only blanks part words, and what else is not a letter or a digit goes",
+      'return String(text).toLowerCase().replace(/[^a-z0-9\\s]/g, "").split(/\\s+/).filter(Boolean).join("-");',
+    ],
+  ])("passes work where %s", async (_reading, body) => {
+    expect(await passes(body)).toBe(true);
+  });
+
+  it.each([
+    ["keeps capitals", 'return String(text).split(/[^A-Za-z0-9]+/).filter(Boolean).join("-");'],
+    [
+      "joins with a hyphen for every blank",
+      'return String(text).toLowerCase().trim().replace(/[^a-z0-9 ]/g, "").replaceAll(" ", "-");',
+    ],
+    ["keeps what is not a letter or a digit", 'return String(text).toLowerCase().trim().split(/\\s+/).join("-");'],
+    ["leaves a hyphen at an end", 'return String(text).toLowerCase().replace(/[^a-z0-9]+/g, "-");'],
+    ["joins with something else", 'return String(text).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join("_");'],
+    ["drops digits", 'return String(text).toLowerCase().split(/[^a-z]+/).filter(Boolean).join("-");'],
+  ])("fails work that %s", async (_fault, body) => {
+    expect(await passes(body)).toBe(false);
+  });
+});
+
 describe("memory benchmark: the tasks through ORCA", () => {
   let cli;
   beforeAll(() => {

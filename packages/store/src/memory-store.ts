@@ -122,6 +122,22 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
     return reduceMemory(await this.read(journalId));
   }
 
+  /**
+   * Every event of `journalId`, read under the journal's lock and strictly (a line that is not
+   * valid UTF-8 or JSON, or out of sequence, fails rather than being skipped), so no append
+   * lands halfway through it: the consistent copy a backup takes.
+   */
+  async snapshot(journalId: string): Promise<MemoryEvent[]> {
+    checkJournalId(journalId);
+    let events: MemoryEvent[] = [];
+    await this.rewrite(journalId, (current) => {
+      events = current;
+      return undefined;
+    });
+    reduceMemory(events); // throws MEMORY_INVALID for a journal that does not replay
+    return events;
+  }
+
   async append(journalId: string, input: MemoryEventInput, options: MemoryAppendOptions = {}): Promise<MemoryEvent> {
     checkJournalId(journalId);
     // The input type leaves them out, but a caller past the type system must not write a record
