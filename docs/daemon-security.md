@@ -154,8 +154,8 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.use`        | The principal's runs may receive values for the references its `secrets` grant names (#336). |
 | `capabilities.use`   | The principal's runs may be given the catalog MCP servers and skills its `capabilities` grant names (#337). |
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
-| `memory.read`        | Project memory reads (#1395, incubating flag `project-memory`; no method yet). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
-| `memory.write`       | Project memory writes: add, supersede, pin, unpin, forget (#1395, incubating; no method yet). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
+| `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.changed` (#1395, #1397; incubating flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
+| `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget` (#1395, #1397; incubating). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 
 `config.read` authorizes legacy unredacted editor bytes. Every `config.set` form,
 including empty patch/structured edits and `validateOnly`, returns those bytes and
@@ -339,6 +339,13 @@ that the two match. A method that is missing from the table is refused with
 | `judge.status` | `config.read` | workspace-wide; the caller's own grants; never a key or value | — |
 | `remotes.list` | `config.read` | workspace-wide; the active configuration's delegation remotes with their pinned fingerprints and enrollment record (credential id only, never a token) (#1206) | — |
 | `remotes.enroll` | `config.write` | additionally config.read; workspace-wide; absent on `--read-only`; refused unless the daemon still holds a first-run workspace's writer fence; pins the host keys the caller gave and saves (pasted) or has the remote issue the credential under the enrollment lock, as `orca remote enroll` (#1206); the audit target is the remote `id` only | mutation |
+| `memory.list` | `memory.read` | workspace-wide; only with the `project-memory` flag on; shared entries and the caller's own person's, decided from the exact credential (memory-people.ts); another person's entries are never listed (#1397) | — |
+| `memory.get` | `memory.read` | as `memory.list`; another person's entry answers not found (#1397) | — |
+| `memory.add` | `memory.write` | flag on; absent on `--read-only`; the daemon owner's entry is active with trust `stated`, anyone else's is a shared proposal; the place is named by kind and filled in from the workspace identity and its configured `memory.repo`; redacted with the configured secrets; the audit target names no text (#1397) | mutation |
+| `memory.supersede` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over an entry they may change; the audit target is the replaced entry `id` (#1397) | mutation |
+| `memory.pin` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only; the reason is redacted like text; the audit target is the entry `id` (#1397) | mutation |
+| `memory.unpin` | `memory.write` | as `memory.pin` (#1397) | mutation |
+| `memory.forget` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only; a tombstone then a purge of the entry's text, idempotent; answers where copies may remain; the audit target is the entry `id` (#1397) | mutation |
 | `subscribe` | any authenticated principal | a run-scoped stream needs `runs.read` and the run; each notification is checked separately | — |
 | `unsubscribe` | any authenticated principal | only the caller's own connection's subscriptions | — |
 | `maintenance` | `daemon.maintenance` | workspace-wide | mutation |
@@ -386,6 +393,7 @@ that moment, before it is written to the socket:
 | `config.changed`                                                                               | `config.read`                                          |
 | `plan.changed`                                                                                 | `plan.read`, and the plan in the plan scope            |
 | `workflows.changed`                                                                            | `workflows.read`, and the workflow in scope            |
+| `memory.changed`                                                                               | `memory.read`, and the change touched a shared entry or the caller's own (only with the `project-memory` flag on) |
 | anything else                                                                                  | withheld                                               |
 
 ## Resource isolation

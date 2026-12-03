@@ -72,6 +72,7 @@ function everyAnsweredMethod(): string[] {
       throw new Error("inventory fixture must not execute");
     },
     remotes: present,
+    memory: present,
   };
   return Object.keys(methodsFor(full));
 }
