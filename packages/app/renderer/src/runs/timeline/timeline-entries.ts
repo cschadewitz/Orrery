@@ -321,6 +321,22 @@ export function summarise(event: OrcaEvent, subject: string): string {
       return `${subject} cancelled`;
     case "step.skipped":
       return `${subject} skipped, ${event.payload.reason}`;
+    case "step.files.restore.started":
+      // Restoring Claude's edits in an interrupted step to its file checkpoint (#1139).
+      return `${subject} restoring ${counted(event.payload.files.length, "file")} Claude edited`;
+    case "step.files.restored": {
+      const restored = event.payload.files.filter((f) => f.status === "restored").length;
+      const others = event.payload.notRestored.length;
+      const rest = others > 0 ? `; ${counted(others, "other call")} not covered` : "";
+      const outcome = {
+        restored: `restored ${counted(restored, "file")} Claude edited`,
+        partial: `restored ${restored} of ${counted(event.payload.files.length, "file")} Claude edited`,
+        uncertain: "file restore outcome unknown",
+        failed: "files not restored",
+        withdrawn: "file restore withdrawn, a file changed",
+      }[event.payload.outcome];
+      return `${subject} ${outcome}${rest}`;
+    }
     case "step.effect.reviewed":
       return event.payload.decision === "run-again"
         ? `${subject} reviewed, may run again`
@@ -338,6 +354,8 @@ export function summarise(event: OrcaEvent, subject: string): string {
       return `${subject} was authorized to ${event.payload.access} ${event.payload.display}, ${event.payload.decision}`;
     case "agent.fs.completed":
       return `${subject} file operation ${event.payload.outcome}`;
+    case "agent.file.observed":
+      return `${subject} ${event.payload.phase === "before" ? "about to edit" : "edited"} ${event.payload.path}`;
     case "agent.turn.completed":
       return `${subject} turn ended, ${event.payload.stopReason}`;
     case "agent.session.closed":

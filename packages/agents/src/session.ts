@@ -45,10 +45,68 @@ export interface PromptOptions {
    */
   turn?: TurnContext;
   /**
+   * The id of the message this turn sends, as Claude Code's file checkpoint names it (#1139): a
+   * UUID the caller chose and recorded before the prompt. Only a session with
+   * `fileCheckpoints` takes it; any other session ignores it.
+   */
+  fileCheckpoint?: string;
+  /**
    * A JSON Schema the turn's final answer must match (#1172). Only a session with
    * `structuredOutput` takes it; the caller still checks the answer.
    */
   outputSchema?: Record<string, unknown>;
+}
+
+/** Which files winding back to a checkpoint would put back, as Claude Code said (#1139). */
+export interface FileRewindPreview {
+  /** False when Claude Code could not wind back to that checkpoint; `error` says why. */
+  canRewind: boolean;
+  error?: string;
+  /** The files Claude Code's edit tools changed since the checkpoint, which it would put back. */
+  files: string[];
+  insertions?: number;
+  deletions?: number;
+}
+
+/** What Claude Code said of a rewind it was asked to make (#1139); it names no files. */
+export interface FileRewindApplied {
+  canRewind: boolean;
+  error?: string;
+  /** Files Claude Code left alone because a link or other non-regular file stood at the path. */
+  skippedLinks?: number;
+}
+
+/**
+ * One file Claude's edit tools were about to change (`before`, once the call is let go to run)
+ * or had changed (`after`, before Claude sees the result), with its content as ORCA read it
+ * then (#1139). `toolUseId` pairs the two.
+ */
+export interface FileEditObservation {
+  toolUseId: string;
+  phase: "before" | "after";
+  /** Absolute path on the session's host. */
+  path: string;
+  /** `sha256:<hex>`, `absent`, `other` (not a regular file) or `unreadable`. */
+  digest: string;
+}
+
+/**
+ * Claude Code's file checkpoints in this session (#1139): a copy of each file before its edit
+ * tools change it, kept by the message a turn started with (`PromptOptions.fileCheckpoint`).
+ * Files changed any other way, a shell command among them, are not copied.
+ */
+export interface FileCheckpoints {
+  /** Claude Code's own id for this session, which a later session resumes to wind back. */
+  readonly sessionId: string;
+  /**
+   * Hears each file before and after an edit tool changes it. The edit, and Claude's sight of
+   * its result, wait until every listener's promise settles, so a listener can record it first.
+   */
+  observe(listener: (observation: FileEditObservation) => Promise<void> | void): () => void;
+  /** Which files winding back to `checkpoint` would put back. Changes nothing. */
+  preview(checkpoint: string): Promise<FileRewindPreview>;
+  /** Put back every file the edit tools changed since `checkpoint`. */
+  rewind(checkpoint: string): Promise<FileRewindApplied>;
 }
 
 /** What a step tells its session about the turn (see `PromptOptions.turn`). */
@@ -194,6 +252,8 @@ export interface AgentSession {
    * announces them has it.
    */
   onReport?(listener: (report: AgentReportInput) => void): () => void;
+  /** Claude Code's file checkpoints (#1139), on a Claude Agent SDK session that keeps them. */
+  readonly fileCheckpoints?: FileCheckpoints;
   prompt(input: string | acp.ContentBlock[], options?: PromptOptions): Promise<TurnResult>;
   onUpdate(listener: (e: SessionUpdateEvent) => void): () => void;
   /**

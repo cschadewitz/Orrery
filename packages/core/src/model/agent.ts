@@ -1335,6 +1335,14 @@ export const AgentSpecSchema = z
      *   itself, decided by `permissions` as an ACP agent's `fs/read_text_file` is, bound to the
      *   file it decided and recorded on the step. On ORCA's own machine only; `native`, the
      *   meaning of leaving it out, keeps Claude Code's `Read`.
+     * - `fileCheckpoints` (`driver: claude-agent-sdk` only, #1139): `on` has Claude Code keep a
+     *   copy of each file before its edit tools (Edit, Write, NotebookEdit) change it, and ORCA
+     *   record a digest of each such file before and after the edit, so that an operator can
+     *   restore an interrupted step's files (`runs.restoreFiles`) to what they held when the
+     *   step started, but only while every one still holds what Claude's last edit left.
+     *   Reviewing the step never touches a file. Files a shell command or another tool changed
+     *   are not copied and are not put back; the restore says which calls those were. Off by
+     *   default: the copies cost disk and time on every edit.
      */
     claudeCode: z
       .object({
@@ -1346,6 +1354,7 @@ export const AgentSpecSchema = z
         sandbox: z.union([z.enum(["off", "on"]), ClaudeSandboxRulesSchema]).optional(),
         modelFallbackOffer: z.enum(["off", "on"]).optional(),
         read: z.enum(["native", "orca"]).optional(),
+        fileCheckpoints: z.enum(["off", "on"]).optional(),
       })
       .strict()
       .refine(
@@ -1445,13 +1454,23 @@ export const AgentSpecSchema = z
           path: ["codexExecGate"],
           message: "codexExecGate is Codex's gate; driver: claude-agent-sdk runs Claude",
         });
-    } else if (agent.claudeCode?.read === "orca")
-      ctx.addIssue({
-        code: "custom",
-        path: ["claudeCode", "read"],
-        message:
-          "read: orca needs driver: claude-agent-sdk; over ACP the Claude adapter reads files itself and never asks ORCA to",
-      });
+    } else {
+      if (agent.claudeCode?.read === "orca")
+        ctx.addIssue({
+          code: "custom",
+          path: ["claudeCode", "read"],
+          message:
+            "read: orca needs driver: claude-agent-sdk; over ACP the Claude adapter reads files itself and never asks ORCA to",
+        });
+      // Over ACP, Claude Code's checkpoints are not offered to its client: nothing could wind back.
+      if (agent.claudeCode?.fileCheckpoints === "on")
+        ctx.addIssue({
+          code: "custom",
+          path: ["claudeCode", "fileCheckpoints"],
+          message:
+            "fileCheckpoints: on needs driver: claude-agent-sdk, the only route that can wind Claude's edits back",
+        });
+    }
     if (agent.type === "acp") {
       if (agent.command.length === 0 && agent.driver !== "claude-agent-sdk")
         ctx.addIssue({ code: "custom", path: ["command"], message: "an ACP agent needs the command that starts it" });
