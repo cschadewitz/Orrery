@@ -68,7 +68,7 @@ export const RunsReviewEffectResultSchema = z.object({
   run: RunSummaryViewSchema,
   asOf: z.string(),
   /**
-   * 2.61 (#1139): what winding the step's files back did before the review was recorded, when
+   * 2.63 (#1139): what winding the step's files back did before the review was recorded, when
    * Claude Code kept a file checkpoint for it. `files` and `notRestored` are counts; the run log's
    * `step.files.rewound` names them. Absent when the step had no checkpoint.
    */

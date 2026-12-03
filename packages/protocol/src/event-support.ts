@@ -17,7 +17,7 @@ export const EVENT_TYPES_SINCE: Readonly<Record<string, ProtocolVersion>> = {
   // An operator's side-effect review of a step attempt (#357).
   "step.effect.reviewed": { major: 2, minor: 5 },
   // Claude's edits in an interrupted step, wound back before its review (#1139).
-  "step.files.rewound": { major: 2, minor: 61 },
+  "step.files.rewound": { major: 2, minor: 63 },
 };
 
 /** Whether a client reading events in `reader` (2.0 when absent) can parse an event of `type`. */
