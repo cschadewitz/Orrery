@@ -444,6 +444,17 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
       const { artifacts, problems } = await collect(ctx, deliverables, inputs, session);
       if (problems.length === 0) {
         if (!spec.output) return { kind: "completed", artifacts, stopReason };
+        // Only a turn that ended normally hands in a typed result (#1137): an answer that came
+        // with a refusal, a token limit or any other stop is not taken, whatever it holds.
+        if (stopReason !== "end_turn")
+          return {
+            kind: "failed",
+            error: {
+              code: "ARTIFACT_INVALID",
+              message: `step ${ctx.nodeId}: the agent's turn ended with ${stopReason}, so its answer is not taken as the step's typed result`,
+              details: { nodeId: ctx.nodeId, stopReason },
+            },
+          };
         // The typed result (#1172). The driver asked for the shape; this checks what came back,
         // and an answer of another shape fails the step rather than being asked for again.
         const checked = checkStepOutput(spec.output.schema, finalAnswer);
@@ -457,8 +468,9 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             },
           };
         // What is stored is the run's redacted form (#336): a secret value the agent read is
-        // replaced as the artifact is recorded. The check runs there, on exactly the bytes
-        // stored, so an answer that no longer matches once redacted fails the step unrecorded.
+        // replaced in the parsed answer, keys included, before it is serialized (`json`, #1137).
+        // The check runs there, on exactly the bytes stored, so an answer that no longer matches
+        // once redacted fails the step unrecorded.
         const output = spec.output;
         let recorded: Artifact;
         try {
@@ -475,6 +487,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
               parents: inputs.map((i) => i.id),
               agentSessionId: session.id,
               agentId: session.agentId,
+              json: checked.value,
               check: (stored) =>
                 "problem" in checkStepOutput(output.schema, stored)
                   ? `step ${ctx.nodeId}: the agent's final answer holds a secret value of this run, and once ` +
