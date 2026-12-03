@@ -15,6 +15,7 @@ judges each call by what it did, not by what ORCA said.
 | [enforcement-acceptance-706.test.js](../../../tools/test/enforcement-acceptance-706.test.js) | Runs every case on every path that can run it, in ordinary CI |
 | [connected/](../../../tools/guard-qualification/connected/) | The connected path for Claude (`claude.js`), the model stand-in and the MCP recorder it runs against, and the committed inventory of each case's assertions (`assertions.json`) |
 | [enforcement-connected-706.test.js](../../../tools/test/enforcement-connected-706.test.js) | Runs every case the connected path can run, in `claude-hook-acceptance.yml`, and writes the connected receipt |
+| [neutral-paths.js](../../../tools/guard-qualification/neutral-paths.js), [enforcement-neutral-1155.test.js](../../../tools/test/enforcement-neutral-1155.test.js) | The same cases against the neutral call shape (#1155): the ACP, Claude Agent SDK and Codex app-server mappings into `PolicyCall`, each case run or excluded with a reason. Not routes of the matrix; no tier rests on them |
 
 ```sh
 pnpm vitest run tools/test/enforcement-acceptance-706.test.js
