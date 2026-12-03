@@ -98,7 +98,7 @@ describe("auth issue --judge-disclosure", () => {
     );
     await expect(
       issue("cal", { preset: "owner", "judge-disclosure": true, "judge-disclosure-kind": ["everything"] }),
-    ).rejects.toThrow(/edits, mcp-calls, commands/);
+    ).rejects.toThrow(/edits, mcp-calls, commands, network-hosts/);
     expect(stored("cal")).toBeUndefined();
   });
 });

@@ -260,7 +260,10 @@ function gate(
 ): Gate {
   const { kind, commandLike, claimed, matches } = callFacts(request, ctx);
   // A rule about one relayed MCP tool is the MCP lane's alone (#701): its match is deliberately empty.
-  const candidates = (policy.judged ?? []).filter((rule) => rule.mcp === undefined && matches(rule.match, "allow"));
+  // So is a network rule the network lane's alone (#1184).
+  const candidates = (policy.judged ?? []).filter(
+    (rule) => rule.mcp === undefined && rule.network === undefined && matches(rule.match, "allow"),
+  );
   if (candidates.length === 0) return { state: "closed" };
   // Any typed deny or ask that holds for the call, wherever it sits, closes the lane. A
   // command rule is a restriction on a command-like call, which is outside the envelope anyway.
@@ -332,7 +335,11 @@ async function adviseCommand(
   const facts = callFacts(request, ctx);
   if (facts.kind !== "execute" || facts.claimed) return undefined;
   const candidates = (policy.judged ?? []).filter(
-    (rule) => rule.mcp === undefined && rule.match.kind === "execute" && facts.matches(rule.match, "allow"),
+    (rule) =>
+      rule.mcp === undefined &&
+      rule.network === undefined &&
+      rule.match.kind === "execute" &&
+      facts.matches(rule.match, "allow"),
   );
   if (candidates.length === 0) return undefined;
   const base = { kind: "command" as const, advisory: true };
@@ -408,7 +415,11 @@ export function judgedEditAdvice(options: {
     if (options.explain(policy).decision !== "ask") return undefined;
     const facts = callFacts(write.request, write.ctx);
     const candidates = (policy.judged ?? []).filter(
-      (rule) => rule.mcp === undefined && rule.match.kind === "edit" && facts.matches(rule.match, "allow"),
+      (rule) =>
+        rule.mcp === undefined &&
+        rule.network === undefined &&
+        rule.match.kind === "edit" &&
+        facts.matches(rule.match, "allow"),
     );
     if (candidates.length === 0) return undefined;
     if (facts.kind !== "edit" || facts.claimed || facts.commandLike || restricted(policy, facts))
@@ -575,6 +586,112 @@ export function judgedMcpLane(options: {
       };
     }
     return said ? { allowed: false, judged: said } : { allowed: false };
+  };
+}
+
+/** One network access an agent asks for, as ORCA read it from the ask: what the network lane decides. */
+export interface JudgedNetworkCall {
+  /** The host, as the ask names it. Compared case-insensitively with a rule's `hosts`. */
+  host: string;
+  /** The protocol, such as `https`. */
+  protocol: string;
+  /** The access as the policy decides it: kind `fetch`, no command. */
+  request: acp.RequestPermissionRequest;
+  ctx: PermissionEvalContext | undefined;
+}
+
+/**
+ * The `networkHosts` class (#1184 Codex, #1150 Claude SDK): network access an agent asks for, when the typed answer
+ * is `ask`. The judge is shown only the host and protocol ORCA read from the ask, never a URL path or the command
+ * the access is for, and only judged rules with `network` are asked about (a rule listing `hosts` only for a host
+ * it lists). A covered verdict allows that one access once: the route answers with a one-time allow, never the
+ * host amendment an agent may propose, so the next access asks again. The hard boundaries are the other classes':
+ * any typed deny or ask that holds for the access, or an unreadable layer, closes the lane (`hard-boundary`); a
+ * description holding a session secret is not sent (`outside-envelope`); after an allow the policy is read again
+ * and the whole first check must still hold, and `stillCovered` repeats it at the handoff.
+ */
+export function judgedNetworkLane(options: {
+  judge: JudgePermission;
+  reload: () => Promise<PermissionPolicy>;
+  /** The typed answer for the access under a policy: what the route decides by. */
+  explain: (policy: PermissionPolicy) => PermissionExplanation;
+  /** Replaces the session's secret values in a text; a change means the text held one. */
+  redact: (text: string) => string;
+}): (policy: PermissionPolicy, call: JudgedNetworkCall, signal: AbortSignal) => Promise<JudgedOperation> {
+  const base = { kind: "network" as const };
+  const look = (policy: PermissionPolicy, call: JudgedNetworkCall) => {
+    const facts = callFacts(call.request, call.ctx);
+    const host = call.host.toLowerCase();
+    const candidates = (policy.judged ?? []).filter(
+      (rule) =>
+        rule.network !== undefined &&
+        rule.mcp === undefined &&
+        Object.entries(rule.match).every(([k, v]) => v === undefined || (k === "kind" && v === "fetch")) &&
+        (rule.network.hosts === undefined || rule.network.hosts.some((h) => h.toLowerCase() === host)),
+    );
+    if (candidates.length === 0) return { state: "none" as const };
+    // Only a plain access ORCA read: not a command, not a claimed MCP tool, of kind `fetch`.
+    if (facts.kind !== "fetch" || facts.claimed || facts.commandLike)
+      return { state: "closed" as const, verdict: "outside-envelope" };
+    if (restricted(policy, facts)) return { state: "closed" as const, verdict: "hard-boundary" };
+    return { state: "open" as const, candidates };
+  };
+  const eligible = (policy: PermissionPolicy, call: JudgedNetworkCall, rule: JudgedPolicyRule): boolean => {
+    if (options.explain(policy).decision !== "ask") return false;
+    const again = look(policy, call);
+    return again.state === "open" && again.candidates.some((r) => sameRule(r, rule));
+  };
+  return async (policy, call, signal) => {
+    if (options.explain(policy).decision !== "ask") return { allowed: false };
+    const first = look(policy, call);
+    if (first.state === "none") return { allowed: false };
+    if (first.state === "closed") return { allowed: false, judged: { ...base, verdict: first.verdict } };
+    const input: PlainRuleJudgeInput = {
+      rules: first.candidates.map((r) => ({ ruleId: r.ruleId, ruleRevision: r.ruleRevision, criterion: r.criterion })),
+      restrictions: { deny: false, ask: false },
+      action: {
+        kind: "fetch",
+        // ORCA's own words from the host and protocol it read, never the agent's title.
+        title: `Network access to ${call.host} (${call.protocol})`,
+        locations: [],
+        inWorkspace: false,
+        // The host is ORCA's reading of the ask's own structured field, not the agent's title.
+        targetsVerified: true,
+        network: { host: call.host, protocol: call.protocol },
+      },
+    };
+    if (!disclosable(input, options.redact))
+      return { allowed: false, judged: { ...base, verdict: "outside-envelope" } };
+    let outcome: PlainRuleJudgeOutcome;
+    try {
+      outcome = await options.judge(input, signal);
+    } catch {
+      return { allowed: false, judged: { ...base, verdict: "unavailable" } };
+    }
+    const said: JudgedDecision = {
+      ...base,
+      verdict: outcome.verdict,
+      ...(outcome.reasonCode ? { reasonCode: outcome.reasonCode } : {}),
+      judgeConfigRef: outcome.judgeConfigRef,
+    };
+    if (outcome.outcome !== "allow" || signal.aborted) return { allowed: false, judged: said };
+    const allowed = first.candidates.find(
+      (r) => r.ruleId === outcome.ruleId && r.ruleRevision === outcome.ruleRevision,
+    );
+    if (!allowed) return { allowed: false, judged: { ...said, verdict: "malformed" } };
+    let now: PermissionPolicy;
+    try {
+      now = await options.reload();
+    } catch {
+      return { allowed: false, judged: { ...said, verdict: "unavailable" } };
+    }
+    if (signal.aborted) return { allowed: false, judged: said };
+    if (!eligible(now, call, allowed)) return { allowed: false, judged: { ...said, verdict: "changed-since" } };
+    return {
+      allowed: true,
+      judged: { ...said, ruleId: allowed.ruleId, ruleRevision: allowed.ruleRevision },
+      stillCovered: (p) => eligible(p, call, allowed),
+    };
   };
 }
 

@@ -107,6 +107,13 @@ const COMMAND = base({
   targetsVerified: false,
   command: "git status",
 });
+const NETWORK = base({
+  kind: "fetch",
+  title: "Network access to registry.npmjs.org (https)",
+  locations: [],
+  inWorkspace: false,
+  network: { host: "registry.npmjs.org", protocol: "https" },
+});
 
 describe("#701 judge classes", () => {
   it("keeps the read class's wire format and prompt exactly as the first rollout's", () => {
@@ -119,10 +126,10 @@ describe("#701 judge classes", () => {
   it("gives every class its own schema, prompt and provider version, so its own grant", () => {
     const provider = resolvePlainRuleProvider({ kind: "anthropic" })!;
     const versions = new Set(
-      (["read", "edit", "mcp", "command"] as const).map((c) => plainRuleProviderVersion(provider, c)),
+      (["read", "edit", "mcp", "command", "network"] as const).map((c) => plainRuleProviderVersion(provider, c)),
     );
-    expect(versions.size).toBe(4);
-    expect(new Set(Object.values(PLAIN_RULE_REQUEST_SCHEMAS)).size).toBe(4);
+    expect(versions.size).toBe(5);
+    expect(new Set(Object.values(PLAIN_RULE_REQUEST_SCHEMAS)).size).toBe(5);
     expect(plainRuleSystemPrompt("mcp")).toContain(PLAIN_RULE_REQUEST_SCHEMAS.mcp);
     expect(plainRuleSystemPrompt("command")).toContain("advice");
     // Cal's 23:12Z refinements: an edit's evidence is its path only, an MCP call's only the listed arguments.
@@ -133,9 +140,11 @@ describe("#701 judge classes", () => {
       destination: "https://api.anthropic.com/v1/messages",
       credential: "judge-key",
     };
-    const queries = (["read", "edit", "mcp", "command"] as const).map((c) => plainRuleDisclosureQuery(config, c));
+    const queries = (["read", "edit", "mcp", "command", "network"] as const).map((c) =>
+      plainRuleDisclosureQuery(config, c),
+    );
     expect(queries.map((q) => q?.requestSchema)).toEqual(Object.values(PLAIN_RULE_REQUEST_SCHEMAS));
-    expect(new Set(queries.map((q) => q?.providerVersion)).size).toBe(4);
+    expect(new Set(queries.map((q) => q?.providerVersion)).size).toBe(5);
   });
 
   it("asks each class's judge only about its own class, under its own schema", async () => {
@@ -144,6 +153,7 @@ describe("#701 judge classes", () => {
       ["edit", EDIT, "allow"],
       ["mcp", MCP, "allow"],
       ["command", COMMAND, "advise"],
+      ["network", NETWORK, "allow"],
     ] as const;
     for (const [actionClass, input, outcome] of cases) {
       const t = coveringTransport();
@@ -483,7 +493,7 @@ describe("where an MCP tool rule may be written", () => {
 });
 
 describe("the config switch", () => {
-  it("is off unless written, and takes only the three kinds", () => {
+  it("is off unless written, and takes only the known kinds", () => {
     const parsed = OrcaConfigSchema.parse({ review: { plainRules: { experimental: { kinds: { edits: true } } } } });
     expect(parsed.review?.plainRules?.experimental?.kinds).toEqual({ edits: true });
     expect(OrcaConfigSchema.parse({}).review).toBeUndefined();

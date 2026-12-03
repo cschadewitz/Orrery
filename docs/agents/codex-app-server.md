@@ -217,4 +217,4 @@ agents:
   Codex (`ptrace`, `/proc/<pid>/mem`) and change what it does. Holding a program apart from
   your own user takes process isolation, which ORCA plans with its 0.9 sandbox holder, not a
   launch check (#1286).
-- **The judge advises on commands only** on this driver ([plain-language rules](../plain-language-rules.md#codex)).
+- **The judge advises on commands and on network access** on this driver ([plain-language rules](../plain-language-rules.md#codex)). With `networkHosts` on, a rule with `network` is shown to the judge for the network access a command ask carries, and its verdict goes to you with the ask as advice: you decide, even when the judge says the rule covers the access. Codex's `accept` answers the whole ask, and nothing yet shows that what it grants at execution is limited to the host and protocol the judge saw, so the verdict never answers Codex by itself. ORCA never accepts the host amendment Codex proposes. The judge is asked only when the command itself is already allowed by a typed rule.
