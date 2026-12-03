@@ -40,6 +40,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import {
   HOOK_TELEMETRY_LINE_VERSION,
+  describeError,
   elicitationForm,
   type ElicitationAnswer,
   type ElicitationForm,
@@ -70,7 +71,14 @@ import {
 import type { PolicyCall } from "../policy-call.js";
 import { claudeLabel } from "./config-options.js";
 import { CLAUDE_ASK_USER_QUESTION, answeredAskUserQuestion, askUserQuestionForm } from "./questions.js";
-import { CLAUDE_REFUSAL_FALLBACK_DIALOG, refusalFallbackChoice, refusalFallbackForm } from "./refusal-fallback.js";
+import {
+  CLAUDE_REFUSAL_FALLBACK_DIALOG,
+  refusalFallbackChoice,
+  refusalFallbackForm,
+  refusalFallbackOptInChoice,
+  refusalFallbackOptInForm,
+  type ClaudeSdkFallbackOfferSetting,
+} from "./refusal-fallback.js";
 
 /** How many tool uses' workspace records a session keeps; past it the oldest is forgotten. */
 const WORKSPACE_SCOPE_LIMIT = 1024;
@@ -171,8 +179,12 @@ export interface ClaudeSdkPermissionBridgeOptions {
     | {
         eligible: (originalModel: string, fallbackModel: string) => boolean;
         approved: (originalModel: string, fallbackModel: string) => void;
+        /** The agent's retry-offer setting; absent, it is off. */
+        setting?: ClaudeSdkFallbackOfferSetting | undefined;
       }
     | undefined;
+  /** The agent's id, for the first-occurrence question about retry offers. */
+  agentId?: string | undefined;
   /** Each decision, for the run log. */
   onPermission?:
     ((info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void) | undefined;
@@ -729,9 +741,48 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       signal: AbortSignal.any([turn.signal, signal]),
     };
     const live = () => o.liveTurn()?.id === turn.id && !invocation.signal.aborted;
+    const about = toolCallId ? { toolCallId } : {};
+    // The agent's setting, read now: off shows nothing; at its default with nobody asked yet,
+    // a person is first asked, once, whether to turn retry offers on.
+    const setting = o.modelFallback?.setting;
+    let state: Awaited<ReturnType<ClaudeSdkFallbackOfferSetting["state"]>>;
+    try {
+      state = setting ? await setting.state() : "off";
+    } catch (error) {
+      o.logger.warn("the retry-offer setting could not be read; treating it as off", {
+        error: describeError(error),
+      });
+      state = "off";
+    }
+    if (state === "off") return cancelled("fallback:off");
+    if (state === "ask-first") {
+      let optIn: ElicitationAnswer | undefined;
+      try {
+        optIn = await o.askElicitation(
+          refusalFallbackOptInForm(o.agentId ?? "this agent", shown.fallback),
+          { ...invocation, invocationId: randomUUID() },
+          about,
+        );
+      } catch (error) {
+        if (live()) o.onAskFailed?.(turn.id, error);
+        return cancelled("fallback:failed");
+      }
+      const picked = live() ? refusalFallbackOptInChoice(optIn) : undefined;
+      // Nobody answered: nothing is remembered, and the question can come again.
+      if (picked === undefined) return cancelled("fallback:opt-in-unanswered");
+      try {
+        await setting!.answered(picked === "on");
+      } catch (error) {
+        // The answer holds for this offer even when it could not be kept for the next one.
+        o.logger.warn("the retry-offer setting could not be saved", { error: describeError(error) });
+      }
+      note(`fallback:opt-in-${picked}`);
+      if (picked === "off") return cancelled("fallback:off");
+      if (!live() || !eligible()) return cancelled("fallback:ineligible");
+    }
     let answer: ElicitationAnswer | undefined;
     try {
-      answer = await o.askElicitation(shown.form, invocation, toolCallId ? { toolCallId } : {});
+      answer = await o.askElicitation(shown.form, invocation, about);
     } catch (error) {
       if (live()) o.onAskFailed?.(turn.id, error);
       return cancelled("fallback:failed");

@@ -91,7 +91,12 @@ import {
 import type { ClaudeSdkPreflight } from "./launch.js";
 import { claudeSdkPermissionBridge, type ClaudeSdkPermissionBridgeOptions } from "./permission-bridge.js";
 import { inProcessHookTelemetry } from "./tool-telemetry.js";
-import { CLAUDE_REFUSAL_FALLBACK_DIALOG, CLAUDE_REFUSAL_SETTINGS, refusalFallbackNotice } from "./refusal-fallback.js";
+import {
+  CLAUDE_REFUSAL_FALLBACK_DIALOG,
+  CLAUDE_REFUSAL_SETTINGS,
+  refusalFallbackNotice,
+  type ClaudeSdkFallbackOfferSetting,
+} from "./refusal-fallback.js";
 import { rateLimitNotice, usageLimitFailure, usageUpdate, type CallSample } from "./usage.js";
 import { claudeSdkRemoteCleanupUnconfirmed, type ClaudeSdkRemoteLaunch } from "./remote.js";
 import { attestClaudeSdkRuntime, type ClaudeSdkRuntimeAttestation, type ClaudeSdkVerifiedPair } from "./attestation.js";
@@ -148,6 +153,12 @@ export interface ClaudeSdkSessionOptions {
    * session (`ownMemory`). Absent (project memory off), Claude Code starts as it ships.
    */
   ownMemory?: AgentOwnMemoryMode | undefined;
+  /**
+   * The agent's setting for Claude Code's offers to retry a flagged turn on another model
+   * (#1135, `refusal-fallback.ts`). Absent, or off, no offer is taken and a flagged turn ends
+   * with the refusal.
+   */
+  modelFallbackOffer?: ClaudeSdkFallbackOfferSetting | undefined;
   /** Each permission decision, for the run log. */
   onPermission?:
     ((info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void) | undefined;
@@ -438,6 +449,10 @@ async function openClaudeSdkProcess(
   /** Aborted when the session ends: its MCP servers serve nothing after it (#1125). */
   const sessionLive = new AbortController();
   const telemetry = options.toolCallTelemetry === "keep" ? inProcessHookTelemetry() : undefined;
+  // Read once at start: whether Claude Code is told this session takes retry offers at all.
+  const fallbackOfferDeclared = options.modelFallbackOffer
+    ? (await options.modelFallbackOffer.state().catch(() => "off" as const)) !== "off"
+    : false;
   const { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog } = claudeSdkPermissionBridge({
     agent: options.agent,
     sessionId: id,
@@ -465,7 +480,9 @@ async function openClaudeSdkProcess(
       approved: (original, fallback) => {
         if (activeTurn) activeTurn.approvedFallback = { from: original, to: fallback };
       },
+      setting: options.modelFallbackOffer,
     },
+    agentId: options.agent.id,
     sessionSignal: sessionLive.signal,
     additionalDirectories: options.additionalDirectories,
     remoteWorkspace: remote !== undefined,
@@ -529,8 +546,9 @@ async function openClaudeSdkProcess(
       systemPrompt: { type: "preset", preset: "claude_code" },
       canUseTool,
       // Claude Code's offer to retry a refused turn on another model goes to a person (#1135).
-      // Declared only with somebody to ask: undeclared, Claude Code ends the turn with the refusal.
-      ...(options.askElicitation
+      // Declared only with somebody to ask and the agent's setting not off: undeclared, Claude
+      // Code ends the turn with the refusal.
+      ...(options.askElicitation && fallbackOfferDeclared
         ? { onUserDialog: userDialog, supportedDialogKinds: [CLAUDE_REFUSAL_FALLBACK_DIALOG] }
         : {}),
       hooks: { PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }] },

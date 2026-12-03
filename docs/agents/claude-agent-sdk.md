@@ -393,7 +393,28 @@ keeps Claude planning, and the note you write with it is sent to Claude, so say 
 
 When safeguards flag a message, Claude Code by default re-runs it on another model without
 asking. ORCA turns that off in the settings layer it passes (`switchModelsOnFlag: false`), so
-Claude Code offers the switch instead, and ORCA puts that offer to a person. The offer is shown
+Claude Code offers the switch instead. Whether ORCA shows that offer is a per-agent setting,
+`claudeCode.modelFallbackOffer`, and it is **off by default**:
+
+```yaml
+agents:
+  - id: claude
+    driver: claude-agent-sdk
+    claudeCode:
+      modelFallbackOffer: on   # or off; left out: off, and you are asked once
+```
+
+- `off`: no offer is shown, and a flagged turn ends with the refusal.
+- `on`: each eligible offer is put to a person, as below.
+- Left out: off, and the first time an eligible offer comes, a person is asked once whether to
+  turn retry offers on. **Turn retry offers on** turns them on for that agent and shows that
+  offer; **Keep them off** leaves them off, and the turn ends with the refusal. ORCA remembers
+  the answer per agent in its store (`claude-sdk-model-fallback-offer.json`), where agents
+  cannot write. Nothing is remembered when nobody answers, so the question can come again.
+  Setting `modelFallbackOffer` in the config overrides the remembered answer, and deleting the
+  agent's entry from that file asks again.
+
+The offer is shown
 only when it is from the session's current model to another model the session offers in its
 model picker; any other offer (an unrecognized model, the same model, or one from a model the
 session is not on) ends the turn with the refusal, and nobody is asked. An offer ORCA shows

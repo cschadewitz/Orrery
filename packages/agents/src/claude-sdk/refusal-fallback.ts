@@ -5,10 +5,13 @@
  * (`request_user_dialog`, kind `refusal_fallback_prompt`) when the session declares it, and ends
  * the turn with the refusal when it does not.
  *
- * The project owner chose (2026-12-03) to put that offer to a person. The session declares the
- * dialog only with somebody to ask, and shows only an offer from the session's own model to
- * another model it offers; anything else ends with the refusal, nobody asked. The offer becomes a
- * one-question form, and only a person's pick of "retry" retries. The retry Claude Code then
+ * The project owner chose (2026-12-03) to put that offer to a person, behind a per-agent
+ * setting that is off by default (`claudeCode.modelFallbackOffer`). With it off and nobody yet
+ * asked, the first eligible offer asks a person whether to turn retry offers on, once; a yes
+ * turns it on and shows that offer, a no keeps it off. The session declares the dialog only with
+ * somebody to ask and the setting not off, and shows only an offer from the session's own model
+ * to another model it offers; anything else ends with the refusal, nobody asked. The offer
+ * becomes a one-question form, and only a person's pick of "retry" retries. The retry Claude Code then
  * reports must be the one the person picked (`session.ts`), or the session is stopped. The pick
  * is not a permission: the fallback model's own refusals still end the turn, and its tool calls
  * go through ORCA's rules, the judge and the tool hook as before.
@@ -39,7 +42,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
  * The form a person answers for Claude Code's offer, or why ORCA does not show it (then
  * nobody is asked, and the turn ends with the refusal).
  */
-export function refusalFallbackForm(payload: unknown): { form: ElicitationForm } | { refused: string } {
+export function refusalFallbackForm(
+  payload: unknown,
+): { form: ElicitationForm; fallback: string } | { refused: string } {
   if (!isRecord(payload)) return { refused: "the offer has no details" };
   const original = claudeLabel(payload.originalModel, MAX_MODEL);
   const fallback = claudeLabel(payload.fallbackModel, MAX_MODEL);
@@ -56,6 +61,7 @@ export function refusalFallbackForm(payload: unknown): { form: ElicitationForm }
     .join("\n\n")
     .slice(0, ELICITATION_LIMITS.message);
   return {
+    fallback,
     form: {
       message,
       fields: [
@@ -71,6 +77,71 @@ export function refusalFallbackForm(payload: unknown): { form: ElicitationForm }
       ],
     },
   };
+}
+
+/**
+ * Whether retry offers are shown for an agent (#1135), as its setting says now:
+ * - `on`: each eligible offer is put to a person.
+ * - `off`: none is; the turn ends with the refusal, nobody asked.
+ * - `ask-first`: the setting is at its default and nobody has been asked about it yet. The first
+ *   eligible offer first asks a person whether to turn retry offers on; their answer is
+ *   remembered, and only a yes shows that offer.
+ */
+export type ClaudeSdkFallbackOfferState = "on" | "off" | "ask-first";
+
+/** The agent's retry-offer setting (#1135), read live and written only with a person's answer. */
+export interface ClaudeSdkFallbackOfferSetting {
+  state(): Promise<ClaudeSdkFallbackOfferState>;
+  /** A person answered the first-occurrence question: turn retry offers on (`true`) or keep them off. */
+  answered(enabled: boolean): Promise<void>;
+}
+
+/** The first-occurrence question's one field, and the pick that turns retry offers on. */
+export const FALLBACK_OFFER_OPT_IN_FIELD = "choice";
+export const FALLBACK_OFFER_TURN_ON = "turn_on";
+const KEEP_OFF = "keep_off";
+
+/**
+ * The question put to a person the first time an eligible retry offer arrives while the setting
+ * is at its default (off): what retry offers are, and whether to turn them on for this agent.
+ */
+export function refusalFallbackOptInForm(agentId: string, fallback: string): ElicitationForm {
+  const agent = claudeLabel(agentId, MAX_MODEL) ?? "this agent";
+  return {
+    message: [
+      `Claude's safeguards flagged this turn, and Claude Code can offer to retry flagged turns on another model (here ${fallback}).`,
+      `Retry offers are off for ${agent}, so a flagged turn ends with the refusal. With them on, you are asked each time before a flagged turn is retried on another model, and nothing is retried without your yes.`,
+      "Turn retry offers on? You are asked this once; the agent's claudeCode.modelFallbackOffer setting changes it later.",
+    ]
+      .join("\n\n")
+      .slice(0, ELICITATION_LIMITS.message),
+    fields: [
+      {
+        key: FALLBACK_OFFER_OPT_IN_FIELD,
+        kind: "choice",
+        required: true,
+        options: [
+          {
+            value: FALLBACK_OFFER_TURN_ON,
+            label: "Turn retry offers on",
+            description: "You are then asked about this turn.",
+          },
+          { value: KEEP_OFF, label: "Keep them off", description: "This turn ends with the refusal." },
+        ],
+      },
+    ],
+  };
+}
+
+/**
+ * A person's answer to the first-occurrence question: `on` or `off` to remember, or undefined
+ * when nobody answered (nothing is remembered, and the question can come again).
+ */
+export function refusalFallbackOptInChoice(answer: ElicitationAnswer | undefined): "on" | "off" | undefined {
+  if (!answer) return undefined;
+  return answer.action === "accept" && answer.content[FALLBACK_OFFER_OPT_IN_FIELD] === FALLBACK_OFFER_TURN_ON
+    ? "on"
+    : "off";
 }
 
 /** Claude Code's answer for a person's answer: only their pick of "retry" retries. */

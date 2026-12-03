@@ -20,6 +20,7 @@ import type { ElicitationAnswer, ElicitationForm } from "@orca/core";
 import {
   CLAUDE_REFUSAL_SETTINGS,
   openClaudeSdkSession,
+  type ClaudeSdkFallbackOfferState,
   refusalFallbackForm,
   type AgentSession,
   type ClaudeSdkSessionOptions,
@@ -51,11 +52,13 @@ type Asked = { form: ElicitationForm; invocation: PermissionInvocation; about: {
 async function open(
   answer:
     ((form: ElicitationForm) => ElicitationAnswer | undefined | Promise<ElicitationAnswer | undefined>) | undefined,
-  extra: Partial<ClaudeSdkSessionOptions> & { env?: Record<string, string> } = {},
+  extra: Partial<ClaudeSdkSessionOptions> & { env?: Record<string, string>; offers?: ClaudeSdkFallbackOfferState } = {},
 ) {
   const asked: Asked[] = [];
   const decisions: string[] = [];
-  const { env, ...rest } = extra;
+  const { env, offers, ...rest } = extra;
+  // The agent's retry-offer setting, kept in memory: on unless a test says otherwise.
+  const setting = memorySetting(offers ?? "on");
   const session = await openClaudeSdkSession({
     agent: { id: "claude-sdk", cancelGraceMs: 2_000 },
     hostId: "local",
@@ -64,6 +67,7 @@ async function open(
     startupTimeoutMs: 10_000,
     exitGraceMs: 2_000,
     onPermission: (info) => decisions.push(info.decision),
+    modelFallbackOffer: setting,
     ...(answer
       ? {
           askElicitation: async (
@@ -79,8 +83,29 @@ async function open(
     ...rest,
   });
   sessions.push(session);
-  return { session, asked, decisions };
+  return { session, asked, decisions, setting };
 }
+
+/** A retry-offer setting in memory, keeping what a person answered to the first-occurrence question. */
+function memorySetting(initial: ClaudeSdkFallbackOfferState) {
+  let current = initial;
+  const answers: boolean[] = [];
+  return {
+    answers,
+    state: () => Promise.resolve(current),
+    answered: (enabled: boolean) => {
+      answers.push(enabled);
+      current = enabled ? "on" : "off";
+      return Promise.resolve();
+    },
+  };
+}
+
+/** Whether a form is the first-occurrence question about turning retry offers on. */
+const isOptIn = (form: ElicitationForm) => {
+  const field = form.fields[0];
+  return field?.kind === "choice" && field.options.some((o) => o.value === "turn_on");
+};
 
 async function turn(session: AgentSession, prompt: string) {
   const events: SessionUpdateEvent[] = [];
@@ -136,6 +161,64 @@ describe("Claude Code's offer to retry on its fallback model (#1135)", () => {
       _meta: { orca: { modelFallback: { from: "default", to: "sonnet", scope: "session" } } },
     });
     expect(currentModel(session)).toBe("sonnet");
+  });
+
+  it("asks once whether to turn retry offers on when the setting is at its default, and on yes shows the offer", async () => {
+    const { session, asked, decisions, setting } = await open(
+      (form) => (isOptIn(form) ? { action: "accept", content: { choice: "turn_on" } } : retry()),
+      { offers: "ask-first" },
+    );
+    const { reply } = await turn(session, "refuse");
+    expect(reply).toMatchObject({ answer: { behavior: "completed", result: "retry_fallback" }, retried: true });
+    expect(asked.map((a) => isOptIn(a.form))).toEqual([true, false]);
+    expect(asked[0]!.form.message).toContain("Retry offers are off for claude-sdk");
+    expect(setting.answers).toEqual([true]);
+    expect(decisions).toEqual(expect.arrayContaining(["fallback:opt-in-on", "fallback:retry"]));
+    expect(currentModel(session)).toBe("sonnet");
+  });
+
+  it("keeps retry offers off on a no, remembers it, and ends the turn with the refusal", async () => {
+    const { session, asked, decisions, setting } = await open(
+      (form) => (isOptIn(form) ? { action: "accept", content: { choice: "keep_off" } } : retry()),
+      { offers: "ask-first" },
+    );
+    const { reply } = await turn(session, "refuse");
+    expect(reply).toMatchObject({ answer: { behavior: "cancelled" }, retried: false });
+    expect(asked.map((a) => isOptIn(a.form))).toEqual([true]);
+    expect(setting.answers).toEqual([false]);
+    expect(decisions).toEqual(expect.arrayContaining(["fallback:opt-in-off", "fallback:off"]));
+    // Asked once: the next flagged turn ends with the refusal, nobody asked.
+    const again = await turn(session, "refuse");
+    expect(again.reply).toMatchObject({ answer: { behavior: "cancelled" }, retried: false });
+    expect(asked).toHaveLength(1);
+    expect(currentModel(session)).toBe("default");
+  });
+
+  it("remembers nothing when nobody answers the first-occurrence question, so it can come again", async () => {
+    const { session, asked, decisions, setting } = await open((form) => (isOptIn(form) ? undefined : retry()), {
+      offers: "ask-first",
+    });
+    const { reply } = await turn(session, "refuse");
+    expect(reply).toMatchObject({ answer: { behavior: "cancelled" }, retried: false });
+    expect(setting.answers).toEqual([]);
+    expect(decisions).toContain("fallback:opt-in-unanswered");
+    await turn(session, "refuse");
+    expect(asked.map((a) => isOptIn(a.form))).toEqual([true, true]);
+  });
+
+  it("with the setting off, declares no offers and asks nobody, so a flagged turn ends with the refusal", async () => {
+    const { session, asked } = await open(retry, { offers: "off" });
+    const result = await session.prompt("refuse");
+    expect(result.stopReason).toBe("refusal");
+    expect(asked).toEqual([]);
+    expect(currentModel(session)).toBe("default");
+  });
+
+  it("without a setting at all, takes no offer: a flagged turn ends with the refusal", async () => {
+    const { session, asked } = await open(retry, { modelFallbackOffer: undefined });
+    const { reply } = await turn(session, "refuse");
+    expect(reply).toMatchObject({ declared: [], retried: false });
+    expect(asked).toEqual([]);
   });
 
   it("keeps the session's model when only part of the work fell back", async () => {
