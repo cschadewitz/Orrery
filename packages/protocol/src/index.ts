@@ -56,3 +56,4 @@ export * from "./first-run-config.js";
 
 export * from "./scoped-permissions.js";
 export * from "./run-follower.js";
+export * from "./host-config-plans.js";

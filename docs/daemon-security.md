@@ -154,8 +154,8 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.use`        | The principal's runs may receive values for the references its `secrets` grant names (#336). |
 | `capabilities.use`   | The principal's runs may be given the catalog MCP servers and skills its `capabilities` grant names (#337). |
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
-| `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.changed` (#1395, #1397; incubating flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
-| `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget` (#1395, #1397; incubating). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
+| `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; incubating flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
+| `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo` (#1395, #1397, #1403; incubating). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 
 `config.read` authorizes legacy unredacted editor bytes. Every `config.set` form,
 including empty patch/structured edits and `validateOnly`, returns those bytes and
@@ -346,6 +346,10 @@ that the two match. A method that is missing from the table is refused with
 | `memory.pin` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only; the reason is redacted like text; the audit target is the entry `id` (#1397) | mutation |
 | `memory.unpin` | `memory.write` | as `memory.pin` (#1397) | mutation |
 | `memory.forget` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only; a tombstone then a purge of the entry's text, idempotent; answers where copies may remain; the audit target is the entry `id` (#1397) | mutation |
+| `memory.digest` | `memory.read` | as `memory.list`; what the admission policy made active in a period and the proposals waiting, of shared entries and the caller's person's own only (#1403) | — |
+| `memory.accept` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over a proposal that is theirs or shared; active with trust `confirmed`, the person recorded, replacing the note it names; optional wording redacted with the configured secrets; the audit target is the entry `id` (#1403) | mutation |
+| `memory.reject` | `memory.write` | as `memory.accept`, over a proposal; forgotten and purged as `memory.forget` (#1403) | mutation |
+| `memory.undo` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over their own note the admission policy made active and nobody has changed since; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `subscribe` | any authenticated principal | a run-scoped stream needs `runs.read` and the run; each notification is checked separately | — |
 | `unsubscribe` | any authenticated principal | only the caller's own connection's subscriptions | — |
 | `maintenance` | `daemon.maintenance` | workspace-wide | mutation |
@@ -537,6 +541,58 @@ location / {
 
 Bind the daemon to an interface only the proxy can reach, and list the proxy's address,
 for example `trustedProxies: ["10.0.0.10"]`.
+
+### Tailnet ingress, behind `tailscale serve` (Linux)
+
+A client that cannot use SSH can reach a daemon over the owner's own tailnet through a
+**second, opt-in listener** on a Unix socket (#1644; design in
+[research/tailnet-https-ingress.md](research/tailnet-https-ingress.md)). The loopback
+listener above is unchanged. `tailscale serve` terminates TLS on the host and proxies to the
+socket: `tailscale serve --bg --https=443 [--accept-app-caps <name>] unix:<socket>`.
+
+`startDaemon({ tailnetIngress: { socketPath, appCapability? } })` opens it. It refuses to start
+unless:
+
+- the daemon uses token authentication (never `loopback-unauthenticated`), and the host is Linux;
+- the socket's directory already exists, is a real directory (not a symlink) owned by the
+  daemon's user with mode `0700`, and every directory above it is owned by that user or root
+  and not writable by others (a root-owned sticky directory such as `/tmp` is allowed);
+- the socket path is free, or holds a socket of the daemon's user that no longer accepts
+  connections (left by a killed daemon), which is removed. A file, a symlink, a live socket
+  or another user's socket is never replaced.
+
+The socket is created with mode `0600`. Requests on it pass these rules instead of the
+trusted-proxy and loopback `Host` rules (serve sends `Host: localhost` to a Unix backend):
+
+| Rule | Refused as (audit reason) |
+| --- | --- |
+| `X-Forwarded-Proto` must be `https`. Serve sets it only over TLS and strips client copies. | 403 `ingress-not-https` |
+| A `Tailscale-Funnel-Request` header (public internet through Funnel) is refused. | 403 `ingress-funnel` |
+| With `appCapability` set, `Tailscale-App-Capabilities` must be a JSON object holding that capability. Serve writes it only with `--accept-app-caps`, from the tailnet policy, and strips client copies. | 403 `ingress-app-capability` |
+| `Origin`, no credential in the URL, and a valid bearer credential, as on every listener. | as above |
+
+`X-Forwarded-For` (the tailnet peer's address, set by serve) is the audit record's `remote`.
+Tailscale identity is never an ORCA principal: the credential is the only identity, and the app
+capability only narrows which tailnet devices may try.
+
+Only root (tailscaled) and the daemon's own user can connect to the socket. A process running
+as the daemon's user can also forge serve's headers on it; it can already read
+`local-client.token`, so this adds no exposure.
+
+From a shell: `orca serve --tailnet-ingress <socket> [--tailnet-app-capability <domain/name>]`
+(with the incubating `tailnet-hosts` flag). It refuses to start unless token authentication is
+on and the running `tailscaled` (the process that terminates HTTPS) is a vetted release build,
+with the CLI on the same release. Both are read with `tailscale version --daemon --json` from the
+CLI's fixed install path; a daemon that does not answer, a development or unrecognized build, or
+a CLI and daemon on different releases refuse. Once listening it prints the one root command that points serve at
+the socket, `sudo /usr/bin/tailscale serve --bg --https=443 [--accept-app-caps=<name>]
+unix:<socket>`, and warns when the tailnet lists no HTTPS certificate domain yet. ORCA never
+runs serve itself and never edits tailnet policy.
+
+The daemon itself does not check the Tailscale release; `orca serve` does. Serve's Unix-socket backends and app-capability forwarding had security
+fixes in 2026 (TS-2026-005, TS-2026-016, TS-2026-017), so the minimum is Tailscale 1.104.4, and
+the CLI leaves the ingress disabled outside the vetted range (#1645). Windows hosts cannot use
+this route: serve does not proxy to Unix sockets there.
 
 ## Audit
 

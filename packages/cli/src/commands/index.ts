@@ -2,6 +2,7 @@
  * CLI command implementations. Each command receives parsed positionals and
  * flags and an output sink; `main.ts` handles argument parsing and errors.
  */
+import { tailnetIngressRequest } from "./tailnet-ingress.js";
 import { assertNoUnownedFirstRunMutation } from "@orca/protocol/first-run-fence";
 import { firstRunRequiresExplicitContinuationRecovery } from "../first-run-recovery-fence.js";
 import { continuationRecoveryLog } from "../continuation-recovery-log.js";
@@ -780,7 +781,7 @@ export const commands: Record<string, Command> = {
   serve: {
     help: "serve [--host addr] [--port n] [--read-only] [--unauthenticated-loopback]  Run the authenticated ORCA daemon until interrupted. Default 127.0.0.1:6722; --read-only omits run controls.",
     usage:
-      "Token authentication is on by default; the local credential is stored in auth/local-client.token beside the workspace config.\n--unauthenticated-loopback explicitly permits unauthenticated local access.\nRemote binds require --trusted-proxy IP (repeatable) behind a TLS-terminating proxy.\n--allow-origin origin permits a browser origin (repeatable; none by default).\n",
+      "Token authentication is on by default; the local credential is stored in auth/local-client.token beside the workspace config.\n--unauthenticated-loopback explicitly permits unauthenticated local access.\nRemote binds require --trusted-proxy IP (repeatable) behind a TLS-terminating proxy.\n--tailnet-ingress <socket> [--tailnet-app-capability <domain/name>] opens a second listener for 'tailscale serve' (Linux, 'tailnet-hosts' flag, vetted Tailscale release only); the socket's directory must already exist with mode 0700.\n--allow-origin origin permits a browser origin (repeatable; none by default).\n",
     run: (ctx) => serveDaemon(ctx),
   },
 
@@ -1117,6 +1118,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       };
   // Refuse an unsafe bind before rotating the credential local clients already use.
   validateDeployment(auth, (ctx.flags.host as string | undefined) ?? "127.0.0.1");
+  // The tailnet ingress (#1645): refused here, before anything starts, unless it may be enabled.
+  const tailnetIngress = await tailnetIngressRequest(ctx.flags);
   // Secret references are delivered only under the run owner's current grant (#336).
   app.orchestrator.secretUse = authDir
     ? credentialSecretUse({
@@ -1390,6 +1393,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     newAdmissionOpen: configuredUpdateAdmissionOpen,
     existingWorkOpen: configuredUpdateExistingWorkOpen,
     host: ctx.flags.host as string | undefined,
+    ...(tailnetIngress
+      ? { tailnetIngress: { socketPath: tailnetIngress.socketPath, appCapability: tailnetIngress.appCapability } }
+      : {}),
     port,
     orcaVersion: ORCA_VERSION,
     storeDir,
@@ -1502,6 +1508,11 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   ctx.out(
     `orca daemon ${ORCA_VERSION} listening on ${daemon.url} (protocol ${formatProtocolVersion(PROTOCOL_VERSION)})`,
   );
+  if (tailnetIngress && daemon.ingressSocket) {
+    ctx.out(`tailnet ingress listening on ${daemon.ingressSocket}`);
+    ctx.out(`point tailscale serve at it once, as root: ${tailnetIngress.serveCommand}`);
+    if (tailnetIngress.httpsWarning) ctx.err(`warning: ${tailnetIngress.httpsWarning}`);
+  }
   ctx.out(`serving ${storeDir}: ${READ_METHODS.join(", ")}, ${AGENT_METHODS.join(", ")}`);
   if (reads.plans) ctx.out(`serving the plan: ${PLAN_READ_METHODS.join(", ")}`);
   if (control) {
