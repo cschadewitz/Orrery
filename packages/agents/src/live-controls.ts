@@ -31,7 +31,12 @@ export type LiveSessionControl =
   /** Turn one of the MCP servers ORCA gave the session off, or back on. */
   | { kind: "mcp-enabled"; server: string; enabled: boolean }
   /** Run on reasoning `effort` from the next turn on (Codex, #1181). One the model lists only. */
-  | { kind: "effort"; effort: string };
+  | { kind: "effort"; effort: string }
+  /**
+   * A person's guidance into the running turn, or with the next prompt when none runs (Codex,
+   * #1174). The record never repeats the text.
+   */
+  | { kind: "steer"; text: string };
 
 export type LiveSessionControlKind = LiveSessionControl["kind"];
 

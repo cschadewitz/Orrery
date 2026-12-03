@@ -80,8 +80,9 @@ signed in.
   without asking anyone, whatever the agent's policy says. The sandbox does not limit what the
   review reads.
   See [WORKFLOWS.md](../WORKFLOWS.md#code-review-steps-review).
-- **Live controls and diagnostics** (#1181, part 1: the session side; the daemon methods and
-  the app panel follow). A running session reports its model and reasoning effort, the models
+- **Live controls and diagnostics** (#1181). The daemon serves them with `runs.liveSession`
+  and `runs.controlSession` (protocol 2.70 on this held branch, the same methods as #1144), and
+  each control is written to the run's log as `agent.session.controlled` with who asked. A running session reports its model and reasoning effort, the models
   Codex lists and the efforts the current model takes, the status of ORCA's own MCP servers,
   and the hooks Codex runs. A person can switch the model or the effort, which applies from the
   next turn (Codex's stable protocol has no mid-turn switch). A switch to a model that does not
