@@ -1,0 +1,1 @@
+- Claude Agent SDK route (held, experimental): `claudeCode.sandbox` can set Claude Code's command sandbox per agent, with extra write paths (never ORCA's protected paths) and a network allowlist. Another host's network ask reaches ORCA's policy, and only a person can allow it, for the rest of the Claude session. ORCA refuses the session when the sandbox cannot start (#1136).
