@@ -47,9 +47,12 @@ runs, and what was learned in one repository must not leak into another.
     never rebound, and repaired only explicitly and offline. On Windows the home keeps the ACLs it
     inherits from the profile, which nothing validates yet; native protection is to be verified
     before the service (#1395) opens a home there. Ordinary store backups do not include the
-    home, and a purge of its journal does not reach copies made before it; an account‑scoped
-    backup and restore of the home (owner, identity and journal together, owner‑only) is part of
-    #1394.
+    home; it has its own account‑scoped backup and restore, one owner‑only file holding owner,
+    identity and journal together, restored only into an empty place and never merged, and only
+    when every entry in it is one the home keeps. A backup is not authenticated: restore only one
+    you trust, kept where only its owner can read it. A restore returns to the time of the
+    backup, so one taken before a forget brings that entry back; a purge of the journal does not
+    reach a backup made before it.
   - **Place**: `everywhere`, a `project` (an ORCA workspace, by its workspace identity) or a
     `repo` (the remote the workspace's checkout fetches from).
     Two remotes are one repo only where a rule establishes it. A host with a documented
@@ -74,6 +77,31 @@ runs, and what was learned in one repository must not leak into another.
   less private than its original, a user's entry is never copied to another user, and a copy
   that makes a user's entry shared carries that user's OK.
 - **Learn narrow, widen by policy.** New inferred entries take the narrowest scope on both axes.
+- **One writer, which decides whose run this is** (#1395). The engine's memory service is the
+  only writer, as the plan service is of the plan. A run works for the person its root run's
+  verified actor maps to: the actor sealed in the root's execution record (principal and the
+  credential that authenticated it), found by following `parentRunId`, never the public log,
+  vars, params or any field a caller writes. The mapping from actors to people is configuration
+  and is decided from that exact credential: under daemon‑owner‑only user memory, an actor whose
+  credential is current, belongs to its principal and is an owner credential (unrestricted, with
+  the grants only the owner preset gives) is the daemon owner, and so is the loopback
+  compatibility principal in loopback mode; every other actor is nobody, including a bounded
+  credential on a principal that also holds an owner credential. A run whose root credential is
+  revoked or rotated (the local bootstrap credential is, at every daemon start) reads shared
+  entries only from then on. A run that works for nobody (a bounded client's, one the CLI started
+  in process, a run delegated from another daemon) reads shared entries only. ORCA has no trigger
+  that starts runs by itself yet; such a run would be a root with no actor, and read shared
+  entries only. A person's explicit entry is active at once with trust `stated`; any other actor
+  may only propose a shared entry. A repo entry is placed only in the repository the workspace's
+  configuration names (`memory.repo`), never a caller's string or the checkout's remote. Stored
+  metadata the journal does not scan (topic, place, owner, actor) is refused when it holds one of
+  the write's secrets, and a pin's reason is redacted like text. Forget is a tombstone then a
+  purge; a forget whose purge failed is finished by asking again, without a second tombstone.
+  Reading and writing memory over the daemon need `memory.read` and `memory.write`,
+  workspace‑wide grants that a credential gets with the owner preset only while the flag is on.
+  A credential record keeps them apart from its `permissions`, in `memoryPermissions`, as it keeps
+  plan grants: a release from before them drops that key, reads the rest of the file, and grants
+  no memory access.
 - **Admission.** Inferred notes with two sources become active at narrow scope without review;
   notes about other people wait for review; a weekly digest lists what was learned, with undo.
 - **ORCA is the source of truth in ORCA sessions.** Agent auto memory is turned off where the

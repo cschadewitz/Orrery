@@ -102,6 +102,21 @@ export const RemoteDaemonSpecSchema = RemoteHopSchema.extend({
 }).strict();
 export type RemoteDaemonSpec = z.infer<typeof RemoteDaemonSpecSchema>;
 
+/**
+ * A named group of `remotes[]` that `type: orca-daemon` agents can target with `pool:` instead
+ * of one `profile:` (#1237, incubating flag `tailnet-hosts`), so adding a daemon host adds
+ * capacity without rewiring agents. Each member is a `remotes[].id`, enrolled as usual.
+ */
+export const RemotePoolSpecSchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/, "use lowercase letters, digits and dashes"),
+    name: z.string().min(1).optional(),
+    /** The `remotes[].id` of each member, in the order they are tried. */
+    remotes: z.array(z.string().min(1)).min(1),
+  })
+  .strict();
+export type RemotePoolSpec = z.infer<typeof RemotePoolSpecSchema>;
+
 /** ACP tool kinds, mirrored here so policies do not depend on the SDK types. */
 export const ToolKindSchema = z.enum([
   "read",
@@ -1153,6 +1168,11 @@ export const AgentSpecSchema = z
     command: z.string().default(""),
     /** `orca-daemon` only: the `remotes[].id` whose daemon runs this agent's steps. */
     profile: z.string().min(1).optional(),
+    /**
+     * `orca-daemon` only, instead of `profile`: the `pools[].id` whose members run this agent's
+     * steps (#1237, incubating flag `tailnet-hosts`).
+     */
+    pool: z.string().min(1).optional(),
     /** `orca-daemon` only: the workflow the remote daemon runs for each step. */
     workflow: z.string().min(1).optional(),
     /**
@@ -1357,16 +1377,29 @@ export const AgentSpecSchema = z
     if (agent.type === "acp") {
       if (agent.command.length === 0 && agent.driver !== "claude-agent-sdk")
         ctx.addIssue({ code: "custom", path: ["command"], message: "an ACP agent needs the command that starts it" });
-      for (const key of ["profile", "workflow", "promptVar", "gitRef"] as const)
+      for (const key of ["profile", "pool", "workflow", "promptVar", "gitRef"] as const)
         if (agent[key] !== undefined)
           ctx.addIssue({ code: "custom", path: [key], message: `${key} applies only to type: orca-daemon` });
       return;
     }
-    if (agent.profile === undefined)
+    if (agent.profile === undefined && agent.pool === undefined)
       ctx.addIssue({
         code: "custom",
         path: ["profile"],
         message: "an orca-daemon agent needs the remote profile it delegates to",
+      });
+    if (agent.profile !== undefined && agent.pool !== undefined)
+      ctx.addIssue({
+        code: "custom",
+        path: ["pool"],
+        message: "an orca-daemon agent delegates to one remote profile or one pool, not both",
+      });
+    if (agent.pool !== undefined && agent.sessionMode === "per-run")
+      ctx.addIssue({
+        code: "custom",
+        path: ["sessionMode"],
+        message:
+          "a pool agent opens a session per step, so each step can go to a member with room and stay with it; use sessionMode: per-step",
       });
     if (agent.workflow === undefined)
       ctx.addIssue({
