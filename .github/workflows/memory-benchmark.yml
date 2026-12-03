@@ -35,8 +35,8 @@
 #
 # What the job does not do: it requires nothing of what its report qualifies for. The qualified
 # report says that itself, row by row (qualify.js), and whoever counts a run reads it from the
-# artifact and makes it again. Today no report's cost qualifies, because nothing judges
-# whether each run cost what the proxies measured for that run's calls (`no-cost-by-run`).
+# artifact and makes it again. A report's cost qualifies only where every row of the job's
+# evidence holds (docs/performance/memory-benchmark/CREDENTIALS.md, "The job's evidence").
 #
 # The environment has to be there, with its rule, before this file is on `main`: GitHub makes
 # an environment that a job names and that is not there, and makes it with no rule
