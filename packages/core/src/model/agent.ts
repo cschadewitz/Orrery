@@ -1339,6 +1339,14 @@ export const AgentSpecSchema = z
      *   hit ends the step with `AGENT_CAP_REACHED`, the cap and the usage so far. With
      *   `sessionMode: per-step` a session is one step; with `per-run` the budget spans the
      *   steps that share the session. A step's `limits` can lower them for that step.
+     * - `prewarm` (`driver: claude-agent-sdk` only, #1143): how many spare Claude Code
+     *   processes ORCA keeps started for this agent, 0 to 4, so that a session starts without
+     *   waiting for Claude Code to start. Each holds about 250 MB while it waits. Left out it is
+     *   0 (off). Spares are started after the agent's first session, kept only while the agent
+     *   has sessions (closed after 10 minutes without one), and used only by a session with the
+     *   same setup that ORCA starts fresh on its own machine: not for a resumed session, an SSH
+     *   host, MCP servers, delivered secrets, turn or budget caps (#1138) or the `project` and
+     *   `local` settings sources.
      * - `fileCheckpoints` (`driver: claude-agent-sdk` only, #1139): `on` has Claude Code keep a
      *   copy of each file before its edit tools (Edit, Write, NotebookEdit) change it, and ORCA
      *   record a digest of each such file before and after the edit, so that an operator can
@@ -1359,6 +1367,7 @@ export const AgentSpecSchema = z
         modelFallbackOffer: z.enum(["off", "on"]).optional(),
         maxTurns: z.number().int().positive().optional(),
         maxBudgetUsd: z.number().positive().finite().optional(),
+        prewarm: z.number().int().min(0).max(4).optional(),
         fileCheckpoints: z.enum(["off", "on"]).optional(),
       })
       .strict()

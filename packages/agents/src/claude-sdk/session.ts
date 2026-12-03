@@ -35,8 +35,8 @@
  * Nothing Claude prints reaches an ORCA error: the CLI's output is untrusted, and its stderr is
  * not read at all.
  */
-import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { realpath } from "node:fs/promises";
 import type * as acp from "@agentclientprotocol/sdk";
 import {
   query,
@@ -45,8 +45,6 @@ import {
   type SDKMessage,
   type SDKRateLimitInfo,
   type SDKUserMessage,
-  type SpawnedProcess,
-  type SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
   configOptionValues,
@@ -99,7 +97,6 @@ import { inProcessHookTelemetry } from "./tool-telemetry.js";
 import { claudeSdkAuditHooks } from "./audit-hooks.js";
 import { fileEditObserver } from "./file-checkpoints.js";
 import {
-  CLAUDE_REFUSAL_FALLBACK_DIALOG,
   CLAUDE_REFUSAL_SETTINGS,
   refusalFallbackNotice,
   type ClaudeSdkFallbackOfferSetting,
@@ -107,6 +104,15 @@ import {
 import { capFailure, rateLimitNotice, usageLimitFailure, usageUpdate, type CallSample } from "./usage.js";
 import { claudeSdkRemoteCleanupUnconfirmed, type ClaudeSdkRemoteLaunch } from "./remote.js";
 import { attestClaudeSdkRuntime, type ClaudeSdkRuntimeAttestation, type ClaudeSdkVerifiedPair } from "./attestation.js";
+import { ownedClaudeProcess } from "./process.js";
+import {
+  claudeSdkHostOptions,
+  claudeSdkSpareIneligible,
+  claudeSdkSpareKey,
+  type ClaudeSdkHostLevel,
+  type ClaudeSdkSpare,
+  type ClaudeSdkSparePool,
+} from "./prewarm.js";
 
 export interface ClaudeSdkSessionOptions {
   agent: Pick<AgentSpec, "id" | "cancelGraceMs"> & Partial<Pick<AgentSpec, "permissions" | "claudeCode">>;
@@ -209,6 +215,12 @@ export interface ClaudeSdkSessionOptions {
    * offers as `hookTelemetry` for the engine to store (`diagnostics.toolCalls`). Off by default.
    */
   toolCallTelemetry?: "off" | "keep" | undefined;
+  /**
+   * Prewarmed Claude Code processes (#1143, `prewarm.ts`): with `count` above 0 a session that
+   * may use one claims a spare from `pool` when one is parked, and the pool is topped up to
+   * `count` once the session is open. Absent or 0, every session starts its own process.
+   */
+  spares?: { pool: ClaudeSdkSparePool; count: number } | undefined;
   /** Aborts the open while it is starting. */
   signal?: AbortSignal | undefined;
   logger?: Logger | undefined;
@@ -396,76 +408,66 @@ async function openClaudeSdkProcess(
   if (options.signal?.aborted)
     throw new OrcaError("CANCELLED", `opening agent ${options.agent.id} was cancelled before it started`);
 
+  // ---- what is fixed at start, and a prewarmed spare that matches it (#1143) -------------------
+  const telemetry = options.toolCallTelemetry === "keep" ? inProcessHookTelemetry() : undefined;
+  // Read once at start: whether Claude Code is told this session takes retry offers at all.
+  const fallbackOfferDeclared = options.modelFallbackOffer
+    ? (await options.modelFallbackOffer.state().catch(() => "off" as const)) !== "off"
+    : false;
+  const caps = { maxTurns: options.agent.claudeCode?.maxTurns, maxBudgetUsd: options.agent.claudeCode?.maxBudgetUsd };
+  const host: ClaudeSdkHostLevel = {
+    agentId: options.agent.id,
+    hostId: options.hostId,
+    executable,
+    claudeCodeVersion: options.preflight.version,
+    env: { ...env },
+    settingOptions: claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths, {
+      remote: remote !== undefined,
+    }),
+    // A refused turn stays refused (#1135): no switch to another model, and, with no dialog
+    // kinds declared, no offer of one either. Claude Code's own memory follows `ownMemory`
+    // (`own-memory.ts`).
+    settings: {
+      ...CLAUDE_REFUSAL_SETTINGS,
+      ...(options.ownMemory ? claudeOwnMemorySettings(options.ownMemory) : {}),
+    },
+    // Declared only with somebody to ask and the agent's setting not off: undeclared, Claude
+    // Code ends the turn with the refusal.
+    dialogs: options.askElicitation !== undefined && fallbackOfferDeclared,
+    // The audit hooks are always registered: their timeline notices are always kept (#1145).
+    audit: true,
+  };
+  const spares = options.spares && options.spares.count > 0 ? options.spares : undefined;
+  const spareIneligible = spares
+    ? claudeSdkSpareIneligible({
+        resume: resume !== undefined,
+        remote: remote !== undefined,
+        typedResult: options.outputSchema !== undefined,
+        fileCheckpoints: options.fileCheckpoints === true,
+        caps: caps.maxTurns !== undefined || caps.maxBudgetUsd !== undefined,
+        mcpServers: options.mcpServers?.length ?? 0,
+        secretValues: options.secretValues?.filter((v) => v.length > 0).length ?? 0,
+        settingSources: host.settingOptions.settingSources,
+      })
+    : "prewarm is off";
+  if (spares && spareIneligible)
+    logger.debug("this Claude Code session starts cold", { agentId: options.agent.id, why: spareIneligible });
+  const spare: ClaudeSdkSpare | undefined =
+    spares && !spareIneligible ? spares.pool.take(claudeSdkSpareKey(host)) : undefined;
+
   // ---- the owned process ------------------------------------------------------------------
-  let child: ChildProcess | undefined;
-  let spawned = false;
-  let exitObserved = false;
-  let resolveExit: () => void = () => undefined;
-  const exited = new Promise<void>((r) => (resolveExit = r));
-  const markExited = () => {
-    exitObserved = true;
-    resolveExit();
-  };
-  const killGroup = (signal: NodeJS.Signals) => {
-    const pid = child?.pid;
-    if (pid === undefined) return;
-    try {
-      process.kill(-pid, signal);
-    } catch {
-      // ESRCH: the group is already gone.
-    }
-  };
-  const spawnClaude = (o: SpawnOptions): SpawnedProcess => {
-    if (spawned)
-      throw new OrcaError("AGENT_PROTOCOL", "the Claude Agent SDK asked to start a second claude for one session");
-    if (o.command !== executable)
-      throw new OrcaError(
-        "AGENT_PROTOCOL",
-        "the Claude Agent SDK asked to start a program other than the checked claude",
-        {
-          executable,
-        },
-      );
-    spawned = true;
-    const childEnv: NodeJS.ProcessEnv = {};
-    for (const [k, v] of Object.entries(o.env)) if (v !== undefined) childEnv[k] = v;
-    const proc = remote
-      ? remote.spawn({
-          command: o.command,
-          args: [...o.args],
-          cwd: o.cwd ?? cwd,
-          env: childEnv as Record<string, string>,
-        })
-      : spawn(o.command, o.args, {
-          cwd: o.cwd ?? cwd,
-          env: childEnv,
-          // stderr is not read: nothing the CLI prints is kept (see the module comment).
-          stdio: ["pipe", "pipe", "ignore"],
-          detached: true,
-          windowsHide: true,
-        });
-    if (!proc.stdin || !proc.stdout) {
-      proc.kill("SIGKILL");
-      markExited();
-      throw new OrcaError("INTERNAL", `agent ${options.agent.id}: the Claude Code process has no stdin or stdout pipe`);
-    }
-    child = proc;
-    proc.once("exit", markExited);
-    proc.once("error", () => {
-      // A spawn that failed has no process to wait for.
-      if (proc.pid === undefined) markExited();
+  // Started here, or the one the spare started; either way the session's own from now on.
+  const proc =
+    spare?.process ??
+    ownedClaudeProcess({
+      agentId: options.agent.id,
+      executable,
+      cwd,
+      remote,
+      onSdkAbort: () => void stopRemote(),
     });
-    // The SDK's forwarded signal fires only after its own stdin-EOF grace: stop everything.
-    o.signal.addEventListener(
-      "abort",
-      () => {
-        killGroup("SIGKILL");
-        void stopRemote();
-      },
-      { once: true },
-    );
-    return proc as SpawnedProcess;
-  };
+  const exited = proc.exited;
+  const killGroup = (signal: NodeJS.Signals) => proc.killGroup(signal);
   /**
    * On another machine, what this launch started there is stopped there too, over a connection
    * of its own (#1130). A stop that cannot be confirmed is no evidence the process is gone:
@@ -490,7 +492,7 @@ async function openClaudeSdkProcess(
   // Once the process is gone, anything it started in its group goes too, here and there.
   const terminated: Promise<void> = exited.then(async () => {
     killGroup("SIGKILL");
-    const unconfirmed = spawned ? await stopRemote() : undefined;
+    const unconfirmed = proc.spawned ? await stopRemote() : undefined;
     if (unconfirmed) throw unconfirmed;
   });
   // Nobody may ever await it (an aborted open); close() reports the same outcome.
@@ -498,10 +500,13 @@ async function openClaudeSdkProcess(
 
   // ---- input, permissions, the query --------------------------------------------------------
   const id = newId("sess", clock.now());
-  /** Claude Code's own session id: the transcript it keeps, and what a later session resumes. */
-  const acpSessionId = resume ?? randomUUID();
+  /**
+   * Claude Code's own session id: the transcript it keeps, and what a later session resumes. ORCA
+   * chooses it for a session it starts; a claimed spare's comes with the claim.
+   */
+  let acpSessionId = resume ?? randomUUID();
   const input = new InputQueue();
-  const abort = new AbortController();
+  const abort = spare?.abort ?? new AbortController();
   let activeTurn: ActiveTurn | undefined;
   /** Which tool call started the subagent that made a tool call, from the stream (this turn's). */
   const parents = new Map<string, string>();
@@ -509,7 +514,6 @@ async function openClaudeSdkProcess(
   let failAsk: (turnId: string, error: unknown) => void = () => undefined;
   /** Aborted when the session ends: its MCP servers serve nothing after it (#1125). */
   const sessionLive = new AbortController();
-  const telemetry = options.toolCallTelemetry === "keep" ? inProcessHookTelemetry() : undefined;
   /**
    * Who takes the session's audit trail (#1145): tool results, denials, config changes,
    * subagents, prompts and compactions, kept with the tool calls, so reported only when they are.
@@ -539,10 +543,6 @@ async function openClaudeSdkProcess(
     onDropped: (count) =>
       logger.warn("audit reports came faster than they could be prepared; some were dropped", { count }),
   });
-  // Read once at start: whether Claude Code is told this session takes retry offers at all.
-  const fallbackOfferDeclared = options.modelFallbackOffer
-    ? (await options.modelFallbackOffer.state().catch(() => "off" as const)) !== "off"
-    : false;
   const { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog } = claudeSdkPermissionBridge({
     // A typed result's answer tool (#1137) is Claude handing in its answer, not a tool call.
     ...(outputSchema ? { typedResult: true } : {}),
@@ -609,66 +609,38 @@ async function openClaudeSdkProcess(
       exitGraceMs,
     });
   }
-  const caps = { maxTurns: options.agent.claudeCode?.maxTurns, maxBudgetUsd: options.agent.claudeCode?.maxBudgetUsd };
-  const q: Query = query({
-    prompt: input,
-    options: {
-      pathToClaudeCodeExecutable: executable,
-      env: { ...env },
-      cwd,
-      ...(options.additionalDirectories?.length ? { additionalDirectories: [...options.additionalDirectories] } : {}),
-      abortController: abort,
-      permissionMode: "default",
-      ...claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths, { remote: remote !== undefined }),
-      // Caps Claude Code enforces itself (#1138): the agent's, with a step's folded in.
-      ...(caps.maxTurns !== undefined ? { maxTurns: caps.maxTurns } : {}),
-      ...(caps.maxBudgetUsd !== undefined ? { maxBudgetUsd: caps.maxBudgetUsd } : {}),
-      // The `--settings` layer outranks the user's, project and local settings files and the
-      // agent's environment, so what ORCA sets there holds whatever they say. A refused turn
-      // stays refused (#1135): no switch to another model, and, with no dialog kinds declared,
-      // no offer of one either. Claude Code's own memory follows `ownMemory` (`own-memory.ts`).
-      settings: {
-        ...CLAUDE_REFUSAL_SETTINGS,
-        ...(options.ownMemory ? claudeOwnMemorySettings(options.ownMemory) : {}),
-      },
-      // Kept, so that a later session can continue it (#1121), as Claude Code does over ACP.
-      persistSession: true,
-      // Copies of the files Claude's edit tools change, kept by each turn's message (#1139).
-      ...(options.fileCheckpoints ? { enableFileCheckpointing: true } : {}),
-      ...(resume ? { resume } : { sessionId: acpSessionId }),
-      // Only ORCA's relayed servers; `strictMcpConfig` keeps every other MCP config out.
-      mcpServers: relay
-        ? claudeSdkMcpServers(relay, mcpServers, (value) => redactSecretValues(value, mcpSecretValues))
-        : {},
-      strictMcpConfig: true,
-      systemPrompt: { type: "preset", preset: "claude_code" },
-      canUseTool,
-      // Claude Code's offer to retry a refused turn on another model goes to a person (#1135).
-      // Declared only with somebody to ask and the agent's setting not off: undeclared, Claude
-      // Code ends the turn with the refusal.
-      ...(options.askElicitation && fallbackOfferDeclared
-        ? { onUserDialog: userDialog, supportedDialogKinds: [CLAUDE_REFUSAL_FALLBACK_DIALOG] }
-        : {}),
-      // Only `PreToolUse` decides; the audit hooks observe and answer nothing (#1145).
-      // The edit observers (#1139) run beside it, and decide nothing either.
-      hooks: {
-        ...audit.hooks,
-        PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }, ...(edits?.hooks.PreToolUse ?? [])],
-        ...(edits
-          ? {
-              PostToolUse: [...(audit.hooks.PostToolUse ?? []), ...(edits.hooks.PostToolUse ?? [])],
-              PostToolUseFailure: [
-                ...(audit.hooks.PostToolUseFailure ?? []),
-                ...(edits.hooks.PostToolUseFailure ?? []),
-              ],
-            }
-          : {}),
-      },
-      // A typed step result (#1137): Claude Code ends each turn with an answer of this shape.
-      ...(outputSchema ? { outputFormat: { type: "json_schema", schema: outputSchema } } : {}),
-      spawnClaudeCodeProcess: spawnClaude,
-    },
-  });
+  const callbacks = { preToolUse, canUseTool, auditHooks: audit.hooks, userDialog, editHooks: edits?.hooks };
+  /** The session's query: started here, or, for a spare, the claim's (made once it is attested). */
+  let q: Query | undefined = spare
+    ? undefined
+    : query({
+        prompt: input,
+        options: {
+          ...claudeSdkHostOptions(host, callbacks, abort, proc.spawn),
+          cwd,
+          ...(options.additionalDirectories?.length
+            ? { additionalDirectories: [...options.additionalDirectories] }
+            : {}),
+          // Copies of the files Claude's edit tools change, kept by each turn's message (#1139).
+          // Start-only, so such a session never takes a spare either.
+          ...(options.fileCheckpoints ? { enableFileCheckpointing: true } : {}),
+          ...(resume ? { resume } : { sessionId: acpSessionId }),
+          // A typed step result (#1137): Claude Code ends each turn with an answer of this shape.
+          // Start-only, so such a session never takes a spare (`claudeSdkSpareIneligible`).
+          ...(outputSchema ? { outputFormat: { type: "json_schema", schema: outputSchema } } : {}),
+          // Caps Claude Code enforces itself (#1138): the agent's, with a step's folded in.
+          // Start-only, so such a session never takes a spare either.
+          ...(caps.maxTurns !== undefined ? { maxTurns: caps.maxTurns } : {}),
+          ...(caps.maxBudgetUsd !== undefined ? { maxBudgetUsd: caps.maxBudgetUsd } : {}),
+          ...(relay
+            ? {
+                mcpServers: claudeSdkMcpServers(relay, mcpServers, (value) =>
+                  redactSecretValues(value, mcpSecretValues),
+                ),
+              }
+            : {}),
+        },
+      });
 
   let terminating: Promise<void> | undefined;
   let resolveClosed: () => void = () => undefined;
@@ -681,7 +653,9 @@ async function openClaudeSdkProcess(
       sessionLive.abort();
       const relayClosed = relay?.close().catch(() => undefined);
       input.end();
-      if (spawned && !(await within(exited, exitGraceMs))) {
+      // A spare never claimed is discarded: its process ends on its own.
+      if (spare && !q) spare.spare.close();
+      if (proc.spawned && !(await within(exited, exitGraceMs))) {
         logger.warn("claude did not exit after its input ended; killing it", { agentId: options.agent.id });
         killGroup("SIGKILL");
         abort.abort();
@@ -689,12 +663,12 @@ async function openClaudeSdkProcess(
       }
       abort.abort();
       try {
-        q.close();
+        q?.close();
       } catch {
         // already closed
       }
       // Closed means nothing of it still runs on the other machine either, or says it may.
-      if (spawned && remote) await stopRemote();
+      if (proc.spawned && remote) await stopRemote();
       await relayClosed;
       // The last reports and lines the hooks recorded are handed over before the session counts
       // as closed.
@@ -707,7 +681,7 @@ async function openClaudeSdkProcess(
   const startupTimeoutMs = options.startupTimeoutMs ?? CLAUDE_SDK_STARTUP_TIMEOUT_MS;
   let startupTimer: ReturnType<typeof setTimeout> | undefined;
   let onOpenAbort: (() => void) | undefined;
-  let initResult: SDKControlInitializeResponse;
+  let initResult: SDKControlInitializeResponse | undefined;
   /** Ends a startup step that is still running when the open is refused. */
   const startupAbort = new AbortController();
   /** Which Claude Code runs (#1124), from ORCA's own side; see `runtimeAttestation`. */
@@ -729,10 +703,13 @@ async function openClaudeSdkProcess(
     }
     return result;
   };
+  const openedAt = performance.now();
+  /** Why a taken spare could not serve the session, which then starts cold; its prompt never ran. */
+  let spareFallback: string | undefined;
+  /** How long the claimed spare was parked. */
+  let parkedMs: number | undefined;
   try {
     // Each loser of the races below must not become an unhandled rejection later.
-    const initialized = q.initializationResult();
-    initialized.catch(() => undefined);
     const exitedFirst = exited.then(() => Promise.reject(startupFailure("exited before it answered")));
     exitedFirst.catch(() => undefined);
     // One deadline and one cancellation for the whole open, the attestation included.
@@ -746,15 +723,14 @@ async function openClaudeSdkProcess(
       if (options.signal?.aborted) onOpenAbort();
     });
     bounded.catch(() => undefined);
-    initResult = await Promise.race([initialized, bounded, exitedFirst]);
-    attestation = attest({
-      pid: child?.pid,
-      claudeCodeVersion: options.preflight.version,
-      pairs: options.runtimeAttestation?.pairs,
-      signal: startupAbort.signal,
-    }).then(reportAttestation);
-    if (required) {
-      const result = await Promise.race([attestation, bounded, exitedFirst]);
+    const attestNow = () =>
+      attest({
+        pid: proc.pid,
+        claudeCodeVersion: options.preflight.version,
+        pairs: options.runtimeAttestation?.pairs,
+        signal: startupAbort.signal,
+      }).then(reportAttestation);
+    const refuseUnverified = (result: ClaudeSdkRuntimeAttestation) => {
       if (!result.verified)
         throw new OrcaError(
           "NOT_SUPPORTED",
@@ -762,19 +738,108 @@ async function openClaudeSdkProcess(
             `ORCA refuses the session rather than run it unattested; use the pinned Claude Code (docs/agents/claude-agent-sdk.md), or remove nativeToolHook.`,
           { agentId: options.agent.id, executable, reason: result.reason },
         );
-      // The process that was attested must still be the one the session runs.
-      if (exitObserved) throw startupFailure("exited while ORCA checked it");
-      if (options.signal?.aborted) throw new OrcaError("CANCELLED", `opening agent ${options.agent.id} was cancelled`);
+    };
+    if (spare) {
+      // A spare that went away is no failure of the session: nothing ran in it, so it starts cold.
+      const spareGone = exited.then(() => Promise.reject(new SpareFallback("spare_exited")));
+      spareGone.catch(() => undefined);
+      // The spare's process is attested before it is given any work (#1124): it is the process
+      // the session will run, started by ORCA as a cold one is.
+      attestation = attestNow();
+      if (required) {
+        refuseUnverified(await Promise.race([attestation, bounded, spareGone]));
+        if (options.signal?.aborted)
+          throw new OrcaError("CANCELLED", `opening agent ${options.agent.id} was cancelled`);
+      }
+      if (proc.exitObserved) throw new SpareFallback("spare_exited");
+      // ORCA's decisions take over from the spare's deny-everything stand-ins, then the claim.
+      spare.bind(callbacks);
+      try {
+        q = spare.spare.claim({
+          prompt: input,
+          options: {
+            cwd,
+            ...(options.additionalDirectories?.length
+              ? { additionalDirectories: [...options.additionalDirectories] }
+              : {}),
+            permissionMode: "default",
+          },
+        });
+      } catch {
+        throw new SpareFallback("claim_not_sent");
+      }
+      const claimed = await Promise.race([
+        spare.spare.claimed.catch((e: unknown) => Promise.reject(new SpareFallback(claimCode(e)))),
+        bounded,
+      ]);
+      if (!CLAUDE_SESSION_ID.test(claimed.sessionId)) throw new SpareFallback("session_id_not_uuid");
+      // The folder Claude Code took must be the session's.
+      const expected = await realpath(cwd).catch(() => cwd);
+      if (claimed.cwd !== expected) throw new SpareFallback("cwd_differs");
+      acpSessionId = claimed.sessionId;
+      parkedMs = claimed.parkedMs;
+      const initialized = q.initializationResult();
+      initialized.catch(() => undefined);
+      initResult = await Promise.race([initialized, bounded, exitedFirst]);
+    } else {
+      const initialized = q!.initializationResult();
+      initialized.catch(() => undefined);
+      initResult = await Promise.race([initialized, bounded, exitedFirst]);
+      attestation = attestNow();
+      if (required) {
+        refuseUnverified(await Promise.race([attestation, bounded, exitedFirst]));
+        // The process that was attested must still be the one the session runs.
+        if (proc.exitObserved) throw startupFailure("exited while ORCA checked it");
+        if (options.signal?.aborted)
+          throw new OrcaError("CANCELLED", `opening agent ${options.agent.id} was cancelled`);
+      }
     }
   } catch (e) {
     startupAbort.abort();
-    const error = e instanceof OrcaError ? e : startupFailure("refused to start a session", { sdkError: errorName(e) });
-    // The child, its group and the relay (nothing admitted, nothing queued served) go first.
-    await terminate();
-    throw withStartupTermination(error, spawned && !exitObserved ? terminated : Promise.resolve());
+    if (e instanceof SpareFallback) spareFallback = e.code;
+    else {
+      const error =
+        e instanceof OrcaError ? e : startupFailure("refused to start a session", { sdkError: errorName(e) });
+      // The child, its group and the relay (nothing admitted, nothing queued served) go first.
+      await terminate();
+      throw withStartupTermination(error, proc.spawned && !proc.exitObserved ? terminated : Promise.resolve());
+    }
   } finally {
     if (startupTimer) clearTimeout(startupTimer);
     if (onOpenAbort) options.signal?.removeEventListener("abort", onOpenAbort);
+  }
+  if (spareFallback !== undefined) {
+    // Nothing ran in it: it is let go, and the session starts its own Claude Code once it is gone.
+    logger.info("a prewarmed Claude Code process could not take the session; starting one", {
+      agentId: options.agent.id,
+      reason: spareFallback,
+    });
+    spares?.pool.claimFailed(claudeSdkSpareKey(host));
+    await terminate();
+    // A cold Claude Code starts only once the spare's is known to be gone. When its exit cannot
+    // be confirmed, or its cleanup reports a failure, the launch is refused and says so rather
+    // than run a second process beside one that may still be there.
+    if (!proc.exitObserved)
+      throw withStartupTermination(
+        new OrcaError(
+          "AGENT_TRANSPORT",
+          `agent ${options.agent.id}: a prewarmed Claude Code could not take the session and ORCA could not confirm it stopped; no other was started`,
+          { agentId: options.agent.id, reason: "spare-cleanup-unconfirmed", claim: spareFallback },
+        ),
+        terminated,
+      );
+    const cleanup = await terminated.then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    if (cleanup !== undefined)
+      throw cleanup instanceof Error
+        ? cleanup
+        : new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the prewarmed Claude Code's cleanup failed`);
+    return openClaudeSdkProcess({ ...options, spares: undefined }, resume).then((session) => {
+      spares?.pool.fill(host, spares.count, logger);
+      return session;
+    });
   }
 
   function startupFailure(what: string, details: Record<string, unknown> = {}): OrcaError {
@@ -786,7 +851,7 @@ async function openClaudeSdkProcess(
   }
   // Not required: the session runs whatever the result, which is only logged.
   if (!required)
-    void attestation.then((result) => {
+    void attestation?.then((result) => {
       if (!result.verified)
         logger.warn("the Claude Code this session runs is not one ORCA verified", {
           agentId: options.agent.id,
@@ -796,7 +861,16 @@ async function openClaudeSdkProcess(
 
   // ---- the session -----------------------------------------------------------------------
   admit(true);
-  const models = claudeModelChoices(initResult.models);
+  // How long the open took, with or without a spare (#1143), and the spares kept topped up.
+  logger.info("Claude Code session ready", {
+    agentId: options.agent.id,
+    prewarmed: spare !== undefined,
+    readyMs: Math.round(performance.now() - openedAt),
+    ...(parkedMs !== undefined ? { parkedMs } : {}),
+  });
+  if (spares && !spareIneligible) spares.pool.fill(host, spares.count, logger);
+  const sdk: Query = q!;
+  const models = claudeModelChoices(initResult!.models);
   let model = initialModel(models);
   let effort = CLAUDE_SDK_DEFAULT_EFFORT;
   let configOptions = claudeSdkConfigOptions(models, model, effort);
@@ -809,7 +883,7 @@ async function openClaudeSdkProcess(
       { configId, value, ...details },
     );
   const sendEffort = (next: string) =>
-    q.applyFlagSettings({ effortLevel: next === CLAUDE_SDK_DEFAULT_EFFORT ? null : (next as ClaudeEffort) });
+    sdk.applyFlagSettings({ effortLevel: next === CLAUDE_SDK_DEFAULT_EFFORT ? null : (next as ClaudeEffort) });
   /** Changes asked for and not yet settled: no turn starts then, and no change starts during a turn. */
   let configPending = 0;
   const setOption = async (configId: string, value: string | boolean): Promise<SessionConfigOption[]> => {
@@ -842,7 +916,7 @@ async function openClaudeSdkProcess(
           await sendEffort(nextEffort);
           effortSent = true;
         }
-        if (nextModel !== model) await q.setModel(nextModel);
+        if (nextModel !== model) await sdk.setModel(nextModel);
       } catch (e) {
         // Put back what was already changed. If that fails too, ORCA no longer knows what Claude
         // runs on, so the session is stopped rather than left in a state nobody chose.
@@ -982,7 +1056,7 @@ async function openClaudeSdkProcess(
   void (async () => {
     let end: OrcaError;
     try {
-      for await (const m of q) handle(m);
+      for await (const m of sdk) handle(m);
       end = new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: Claude Code ended the session`);
     } catch (e) {
       end = new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the Claude Agent SDK session failed`, {
@@ -1000,7 +1074,7 @@ async function openClaudeSdkProcess(
     turn.cancelReason = reason;
     turn.abort.abort(reason);
     logger.debug("interrupting claude turn", { reason, graceMs: cancelGraceMs });
-    void q.interrupt().catch(() => undefined /* the process may already be gone */);
+    void sdk.interrupt().catch(() => undefined /* the process may already be gone */);
     turn.grace = setTimeout(() => {
       settle(
         turn,
@@ -1044,7 +1118,7 @@ async function openClaudeSdkProcess(
     if (!CLAUDE_SESSION_ID.test(checkpoint))
       throw new OrcaError("AGENT_PROTOCOL", `agent ${options.agent.id}: a file checkpoint is a message UUID`);
     try {
-      return await q.rewindFiles(checkpoint, dryRun ? { dryRun: true } : undefined);
+      return await sdk.rewindFiles(checkpoint, dryRun ? { dryRun: true } : undefined);
     } catch (e) {
       throw new OrcaError("AGENT_PROTOCOL", `agent ${options.agent.id}: Claude Code did not answer the file rewind`, {
         sdkError: errorName(e),
@@ -1178,7 +1252,7 @@ async function openClaudeSdkProcess(
     async close() {
       await terminate();
       // On another machine, a stop that could not be confirmed is not reported as closure.
-      const unconfirmed = spawned && remote ? await stopRemote() : undefined;
+      const unconfirmed = proc.spawned && remote ? await stopRemote() : undefined;
       if (unconfirmed) throw unconfirmed;
     },
   };
@@ -1413,4 +1487,18 @@ function turnOutcome(
     agentId,
     subtype: m.subtype,
   });
+}
+
+/** A taken spare could not serve the session; `code` is the reason's code, never the CLI's text. */
+class SpareFallback extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = "SpareFallback";
+  }
+}
+
+/** The leading code of a refused claim (`cwd_not_found: …`), and nothing of what follows it. */
+function claimCode(e: unknown): string {
+  const m = e instanceof Error ? /^[a-z_]{1,64}(?=:|$)/.exec(e.message) : null;
+  return m ? m[0] : "claim_refused";
 }
