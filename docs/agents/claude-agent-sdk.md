@@ -597,7 +597,13 @@ and `runs.controlSession` (one control; `runs.control`, audited), protocol 2.67.
 driving the run holds its sessions: for a step that has finished, waits, or runs in another
 process, there is no live session. Each control that took effect is written to the run's log as
 `agent.session.controlled`, with ORCA's line for it and the principal who asked (never a
-credential). The app's panel follows in a later change.
+credential).
+
+In the desktop app, a running step on such a session shows a **Live session** section in its
+detail: the diagnostics above, read again every 10 seconds, with the model and permission mode
+selects, a Stop task button per background task (it asks to confirm), and Reconnect and Turn
+off or Turn on per MCP server. Each control's result is shown and announced, and each is
+offered only when the daemon lists `runs.controlSession` and the app can write.
 
 - **Switch model.** Claude Code runs on the new model from its next model call, in a running
   turn too. Only a model Claude Code lists is taken; an effort level the new model does not

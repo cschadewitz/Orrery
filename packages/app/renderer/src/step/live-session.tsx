@@ -1,0 +1,449 @@
+/**
+ * `LiveSession` — the controls and diagnostics of a running step's agent session (#1144).
+ *
+ * It sits in a running step's detail, below what the step waits on, and only when the daemon
+ * lists `runs.liveSession` and holds a live session for the step: a Claude Agent SDK session
+ * driven by that daemon. ACP sessions offer none, and the section is then absent rather than
+ * empty.
+ *
+ * What it shows is what `runs.liveSession` answers, read again every `LIVE_SESSION_POLL_MS`
+ * while the step runs and after every control: the model, effort and permission mode, the
+ * context usage Claude Code reports (its own token counts, nothing estimated here), the status
+ * of ORCA's MCP servers, the background tasks, and the models and commands Claude Code lists.
+ * A part the agent did not answer is named as not reported.
+ *
+ * The controls, each offered only when `hello.methods` lists `runs.controlSession` and the
+ * session takes that kind, and disabled with the usual reason when the app cannot write:
+ *
+ * - **Model** and **permission mode** are a select and an Apply button. Only `default` and
+ *   `plan` are ever offered; the daemon refuses anything else.
+ * - **Stop a background task** has no way back, so its button arms first: Keep, then
+ *   ✕ Confirm.
+ * - **MCP servers** reconnect, or turn off and on again.
+ *
+ * Each control that took effect is in the run's log (`agent.session.controlled`); the line the
+ * daemon answers is shown here and announced. A refusal shows the daemon's code and message.
+ */
+import { useCallback, useEffect, useRef, useState, type JSX } from "react";
+import {
+  RUNS_CONTROL_SESSION_METHOD,
+  RUNS_LIVE_SESSION_METHOD,
+  type LiveSessionControlParam,
+  type LiveSessionView,
+  type ProtocolError,
+} from "@orca/protocol";
+import { useAnnounce } from "../a11y/announce-context.js";
+import { useConnection, useWritability } from "../chrome/use-connection.js";
+import { Button, KeyValueList, Text, counted } from "../ui/index.js";
+
+/** How often a running step's session is read again: each read asks the agent. */
+export const LIVE_SESSION_POLL_MS = 10_000;
+
+export interface LiveSessionProps {
+  runId: string;
+  stepRunId: string;
+  /** Whether the step is running: a finished step has no live session to read. */
+  running: boolean;
+}
+
+type Load =
+  | { phase: "loading" }
+  | { phase: "error"; error: ProtocolError }
+  | { phase: "none" }
+  | { phase: "ready"; session: LiveSessionView };
+
+interface Report {
+  message: string;
+  failed: boolean;
+}
+
+const MODE_LABEL: Record<string, string> = { default: "Default (ask as policy says)", plan: "Plan (no changes)" };
+const SERVER_LABEL: Record<string, string> = {
+  connected: "connected",
+  failed: "failed",
+  "needs-auth": "needs sign-in",
+  pending: "starting",
+  disabled: "turned off",
+};
+const UNAVAILABLE_LABEL: Record<string, string> = {
+  commands: "commands",
+  context: "context usage",
+  mcpServers: "MCP server status",
+};
+
+const tokens = new Intl.NumberFormat("en-US");
+
+export function LiveSession({ runId, stepRunId, running }: LiveSessionProps): JSX.Element | null {
+  const connection = useConnection();
+  const writability = useWritability();
+  const announce = useAnnounce();
+  const why = writability.can ? {} : { disabledReason: writability.reason };
+  const bridge = window.orca.runs;
+  const readable = connection.methods.includes(RUNS_LIVE_SESSION_METHOD) && bridge.liveSession !== undefined;
+  const controllable = connection.methods.includes(RUNS_CONTROL_SESSION_METHOD) && bridge.controlSession !== undefined;
+  const shown = readable && running;
+
+  const [load, setLoad] = useState<Load>({ phase: "loading" });
+  const [version, setVersion] = useState(0);
+  const refresh = useCallback(() => setVersion((v) => v + 1), []);
+
+  useEffect(() => {
+    if (!shown || !bridge.liveSession) return;
+    let live = true;
+    const read = () =>
+      void bridge.liveSession!({ runId, stepRunId }).then((result) => {
+        if (!live) return;
+        if (!result.ok) setLoad({ phase: "error", error: result.error });
+        else setLoad(result.result.session ? { phase: "ready", session: result.result.session } : { phase: "none" });
+      });
+    read();
+    const timer = setInterval(read, LIVE_SESSION_POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [shown, bridge, runId, stepRunId, version]);
+
+  const [pending, setPending] = useState<string | undefined>(undefined);
+  const [report, setReport] = useState<Report | undefined>(undefined);
+  const [armed, setArmed] = useState<string | undefined>(undefined);
+  const [model, setModel] = useState<string | undefined>(undefined);
+  const [mode, setMode] = useState<string | undefined>(undefined);
+  const current = useRef(stepRunId);
+  useEffect(() => {
+    current.current = stepRunId;
+    setReport(undefined);
+    setArmed(undefined);
+    setModel(undefined);
+    setMode(undefined);
+  }, [stepRunId]);
+
+  const apply = useCallback(
+    (session: LiveSessionView, control: LiveSessionControlParam, subject: string) => {
+      if (pending || !bridge.controlSession) return;
+      const asked = stepRunId;
+      setPending(subject);
+      setArmed(undefined);
+      void bridge
+        .controlSession({ runId, stepRunId, sessionId: session.sessionId, control })
+        .then((result) => {
+          if (current.current !== asked) return;
+          const next: Report = result.ok
+            ? { message: sentence(result.result.record), failed: false }
+            : { message: `${result.error.code}: ${result.error.message}`, failed: true };
+          setReport(next);
+          announce(next.message);
+          refresh();
+        })
+        .finally(() => setPending(undefined));
+    },
+    [pending, bridge, runId, stepRunId, announce, refresh],
+  );
+
+  if (!shown) return null;
+  if (load.phase === "none") return null;
+
+  return (
+    <section className="orca-live" aria-label="Live session">
+      <Text style="eyebrow" as="div" className="orca-inspector__group">
+        Live session
+      </Text>
+
+      {load.phase === "loading" && (
+        <Text style="caption" className="orca-faint" as="div">
+          Reading the agent session…
+        </Text>
+      )}
+      {load.phase === "error" && (
+        <div className="orca-live__row">
+          <Text style="label" as="div" className="orca-step__error">
+            {`${load.error.code}: ${load.error.message}`}
+          </Text>
+          <Button size="sm" tone="ghost" onClick={refresh}>
+            Try again
+          </Button>
+        </div>
+      )}
+
+      {load.phase === "ready" && (
+        <Ready
+          session={load.session}
+          can={(kind) => controllable && load.session.kinds.includes(kind)}
+          writable={writability.can}
+          why={why}
+          pending={pending}
+          armed={armed}
+          setArmed={setArmed}
+          model={model ?? load.session.diagnostics.model ?? ""}
+          setModel={setModel}
+          mode={mode ?? load.session.diagnostics.permissionMode ?? "default"}
+          setMode={setMode}
+          apply={apply}
+        />
+      )}
+
+      {report !== undefined && (
+        <Text
+          style="caption"
+          as="div"
+          className={report.failed ? "orca-live__report orca-live__report--failed" : "orca-live__report"}
+        >
+          {report.message}
+        </Text>
+      )}
+    </section>
+  );
+}
+
+function Ready({
+  session,
+  can,
+  writable,
+  why,
+  pending,
+  armed,
+  setArmed,
+  model,
+  setModel,
+  mode,
+  setMode,
+  apply,
+}: {
+  session: LiveSessionView;
+  can: (kind: LiveSessionView["kinds"][number]) => boolean;
+  writable: boolean;
+  why: { disabledReason?: string };
+  pending: string | undefined;
+  armed: string | undefined;
+  setArmed: (subject: string | undefined) => void;
+  model: string;
+  setModel: (value: string) => void;
+  mode: string;
+  setMode: (value: string) => void;
+  apply: (session: LiveSessionView, control: LiveSessionControlParam, subject: string) => void;
+}): JSX.Element {
+  const d = session.diagnostics;
+  const busy = !writable || pending !== undefined;
+  const context = d.context;
+  return (
+    <>
+      <KeyValueList
+        values={{
+          agent: session.agentId,
+          model: d.model ?? "not reported",
+          effort: d.effort ?? "not reported",
+          permissionMode: d.permissionMode ?? "not reported",
+          turn: d.turnRunning ? "running" : "between turns",
+          context: context
+            ? `${tokens.format(context.totalTokens)} of ${tokens.format(context.maxTokens)} tokens (${context.percentage.toFixed(1)}%)`
+            : "not reported",
+        }}
+      />
+
+      {can("model") && d.models.length > 0 && (
+        <div className="orca-live__row">
+          <label className="orca-live__control">
+            <Text style="label">Model</Text>
+            <select
+              className="orca-input"
+              aria-label="Model"
+              value={model}
+              disabled={busy}
+              onChange={(e) => setModel(e.target.value)}
+            >
+              {d.models.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.name === m.value ? m.value : `${m.name} (${m.value})`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button
+            size="sm"
+            disabled={busy || model === "" || model === d.model}
+            {...why}
+            onClick={() => apply(session, { kind: "model", model }, "model")}
+          >
+            Switch model
+          </Button>
+        </div>
+      )}
+
+      {can("permission-mode") && (
+        <div className="orca-live__row">
+          <label className="orca-live__control">
+            <Text style="label">Permission mode</Text>
+            <select
+              className="orca-input"
+              aria-label="Permission mode"
+              value={mode}
+              disabled={busy}
+              onChange={(e) => setMode(e.target.value)}
+            >
+              {d.permissionModes.map((m) => (
+                <option key={m} value={m}>
+                  {MODE_LABEL[m] ?? m}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button
+            size="sm"
+            disabled={busy || mode === d.permissionMode || !d.permissionModes.includes(mode as "default" | "plan")}
+            {...why}
+            onClick={() => apply(session, { kind: "permission-mode", mode: mode as "default" | "plan" }, "mode")}
+          >
+            Set mode
+          </Button>
+        </div>
+      )}
+
+      <Text style="eyebrow" as="div" className="orca-inspector__group">
+        {`Background tasks (${d.tasks.length})`}
+      </Text>
+      {d.tasks.length === 0 ? (
+        <Text style="caption" className="orca-faint" as="div">
+          No background task is running.
+        </Text>
+      ) : (
+        <ul className="orca-live__list" aria-label="Background tasks">
+          {d.tasks.map((task) => {
+            const subject = `stop:${task.taskId}`;
+            return (
+              <li key={task.taskId} className="orca-live__item">
+                <Text style="mono-id" as="div" className="orca-truncate" title={task.taskId}>
+                  {`${task.type} · ${task.taskId}`}
+                </Text>
+                {task.description !== undefined && (
+                  <Text style="caption" className="orca-faint" as="div">
+                    {task.description}
+                  </Text>
+                )}
+                {can("stop-task") && (
+                  <div className="orca-live__row">
+                    {armed === subject ? (
+                      <>
+                        <Button size="sm" tone="ghost" onClick={() => setArmed(undefined)} autoFocus>
+                          Keep
+                        </Button>
+                        <Button
+                          size="sm"
+                          tone="danger"
+                          disabled={busy}
+                          {...why}
+                          onClick={() => apply(session, { kind: "stop-task", taskId: task.taskId }, subject)}
+                        >
+                          ✕ Confirm stop
+                        </Button>
+                      </>
+                    ) : (
+                      <Button size="sm" disabled={busy} {...why} onClick={() => setArmed(subject)}>
+                        Stop task
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {d.mcpServers.length > 0 && (
+        <>
+          <Text style="eyebrow" as="div" className="orca-inspector__group">
+            MCP servers
+          </Text>
+          <ul className="orca-live__list" aria-label="MCP servers">
+            {d.mcpServers.map((server) => {
+              const off = server.status === "disabled";
+              return (
+                <li key={server.name} className="orca-live__item">
+                  <Text style="label" as="div">
+                    <Text style="mono-id">{server.name}</Text>
+                    {`: ${SERVER_LABEL[server.status] ?? server.status}`}
+                    {server.tools !== undefined ? `, ${counted(server.tools, "tool")}` : ""}
+                  </Text>
+                  <div className="orca-live__row">
+                    {can("mcp-reconnect") && !off && (
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        {...why}
+                        onClick={() =>
+                          apply(session, { kind: "mcp-reconnect", server: server.name }, `reconnect:${server.name}`)
+                        }
+                      >
+                        Reconnect
+                      </Button>
+                    )}
+                    {can("mcp-enabled") && (
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        {...why}
+                        onClick={() =>
+                          apply(
+                            session,
+                            { kind: "mcp-enabled", server: server.name, enabled: off },
+                            `toggle:${server.name}`,
+                          )
+                        }
+                      >
+                        {off ? "Turn on" : "Turn off"}
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+
+      {context !== undefined && context.categories.length > 0 && (
+        <details className="orca-live__details">
+          <summary>
+            <Text style="label">Context by category</Text>
+          </summary>
+          <KeyValueList
+            values={Object.fromEntries(context.categories.map((c) => [c.name, `${tokens.format(c.tokens)} tokens`]))}
+          />
+        </details>
+      )}
+
+      {d.commands.length > 0 && (
+        <details className="orca-live__details">
+          <summary>
+            <Text style="label">{`Commands (${d.commands.length})`}</Text>
+          </summary>
+          <ul className="orca-live__list" aria-label="Commands">
+            {d.commands.map((c) => (
+              <li key={c.name} className="orca-live__item">
+                <Text style="mono-id">{`/${c.name}${c.argumentHint ? ` ${c.argumentHint}` : ""}`}</Text>
+                {c.description !== undefined && (
+                  <Text style="caption" className="orca-faint" as="div">
+                    {c.description}
+                  </Text>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {d.unavailable.length > 0 && (
+        <Text style="caption" className="orca-faint" as="div">
+          {`Not reported in time: ${d.unavailable.map((u) => UNAVAILABLE_LABEL[u] ?? u).join(", ")}.`}
+        </Text>
+      )}
+    </>
+  );
+}
+
+/** The daemon's record as a sentence: capitalised and ended. */
+function sentence(record: string): string {
+  const text = record.trim();
+  if (text.length === 0) return "Done.";
+  return `${text[0]!.toUpperCase()}${text.slice(1)}${text.endsWith(".") ? "" : "."}`;
+}

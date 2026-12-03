@@ -30,6 +30,7 @@ import { useArtifactPanel } from "../artifacts/panel-context.js";
 import { useArtifactsList } from "../artifacts/use-artifacts.js";
 import { Duration, KeyValueList, ObjectId, StateView, StatusChip, Text, textClass } from "../ui/index.js";
 import { OutputPane, outputLabel, type OutputPaneHandle } from "./output-pane.js";
+import { LiveSession } from "./live-session.js";
 import { RunRecovery } from "./run-recovery.js";
 import { sessionOf } from "./step-facts.js";
 import { ToolCallRow } from "./tool-call-row.js";
@@ -152,6 +153,9 @@ function Step({
           list draws (#161). Nothing on most steps; on a parked one it is the reason the
           run has stopped, so it sits above the artifacts rather than below the log. */}
       <StepAsks runId={detail.run.id} stepRunId={step.id} />
+
+      {/* A running step's agent session, when the daemon can steer it (#1144). */}
+      <LiveSession runId={detail.run.id} stepRunId={step.id} running={step.status === "running"} />
 
       <StepArtifacts runId={detail.run.id} stepRunId={step.id} />
 

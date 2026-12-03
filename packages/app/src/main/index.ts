@@ -675,6 +675,13 @@ handle("orca:runs.reviewEffect", (params: Parameters<DaemonClient["runsReviewEff
 handle("orca:runs.restoreFiles", (params: Parameters<DaemonClient["runsRestoreFiles"]>[0]) =>
   client().runsRestoreFiles(params),
 );
+// Live session controls (#1144): a read of a running step's agent session, and one control.
+handle("orca:runs.liveSession", (params: Parameters<DaemonClient["runsLiveSession"]>[0]) =>
+  client().runsLiveSession(params),
+);
+handle("orca:runs.controlSession", (params: Parameters<DaemonClient["runsControlSession"]>[0]) =>
+  client().runsControlSession(params),
+);
 // The fourth (#174, #266). It writes a file rather than a run, so no lease is involved, but
 // it is still absent from a `--read-only` daemon and `useWritability()` still governs it.
 handle("orca:config.set", (params: Parameters<DaemonClient["configSet"]>[0]) => client().configSet(params));
