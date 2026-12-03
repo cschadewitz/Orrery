@@ -209,7 +209,7 @@ export function ConnectionProfiles({
   /** The editor was opened by "Add a machine": saving it also sets the server up. */
   const [addingMachine, setAddingMachine] = useState(adding);
   /** A machine this dialog just set up: what is left to do with it (#1233). */
-  const [setUpNext, setSetUpNext] = useState<Pick<RemoteProfileView, "id" | "name">>();
+  const [setUpNext, setSetUpNext] = useState<{ id: string; name: string; binding: string }>();
   /** Tailscale SSH waits for the person to approve a connection (#1228). */
   const [approval, setApproval] = useState<LoginApprovalView>();
   /** The profile whose server's agents are shown (#1236). */
@@ -217,6 +217,27 @@ export function ConnectionProfiles({
   const live = useRef(true);
   /** Where focus goes when the next steps it was in are done (RULES.md 10). */
   const title = useRef<HTMLHeadingElement>(null);
+  const unbound = (next: { name: string }) => {
+    setSetUpNext(undefined);
+    setError(
+      `${next.name} was changed or removed after it was set up, so its next steps no longer apply. Set it up again from its profile.`,
+    );
+  };
+  // A profile edited, replaced or removed under the same id is not the machine that was set up.
+  useEffect(() => {
+    if (!setUpNext) return;
+    const saved = list.find((p) => p.id === setUpNext.id);
+    if (!saved || profileBinding(saved) !== setUpNext.binding) unbound(setUpNext);
+    // Re-checked whenever the list changes.
+  }, [list]);
+  /** Re-read just before acting: the next steps act only on the machine that was set up. */
+  const stillBound = async (next: { id: string; name: string; binding: string }): Promise<boolean> => {
+    const saved = (await profiles.list()).find((p) => p.id === next.id);
+    if (!live.current) return false;
+    if (saved && profileBinding(saved) === next.binding) return true;
+    unbound(next);
+    return false;
+  };
   /** The armed removal row: Keep takes focus when it appears (RULES.md 17). */
   const armedRow = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -288,7 +309,17 @@ export function ConnectionProfiles({
       (view) => {
         report(profile, view);
         const ready = view.setup.kind === "ready" && (!view.signIn || view.signIn.ok);
-        setSetUpNext(ready ? { id: profile.id, name: profile.name } : undefined);
+        setSetUpNext(undefined);
+        if (!ready) return;
+        // Bound to the machine that was reviewed and set up: the saved profile under that id, as
+        // long as it still reaches the destination (and tailnet node) the person confirmed.
+        void profiles.list().then((views) => {
+          const saved = views.find(
+            (p) =>
+              p.id === profile.id && p.destination === profile.destination && p.tailnet?.node === profile.tailnet?.node,
+          );
+          if (live.current && saved) setSetUpNext({ id: saved.id, name: saved.name, binding: profileBinding(saved) });
+        });
       },
     ).finally(() => live.current && setSettingUp(undefined));
   };
@@ -558,8 +589,10 @@ export function ConnectionProfiles({
           name={setUpNext.name}
           disabled={disabled}
           connected={current === setUpNext.id}
-          {...(profiles.hostAgents ? { showAgents: () => setAgentsFor(setUpNext.id) } : {})}
-          connect={() => connect(setUpNext.id)}
+          {...(profiles.hostAgents
+            ? { showAgents: () => void stillBound(setUpNext).then((ok) => ok && setAgentsFor(setUpNext.id)) }
+            : {})}
+          connect={() => void stillBound(setUpNext).then((ok) => ok && connect(setUpNext.id))}
           done={() => {
             setSetUpNext(undefined);
             title.current?.focus();
@@ -594,6 +627,26 @@ export function ConnectionProfiles({
       )}
     </section>
   );
+}
+
+/**
+ * Everything that decides which machine a profile reaches and how: two views with the same
+ * binding reach the same machine the same way (#1233 review).
+ */
+export function profileBinding(profile: RemoteProfileView): string {
+  const hop = (h: { destination: string; sshPort?: number; identityFile?: string }) => [
+    h.destination,
+    h.sshPort ?? null,
+    h.identityFile ?? null,
+  ];
+  return JSON.stringify([
+    hop(profile),
+    profile.jump ? hop(profile.jump) : null,
+    profile.remotePort,
+    profile.serverCommand ?? null,
+    profile.serverConfig ?? null,
+    profile.tailnet?.node ?? null,
+  ]);
 }
 
 /**

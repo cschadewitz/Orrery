@@ -4,7 +4,7 @@
  * Add a machine, and a setup that ends signed in says what is left, in order, with a way to do
  * each: its agents, its own configuration once connected, and delegation from this workspace.
  */
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { DaemonConnectionBridge, DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import { ConnectionBoundary } from "../src/daemon-connection/boundary.js";
@@ -32,6 +32,10 @@ const saved = {
 function setupProfiles(signIn: { ok: true } | { ok: false; message: string }) {
   let views: (typeof saved)[] = [];
   return {
+    /** Another profile saved under the same id while the dialog is open. */
+    replace: (other: typeof saved) => {
+      views = [other];
+    },
     list: vi.fn(async () => views),
     save: vi.fn(async () => {
       views = [saved];
@@ -192,4 +196,32 @@ it("offers Add a machine on Machines only where this build can set a machine up"
   expect(screen.queryByRole("button", { name: "Add a machine…" })).toBeNull();
   h.dispose();
   restore();
+});
+
+describe.each(["Agents", "Connect to Lab"])("a profile replaced under the same id (#1233 review): %s", (action) => {
+  it("acts on nothing and drops the next steps", async () => {
+    stubMatchMedia(1200);
+    const h = harness();
+    const profiles = setupProfiles({ ok: true });
+    const bridge = boundaryRig(profiles);
+    render(
+      <h.Providers>
+        <ConnectionBoundary bridge={bridge}>
+          <div />
+        </ConnectionBoundary>
+      </h.Providers>,
+    );
+    await addLab(bridge);
+    const next = await screen.findByRole("group", { name: "Next steps for Lab" });
+    // Inert: the same id and label, another destination. Nothing here reaches it.
+    profiles.replace({ ...saved, destination: "someone@elsewhere.invalid" });
+    fireEvent.click(within(next).getByText(action));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Lab was changed or removed after it was set up, so its next steps no longer apply.",
+    );
+    expect(screen.queryByRole("group", { name: "Next steps for Lab" })).toBeNull();
+    expect(profiles.hostAgents).not.toHaveBeenCalled();
+    expect(bridge.connect).not.toHaveBeenCalled();
+    h.dispose();
+  });
 });
