@@ -3,6 +3,7 @@
  * `orca validate` so authoring mistakes surface before any agent is spawned.
  */
 import { validateRevisionCapability } from "../model/revision-input.js";
+import { stepOutputSchemaProblem } from "../model/artifact.js";
 import { checkExpression } from "../expr/index.js";
 import type { AgentSelector, CapabilityScope } from "../model/agent.js";
 import type { NodeDef, WorkflowDefinition, WorkflowGraph } from "../model/workflow.js";
@@ -243,6 +244,13 @@ function validateNode(
         const m = checkTemplate(s.path);
         if (m) err(m, `.produces[${i}].path`);
       });
+      if (n.output) {
+        const m = stepOutputSchemaProblem(n.output.schema);
+        if (m) err(m, ".output.schema");
+        // An artifact-present step is cancelled once its files exist, before any final answer.
+        if (n.completion.mode === "artifact-present")
+          err("a step with a typed result (output) needs completion.mode 'turn-end'", ".output");
+      }
       // artifact-present only ever waits for *required* deliverables; with none there is nothing to
       // watch and the step silently behaves like turn-end.
       if (n.completion.mode === "artifact-present" && !n.produces.some((s) => s.required)) {
