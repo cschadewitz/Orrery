@@ -16,10 +16,16 @@ experimental:
 
 The desktop app's Config review shows the warning above and asks you to accept it before it
 saves a change that turns the feature on; choosing "Claude through the Claude Agent SDK" in first
-run shows it too and writes this opt-in for you. The daemon names the warning in its log each time
-a configuration with the feature on becomes active. `ORCA_EXPERIMENTAL=claude-agent-sdk` in the
-daemon's environment turns it on as well. Set it to `false` or remove it to turn the route off for
-new sessions.
+run shows it too and writes this opt-in for you. The daemon names the warning in its log when it
+starts with the feature on.
+
+**Turning it on or off takes a daemon restart.** `experimental` is not one of the settings a
+running daemon reloads: Apply in the desktop app reports that a restart is needed, and the daemon
+keeps the setting it started with until it restarts. So a daemon that started with the feature
+on keeps opening `driver: claude-agent-sdk` sessions after you set it to `false` or remove it, until
+you restart it. `ORCA_EXPERIMENTAL=claude-agent-sdk` in the daemon's environment turns the feature on
+whatever the config says. To turn the route off, set it to `false` or remove it in the config,
+remove `claude-agent-sdk` from `ORCA_EXPERIMENTAL` if it is there, then restart the daemon.
 
 ORCA runs Claude over ACP today, through the `claude-agent-acp` adapter. `driver:
 claude-agent-sdk` is a second, opt-in way: ORCA drives the Claude Agent SDK itself, which lets it
