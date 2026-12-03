@@ -731,32 +731,46 @@ export class TemplateAuthoringService {
          only while the bytes on disk are still the ones this rename wrote. */
       const written: { path: string; text: string; previous: string | undefined }[] = [];
       const removed: { path: string; text: string }[] = [];
+      /* What rollback could not put back, and why. Another writer's edit is never overwritten: it is
+         kept and reported, so a partial recovery is never presented as a full one. */
       const restore = async (cause: unknown): Promise<never> => {
         const left: string[] = [];
+        const failed = (path: string, error: unknown) =>
+          left.push(`${this.display(path)} (${error instanceof Error ? error.message : String(error)})`);
         for (const item of removed.reverse()) {
           try {
             await atomicSource(item.path, item.text, true);
           } catch (error) {
-            if ((error as { code?: string }).code !== "EEXIST")
-              left.push(`${this.display(item.path)} (${error instanceof Error ? error.message : String(error)})`);
+            if ((error as { code?: string }).code !== "EEXIST") failed(item.path, error);
+            else if ((await this.present(item.path).catch(() => undefined)) !== item.text)
+              left.push(`${this.display(item.path)} (another writer created it again; their file was kept)`);
           }
         }
         for (const item of written.reverse()) {
           try {
-            if ((await this.present(item.path)) !== item.text) continue;
+            if ((await this.present(item.path)) !== item.text) {
+              left.push(`${this.display(item.path)} (another writer changed it after the rename; their edit was kept)`);
+              continue;
+            }
             if (item.previous === undefined) await unlink(item.path);
             else await atomicSource(item.path, item.previous, false);
           } catch (error) {
-            left.push(`${this.display(item.path)} (${error instanceof Error ? error.message : String(error)})`);
+            failed(item.path, error);
           }
         }
         await this.options.changed().catch(() => {});
         if (left.length)
           throw new OrcaError(
             "CONFIG_INVALID",
-            `Renaming failed (${cause instanceof Error ? cause.message : String(cause)}) and could not put back ${left.join("; ")}. Restore ${left.length === 1 ? "that file" : "those files"} by hand.`,
+            `Renaming failed (${cause instanceof Error ? cause.message : String(cause)}) and could not put back ${left.join("; ")}. The other files were put back; reconcile ${left.length === 1 ? "that file" : "those files"} by hand.`,
           );
         throw cause;
+      };
+      /* At each mutation boundary: the file is still exactly the bytes the review planned from, or
+         the rename stops before touching it, so another writer's edit is never replaced or removed. */
+      const unchanged = async (path: string, text: string | undefined) => {
+        if ((await this.present(path)) !== text)
+          refuse(`${this.display(path)} changed since review. Nothing of it was overwritten. Review the rename again.`);
       };
       let apply: ConfigApplyResult;
       try {
@@ -769,9 +783,11 @@ export class TemplateAuthoringService {
               throw error;
             });
             written.push({ path: again.newPath, text: file.next, previous: undefined });
+            await unchanged(file.path, file.text);
             await unlink(file.path);
             removed.push({ path: file.path, text: file.text });
           } else {
+            await unchanged(file.path, file.text);
             await atomicSource(file.path, file.next, false);
             written.push({ path: file.path, text: file.next, previous: file.text });
           }
@@ -781,6 +797,7 @@ export class TemplateAuthoringService {
           const history = await this.rekeyedHistory(again.source.key, assetKey(again.newPath));
           if (history) {
             await this.writable(history.path);
+            await unchanged(history.path, history.previous);
             await atomicSource(history.path, history.text, false);
             written.push(history);
           }

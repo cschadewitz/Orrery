@@ -2,7 +2,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConfigApplyResult } from "@orca/protocol";
 import { ConfigModel } from "../src/config-model.js";
 import { TemplateAuthoringService } from "../src/template-authoring.js";
@@ -44,7 +44,7 @@ const SHIP = [
   "",
 ].join("\n");
 
-async function fixture(options: { apply?: (dir: string) => Promise<ConfigApplyResult["outcome"]> } = {}) {
+async function fixture(options: { apply?: (dir: string) => Promise<ConfigApplyResult["outcome"] | undefined> } = {}) {
   const dir = await mkdtemp(join(tmpdir(), "orca-template-rename-"));
   dirs.push(dir);
   await mkdir(join(dir, "templates", "sdlc"), { recursive: true });
@@ -261,5 +261,103 @@ describe("renaming a prompt template (#1606)", () => {
     const history = await f.service.history(moved, target, authorize);
     expect(history.entries.map((entry) => entry.revision)).toContain("a".repeat(64));
     expect(history.entries.some((entry) => entry.generation !== undefined)).toBe(true);
+  });
+  it("refuses when another writer edits a file after the final re-plan, and keeps that edit", async () => {
+    const f = await fixture();
+    const params = await renaming(f, "sdlc/review", "sdlc/critique");
+    const review = await f.service.rename({ ...params, validateOnly: true }, authorize);
+    const theirs = "---\nid: outer\n---\nTheir edit {{> sdlc/review}}\n";
+    // Inert race: the other writer lands just before the rename reaches outer.md's boundary check.
+    const service = f.service as unknown as { present(path: string): Promise<string | undefined> };
+    const present = service.present.bind(f.service);
+    let raced = false;
+    const spy = vi.spyOn(service, "present").mockImplementation(async (path: string) => {
+      if (!raced && path.endsWith("outer.md")) {
+        raced = true;
+        await writeFile(join(f.dir, "templates", "outer.md"), theirs);
+      }
+      return present(path);
+    });
+    await expect(f.service.rename({ ...params, reviewToken: review.reviewToken }, authorize)).rejects.toMatchObject({
+      code: "CONFIG_STALE",
+      message: expect.stringContaining("templates/outer.md changed since review"),
+    });
+    spy.mockRestore();
+    expect(raced).toBe(true);
+    expect(await read(f.dir, "templates", "outer.md")).toBe(theirs);
+    // What the rename had already written is put back.
+    expect(await read(f.dir, "workflows", "ship.yaml")).toBe(SHIP);
+    expect(await read(f.dir, "templates", "sdlc", "review.md")).toBe(REVIEW);
+  });
+
+  it("refuses to remove the moved source once another writer has edited it", async () => {
+    const f = await fixture();
+    const params = await renaming(f, "sdlc/review", "sdlc/critique");
+    const review = await f.service.rename({ ...params, validateOnly: true }, authorize);
+    const theirs = REVIEW.replace("Review the change.", "Their edit.");
+    const service = f.service as unknown as { present(path: string): Promise<string | undefined> };
+    const present = service.present.bind(f.service);
+    let raced = false;
+    vi.spyOn(service, "present").mockImplementation(async (path: string) => {
+      if (!raced && path.endsWith(join("sdlc", "review.md"))) {
+        raced = true;
+        await writeFile(join(f.dir, "templates", "sdlc", "review.md"), theirs);
+      }
+      return present(path);
+    });
+    await expect(f.service.rename({ ...params, reviewToken: review.reviewToken }, authorize)).rejects.toMatchObject({
+      code: "CONFIG_STALE",
+    });
+    vi.restoreAllMocks();
+    expect(await read(f.dir, "templates", "sdlc", "review.md")).toBe(theirs);
+    await expect(read(f.dir, "templates", "sdlc", "critique.md")).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await read(f.dir, "workflows", "ship.yaml")).toBe(SHIP);
+  });
+
+  it("keeps another writer's edit during rollback and says the recovery was partial", async () => {
+    const theirs = "---\nid: outer\n---\nTheir edit after the rename\n";
+    const f = await fixture({
+      apply: async (dir) => {
+        await writeFile(join(dir, "templates", "outer.md"), theirs);
+        return "invalid";
+      },
+    });
+    const params = await renaming(f, "sdlc/review", "sdlc/critique");
+    const review = await f.service.rename({ ...params, validateOnly: true }, authorize);
+    await expect(f.service.rename({ ...params, reviewToken: review.reviewToken }, authorize)).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message: expect.stringMatching(
+        /could not put back templates\/outer\.md \(another writer changed it after the rename; their edit was kept\)\. The other files were put back/,
+      ),
+    });
+    expect(await read(f.dir, "templates", "outer.md")).toBe(theirs);
+    expect(await read(f.dir, "workflows", "ship.yaml")).toBe(SHIP);
+    expect(await read(f.dir, "templates", "sdlc", "review.md")).toBe(REVIEW);
+    await expect(read(f.dir, "templates", "sdlc", "critique.md")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("refuses to rewrite the history file once another writer has changed it", async () => {
+    const f = await fixture();
+    const before = await f.service.read(target, authorize);
+    const key = before.assets.find((asset) => asset.id === "sdlc/review")!.key;
+    const history = join(f.dir, ".orca-template-history.json");
+    await writeFile(history, JSON.stringify([{ key, revision: "a".repeat(64), at: new Date(0).toISOString() }]) + "\n");
+    const params = await renaming(f, "sdlc/review", "sdlc/critique");
+    const review = await f.service.rename({ ...params, validateOnly: true }, authorize);
+    const theirs = JSON.stringify([{ key, revision: "b".repeat(64), at: new Date(0).toISOString() }]) + "\n";
+    const service = f.service as unknown as { present(path: string): Promise<string | undefined> };
+    const present = service.present.bind(f.service);
+    let calls = 0;
+    vi.spyOn(service, "present").mockImplementation(async (path: string) => {
+      // The second read is the boundary check, after the rekeyed text was worked out.
+      if (path === history && ++calls === 2) await writeFile(history, theirs);
+      return present(path);
+    });
+    await expect(f.service.rename({ ...params, reviewToken: review.reviewToken }, authorize)).rejects.toMatchObject({
+      code: "CONFIG_STALE",
+    });
+    vi.restoreAllMocks();
+    expect(await readFile(history, "utf8")).toBe(theirs);
+    expect(await read(f.dir, "templates", "sdlc", "review.md")).toBe(REVIEW);
   });
 });
