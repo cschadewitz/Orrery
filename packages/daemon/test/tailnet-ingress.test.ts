@@ -8,11 +8,25 @@
 import { spawn } from "node:child_process";
 import { request } from "node:http";
 import { chmod, lstat, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
-import { createServer, type Server } from "node:net";
+import { createConnection, createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PROTOCOL_VERSION } from "@orca/protocol";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// A seam for the startup-failure test: chmod of the ingress socket can be made to fail once.
+const failIngressChmod = vi.hoisted(() => ({ on: false }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    chmod: async (path: Parameters<typeof actual.chmod>[0], mode: Parameters<typeof actual.chmod>[1]) => {
+      if (failIngressChmod.on && String(path).endsWith("ingress.sock"))
+        throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" });
+      return actual.chmod(path, mode);
+    },
+  };
+});
 import { prepareIngressSocket, startDaemon, type DaemonHandle } from "@orca/daemon";
 import {
   CredentialStore,
@@ -249,6 +263,33 @@ describe.runIf(linux)("the ingress listener", () => {
         "tailscale-app-capabilities": JSON.stringify({ [cap]: [{}] }),
       }),
     ).toBe(401);
+  });
+
+  it("leaves no listener behind when a step after binding the socket fails", async () => {
+    const free: Server = createServer();
+    await new Promise<void>((resolve) => free.listen(0, "127.0.0.1", resolve));
+    const port = (free.address() as { port: number }).port;
+    await new Promise<void>((resolve) => free.close(() => resolve()));
+    const socketPath = join(dir, "ingress.sock");
+    failIngressChmod.on = true;
+    try {
+      await expect(
+        startDaemon({ orcaVersion: "0", capabilities: [], auth: tokenAuth(), port, tailnetIngress: { socketPath } }),
+      ).rejects.toThrow(/EPERM/);
+    } finally {
+      failIngressChmod.on = false;
+    }
+    const reaches = (options: { path: string } | { port: number; host: string }) =>
+      new Promise<boolean>((resolve) => {
+        const probe = createConnection(options as never);
+        probe.once("connect", () => {
+          probe.destroy();
+          resolve(true);
+        });
+        probe.once("error", () => resolve(false));
+      });
+    expect(await reaches({ path: socketPath })).toBe(false);
+    expect(await reaches({ port, host: "127.0.0.1" })).toBe(false);
   });
 
   it("does not start when the socket path is taken by something else, and frees its port", async () => {

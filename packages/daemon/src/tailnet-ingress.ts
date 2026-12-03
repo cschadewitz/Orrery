@@ -19,12 +19,16 @@ import { DaemonSecurityError } from "./auth/transport.js";
 
 /** `sun_path` holds 108 bytes on Linux, including the terminating NUL. */
 const MAX_SOCKET_PATH_BYTES = 107;
+/** How long the stale-socket probe waits for an answer before it counts as uncertain. */
+const PROBE_DEADLINE_MS = 1_000;
 
 export interface IngressSocketChecks {
   /** The platform; tests pass `linux` to exercise the checks off Linux. */
   platform?: NodeJS.Platform | undefined;
   /** The daemon's user id; defaults to `process.getuid()`. */
   uid?: number | undefined;
+  /** The stale-socket probe's deadline; tests shorten it. */
+  probeDeadlineMs?: number | undefined;
 }
 
 /**
@@ -44,7 +48,7 @@ export async function prepareIngressSocket(socketPath: string, checks: IngressSo
   if (uid === undefined) throw new DaemonSecurityError("cannot tell which user the daemon runs as");
 
   await checkPrivateDirectory(dirname(path), uid);
-  await clearStaleSocket(path, uid);
+  await clearStaleSocket(path, uid, checks.probeDeadlineMs ?? PROBE_DEADLINE_MS);
   return path;
 }
 
@@ -77,10 +81,14 @@ async function checkPrivateDirectory(dir: string, uid: number): Promise<void> {
 
 /**
  * Remove what a previous daemon left at the socket path, and only that: a socket owned by the
- * daemon's user that no longer accepts connections. A live socket, a symlink, a file, a
- * directory or another user's socket refuses the ingress instead.
+ * daemon's user that refused a connection within the deadline, and is still the same file
+ * (device and inode) when it is removed. A live socket, a probe that did not answer in time or
+ * failed another way, a symlink, a file, a directory, another user's socket, or an entry that
+ * changed while it was probed refuses the ingress instead. The directory is private to the
+ * daemon's user, so only that user or root could swap the entry between the last check and
+ * the unlink.
  */
-async function clearStaleSocket(path: string, uid: number): Promise<void> {
+async function clearStaleSocket(path: string, uid: number, deadlineMs: number): Promise<void> {
   const st = await lstat(path).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return undefined;
     throw new DaemonSecurityError(`cannot inspect tailnet ingress socket '${path}': ${e.code ?? e.message}`);
@@ -90,13 +98,19 @@ async function clearStaleSocket(path: string, uid: number): Promise<void> {
   if (st.uid !== uid) throw new DaemonSecurityError(`socket '${path}' belongs to another user; refusing to replace it`);
   const live = await new Promise<boolean | "unknown">((done) => {
     const probe = createConnection(path);
-    probe.once("connect", () => {
+    const settle = (answer: boolean | "unknown") => {
+      clearTimeout(timer);
       probe.destroy();
-      done(true);
-    });
-    probe.once("error", (e: NodeJS.ErrnoException) => done(e.code === "ECONNREFUSED" ? false : "unknown"));
+      done(answer);
+    };
+    const timer = setTimeout(() => settle("unknown"), deadlineMs);
+    probe.once("connect", () => settle(true));
+    probe.once("error", (e: NodeJS.ErrnoException) => settle(e.code === "ECONNREFUSED" ? false : "unknown"));
   });
   if (live === true) throw new DaemonSecurityError(`socket '${path}' is in use by another process`);
   if (live === "unknown") throw new DaemonSecurityError(`cannot tell whether socket '${path}' is still in use`);
+  const again = await lstat(path).catch(() => undefined);
+  if (!again?.isSocket() || again.uid !== uid || again.dev !== st.dev || again.ino !== st.ino)
+    throw new DaemonSecurityError(`socket '${path}' changed while it was checked; refusing to replace it`);
   await unlink(path);
 }

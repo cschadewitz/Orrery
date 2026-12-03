@@ -1136,26 +1136,34 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   });
   let ingress: { server: Server; path: string; detach: (() => Promise<void>) | undefined } | undefined;
   if (opts.tailnetIngress) {
+    // Owned from the moment it exists: a failure at any later step closes it with the TCP
+    // listener, so a daemon that reports a failed start leaves nothing serving.
+    let ingressServer: Server | undefined;
+    let ingressDetach: (() => Promise<void>) | undefined;
     try {
       const path = await prepareIngressSocket(opts.tailnetIngress.socketPath);
       const ingressGate = new TransportGate(auth, host, authorizer, {
         appCapability: opts.tailnetIngress.appCapability,
       });
-      const ingressServer = createServer(handlerFor(ingressGate));
-      const detach = socketFor(ingressServer, ingressGate);
+      ingressServer = createServer(handlerFor(ingressGate));
+      ingressDetach = socketFor(ingressServer, ingressGate);
+      const listening = ingressServer;
       await new Promise<void>((resolve, reject) => {
-        ingressServer.once("error", reject);
-        ingressServer.listen(path, () => resolve());
+        listening.once("error", reject);
+        listening.listen(path, () => resolve());
       });
       // The directory is private, so the umask window before this chmod exposes nothing.
       await chmod(path, 0o600);
-      ingress = { server: ingressServer, path, detach };
+      ingress = { server: ingressServer, path, detach: ingressDetach };
     } catch (e) {
-      await new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      });
-      await detachSocket?.();
+      const stop = (listener: Server | undefined) =>
+        listener?.listening
+          ? new Promise<void>((resolve) => {
+              listener.close(() => resolve());
+              listener.closeAllConnections();
+            })
+          : undefined;
+      await Promise.allSettled([stop(server), stop(ingressServer), detachSocket?.(), ingressDetach?.()]);
       throw e;
     }
   }
