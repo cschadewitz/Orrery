@@ -111,6 +111,21 @@ written before the redactor looks for it. The session also looks for each of its
 values as it reads inside JSON text, for a tool that already put one into JSON itself. As
 everywhere in ORCA, other encodings, transformations and fragments of a value are not caught.
 
+**In the run's timeline.** Three of these events also reach the run itself, whether or not
+the agent keeps tool calls: a call Claude Code denied itself (`PermissionDenied`), a settings
+change (`ConfigChange`) and a compaction (`PostCompact`). Each becomes an ACP `notice` in the
+session's updates, so the run log keeps it as an `agent.update` of kind `notice`. The run log is
+durable and kept with diagnostics off, so a notice holds only fixed text and safe categories,
+never text Claude Code supplied: "Claude Code denied a call to Bash" (a built-in tool by name,
+otherwise "an MCP tool" or "a tool"), "Claude Code's project settings changed" (the settings
+source, no file path), "Claude Code compacted the conversation" (and whether it did so on its
+own). The denial's reason and the settings file are in the diagnostics records above, kept only
+when the agent keeps tool calls. The desktop app draws a notice as a timeline row of its own
+(`agent.notice` in the kind filter) instead of folding it into a run of agent output, from a
+page of the log and from a live batch alike. This needs no protocol change: an `agent.update`'s
+kind is already free text, and an older app shows a notice as agent output. Without kept tool
+calls the session registers only these three observe-only hooks.
+
 **Ingress bounds.** Before any redaction, serialization or hashing, a report is held to
 `AGENT_REPORT_INGRESS` (256 KiB of string and key characters per value, 32 levels deep), both
 where the session makes it and again where the engine takes it. An output past either bound is

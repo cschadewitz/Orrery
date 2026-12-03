@@ -398,7 +398,8 @@ async function openClaudeSdkProcess(
     // Declared only with somebody to ask and the agent's setting not off: undeclared, Claude
     // Code ends the turn with the refusal.
     dialogs: options.askElicitation !== undefined && fallbackOfferDeclared,
-    audit: telemetry !== undefined,
+    // The audit hooks are always registered: their timeline notices are always kept (#1145).
+    audit: true,
   };
   const spares = options.spares && options.spares.count > 0 ? options.spares : undefined;
   const spareIneligible = spares
@@ -477,25 +478,31 @@ async function openClaudeSdkProcess(
   const sessionLive = new AbortController();
   /**
    * Who takes the session's audit trail (#1145): tool results, denials, config changes,
-   * subagents, prompts and compactions. Kept with the tool calls, so observed only when they are.
+   * subagents, prompts and compactions, kept with the tool calls, so reported only when they are.
+   * Denials, settings changes and compactions also reach the run's timeline as notices, always.
    */
   const reportListeners = new Set<(report: AgentReportInput) => void>();
-  const audit = telemetry
-    ? claudeSdkAuditHooks({
-        report: (r) => {
-          for (const l of reportListeners)
-            try {
-              l(r);
-            } catch (error) {
-              logger.warn("a diagnostics listener failed", { error: errorName(error) });
-            }
-        },
-        turnId: () => activeTurn?.id,
-        secretValues: options.secretValues,
-        onDropped: (count) =>
-          logger.warn("audit reports came faster than they could be prepared; some were dropped", { count }),
-      })
-    : undefined;
+  // `emit` is defined further down, once the session's listeners are; a notice before then is dropped.
+  let noticeSink: (update: acp.SessionUpdate) => void = () => undefined;
+  const audit = claudeSdkAuditHooks({
+    ...(telemetry
+      ? {
+          report: (r: AgentReportInput) => {
+            for (const l of reportListeners)
+              try {
+                l(r);
+              } catch (error) {
+                logger.warn("a diagnostics listener failed", { error: errorName(error) });
+              }
+          },
+        }
+      : {}),
+    notice: (update) => noticeSink(update),
+    turnId: () => activeTurn?.id,
+    secretValues: options.secretValues,
+    onDropped: (count) =>
+      logger.warn("audit reports came faster than they could be prepared; some were dropped", { count }),
+  });
   const { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog } = claudeSdkPermissionBridge({
     // A typed result's answer tool (#1137) is Claude handing in its answer, not a tool call.
     ...(outputSchema ? { typedResult: true } : {}),
@@ -562,7 +569,7 @@ async function openClaudeSdkProcess(
       exitGraceMs,
     });
   }
-  const callbacks = { preToolUse, canUseTool, auditHooks: audit?.hooks, userDialog };
+  const callbacks = { preToolUse, canUseTool, auditHooks: audit.hooks, userDialog };
   /** The session's query: started here, or, for a spare, the claim's (made once it is attested). */
   let q: Query | undefined = spare
     ? undefined
@@ -618,7 +625,7 @@ async function openClaudeSdkProcess(
       await relayClosed;
       // The last reports and lines the hooks recorded are handed over before the session counts
       // as closed.
-      audit?.flush();
+      audit.flush();
       await telemetry?.finish();
       resolveClosed();
     })());
@@ -904,6 +911,8 @@ async function openClaudeSdkProcess(
       }
     }
   };
+  // The audit hooks' timeline notices (#1145) go out as the session's own updates.
+  noticeSink = emit;
 
   const settle = (turn: ActiveTurn, outcome: TurnResult | Error) => {
     if (activeTurn !== turn) return;

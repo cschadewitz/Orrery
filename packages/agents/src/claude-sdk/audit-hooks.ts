@@ -19,6 +19,7 @@
  * value is written (escaped quotes, backslashes, control characters) so that a redactor looking
  * for the value no longer finds it.
  */
+import type * as acp from "@agentclientprotocol/sdk";
 import type { HookCallback, HookCallbackMatcher, HookEvent, HookInput } from "@anthropic-ai/claude-agent-sdk";
 import { boundedReportText, boundedReportValue, redactSecretValues } from "@orca/core";
 import type { AgentReportInput } from "../session.js";
@@ -37,9 +38,101 @@ export const CLAUDE_SDK_AUDIT_EVENTS = [
   "FileChanged",
 ] as const satisfies readonly HookEvent[];
 
+/**
+ * The events the run's timeline is told about (#1145), whether or not the agent keeps
+ * diagnostics: a call Claude Code denied itself, a settings change, a compaction. Each becomes
+ * an ACP `notice` in the session's updates, so the run log keeps it as an `agent.update` and the
+ * app shows it as a row of its own.
+ *
+ * The run log is durable and kept with diagnostics off, so a notice holds only fixed text and
+ * safe categories, never text Claude Code supplied: no denial reason, no file path, no summary,
+ * and a tool named only when it is one of Claude Code's own built-in tools. What the source
+ * said is in the diagnostics record (`permission-denied`, `config-change`), kept only when the
+ * agent keeps tool calls.
+ */
+export const CLAUDE_SDK_NOTICE_EVENTS = [
+  "PermissionDenied",
+  "ConfigChange",
+  "PostCompact",
+] as const satisfies readonly HookEvent[];
+
+/** Claude Code's built-in tools: the only tool names a notice repeats. */
+const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
+  "Agent",
+  "Bash",
+  "BashOutput",
+  "Edit",
+  "ExitPlanMode",
+  "Glob",
+  "Grep",
+  "KillShell",
+  "MultiEdit",
+  "NotebookEdit",
+  "Read",
+  "Task",
+  "TodoWrite",
+  "WebFetch",
+  "WebSearch",
+  "Write",
+]);
+
+/** How a notice names a tool: a built-in by its name, anything else by category only. */
+function toolCategory(name: unknown): string {
+  if (typeof name === "string" && BUILT_IN_TOOLS.has(name)) return name;
+  if (typeof name === "string" && name.startsWith("mcp__")) return "an MCP tool";
+  return "a tool";
+}
+
+const SETTINGS_SOURCES: Readonly<Record<string, string>> = {
+  user_settings: "user settings",
+  project_settings: "project settings",
+  local_settings: "local settings",
+  policy_settings: "managed policy settings",
+  skills: "skills",
+};
+
+/** The timeline notice for one hook input, or undefined for an event it does not show. Fixed text only. */
+export function claudeSdkAuditNotice(input: HookInput): acp.SessionUpdate | undefined {
+  const i = input as HookInput & Record<string, unknown>;
+  switch (input.hook_event_name) {
+    case "PermissionDenied":
+      return {
+        sessionUpdate: "notice",
+        severity: "warning",
+        title: `Claude Code denied a call to ${toolCategory(i.tool_name)}`,
+        description: "Claude Code refused this call itself, before ORCA was asked.",
+      };
+    case "ConfigChange": {
+      const source = typeof i.source === "string" ? SETTINGS_SOURCES[i.source] : undefined;
+      return {
+        sessionUpdate: "notice",
+        severity: "info",
+        title: source ? `Claude Code's ${source} changed` : "Claude Code's settings changed",
+      };
+    }
+    case "PostCompact": {
+      const trigger = i.trigger;
+      if (trigger !== "manual" && trigger !== "auto") return undefined;
+      return {
+        sessionUpdate: "notice",
+        severity: "info",
+        title: "Claude Code compacted the conversation",
+        description: trigger === "auto" ? "It ran out of room and compacted on its own." : "Compaction was asked for.",
+      };
+    }
+    default:
+      return undefined;
+  }
+}
+
 export interface ClaudeSdkAuditOptions {
-  /** Receives each report. Its failure drops that report and nothing else. */
-  report: (report: AgentReportInput) => void;
+  /**
+   * Receives each report, when the agent keeps diagnostics. Without it only the notice events
+   * are observed, and nothing is reported. Its failure drops that report and nothing else.
+   */
+  report?: ((report: AgentReportInput) => void) | undefined;
+  /** Receives each timeline notice (#1145), redacted. Its failure drops that notice. */
+  notice?: ((update: acp.SessionUpdate) => void) | undefined;
   /** ORCA's id of the turn under way, if any. */
   turnId: () => string | undefined;
   /** The values the session's secret references were delivered: taken out of every text. */
@@ -213,7 +306,7 @@ export function claudeSdkAuditHooks(
 
   const deliver = (report: AgentReportInput) => {
     try {
-      options.report(redactAuditReport(report, needles));
+      options.report?.(redactAuditReport(report, needles));
     } catch {
       // Dropped: the audit trail never changes what Claude Code does.
     }
@@ -248,6 +341,16 @@ export function claudeSdkAuditHooks(
   };
 
   const observe: HookCallback = (input) => {
+    // The timeline's notice first: small, its texts cut, and never waiting on the queue.
+    if (options.notice)
+      try {
+        const notice = claudeSdkAuditNotice(input);
+        // Fixed text only, so nothing to redact; it goes through the redactor anyway.
+        if (notice) options.notice(redactSecretValues(notice, needles));
+      } catch {
+        // Dropped: the audit trail never changes what Claude Code does.
+      }
+    if (!options.report) return Promise.resolve({});
     try {
       if (queue.length >= CLAUDE_SDK_AUDIT_QUEUE) dropped++;
       else {
@@ -282,6 +385,11 @@ export function claudeSdkAuditHooks(
     return Promise.resolve({});
   };
   const hooks: Partial<Record<HookEvent, HookCallbackMatcher[]>> = {};
-  for (const event of CLAUDE_SDK_AUDIT_EVENTS) hooks[event] = [{ hooks: [observe] }];
+  const events: readonly HookEvent[] = options.report
+    ? CLAUDE_SDK_AUDIT_EVENTS
+    : options.notice
+      ? CLAUDE_SDK_NOTICE_EVENTS
+      : [];
+  for (const event of events) hooks[event] = [{ hooks: [observe] }];
   return { hooks, flush };
 }

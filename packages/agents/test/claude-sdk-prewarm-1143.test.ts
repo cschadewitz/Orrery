@@ -303,7 +303,7 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
       settingOptions: { settingSources: [] },
       settings: (await import("../src/index.js")).CLAUDE_REFUSAL_SETTINGS,
       dialogs: false,
-      audit: false,
+      audit: true,
     });
     await until(() => p.stats(key).parked === 1);
 
