@@ -195,8 +195,12 @@ function validateNode(
       capabilities?: CapabilityScope | undefined;
     },
     sub: string,
+    review = false,
   ) => {
-    if (!o.template && !o.prompt) err("agent step needs a 'template' id or an inline 'prompt'", sub);
+    // A code review step (#1176) sends no prompt: the agent's own review is the turn.
+    if (review && (o.template || o.prompt))
+      err("a code review step (review) sends no prompt: remove 'template' and 'prompt'", sub);
+    if (!review && !o.template && !o.prompt) err("agent step needs a 'template' id or an inline 'prompt'", sub);
     if (o.template && o.prompt) err("agent step must not set both 'template' and 'prompt'", sub);
     if (o.template && ctx.hasTemplate && !ctx.hasTemplate(o.template))
       err(`template '${o.template}' is not registered`, `${sub}.template`);
@@ -230,7 +234,7 @@ function validateNode(
   };
   switch (n.type) {
     case "agent":
-      checkAgentPrompt(n, "");
+      checkAgentPrompt(n, "", n.review !== undefined);
       checkVars(n.vars);
       for (const [name, input] of Object.entries(n.secretEnv ?? {}))
         if (ctx.launchInputs?.fields[input]?.type !== "secret")
@@ -250,6 +254,16 @@ function validateNode(
         // An artifact-present step is cancelled once its files exist, before any final answer.
         if (n.completion.mode === "artifact-present")
           err("a step with a typed result (output) needs completion.mode 'turn-end'", ".output");
+      }
+      if (n.review) {
+        // The review is the whole turn, read-only: nothing to render into a prompt, no files written.
+        if (n.inputs.length) err("a code review step (review) sends no prompt, so it takes no inputs", ".inputs");
+        if (n.produces.length)
+          err("a code review step (review) cannot write, so it has no deliverables (produces)", ".produces");
+        if (n.output)
+          err("a code review step (review) records its findings; it takes no typed result (output)", ".output");
+        if (n.completion.mode !== "turn-end")
+          err("a code review step (review) needs completion.mode 'turn-end'", ".completion.mode");
       }
       // artifact-present only ever waits for *required* deliverables; with none there is nothing to
       // watch and the step silently behaves like turn-end.

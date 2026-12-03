@@ -13,7 +13,7 @@
 import { z } from "zod";
 import { RevisionCapabilitySchema } from "./revision-input.js";
 import { AgentSelectorSchema, CapabilityScopeSchema, type CapabilityScope } from "./agent.js";
-import { ArtifactRefSchema, ArtifactSpecSchema, StepOutputSchema } from "./artifact.js";
+import { ArtifactRefSchema, ArtifactSpecSchema, StepOutputSchema, StepReviewSchema } from "./artifact.js";
 import { GateOptionSchema } from "./run.js";
 import { WorkflowInputSchemaSchema, type WorkflowInputSchema } from "./workflow-inputs.js";
 
@@ -84,7 +84,7 @@ export const AgentNodeSchema = NodeBaseSchema.extend({
     .optional(),
   /** Prompt template id (from the template registry) ... */
   template: z.string().optional(),
-  /** ... or an inline template body. One of the two is required. */
+  /** ... or an inline template body. One of the two is required, except on a `review` step. */
   prompt: z.string().optional(),
   inputs: z.array(ArtifactRefSchema).default([]),
   produces: z.array(ArtifactSpecSchema).default([]),
@@ -93,6 +93,12 @@ export const AgentNodeSchema = NodeBaseSchema.extend({
    * recorded as an artifact. Only drivers that can ask for a shape take it (`codex-app-server`).
    */
   output: StepOutputSchema.optional(),
+  /**
+   * A code review step (#1176): the agent runs its own code review, read-only, instead of a
+   * prompt; the findings are recorded as an artifact. Such a step sets no prompt or template,
+   * inputs, deliverables or typed result. Only `codex-app-server` agents run one.
+   */
+  review: StepReviewSchema.optional(),
   completion: CompletionPolicySchema.default({ mode: "turn-end", maxFollowUps: 1, maxAttempts: 1 }),
   /** Extra values exposed to the template as `vars.*` (evaluated as expressions when prefixed with `=`). */
   vars: z.record(z.string(), z.unknown()).default({}),

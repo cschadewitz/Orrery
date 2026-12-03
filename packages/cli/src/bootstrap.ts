@@ -366,6 +366,14 @@ export function makeSessionFactory(
         ? codexAppServerRefused(options.agent, "non-local-host", options.host.spec)
         : codexAppServerRefused(options.agent, "session-factory");
     if (driverRefused) throw driverRefused;
+    // A read-only session runs the agent's own code review (#1176); only the Codex app-server
+    // driver opens one, and every other route is refused rather than opened writable.
+    if (options.readOnly && options.agent.driver !== "codex-app-server")
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `agent ${options.agent.id} cannot run a code review step: only an agent with driver: codex-app-server runs one, read-only`,
+        { agentId: options.agent.id },
+      );
     // The agent's own memory (#1399): set only with project memory on, and only in an agent
     // ORCA starts itself. Its variables go on the session's overrides, so ORCA's hook below
     // builds on them.

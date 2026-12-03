@@ -71,6 +71,15 @@ signed in.
   works, interrupts the subagent's turn. As with the step's own commands (#1299), Codex can let
   a command the subagent was already running finish. If it reports that, or never reports the
   subagent ended, ORCA takes no further prompt on that session.
+- **A code review step** (#1176). A step with `review` runs Codex's own code review
+  (`review/start`, inline) of the uncommitted changes, the changes against a branch, or one
+  commit, in a session of its own whose sandbox is read-only for the workspace, with none of the
+  agent's MCP servers started. No prompt is sent, and ORCA records the findings as a `review`
+  artifact the next step reads. Codex 0.171.0 runs its review without approvals, so an
+  escalation is rejected before any ask. An ask that does reach ORCA during a review is declined
+  without asking anyone, whatever the agent's policy says. The sandbox does not limit what the
+  review reads.
+  See [WORKFLOWS.md](../WORKFLOWS.md#code-review-steps-review).
 
 ## What it does not fix
 

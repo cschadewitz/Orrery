@@ -799,6 +799,41 @@ verdict:
 - Codex passes the schema to the model as a strict response format, so give every property in
   `required` and set `additionalProperties: false`, as above.
 
+## Code review steps (`review`)
+
+An agent step can run the agent's own code review instead of a prompt (#1176). The step sends no
+prompt: the agent reviews `review.target` in a session of the step's own whose sandbox is
+read-only, and ORCA records the findings, as the agent wrote them up, as a `text/markdown`
+artifact of `review.kind` (default `review`) named `review.name` (default: the node id). The
+next step reads them as `inputs.<name>.content`.
+
+```yaml
+check:
+  type: agent
+  agent: { role: reviewer }
+  review: { target: uncommitted-changes }   # or base-branch + branch, or commit + sha (+ title)
+fix:
+  type: agent
+  agent: { role: coder }
+  prompt: "Address these findings:\n\n{{ inputs.check.content }}"
+  inputs: [{ name: check }]
+```
+
+- Targets: `uncommitted-changes` (staged, unstaged and untracked), `base-branch` with `branch`
+  (the changes since the merge base with that branch), and `commit` with `sha` and an optional
+  `title`.
+- A review step sets no `prompt` or `template`, `inputs`, `produces` or `output`, and needs
+  `completion.mode: turn-end`.
+- Only the Codex app-server driver (`driver: codex-app-server`, held, #1189) runs one. On any
+  other agent the step fails with `NOT_SUPPORTED` before anything runs.
+- Codex's sandbox for the review is read-only for the workspace: a command that writes there
+  fails, and any ask to go beyond the sandbox is declined without asking anyone, whatever the
+  agent's policy says. It does not limit what the review reads, or what it writes up.
+- The review session starts none of the agent's MCP servers, and reads none of the secrets only
+  they use. An ordinary step of the same agent still gets them.
+- A review that ends without findings fails the step with `ARTIFACT_MISSING`. A secret value the
+  run's sessions read is redacted before the findings are stored.
+
 ## Agent session caps
 
 Nothing limits how many agent sessions a daemon opens unless you say so: `parallel`

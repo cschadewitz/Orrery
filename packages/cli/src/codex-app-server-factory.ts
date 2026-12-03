@@ -51,9 +51,13 @@ export function codexAppServerSessionOptions(
   const protectedPaths = options.protectedPaths;
   return {
     host: options.host,
-    agent,
+    // A code review step's session starts no MCP server (#1176): neither Codex's read-only
+    // sandbox nor an ask covers what a server or its tools do, so the agent's servers, and the
+    // secrets only they use, are left out of it. An ordinary session keeps them.
+    agent: options.readOnly ? { ...agent, mcpServers: [] } : agent,
     cwd: options.cwd,
-    thread: { ...CODEX_FACTORY_THREAD },
+    // A code review step's session cannot write (#1176): Codex's sandbox is read-only.
+    thread: options.readOnly ? { ...CODEX_FACTORY_THREAD, sandbox: "read-only" } : { ...CODEX_FACTORY_THREAD },
     orcaVersion,
     ...(options.env ? { env: options.env } : {}),
     ...(options.logger ? { logger: options.logger } : {}),

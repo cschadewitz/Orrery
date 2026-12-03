@@ -134,9 +134,13 @@ export interface StepContext {
       overrides?: import("@orca/core").RunOverrides;
     },
   ): Promise<import("@orca/core").RunState>;
-  /** Obtain an ACP session for an agent (honours sessionMode). */
+  /**
+   * Obtain an ACP session for an agent (honours sessionMode). `readOnly` (#1176): a session of
+   * the step's own that cannot write, for a code review step; refused by a factory that has none.
+   */
   openSession(
     selector: import("@orca/core").AgentSelector,
+    opening?: { readOnly?: boolean },
   ): Promise<{ session: AgentSession; release: () => Promise<void> }>;
 }
 

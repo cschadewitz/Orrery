@@ -3612,3 +3612,154 @@ describe("Codex subagent threads (#1183)", () => {
 });
 
 const withPolicyDefault = (d: "allow" | "ask" | "deny") => agent({ permissions: { default: d } });
+
+describe("Codex's own code review (#1176)", () => {
+  const READ_ONLY = { approvalPolicy: "on-request", sandbox: "read-only" } as const;
+  /** A Codex whose review/start runs an inline review that writes up `findings`, after `during`. */
+  const reviewing = (
+    findings: string,
+    during: (peer: Peer, turnId: string) => Promise<void> | void = () => {},
+  ): Record<string, Responder> => {
+    let n = 0;
+    return {
+      ...BASE,
+      "config/read": () => configRead({ sandbox_mode: "read-only" }),
+      "thread/start": () => THREAD({ sandbox: { type: "readOnly" } }),
+      "review/start": (_msg, peer) => {
+        const turnId = `turn_${++n}`;
+        const done = (type: string, review: string, turn = turnId) =>
+          peer.notify("item/completed", {
+            threadId: "thr_1",
+            turnId: turn,
+            item: { type, id: `${type}_${n}`, review },
+          });
+        setImmediate(() => {
+          void (async () => {
+            peer.notify("item/started", {
+              threadId: "thr_1",
+              turnId,
+              item: { type: "enteredReviewMode", id: `enteredReviewMode_${n}`, review: "current changes" },
+            });
+            await during(peer, turnId);
+            // Another turn's write-up is not this review's.
+            done("exitedReviewMode", "from a turn ORCA cancelled", "turn_old");
+            done("exitedReviewMode", findings);
+            peer.notify("turn/completed", {
+              threadId: "thr_1",
+              turn: { id: turnId, status: "completed", error: null },
+            });
+          })();
+        });
+        return { turn: { id: turnId, status: "inProgress", items: [], error: null }, reviewThreadId: "thr_1" };
+      },
+    };
+  };
+
+  it("runs review/start inline on the read-only thread and returns the review's findings", async () => {
+    const s = scriptedHost(reviewing("- [P1] off by one in src/a.ts:3"));
+    const session = await open(s.host, { thread: READ_ONLY });
+    expect(session.codeReview).toBe(true);
+    await expect(session.prompt("", { review: { type: "uncommittedChanges" } })).resolves.toMatchObject({
+      stopReason: "end_turn",
+      finalAnswer: "- [P1] off by one in src/a.ts:3",
+    });
+    expect(s.peer.received.find((m) => m.method === "review/start")?.params).toEqual({
+      threadId: "thr_1",
+      target: { type: "uncommittedChanges" },
+      delivery: "inline",
+    });
+    expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(false);
+    await session.prompt("", { review: { type: "baseBranch", branch: "main" } });
+    await session.prompt("", { review: { type: "commit", sha: "1a2b3c4d" } });
+    expect(s.peer.received.filter((m) => m.method === "review/start").map((m) => m.params!["target"])).toEqual([
+      { type: "uncommittedChanges" },
+      { type: "baseBranch", branch: "main" },
+      { type: "commit", sha: "1a2b3c4d", title: null },
+    ]);
+    await session.close();
+  });
+
+  it("refuses a review in a session that can write, one asking for a shape, and a malformed target, sending nothing", async () => {
+    const writable = scriptedHost(BASE);
+    const w = await open(writable.host);
+    await expect(w.prompt("", { review: { type: "uncommittedChanges" } })).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
+      message: expect.stringMatching(/runs only in a session opened read-only/) as string,
+    });
+    await w.close();
+    const s = scriptedHost(reviewing("x"));
+    const session = await open(s.host, { thread: READ_ONLY });
+    await expect(
+      session.prompt("", { review: { type: "uncommittedChanges" }, outputSchema: { type: "object" } }),
+    ).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    for (const review of [
+      { type: "baseBranch", branch: "--upload-pack=x" },
+      { type: "baseBranch", branch: " " },
+      { type: "commit", sha: "HEAD~1" },
+      { type: "custom", instructions: "anything" },
+    ])
+      await expect(session.prompt("", { review: review as never })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    expect(writable.peer.received.some((m) => m.method === "review/start" || m.method === "turn/start")).toBe(false);
+    expect(s.peer.received.some((m) => m.method === "review/start" || m.method === "turn/start")).toBe(false);
+    await session.close();
+  });
+
+  it("declines every ask of a review, whatever the policy says, and asks no person", async () => {
+    const askPermission = vi.fn(async () => "accept");
+    let answer: unknown;
+    const s = scriptedHost(
+      reviewing("no findings", async (peer, turnId) => {
+        peer.say({
+          id: "ask_1",
+          method: "item/commandExecution/requestApproval",
+          params: {
+            threadId: "thr_1",
+            turnId,
+            itemId: "call_1",
+            startedAtMs: 1,
+            environmentId: "local",
+            command: "/bin/bash -lc 'touch src/a.ts'",
+            cwd: CWD,
+            reason: "to fix it",
+            commandActions: [],
+          },
+        });
+        await vi.waitFor(() => expect(peer.received.find((m) => m.id === "ask_1" && !m.method)).toBeDefined());
+        answer = (peer.received.find((m) => m.id === "ask_1" && !m.method) as { result: unknown }).result;
+      }),
+    );
+    const decisions: unknown[] = [];
+    const session = await open(s.host, {
+      agent: agent({ permissions: { default: "allow" } }),
+      thread: READ_ONLY,
+      askPermission,
+      onPermission: (d) => decisions.push(d),
+    });
+    await session.prompt("", { review: { type: "uncommittedChanges" } });
+    expect(answer).toEqual({ decision: "decline" });
+    expect(askPermission).not.toHaveBeenCalled();
+    expect(decisions).toEqual([{ title: "", decision: "codex:decline:review-is-read-only" }]);
+    await session.close();
+  });
+
+  it("ends the session on a review item without its review", async () => {
+    const s = scriptedHost({
+      ...reviewing("x"),
+      "review/start": (_msg, peer) => {
+        setImmediate(() =>
+          peer.notify("item/completed", {
+            threadId: "thr_1",
+            turnId: "turn_1",
+            item: { type: "exitedReviewMode", id: "r1" },
+          }),
+        );
+        return { turn: { id: "turn_1", status: "inProgress", items: [], error: null }, reviewThreadId: "thr_1" };
+      },
+    });
+    const session = await open(s.host, { thread: READ_ONLY });
+    await expect(session.prompt("", { review: { type: "uncommittedChanges" } })).rejects.toMatchObject({
+      message: expect.stringMatching(/exitedReviewMode item without its review/) as string,
+    });
+    await session.close();
+  });
+});

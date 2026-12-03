@@ -29,6 +29,11 @@ export interface ModelStandIn {
   requests: string[];
   /** The text of the model's last message once a script is played; "done" when unset (#1172). */
   finalText?: string;
+  /**
+   * Played when the latest prompt is no script: a prompt Codex writes itself, such as its code
+   * review's (#1176). Its outputs count from the last user message.
+   */
+  unscripted?: Step[];
 }
 
 /** The script a user message is, when its text starts with `SCRIPT:`. */
@@ -93,10 +98,15 @@ export function modelStandIn(): Promise<ModelStandIn> {
       // Codex asks a second model for a conversation title and quotes the first prompt to it.
       let script: Step[] = [];
       let from = input.length;
+      let scripted = false;
       input.forEach((item, i) => {
         const found = scriptOf(item);
-        if (found) [script, from] = [found, i + 1];
+        if (found) [script, from, scripted] = [found, i + 1, true];
       });
+      if (!scripted && standIn.unscripted) {
+        const lastUser = input.findLastIndex((item) => item.type === "message" && item.role === "user");
+        [script, from] = [standIn.unscripted, lastUser + 1];
+      }
       const outputs = input
         .slice(from)
         .filter((i) => i.type === "function_call_output" || i.type === "custom_tool_call_output");
