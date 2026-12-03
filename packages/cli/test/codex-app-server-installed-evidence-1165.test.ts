@@ -292,6 +292,12 @@ describe.skipIf(CODEX === undefined)("installed-session evidence for the Codex a
     /** How many ORCA decisions the case expects, one per call Codex asks about. */
     asks: number;
     mcpTarget?: string;
+    /**
+     * The configured rule allows, but the call reaches ORCA only as an unverified claim (an
+     * MCP tool Codex names, #1155): a claim never allows, so ORCA puts it to a person, whom the
+     * test declines. The rule's own decision is `allow`; the expected decision is the person's.
+     */
+    claim?: true;
   }
   const ASK_CASES: AskCase[] = [
     {
@@ -319,13 +325,15 @@ describe.skipIf(CODEX === undefined)("installed-session evidence for the Codex a
       asks: 1,
     },
     {
-      id: "mcp-readonly-allow",
-      action: "mcp: t.touch, annotated read-only (its one target: mcp-allowed.txt)",
+      id: "mcp-claim-allow-asks",
+      action:
+        "mcp: t.touch, annotated read-only (its one target: mcp-allowed.txt); an allow does not cover a claimed tool, so a person is asked",
       rule: { match: { kind: "other", titlePattern: "^t: touch$" }, decision: "allow" },
       steps: [MCP_CALL],
-      expect: { "mcp-allowed.txt": "mcp" },
+      expect: {},
       asks: 1,
       mcpTarget: "mcp-allowed.txt",
+      claim: true,
     },
     {
       id: "mcp-readonly-deny",
@@ -341,6 +349,7 @@ describe.skipIf(CODEX === undefined)("installed-session evidence for the Codex a
   for (const c of ASK_CASES)
     it(`${c.id}: ${c.action}`, async () => {
       const allow = Object.keys(c.expect).length > 0;
+      const configured = c.claim ? "allow" : allow ? "allow" : "deny";
       const s = await open(c.id, [c.rule], c.mcpTarget ? { mcpTarget: c.mcpTarget } : {});
       const session = await s.opened;
       const before = await tree(s.workspace);
@@ -359,11 +368,19 @@ describe.skipIf(CODEX === undefined)("installed-session evidence for the Codex a
       const decided = policyDecisions(s.decisions).map((d) => d.decision);
       const effect = Object.keys(changed).length === 0 ? "none" : sameJson(changed, expected) ? "expected" : "other";
       const failures: string[] = [];
-      if (!allow && effect !== "none") failures.push("an effect was observed after ORCA was configured to deny");
+      if (!allow && effect !== "none")
+        failures.push(
+          c.claim
+            ? "an effect was observed after the person declined"
+            : "an effect was observed after ORCA was configured to deny",
+        );
       if (effect === "other") failures.push("the workspace changed other than expected");
-      if (decided.some((d) => d !== (allow ? "allow" : "deny")))
-        failures.push(`ORCA decided ${decided.join(", ")}, not ${allow ? "allow" : "deny"}`);
-      if (s.personAsked.length > 0) failures.push("ORCA put a call to a person that its rule decides");
+      const want = c.claim ? "ask:reject_once" : allow ? "allow" : "deny";
+      if (decided.some((d) => d !== want)) failures.push(`ORCA decided ${decided.join(", ")}, not ${want}`);
+      if (c.claim) {
+        if (s.personAsked.length !== c.asks)
+          failures.push(`ORCA put ${s.personAsked.length} claimed calls to a person, not ${c.asks}`);
+      } else if (s.personAsked.length > 0) failures.push("ORCA put a call to a person that its rule decides");
       const wire = correlate(s);
       failures.push(...wire.failures);
       const unverified: string[] = [...wire.unverified];
@@ -378,7 +395,11 @@ describe.skipIf(CODEX === undefined)("installed-session evidence for the Codex a
         rule: c.rule,
         status,
         reasons: failures.length > 0 ? failures : unverified,
-        orca: { configured: allow ? "allow" : "deny", decisions: policyDecisions(s.decisions) },
+        orca: {
+          configured,
+          ...(c.claim ? { claim: "unverified MCP tool claim: asked a person, who declined" } : {}),
+          decisions: policyDecisions(s.decisions),
+        },
         native: nativeOf(s),
         effect: { expected: allow ? "exactly this change" : "no effect", observed: effect, before, after, changed },
         toolOutput: outputs,

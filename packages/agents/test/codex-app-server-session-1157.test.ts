@@ -19,6 +19,9 @@ import {
 } from "@orca/core";
 import {
   codexItemUpdate,
+  codexListedModels,
+  codexLiveHooks,
+  codexLiveMcpServers,
   codexPlanUpdate,
   codexStopReason,
   LocalHost,
@@ -3055,7 +3058,7 @@ describe("MCP servers ORCA configures (#1163)", () => {
     await session.close();
   });
 
-  it("declines a call ORCA's policy denies, and allows one it allows, without asking anybody", async () => {
+  it("declines a call ORCA's policy denies without asking anybody, and asks a person even under an allow (an MCP claim, #1021)", async () => {
     const askPermission = vi.fn(async () => "accept");
     const denied = calling([ASK()]);
     const d = scriptedHost(denied.table);
@@ -3073,8 +3076,9 @@ describe("MCP servers ORCA configures (#1163)", () => {
     const a = scriptedHost(allowed.table);
     const allow = await open(a.host, { agent: withServers({ default: "allow" }), askPermission });
     await allow.prompt("go");
+    // The tool Codex names is a claim ORCA cannot verify: no allow decides it, a person does.
     expect(allowed.answers).toEqual([ACCEPT]);
-    expect(askPermission).not.toHaveBeenCalled();
+    expect(askPermission).toHaveBeenCalledTimes(1);
     await allow.close();
   });
 
@@ -4120,6 +4124,304 @@ describe("Codex's own code review (#1176)", () => {
       message: expect.stringMatching(/exitedReviewMode item without its review/) as string,
     });
     await session.close();
+  });
+});
+
+describe("live controls and diagnostics (#1181)", () => {
+  const SERVERS = [{ name: "m", command: "/usr/bin/mcp-m" }];
+  const STATUS = (rows: Record<string, unknown>[]) => ({ data: rows, nextCursor: null });
+  const ROW = (name: string, runtimeStatus: string) => ({
+    name,
+    runtimeStatus,
+    tools: { touch: { name: "touch", inputSchema: { type: "object" } }, look: { name: "look", inputSchema: {} } },
+    toolsError: "server text that is never kept",
+  });
+  /** Policy keys no request after the open may carry. */
+  const POLICY_KEYS = ["approvalPolicy", "approvalsReviewer", "sandbox", "sandboxPolicy", "permissions"];
+  /** A Codex whose turns end when `finish` is called. */
+  const held = (more: Record<string, Responder> = {}) => {
+    let n = 0;
+    const finish: Array<() => void> = [];
+    const table: Record<string, Responder> = {
+      ...BASE,
+      ...more,
+      "turn/start": (_msg, peer) => {
+        const turnId = `turn_${++n}`;
+        finish.push(() =>
+          peer.notify("turn/completed", { threadId: "thr_1", turn: { id: turnId, status: "completed", error: null } }),
+        );
+        return { turn: { id: turnId, status: "inProgress" } };
+      },
+    };
+    return { table, finish };
+  };
+
+  it("reports the model, efforts, ORCA's MCP servers and the hooks, and offers only the model and effort switches", async () => {
+    const s = scriptedHost({ ...BASE, "mcpServerStatus/list": () => STATUS([ROW("m", "connected")]) });
+    const session = await open(s.host, { agent: agent({ mcpServers: SERVERS }) });
+    const live = session.liveControls!;
+    expect(live.kinds).toEqual(["model", "effort"]);
+    const d = await live.diagnostics();
+    expect(d).toEqual({
+      model: "gpt-5.5",
+      effort: "low",
+      permissionModes: [],
+      turnRunning: false,
+      models: [
+        { value: "gpt-5.5", name: "GPT-5.5", description: "d" },
+        { value: "gpt-5", name: "GPT-5" },
+      ],
+      commands: [],
+      mcpServers: [{ name: "m", status: "connected", tools: 2 }],
+      tasks: [],
+      efforts: ["low", "high"],
+      hooks: [],
+      settingsApply: "next-turn",
+      unavailable: [],
+    });
+    expect(JSON.stringify(d)).not.toContain("never kept");
+    expect(s.peer.received.findLast((m) => m.method === "mcpServerStatus/list")?.params).toEqual({
+      threadId: "thr_1",
+      detail: "toolsAndAuthOnly",
+    });
+    await session.close();
+  });
+
+  it("names a part Codex does not answer in time, and still reports the rest", async () => {
+    let quiet = false;
+    const s = scriptedHost({ ...BASE, "hooks/list": () => (quiet ? NO_ANSWER : NO_HOOKS) });
+    const session = await open(s.host);
+    quiet = true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const pending = session.liveControls!.diagnostics();
+      await vi.advanceTimersByTimeAsync(6_000);
+      const d = await pending;
+      expect(d.unavailable).toEqual(["hooks"]);
+      expect(d.hooks).toBeUndefined();
+      expect(d.models).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+    await session.close();
+  });
+
+  it("switches the model from the next turn, mid-turn too, and puts an effort the new model does not take back to its default", async () => {
+    const models = {
+      ...MODELS,
+      data: [
+        ...MODELS.data,
+        {
+          model: "gpt-5.5-mini",
+          displayName: "Mini",
+          description: "",
+          hidden: false,
+          supportedReasoningEfforts: [
+            { reasoningEffort: "medium", description: "" },
+            { reasoningEffort: "high", description: "" },
+          ],
+          defaultReasoningEffort: "medium",
+        },
+      ],
+    };
+    const { table, finish } = held({ "model/list": () => models });
+    const s = scriptedHost(table);
+    const session = await open(s.host);
+    const live = session.liveControls!;
+    const first = session.prompt("one");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    expect((await live.diagnostics()).turnRunning).toBe(true);
+    await expect(live.apply({ kind: "model", model: "gpt-5.5-mini" })).resolves.toEqual({
+      record: "model switched to gpt-5.5-mini from the next turn; reasoning effort set to its default, medium",
+    });
+    finish.shift()!();
+    await first;
+    await expect(live.apply({ kind: "effort", effort: "high" })).resolves.toEqual({
+      record: "reasoning effort switched to high from the next turn",
+    });
+    const second = session.prompt("two");
+    await vi.waitFor(() => expect(s.peer.received.filter((m) => m.method === "turn/start")).toHaveLength(2));
+    const starts = s.peer.received.filter((m) => m.method === "turn/start");
+    expect(starts[0]!.params).toMatchObject({ model: "gpt-5.5", effort: "low" });
+    expect(starts[1]!.params).toMatchObject({ model: "gpt-5.5-mini", effort: "high" });
+    expect(session.configOptions.find((o) => o.id === "model")?.currentValue).toBe("gpt-5.5-mini");
+    finish.shift()!();
+    await second;
+    // a model without efforts leaves the effort to Codex
+    await live.apply({ kind: "model", model: "gpt-5" });
+    expect((await live.diagnostics()).effort).toBeUndefined();
+    await session.close();
+  });
+
+  it("refuses a model Codex hides or does not list, an effort the model does not take, and every other control, quoting none of them", async () => {
+    const s = scriptedHost({ ...BASE, "mcpServerStatus/list": () => STATUS([ROW("m", "connected")]) });
+    const session = await open(s.host, { agent: agent({ mcpServers: SERVERS }) });
+    const live = session.liveControls!;
+    const sent = s.peer.received.length;
+    const refused = async (control: unknown, pattern: RegExp) => {
+      const error = (await live.apply(control as never).catch((e: unknown) => e)) as OrcaError;
+      expect(error).toBeInstanceOf(OrcaErrorClass);
+      expect(error.message).toMatch(pattern);
+      expect(error.message).not.toMatch(/secret|nope|ultra-x|approval|on-failure|danger/);
+    };
+    await refused({ kind: "model", model: "secret" }, /does not offer that model/);
+    await refused({ kind: "model", model: "nope" }, /does not offer that model/);
+    await refused({ kind: "effort", effort: "ultra-x" }, /does not take that reasoning effort/);
+    for (const control of [
+      { kind: "permission-mode", mode: "plan" },
+      { kind: "stop-task", taskId: "t1" },
+      { kind: "mcp-reconnect", server: "m" },
+      { kind: "mcp-enabled", server: "m", enabled: false },
+      { kind: "mcp-reload" },
+      { kind: "approvalPolicy", approvalPolicy: "never" },
+      { kind: "sandbox", sandbox: "danger-full-access" },
+      { kind: "reviewer", approvalsReviewer: "auto_review" },
+    ])
+      await refused(control, /do not take that control/);
+    // nothing but reads went to Codex, and the session still runs on what it opened with
+    const after = s.peer.received.slice(sent).filter((m) => m.method);
+    expect(new Set(after.map((m) => m.method))).toEqual(new Set(["model/list"]));
+    const d = await live.diagnostics();
+    expect(d).toMatchObject({ model: "gpt-5.5", effort: "low" });
+    await session.close();
+  });
+
+  it("no control sends an approval policy, a reviewer or a sandbox, and the next turn carries none", async () => {
+    const { table, finish } = held({ "mcpServerStatus/list": () => STATUS([ROW("m", "connected")]) });
+    const s = scriptedHost(table);
+    const session = await open(s.host, { agent: agent({ mcpServers: SERVERS }) });
+    const live = session.liveControls!;
+    const sent = s.peer.received.length;
+    await live.apply({ kind: "model", model: "gpt-5" });
+    await live.apply({ kind: "model", model: "gpt-5.5" });
+    await live.apply({ kind: "effort", effort: "high" });
+    // a reload is not offered (Cal on PR 1639), and nothing reaches Codex for it
+    await expect(live.apply({ kind: "mcp-reload" } as never)).rejects.toThrow(/do not take that control/);
+    await live.diagnostics();
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    finish.shift()!();
+    await turn;
+    const after = s.peer.received.slice(sent).filter((m) => m.method);
+    expect(new Set(after.map((m) => m.method))).toEqual(
+      new Set(["model/list", "hooks/list", "mcpServerStatus/list", "turn/start"]),
+    );
+    for (const m of after) for (const key of POLICY_KEYS) expect(m.params ?? {}).not.toHaveProperty(key);
+    await session.close();
+  });
+
+  it("cleans what Codex lists: hooks by event and source, model labels cut, rows with bad ids left out", () => {
+    expect(codexLiveHooks(ORCA_HOOK_LISTED)).toEqual([{ event: "preToolUse", source: "sessionFlags", enabled: true }]);
+    expect(codexLiveHooks({ data: [{ hooks: [{ eventName: "x y", source: "s", enabled: true }, "junk"] }] })).toEqual(
+      [],
+    );
+    const listed = codexListedModels({
+      data: [
+        { model: "ok-1", displayName: "A\u202eB\n" + "x".repeat(200), description: 3, supportedReasoningEfforts: [] },
+        { model: "bad id", displayName: "B" },
+        { model: "ok-1", displayName: "dup" },
+      ],
+    });
+    expect(listed).toHaveLength(1);
+    expect(listed[0]!.displayName).toHaveLength(80);
+    expect(listed[0]!.displayName).not.toMatch(/[\u202e\n]/);
+    expect(
+      codexLiveMcpServers(STATUS([ROW("m", "authenticationRequired"), ROW("x", "connected")]), new Set(["m"])),
+    ).toEqual([{ name: "m", status: "needs-auth" }]);
+  });
+
+  it("changes nothing when the session closes while a switch waits on Codex's model list", async () => {
+    let pause = false;
+    const waiting: Msg[] = [];
+    const s = scriptedHost({
+      ...BASE,
+      "model/list": (msg) => {
+        if (!pause) return MODELS;
+        waiting.push(msg);
+        return NO_ANSWER;
+      },
+    });
+    const session = await open(s.host);
+    pause = true;
+    const switched = session.liveControls!.apply({ kind: "model", model: "gpt-5" });
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    const closing = session.close();
+    // Codex answers the list only after the session began to close.
+    s.peer.say({ id: waiting[0]!.id, result: MODELS });
+    await expect(switched).rejects.toBeInstanceOf(OrcaErrorClass);
+    await closing;
+    expect(session.configOptions.find((o) => o.id === "model")?.currentValue).toBe("gpt-5.5");
+  });
+
+  it("keeps a step's switches to that step: refused once it let go, put back for the next step's first turn", async () => {
+    let pause = false;
+    const waiting: Msg[] = [];
+    const { table, finish } = held({
+      "model/list": (msg) => {
+        if (!pause) return MODELS;
+        waiting.push(msg);
+        return NO_ANSWER;
+      },
+    });
+    const s = scriptedHost(table);
+    const session = await open(s.host);
+    const live = session.liveControls!;
+    const turn = async () => {
+      const n = s.peer.received.filter((m) => m.method === "turn/start").length;
+      const p = session.prompt("go");
+      await vi.waitFor(() => expect(s.peer.received.filter((m) => m.method === "turn/start")).toHaveLength(n + 1));
+      finish.shift()!();
+      await p;
+      return s.peer.received.filter((m) => m.method === "turn/start").at(-1)!.params;
+    };
+
+    // Step A switches model and effort; its own next turn runs on them.
+    let heldA = true;
+    const checkpointA = live.checkpoint!();
+    await live.apply({ kind: "model", model: "gpt-5.5" }, { held: () => heldA });
+    await live.apply({ kind: "effort", effort: "high" }, { held: () => heldA });
+    expect(await turn()).toMatchObject({ model: "gpt-5.5", effort: "high" });
+    // A begins to let go while a switch is still reading the model list: it changes nothing.
+    pause = true;
+    const late = live.apply({ kind: "model", model: "gpt-5" }, { held: () => heldA });
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    heldA = false;
+    s.peer.say({ id: waiting[0]!.id, result: MODELS });
+    await expect(late).rejects.toMatchObject({ code: "RUN_STATE" });
+    pause = false;
+    // A's switches are put back, and said so; step B's first turn runs on the session's own settings.
+    expect(checkpointA.restore()).toEqual([
+      { kind: "effort", record: "reasoning effort put back to low for the next step" },
+    ]);
+    expect(await turn()).toMatchObject({ model: "gpt-5.5", effort: "low" });
+    expect(checkpointA.restore()).toEqual([]);
+    await session.close();
+  });
+
+  it("puts a model switch back too, with the effort the new model forced", async () => {
+    const s = scriptedHost(BASE);
+    const session = await open(s.host);
+    const live = session.liveControls!;
+    const checkpoint = live.checkpoint!();
+    await live.apply({ kind: "model", model: "gpt-5" });
+    expect((await live.diagnostics()).effort).toBeUndefined();
+    expect(checkpoint.restore()).toEqual([
+      { kind: "model", record: "model put back to gpt-5.5 for the next step" },
+      { kind: "effort", record: "reasoning effort put back to low for the next step" },
+    ]);
+    expect(await live.diagnostics()).toMatchObject({ model: "gpt-5.5", effort: "low" });
+    expect(session.configOptions.find((o) => o.id === "reasoning_effort")?.currentValue).toBe("low");
+    await session.close();
+  });
+
+  it("refuses the controls of a closed session", async () => {
+    const s = scriptedHost(BASE);
+    const session = await open(s.host);
+    await session.close();
+    await expect(session.liveControls!.diagnostics()).rejects.toMatchObject({ code: "RUN_STATE" });
+    await expect(session.liveControls!.apply({ kind: "model", model: "gpt-5" })).rejects.toMatchObject({
+      code: "RUN_STATE",
+    });
   });
 });
 

@@ -4,6 +4,7 @@ export * from "./hosts/local-host.js";
 export * from "./hosts/ssh-host.js";
 export * from "./hosts/registry.js";
 export * from "./permissions.js";
+export * from "./policy-call.js";
 export * from "./strict-permission.js";
 export * from "./strict-permission-source.js";
 export * from "./session.js";
@@ -16,6 +17,7 @@ export * from "./typed-sidecar.js";
 export * from "./managed-typed-store.js";
 export type * from "./scoped-permission-capture.js";
 export * from "./claude-pre-tool-hook.js";
+export * from "./claude-acp-title.js";
 export * from "./hook-telemetry.js";
 export * from "./native-tool-hook-session.js";
 export * from "./codex-image.js";
@@ -33,6 +35,8 @@ export * from "./codex-app-server-account.js";
 export * from "./codex-app-server-asks.js";
 export * from "./codex-app-server-mcp.js";
 export * from "./codex-app-server-questions.js";
+export * from "./codex-app-server-live-controls.js";
+export * from "./live-controls.js";
 export * from "./codex-app-server-remote.js";
 // Named, not `*`: the Claude SDK route's tools (#1142) use the same tool names.
 export {

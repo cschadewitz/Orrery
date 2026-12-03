@@ -16,6 +16,8 @@ const BASELINE: ProtocolVersion = { major: 2, minor: 0 };
 export const EVENT_TYPES_SINCE: Readonly<Record<string, ProtocolVersion>> = {
   // An operator's side-effect review of a step attempt (#357).
   "step.effect.reviewed": { major: 2, minor: 5 },
+  // A person's live control of a running agent session (#1144, #1181; held Codex branch block).
+  "agent.session.controlled": { major: 2, minor: 70 },
 };
 
 /** Whether a client reading events in `reader` (2.0 when absent) can parse an event of `type`. */
