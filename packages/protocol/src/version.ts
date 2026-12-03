@@ -253,6 +253,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * from 2.14 every public `actor` in the log is a principal id only, with no credential id.
  */
 /**
+ * 2.70 (#1181, held branch `feature/codex-app-server`, which numbers its changes from 2.70 so
+ * they never collide with main's, the config branch's or the Claude SDK branch's; they move
+ * above main's when the branch merges) adds `runs.liveSession` (a read) and
+ * `runs.controlSession` (a mutation): live controls and diagnostics of a running agent session
+ * (`live-sessions.ts`), the same methods #1144 adds at 2.60 on the Claude SDK branch. New method
+ * names in `hello.methods`. It also adds the `agent.session.controlled` event, withheld from a
+ * client reading events in 2.69 or earlier (`EVENT_TYPES_SINCE`), keeping cursors.
+ */
+/**
  * 2.72 (#1184, the Codex branch's reserved block) adds the experimental `networkHosts` judge kind: a
  * `networkHosts` row in `judge.status` grants, `network` as a judge ask note's and permission event's
  * `kind`, and an optional `network` on an effective judged rule in `config.get`. A 2.14 client strips the

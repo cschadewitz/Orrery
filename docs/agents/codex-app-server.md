@@ -103,6 +103,20 @@ signed in.
   tools with the thread: a resumed thread has the ones its first session declared, and ORCA
   refuses a call its own session did not admit. Codex's own shell reads still run in its
   sandbox, unasked.
+- **Live controls and diagnostics** (#1181). The daemon serves them with `runs.liveSession`
+  and `runs.controlSession` (protocol 2.70 on this held branch, the same methods as #1144), and
+  each control is written to the run's log as `agent.session.controlled` with who asked. A
+  running session reports its model and reasoning effort, the models
+  Codex lists and the efforts the current model takes, the status of ORCA's own MCP servers,
+  and the hooks Codex runs. A person can switch the model or the effort, which applies from the
+  next turn (Codex's stable protocol has no mid-turn switch). A switch is the step's own: if
+  the session is pooled, ORCA puts the model and effort back before the next step is handed it,
+  and writes that to the run's log. A switch still reading when its step ends changes nothing. A switch to a model that does not
+  take the current effort puts the effort back to that model's default. No control changes the
+  approval policy, the approvals reviewer or the sandbox. Two things are not offered: reloading
+  MCP servers (Codex's reload reads its config at that moment and starts any server added there,
+  which ORCA cannot hold to what it admitted), and listing or stopping background terminals,
+  which needs Codex's experimental API (#1652).
 
 ## On an SSH host
 
