@@ -2,17 +2,18 @@
  * MemoryService (#1395): who a run works for, who may write what, where an entry is kept, one
  * writer per journal, and nothing with the flag off.
  */
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { memoryEntries, memorySessionPlace, OrcaError } from "@orca/core";
-import { memoryStores, openUserMemoryHome, type Stores } from "@orca/store";
+import { checkConsolidation, memoryEntries, memorySessionPlace, OrcaError, RequestSchema } from "@orca/core";
+import { fileStores, memoryStores, openUserMemoryHome, type Stores } from "@orca/store";
 import {
   briefScope,
   createMemoryService,
   daemonOwnerPeople,
   MemoryService,
+  requestEvidence,
   type MemoryChange,
   type MemoryWrite,
 } from "../src/index.js";
@@ -614,5 +615,280 @@ describe("briefScope (#1396)", () => {
     expect(scope({ memory: {} }, { marks: true }).marks).toBe(false);
     expect(scope({ memory: { marks: true } }, { marks: false }).marks).toBe(false);
     expect(scope(undefined, { marks: true }).marks).toBe(false);
+  });
+});
+
+describe("consolidation (#1402)", () => {
+  /** A request whose program run (by the owner) spawned an item run where the owner corrected the agent twice. */
+  async function corrected(stores: Stores, actor: string | undefined = OWNER) {
+    await run(stores, "run_req", actor ? { actor } : {});
+    await run(stores, "run_item", { parentRunId: "run_req" });
+    await stores.requests.put(
+      RequestSchema.parse({
+        id: "req_c",
+        title: "Add CI",
+        body: "Add a CI workflow.",
+        programRunId: "run_req",
+        createdAt: "2026-12-02T00:00:00.000Z",
+        updatedAt: "2026-12-02T00:00:00.000Z",
+      }),
+    );
+    await stores.events.append({
+      type: "child.spawned",
+      runId: "run_req",
+      payload: { stepRunId: "s0", childRunId: "run_item" },
+    });
+    const answers: string[] = [];
+    for (const [i, note] of ["Use pnpm, not npm.", "Again: pnpm, not npm."].entries()) {
+      await stores.events.append({
+        type: "human.requested",
+        runId: "run_item",
+        payload: {
+          stepRunId: `s${i}`,
+          requestId: `hr${i}`,
+          kind: "decision",
+          question: "Approve the plan?",
+          options: [
+            { id: "approve", label: "Approve" },
+            { id: "reject", label: "Reject" },
+          ],
+          context: {},
+        },
+      });
+      const answered = await stores.events.append({
+        type: "human.answered",
+        runId: "run_item",
+        payload: { stepRunId: `s${i}`, requestId: `hr${i}`, answer: "reject", note, actor: { principalId: OWNER } },
+      });
+      answers.push(answered.id);
+    }
+    return answers;
+  }
+  const at = memorySessionPlace(WORKSPACE);
+  const by = { agentId: "claude-code", consolidationRunId: "run_consolidate" };
+  /** The record, the reader and the check of `candidates`, as a consolidation would make them. */
+  async function checked(memory: MemoryService, stores: Stores, candidates: unknown[]) {
+    const reader = (await memory.consolidationReader("run_req", at))!;
+    const record = (await requestEvidence(stores, "req_c", { requestBy: reader.person }))!;
+    const check = checkConsolidation(candidates, record.evidence.items, reader.entries, { writable: reader.writable });
+    return { check, key: record.evidence.key };
+  }
+
+  it("proposes a note citing both of a person's corrections, private to them until admitted", async () => {
+    const stores = sealedStores();
+    const memory = service(stores);
+    const [first, second] = await corrected(stores);
+    expect((await requestEvidence(stores, "req_c"))!.runIds).toEqual(["run_req", "run_item"]);
+    const { check, key } = await checked(memory, stores, [
+      {
+        action: "add",
+        kind: "convention",
+        text: "Use pnpm, not npm.",
+        topic: "package-manager",
+        citations: [
+          { event: first, kind: "human.answered", quote: "pnpm, not npm" },
+          { event: second, kind: "human.answered", quote: "pnpm, not npm" },
+        ],
+      },
+    ]);
+    const written = await memory.consolidate("run_req", at, check, { ...by, key });
+    expect(written).toMatchObject({ confirmed: [], refused: [], replayed: false });
+    const [proposal] = memoryEntries(await stores.memory!.state(WORKSPACE));
+    expect(proposal).toMatchObject({
+      id: written.proposed[0],
+      status: "proposed",
+      trust: "inferred",
+      visibility: "private",
+      owner: { kind: "user", principal: OWNER },
+      place: { kind: "project", workspace: WORKSPACE },
+      topic: "package-manager",
+      sources: [
+        { kind: "event", ref: first, quote: "pnpm, not npm" },
+        { kind: "event", ref: second, quote: "pnpm, not npm" },
+      ],
+      origin: { kind: "agent", actor: "claude-code", runId: "run_consolidate" },
+    });
+    expect(JSON.stringify(await memory.list(client))).not.toContain("pnpm");
+  });
+
+  it("confirms an active note it repeats, and proposes a replacement that changes nothing yet", async () => {
+    const stores = sealedStores();
+    const memory = service(stores);
+    const [first] = await corrected(stores);
+    const npm = await memory.add(owner, note("Use npm."));
+    const same = await memory.add(owner, note("Run lint before a push."));
+    const citations = [{ event: first, kind: "human.answered" }];
+    const { check, key } = await checked(memory, stores, [
+      { action: "supersede", entry: npm.id, kind: "convention", text: "Use pnpm.", citations },
+      { action: "add", kind: "preference", text: "run lint before a push", citations },
+    ]);
+    const written = await memory.consolidate("run_req", at, check, { ...by, key });
+    expect(written.confirmed).toEqual([same.id]);
+    const state = await stores.memory!.state(WORKSPACE);
+    expect(state.entries[written.proposed[0]!]).toMatchObject({ status: "proposed", replaces: npm.id });
+    expect(state.entries[npm.id]!.status).toBe("active");
+    // An agent's confirmation records when, never makes a stated note anyone's confirmed one.
+    expect(state.entries[same.id]).toMatchObject({ trust: "stated", lastConfirmed: expect.any(String) });
+  });
+
+  it("consolidates nobody's request for no one", async () => {
+    const stores = sealedStores();
+    const memory = service(stores);
+    const [first] = await corrected(stores, "adapter-bot");
+    expect(await memory.consolidationReader("run_req", at)).toBeUndefined();
+    const record = (await requestEvidence(stores, "req_c"))!;
+    const check = checkConsolidation(
+      [{ action: "add", kind: "convention", text: "x", citations: [{ event: first, kind: "human.answered" }] }],
+      record.evidence.items,
+      [],
+    );
+    expect(await code(memory.consolidate("run_req", at, check, { ...by, key: record.evidence.key }))).toBe(
+      "not-a-person",
+    );
+    expect(memoryEntries(await stores.memory!.state(WORKSPACE))).toEqual([]);
+  });
+
+  it("writes neither a proposal nor a confirmation when it is stopped before the write", async () => {
+    const stores = sealedStores();
+    const memory = service(stores);
+    const [first] = await corrected(stores);
+    const same = await memory.add(owner, note("Lint first."));
+    const citations = [{ event: first, kind: "human.answered" }];
+    const { check, key } = await checked(memory, stores, [
+      { action: "add", kind: "convention", text: "Use pnpm.", citations },
+      { action: "add", kind: "convention", text: "Lint first.", citations },
+    ]);
+    const before = await stores.memory!.read(WORKSPACE);
+    const cancelled = new AbortController();
+    cancelled.abort();
+    await expect(
+      memory.consolidate("run_req", at, check, {
+        ...by,
+        key,
+        guard: () => {
+          if (cancelled.signal.aborted) throw new Error("the consolidation was cancelled");
+        },
+      }),
+    ).rejects.toThrow(/cancelled/);
+    expect(await stores.memory!.read(WORKSPACE)).toEqual(before);
+    expect((await stores.memory!.state(WORKSPACE)).entries[same.id]!.lastConfirmed).toBeUndefined();
+  });
+
+  it("changes nothing when replayed after it was written but before it was acknowledged", async () => {
+    const stores = sealedStores();
+    const memory = service(stores);
+    const [first] = await corrected(stores);
+    await memory.add(owner, note("Lint first."));
+    const citations = [{ event: first, kind: "human.answered" }];
+    const candidates = [
+      { action: "add", kind: "convention", text: "Use pnpm.", citations },
+      { action: "add", kind: "convention", text: "Lint first.", citations },
+    ];
+    const once = await checked(memory, stores, candidates);
+    // Written, and then the process stops before anyone hears of it.
+    expect((await memory.consolidate("run_req", at, once.check, { ...by, key: once.key })).replayed).toBe(false);
+    const written = await stores.memory!.read(WORKSPACE);
+    // The retry checks the same record again: the proposal is now a note it repeats.
+    const again = await checked(memory, stores, candidates);
+    expect(again.key).toBe(once.key);
+    expect(await memory.consolidate("run_req", at, once.check, { ...by, key: again.key })).toEqual({
+      proposed: [],
+      confirmed: [],
+      refused: [],
+      replayed: true,
+    });
+    expect(await stores.memory!.read(WORKSPACE)).toEqual(written);
+  });
+
+  it("leaves out a candidate whose note changed meanwhile and writes the rest", async () => {
+    const stores = sealedStores();
+    const memory = service(stores);
+    const [first] = await corrected(stores);
+    const old = await memory.add(owner, note("Use npm."));
+    const citations = [{ event: first, kind: "human.answered" }];
+    const { check, key } = await checked(memory, stores, [
+      { action: "update", entry: old.id, kind: "convention", text: "Use pnpm.", citations },
+      { action: "add", kind: "convention", text: "Lint first.", citations },
+    ]);
+    // The note it would replace is replaced meanwhile.
+    await memory.supersede(owner, old.id, note("Use yarn."));
+    const written = await memory.consolidate("run_req", at, check, { ...by, key });
+    expect(written.refused).toEqual([{ index: 0, reason: `entry ${old.id} is superseded` }]);
+    expect(written.proposed).toHaveLength(1);
+  });
+
+  describe("on disk, across a restart", () => {
+    let dir: string;
+    beforeEach(async () => {
+      dir = await mkdtemp(join(tmpdir(), "orca-consolidation-"));
+    });
+    afterEach(async () => {
+      await rm(dir, { recursive: true, force: true });
+    });
+    /** A daemon's stores and memory over `dir`, as a restart opens them again. */
+    const reopen = () => {
+      const stores = fileStores(dir);
+      return { stores, memory: service(stores) };
+    };
+    const journalFile = () => join(dir, "memory", `${WORKSPACE}.jsonl`);
+    async function prepared() {
+      const { stores, memory } = reopen();
+      const [first] = await corrected(stores);
+      const lint = await memory.add(owner, note("Lint first."));
+      const citations = [{ event: first, kind: "human.answered" }];
+      const { check, key } = await checked(memory, stores, [
+        { action: "add", kind: "convention", text: "Use pnpm.", citations },
+        { action: "add", kind: "convention", text: "Lint first.", citations },
+      ]);
+      memory.close();
+      return { check, key, lint: lint.id };
+    }
+
+    it("leaves neither the proposal nor the confirmation when stopped before the commit", async () => {
+      const { check, key, lint } = await prepared();
+      const before = await readFile(journalFile(), "utf8");
+      const first = reopen();
+      await expect(
+        first.memory.consolidate("run_req", at, check, {
+          ...by,
+          key,
+          guard: () => {
+            throw new Error("the daemon is stopping");
+          },
+        }),
+      ).rejects.toThrow(/stopping/);
+      first.memory.close();
+      const { stores } = reopen();
+      expect(await readFile(journalFile(), "utf8")).toBe(before);
+      const state = await stores.memory!.state(WORKSPACE);
+      expect(state.consolidated).toEqual({});
+      expect(memoryEntries(state).map((e) => e.text)).toEqual(["Lint first."]);
+      expect(state.entries[lint]!.lastConfirmed).toBeUndefined();
+    });
+
+    it.each([
+      ["with its line whole", false],
+      ["with its line's newline lost", true],
+    ])("replays a committed consolidation whose acknowledgment was lost, %s, changing nothing", async (_, torn) => {
+      const { check, key, lint } = await prepared();
+      const first = reopen();
+      const done = await first.memory.consolidate("run_req", at, check, { ...by, key });
+      expect(done.replayed).toBe(false);
+      first.memory.close();
+      const committed = await readFile(journalFile(), "utf8");
+      // The process stops after the commit and before anyone hears of it (perhaps mid-newline).
+      if (torn) await writeFile(journalFile(), committed.slice(0, -1));
+      const { stores, memory } = reopen();
+      expect(await memory.consolidate("run_req", at, check, { ...by, key })).toEqual({
+        proposed: [],
+        confirmed: [],
+        refused: [],
+        replayed: true,
+      });
+      expect(await readFile(journalFile(), "utf8")).toBe(committed);
+      const state = await stores.memory!.state(WORKSPACE);
+      expect(state.entries[done.proposed[0]!]).toMatchObject({ text: "Use pnpm.", status: "proposed" });
+      expect(state.entries[lint]!.lastConfirmed).toBe(state.consolidated[key]);
+    });
   });
 });

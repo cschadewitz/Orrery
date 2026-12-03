@@ -4,3 +4,4 @@ export * from "./place.js";
 export * from "./scope.js";
 export * from "./brief.js";
 export * from "./search.js";
+export * from "./consolidate.js";

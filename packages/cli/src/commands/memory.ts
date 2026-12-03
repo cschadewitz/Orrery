@@ -130,6 +130,7 @@ function entryDetail(entry: MemoryEntry): string[] {
     `  visibility: ${entry.visibility}`,
     `  valid from: ${entry.validFrom}${entry.lastConfirmed ? `, confirmed ${entry.lastConfirmed}` : ""}`,
     ...(entry.supersedes.length ? [`  replaces:   ${entry.supersedes.join(", ")}`] : []),
+    ...(entry.replaces ? [`  would replace: ${entry.replaces}`] : []),
     ...(entry.copyOf ? [`  copy of:    ${entry.copyOf}`] : []),
     ...(entry.copies.length ? [`  copies:     ${entry.copies.join(", ")}`] : []),
     `  sources:`,

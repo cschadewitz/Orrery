@@ -101,6 +101,50 @@ read); redaction of event payloads as the public log redacts them; an index, so 
 inside its deadline on a long-lived workspace; and a benchmark result showing the extra recall
 helps.
 
+## Consolidation
+
+Nobody curates memory by hand: after a request ends, consolidation reads what happened in it and
+proposes notes (#1402). This release has the part that makes its answers safe to keep; the
+workflow that runs it after each request, with a catch-up pass at daemon start, comes next.
+
+- **What it is shown.** The request (its title and body) and, from its program run and every run
+  below it, what people answered and wrote in review notes, the questions they were asked, what
+  agents marked, which steps failed, and which decisions, deliverables and plan signals were made
+  or refused. Each item carries the id it can be cited by and whose words it holds: a person's, an
+  agent's, ORCA's, or text from elsewhere (a request taken from an issue). Words count as a
+  person's only with verified provenance: an answer or review that records the verified actor
+  who gave it (and, for an answer, the question it answers), or a request written by hand whose
+  run a verified person started. An unattended default, a legacy answer with no actor, or an
+  answer with no question in the record is context only, never quotable. A choice among a gate's
+  options is the workflow's words; only what the person typed is theirs. Agent transcripts
+  and tool output are not shown: anyone can plant text in a repository file or a web page. The
+  whole is bounded (24,000 characters by default, 100,000 at most), a person's words kept first.
+- **What it answers.** For each thing worth keeping: `add` a note, `update` a note it refines,
+  `supersede` a note the record contradicts, or `confirm` a note that still holds, each citing
+  the events it rests on by id and kind, optionally quoting them. At most 20.
+- **The check.** Deterministic, and it cannot be steered the way a model reading planted text can.
+  A candidate is dropped, with its reason logged, unless every event it cites is in what it was
+  shown and is of the kind it claims, and every quote appears verbatim in that event's own words.
+  So text planted in a repository file cannot pass for something a person said: no person's event
+  holds it. It can be quoted only from where it really is (an agent's mark that copied it), and
+  then the source says so.
+- **Reconcile before adding.** A candidate in the same words as a note the person has (ignoring
+  case, spacing and punctuation) adds nothing: it confirms that note when it is active, and is
+  dropped otherwise, which also keeps a retried consolidation from proposing anything twice.
+- **What is written.** Every surviving `add`, `update` and `supersede` is a proposal like an
+  agent's: private, inferred, owned by the person the request's run works for, placed where it
+  works, sourced to the events it cites. An `update` or `supersede` names the note it would
+  replace, and replaces nothing until a person or the admission policy accepts it (#1403). A
+  `confirm` records when an active note was confirmed, and only for a note in the project's
+  journal (a personal note kept everywhere is in its owner's home). A request whose run works for
+  nobody is consolidated for no one. Text is redacted of the run's secrets, and a topic that holds
+  one is dropped.
+- **All or nothing, once.** One consolidation is one journal event holding all its proposals and
+  confirmations, written under a key made from the request and every item of its record, and synced to disk before it is acknowledged. A
+  consolidation stopped before the write leaves memory as it was. The journal takes each key once,
+  so one retried after it was written (it stopped before anyone heard, even mid-line) syncs that
+  write again and changes nothing, not even when a note was last confirmed. A new event in the request's record makes a new key.
+
 ## Configuration
 
 ```yaml
