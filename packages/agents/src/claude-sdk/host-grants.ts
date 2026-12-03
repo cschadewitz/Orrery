@@ -13,11 +13,16 @@
  *   every prompt, and every `CLAUDE_SDK_HOST_GRANT_CHECK_MS` while a turn runs (a command may use
  *   the host between calls); once one no longer holds, or the policy cannot be read, Claude Code
  *   and every command it started are killed, and the live turn fails saying why;
+ * - the grant is gone only once that is confirmed (`confirmClaudeSdkStopped`): Claude Code's exit
+ *   was observed (the sandbox's proxy, which carries every allowed host, runs in it) and no
+ *   process is left in its process group. Anything less, and the session ends with no
+ *   replacement;
  * - the ORCA session itself goes on (`restartingClaudeSdkSession`): its next prompt (or the prompt
  *   whose check found the grant gone, which was never sent) starts a new
  *   Claude Code that resumes the same transcript, with no grants, under the same session id, the
  *   same listeners, the same model and effort, and the same tool-call telemetry. A restart that
- *   fails, or that cannot put the model and effort back, ends the session; nothing is retried.
+ *   fails, or that cannot show the model and effort back as they were, ends the session;
+ *   nothing is retried.
  */
 import { OrcaError } from "@orca/core";
 import { claudeSandboxRequested } from "../claude-code-options.js";
@@ -27,6 +32,57 @@ import { inProcessHookTelemetry, type InProcessHookTelemetry } from "./tool-tele
 
 /** How often a judged host grant is checked again while a turn runs. */
 export const CLAUDE_SDK_HOST_GRANT_CHECK_MS = 2_000;
+/** How long a stopped Claude Code and its process group get to be confirmed gone. */
+export const CLAUDE_SDK_HOST_GRANT_STOP_MS = 5_000;
+
+/** What a signal-0 probe of a process group finds: `gone` only on ESRCH. */
+export type ProcessGroupProbe = (pgid: number) => "alive" | "gone" | "unknown";
+
+export const probeProcessGroup: ProcessGroupProbe = (pgid) => {
+  try {
+    process.kill(-pgid, 0);
+    return "alive";
+  } catch (error) {
+    // EPERM (a member ORCA may not signal) or anything else proves nothing.
+    return (error as NodeJS.ErrnoException).code === "ESRCH" ? "gone" : "unknown";
+  }
+};
+
+/**
+ * Whether the Claude Code that held a host grant is confirmed stopped: its exit observed within
+ * `timeoutMs`, then its process group empty (killed again while anything is left in it). A group
+ * ORCA cannot probe, a pid it never had, or a deadline passed is not confirmation.
+ */
+export async function confirmClaudeSdkStopped(o: {
+  pid: number | undefined;
+  exited: Promise<unknown>;
+  kill: () => void;
+  probe?: ProcessGroupProbe | undefined;
+  timeoutMs?: number | undefined;
+  pollMs?: number | undefined;
+}): Promise<boolean> {
+  const probe = o.probe ?? probeProcessGroup;
+  const deadline = Date.now() + (o.timeoutMs ?? CLAUDE_SDK_HOST_GRANT_STOP_MS);
+  const pollMs = o.pollMs ?? 25;
+  if (o.pid === undefined) return false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const exitSeen = await Promise.race([
+    o.exited.then(
+      () => true,
+      () => false,
+    ),
+    new Promise<false>((r) => (timer = setTimeout(() => r(false), Math.max(0, deadline - Date.now())))),
+  ]);
+  clearTimeout(timer);
+  if (!exitSeen) return false;
+  for (;;) {
+    const found = probe(o.pid);
+    if (found === "gone") return true;
+    if (found === "unknown" || Date.now() >= deadline) return false;
+    o.kill();
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+}
 
 /** Whether this session's judge may grant sandbox hosts (#1150); see the module comment. */
 export function claudeSdkHostGrantsOn(
@@ -51,10 +107,13 @@ export function claudeSdkRestartState(keepTelemetry: boolean): ClaudeSdkRestartS
   const telemetry: InProcessHookTelemetry | undefined = keepTelemetry ? inProcessHookTelemetry() : undefined;
   /** Set when the running process was stopped for a grant; cleared when the next one starts. */
   let revoked = false;
+  /** Whether that stop was confirmed: no replacement starts until it is. */
+  let stopped: Promise<boolean> = Promise.resolve(false);
   const hooks: ClaudeSdkProcessHooks = {
     ...(telemetry ? { telemetry } : {}),
-    onHostGrantRevoked: () => {
+    onHostGrantRevoked: (confirmed) => {
       revoked = true;
+      stopped = confirmed.catch(() => false);
     },
   };
   return {
@@ -64,6 +123,7 @@ export function claudeSdkRestartState(keepTelemetry: boolean): ClaudeSdkRestartS
         hooks,
         telemetry,
         revoked: () => revoked,
+        stopped: () => stopped,
         started: () => {
           revoked = false;
         },
@@ -78,6 +138,7 @@ function restartingClaudeSdkSession(
     hooks: ClaudeSdkProcessHooks;
     telemetry: InProcessHookTelemetry | undefined;
     revoked: () => boolean;
+    stopped: () => Promise<boolean>;
     started: () => void;
   },
 ): AgentSession {
@@ -134,8 +195,12 @@ function restartingClaudeSdkSession(
     if (closing) throw new OrcaError("AGENT_TRANSPORT", `agent ${first.agentId}: the session has ended`);
     reopening ??= (async () => {
       const before = current;
-      // One Claude Code at a time: the stopped one, and every command it started, is gone first.
-      await (before.terminated ?? before.closed).catch(() => undefined);
+      // One Claude Code at a time, and the grant gone for certain: the stopped one, and every
+      // command it started, confirmed gone first. Unconfirmed, nothing replaces it.
+      if (!(await state.stopped()))
+        return fail(
+          "ORCA could not confirm that the Claude Code holding a revoked host grant, and every command it started, stopped; no new Claude Code is started",
+        );
       await before.closed.catch(() => undefined);
       const chosen = before.configOptions;
       state.started();
@@ -145,14 +210,15 @@ function restartingClaudeSdkSession(
       } catch (error) {
         return fail("Claude Code could not be started again on its transcript after a host grant was revoked", error);
       }
-      // The person's model and effort, as they were: a restart never changes them.
+      // The person's model and effort, as they were: a restart never changes them, and an option
+      // the new Claude Code does not offer is not one put back.
       try {
         for (const option of chosen) {
           const now = next.configOptions.find((o) => o.id === option.id);
-          if (now && now.currentValue !== option.currentValue)
-            await next.setConfigOption(option.id, option.currentValue);
+          if (!now) throw new Error(`${option.id} is not offered`);
+          if (now.currentValue !== option.currentValue) await next.setConfigOption(option.id, option.currentValue);
           const after = next.configOptions.find((o) => o.id === option.id);
-          if (after && after.currentValue !== option.currentValue) throw new Error(`${option.id} not restored`);
+          if (after?.currentValue !== option.currentValue) throw new Error(`${option.id} not restored`);
         }
       } catch (error) {
         await next.close().catch(() => undefined);
@@ -177,6 +243,8 @@ function restartingClaudeSdkSession(
     closed,
     terminated: closed,
     ...(first.promptCapabilities ? { promptCapabilities: first.promptCapabilities } : {}),
+    // A typed result (#1137) is fixed for the session: every Claude Code of it starts with it.
+    ...(first.structuredOutput !== undefined ? { structuredOutput: first.structuredOutput } : {}),
     ...(state.telemetry
       ? {
           hookTelemetry: state.telemetry,

@@ -95,7 +95,12 @@ import {
 import type { ClaudeSdkPreflight } from "./launch.js";
 import { claudeSdkPermissionBridge, type ClaudeSdkPermissionBridgeOptions } from "./permission-bridge.js";
 import { inProcessHookTelemetry, type InProcessHookTelemetry } from "./tool-telemetry.js";
-import { CLAUDE_SDK_HOST_GRANT_CHECK_MS, claudeSdkHostGrantsOn, claudeSdkRestartState } from "./host-grants.js";
+import {
+  CLAUDE_SDK_HOST_GRANT_CHECK_MS,
+  claudeSdkHostGrantsOn,
+  claudeSdkRestartState,
+  confirmClaudeSdkStopped,
+} from "./host-grants.js";
 import { claudeSdkAuditHooks } from "./audit-hooks.js";
 import {
   CLAUDE_REFUSAL_FALLBACK_DIALOG,
@@ -360,7 +365,8 @@ async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promis
 export interface ClaudeSdkProcessHooks {
   sessionId?: string | undefined;
   telemetry?: InProcessHookTelemetry | undefined;
-  onHostGrantRevoked?: (() => void) | undefined;
+  /** Claude Code was stopped for a revoked host grant; `stopped` says whether that is confirmed. */
+  onHostGrantRevoked?: ((stopped: Promise<boolean>) => void) | undefined;
 }
 
 /** One Claude Code process and its `query()`: a new session, or `resume`'s transcript continued. */
@@ -1039,8 +1045,13 @@ async function openClaudeSdkProcess(
     if (spawned && !remote) killGroup("SIGKILL");
     if (activeTurn) settle(activeTurn, error);
     void terminate();
+    // Host grants are only ever on for a local Claude Code; a remote one is never confirmed.
+    const stopped =
+      spawned && !remote
+        ? confirmClaudeSdkStopped({ pid: child?.pid, exited, kill: () => killGroup("SIGKILL") })
+        : Promise.resolve(false);
     try {
-      hooks.onHostGrantRevoked?.();
+      hooks.onHostGrantRevoked?.(stopped);
     } catch {
       // The session's bookkeeping; the process is stopped either way.
     }

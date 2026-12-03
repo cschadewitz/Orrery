@@ -15,10 +15,15 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OrcaError, type PermissionRule } from "@orca/core";
+import { OrcaError, type PermissionRule, type SessionConfigOption } from "@orca/core";
 import { openClaudeSdkSession, type AgentSession, type ClaudeSdkSessionOptions } from "../src/index.js";
 import { CLAUDE_SDK_DENIALS } from "../src/claude-sdk/permission-bridge.js";
-import { claudeSdkHostGrantsOn } from "../src/claude-sdk/host-grants.js";
+import {
+  claudeSdkHostGrantsOn,
+  claudeSdkRestartState,
+  confirmClaudeSdkStopped,
+  type ProcessGroupProbe,
+} from "../src/claude-sdk/host-grants.js";
 import type { JudgePermission, PlainRuleJudgeOutcome } from "../src/review-judge/plain-rule.js";
 
 const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", import.meta.url));
@@ -259,6 +264,24 @@ describe.skipIf(process.platform !== "linux")("judged sandbox host grants on the
     expect([...ids]).toEqual([session.id]);
   }, 20_000);
 
+  it("starts the new Claude Code only after the old one's commands are gone too", async () => {
+    // The stand-in starts a long `sleep` in its process group, as a command would.
+    const { session } = await open(
+      { judgePermission: fakeJudge(), judgeKinds: { network: fakeJudge() } },
+      { STAND_IN_DESCENDANT: "1" },
+    );
+    expect((await hostAsk(session, "pkg.example.com")).behavior).toBe("allow");
+    configured.splice(0);
+    await say(session, "hello");
+    const descendants = (await readFile(log, "utf8"))
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as { descendant?: number })
+      .flatMap((l) => (l.descendant ? [l.descendant] : []));
+    expect(descendants).toHaveLength(2);
+    expect(() => process.kill(descendants[0]!, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+  });
+
   it("puts the session's model and effort back on the restarted Claude Code", async () => {
     const { session } = await open({ judgePermission: fakeJudge(), judgeKinds: { network: fakeJudge() } });
     await session.setConfigOption("model", "sonnet");
@@ -304,5 +327,104 @@ describe.skipIf(process.platform !== "linux")("judged sandbox host grants on the
     await session.close();
     await session.closed;
     await expect(session.prompt("hello")).rejects.toThrow(/ended/);
+  });
+});
+
+/** An inert session: it runs nothing, and says what it was asked. */
+function inertSession(over: { options?: SessionConfigOption[]; id?: string } = {}) {
+  let end: () => void = () => undefined;
+  const closed = new Promise<void>((r) => (end = r));
+  const options = over.options ?? [];
+  const prompt = vi.fn(async () => ({ stopReason: "end_turn" }) as never);
+  const close = vi.fn(async () => end());
+  const session: AgentSession = {
+    id: over.id ?? "sess_inert",
+    agentId: "claude-sdk",
+    hostId: "local",
+    cwd: "/w",
+    acpSessionId: "acp-1",
+    closed,
+    get configOptions() {
+      return options;
+    },
+    prompt,
+    onUpdate: () => () => undefined,
+    setConfigOption: vi.fn(async () => options),
+    cancel: async () => undefined,
+    close,
+  };
+  return { session, end, prompt, close };
+}
+const option = (id: string, currentValue: string) =>
+  ({ id, name: id, type: "select", currentValue, options: [] }) as unknown as SessionConfigOption;
+
+describe("the restart after a revoked host grant, with inert sessions (#1150)", () => {
+  it("starts no new Claude Code while the old one's stop is not confirmed, and ends the session", async () => {
+    const restart = claudeSdkRestartState(false);
+    const first = inertSession();
+    const reopen = vi.fn(async () => inertSession().session);
+    const session = restart.wrap(first.session, reopen);
+    restart.hooks.onHostGrantRevoked!(Promise.resolve(false));
+    first.end();
+    await expect(session.prompt("hello")).rejects.toMatchObject({ details: { hostGrantRestart: "failed" } });
+    await expect(session.prompt("again")).rejects.toMatchObject({ details: { hostGrantRestart: "failed" } });
+    expect(reopen).not.toHaveBeenCalled();
+    await session.closed;
+  });
+
+  it("treats a stop that could not be checked as unconfirmed", async () => {
+    const restart = claudeSdkRestartState(false);
+    const reopen = vi.fn(async () => inertSession().session);
+    const session = restart.wrap(inertSession().session, reopen);
+    restart.hooks.onHostGrantRevoked!(Promise.reject(new Error("probe failed")));
+    await expect(session.prompt("hello")).rejects.toMatchObject({ details: { hostGrantRestart: "failed" } });
+    expect(reopen).not.toHaveBeenCalled();
+  });
+
+  it("ends the session when the new Claude Code does not offer an option the old one had", async () => {
+    const restart = claudeSdkRestartState(false);
+    const first = inertSession({ options: [option("model", "sonnet"), option("effort", "high")] });
+    const next = inertSession({ options: [option("model", "sonnet")] });
+    const session = restart.wrap(first.session, async () => next.session);
+    restart.hooks.onHostGrantRevoked!(Promise.resolve(true));
+    first.end();
+    await expect(session.prompt("hello")).rejects.toMatchObject({ details: { hostGrantRestart: "failed" } });
+    expect(next.close).toHaveBeenCalled();
+    expect(next.prompt).not.toHaveBeenCalled();
+  });
+
+  it("restarts once the stop is confirmed and every option is back", async () => {
+    const restart = claudeSdkRestartState(false);
+    const first = inertSession({ options: [option("model", "sonnet")] });
+    const next = inertSession({ options: [option("model", "sonnet")] });
+    const session = restart.wrap(first.session, async () => next.session);
+    restart.hooks.onHostGrantRevoked!(Promise.resolve(true));
+    first.end();
+    await session.prompt("hello");
+    expect(next.prompt).toHaveBeenCalledWith("hello", undefined);
+    expect(first.prompt).not.toHaveBeenCalled();
+  });
+});
+
+describe("confirming a stopped Claude Code (#1150)", () => {
+  const exited = Promise.resolve();
+  it("confirms only an observed exit and an empty process group", async () => {
+    const kill = vi.fn();
+    const probe = vi.fn<ProcessGroupProbe>().mockReturnValueOnce("alive").mockReturnValue("gone");
+    expect(await confirmClaudeSdkStopped({ pid: 42, exited, kill, probe, pollMs: 1 })).toBe(true);
+    // Something left in the group was killed again before it was found gone.
+    expect(kill).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not confirm a group that stays, one it may not probe, an exit never seen, or no pid", async () => {
+    const kill = vi.fn();
+    const base = { pid: 42, exited, kill, timeoutMs: 50, pollMs: 1 };
+    expect(await confirmClaudeSdkStopped({ ...base, probe: () => "alive" })).toBe(false);
+    expect(await confirmClaudeSdkStopped({ ...base, probe: () => "unknown" })).toBe(false);
+    const gone = vi.fn<ProcessGroupProbe>(() => "gone");
+    expect(await confirmClaudeSdkStopped({ ...base, exited: new Promise(() => undefined), probe: gone })).toBe(false);
+    expect(await confirmClaudeSdkStopped({ ...base, exited: Promise.reject(new Error("x")), probe: gone })).toBe(false);
+    expect(gone).not.toHaveBeenCalled();
+    expect(await confirmClaudeSdkStopped({ ...base, pid: undefined, probe: gone })).toBe(false);
   });
 });
