@@ -847,8 +847,15 @@ interface ActiveTurn {
   turnId?: string;
   /** Turns Codex finished while `turn/start` had not answered yet; dropped with the turn. */
   finishedEarly: Map<string, unknown>;
-  /** Turns Codex started on the thread while `turn/start` had not answered yet: all but this one's are stopped (#1178). */
-  startedEarly: Set<string>;
+  /**
+   * Turns Codex started on the thread while `turn/start` had not answered yet, with the root
+   * each names: all but this turn and those under it are stopped once it answers (#1178).
+   */
+  startedEarly: Map<string, string | null>;
+  /** This turn and the turns Codex runs under it (their root is this turn): the asks ORCA answers. */
+  ownTurns: Set<string>;
+  /** Codex reported this turn ended: a turn it starts from now on is not the step's. */
+  ended?: boolean;
   /** Agent message items that streamed deltas, so their completion does not repeat the text. */
   streamed: Set<string>;
   /** The text of the turn's last completed agent message that is not commentary (#1172). */
@@ -1506,7 +1513,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     if (from !== threadId && (!sub?.turnId || sub.rootTurnId !== turn.turnId))
       return respond("decline", "not-the-live-turn");
     // The thread's own ask is about the live turn only, never a turn Codex started on its own (#1178).
-    if (from === threadId && isObject(params) && typeof params.turnId === "string" && params.turnId !== turn.turnId)
+    if (from === threadId && isObject(params) && typeof params.turnId === "string" && !turn.ownTurns.has(params.turnId))
       return respond("decline", "not-the-live-turn");
     const askTurn = sub?.turnId ?? turn.turnId;
     // A subagent's ask is bound to that very subagent turn: it is answered with an allow only
@@ -1849,10 +1856,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           // does for an active thread goal, which ORCA turns off, #1178) is stopped.
           const turn = params.turn;
           check(isObject(turn) && isString(turn.id) && turn.id ? undefined : "a turn without its id");
-          const id = (turn as { id: string }).id;
-          if (!active) stopOwnTurn(conn, id);
-          else if (active.turnId === undefined) active.startedEarly.add(id);
-          else if (active.turnId !== id) stopOwnTurn(conn, id);
+          const t = turn as { id: string; rootTurnId?: unknown };
+          const root = typeof t.rootTurnId === "string" ? t.rootTurnId : null;
+          // Codex runs some of a turn's work as turns of its own under it (an inline review's),
+          // naming the step's turn as their root; those are the step's while its turn runs.
+          if (!active || active.ended) stopOwnTurn(conn, t.id);
+          else if (active.turnId === undefined) active.startedEarly.set(t.id, root);
+          else if (t.id === active.turnId || root === active.turnId) active.ownTurns.add(t.id);
+          else stopOwnTurn(conn, t.id);
           return;
         }
         const turn = params.turn;
@@ -1924,6 +1935,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         if (active.turnId === turnId) {
           // Ended: no ask of it is answered from now on, before the prompt even settles.
           active.asks.abort();
+          active.ended = true;
           active.done(turn);
         }
         // Only while this session's turn/start is still unanswered: its turn may finish first,
@@ -2830,7 +2842,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               reject(error);
             },
             finishedEarly: new Map(),
-            startedEarly: new Set(),
+            startedEarly: new Map(),
+            ownTurns: new Set(),
             earlyAnswers: new Map(),
             ...(review ? { review: true } : {}),
             reviews: new Map(),
@@ -2948,7 +2961,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               stopSubagentTurn(c, sub);
             }
           // A turn Codex started on its own while turn/start was unanswered is stopped now (#1178).
-          for (const other of turn.startedEarly) if (other !== turnId) stopOwnTurn(c, other);
+          turn.ownTurns.add(turnId);
+          for (const [other, root] of turn.startedEarly)
+            if (other === turnId || root === turnId) turn.ownTurns.add(other);
+            else stopOwnTurn(c, other);
           turn.startedEarly.clear();
           const early = turn.earlyAnswers.get(turnId);
           if (early !== undefined) turn.finalAnswer = early;
