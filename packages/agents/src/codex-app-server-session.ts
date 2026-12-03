@@ -114,6 +114,8 @@ import {
   type CodexListedModel,
 } from "./codex-app-server-live-controls.js";
 import type {
+  LiveControlScope,
+  LiveSettingRestored,
   LiveSessionControl,
   LiveSessionControlOutcome,
   LiveSessionControls,
@@ -2872,7 +2874,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * After an await: the control still applies to the connection it was asked on. A session that
    * broke, closed or restarted meanwhile takes no change from it (#1181, Cal on PR 1639).
    */
-  const stillOn = (c: Connection) => {
+  const stillOn = (c: Connection, scope: LiveControlScope | undefined) => {
+    if (scope && !scope.held())
+      throw new OrcaError("RUN_STATE", `agent ${agent.id}: the step let go of the session; nothing was changed`, {
+        agentId: agent.id,
+      });
     if (conn !== c || c.client.closed || broken || closing)
       throw new OrcaError(
         "RUN_STATE",
@@ -2938,7 +2944,34 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           unavailable,
         };
       }),
-    apply: (control: LiveSessionControl) =>
+    checkpoint: () => {
+      const before = { model, effort, configOptions };
+      return {
+        restore: () => {
+          const restored: LiveSettingRestored[] = [];
+          if (model !== before.model)
+            restored.push({
+              kind: "model",
+              record: `model put back to ${before.model ?? "Codex's default"} for the next step`,
+            });
+          if (effort !== before.effort)
+            restored.push({
+              kind: "effort",
+              record: before.effort
+                ? `reasoning effort put back to ${before.effort} for the next step`
+                : "reasoning effort left to Codex again for the next step",
+            });
+          if (restored.length) {
+            model = before.model;
+            effort = before.effort;
+            configOptions = before.configOptions;
+            logger.info("Codex model and effort put back for the next step", { model, effort });
+          }
+          return restored;
+        },
+      };
+    },
+    apply: (control: LiveSessionControl, scope?: LiveControlScope) =>
       redacted(async (): Promise<LiveSessionControlOutcome> => {
         const c = liveConnection();
         const refuse = (message: string, details: Record<string, unknown> = {}) =>
@@ -2946,7 +2979,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         switch (control.kind) {
           case "model": {
             const listed = codexVisibleModels(await listModels(c), model);
-            stillOn(c);
+            stillOn(c, scope);
             const chosen =
               typeof control.model === "string" ? listed.find((m) => m.model === control.model) : undefined;
             if (!chosen) throw refuse("Codex does not offer that model", { control: "model" });
@@ -2964,7 +2997,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           }
           case "effort": {
             const listed = await listModels(c);
-            stillOn(c);
+            stillOn(c, scope);
             const efforts = listed.find((m) => m.model === model)?.efforts ?? [];
             if (typeof control.effort !== "string" || !efforts.includes(control.effort))
               throw refuse("the current model does not take that reasoning effort", { control: "effort" });

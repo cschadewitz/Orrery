@@ -1,16 +1,23 @@
 /**
- * The live-session registry's binding to a step's hold (#1181, Cal on PR 1639). A pooled
- * session passes from step A to step B. A control asked under A, whose agent is still reading
- * (its model list paused), is bound to A through its mutation: A's release waits for it, so B
- * never holds the session while A's control is running, and nothing asked under A runs once A
- * has begun to let go. A diagnostics answer that arrives after A let go is dropped.
+ * Live controls are step-scoped (#1181, Cal on PR 1639). A pooled session passes from step A
+ * to step B. A control under A is bound to A through its mutation: when A begins to let go while
+ * the control is still reading (its model list paused), it changes nothing. A switch that did
+ * take effect under A is put back before B is handed the session, and the log says so. B's first
+ * turn runs on the settings the session had before A's switches. A diagnostics answer that
+ * arrives after A let go is dropped.
  */
 import { describe, expect, it } from "vitest";
-import type { AgentSession, LiveSessionControl, LiveSessionDiagnostics } from "@orca/agents";
+import { OrcaError } from "@orca/core";
+import type {
+  AgentSession,
+  LiveControlScope,
+  LiveSessionControl,
+  LiveSessionDiagnostics,
+  LiveSettingRestored,
+} from "@orca/agents";
 import { LiveSessions } from "../src/live-sessions.js";
 
 const DIAGNOSTICS: LiveSessionDiagnostics = {
-  model: "gpt-5.5",
   permissionModes: [],
   turnRunning: false,
   models: [],
@@ -27,10 +34,13 @@ function gate() {
   return { opened, open };
 }
 
-/** One pooled session whose controls and diagnostics wait on `paused` when it is set. */
+/**
+ * One pooled session with a model and an effort, as the Codex session keeps them: a switch
+ * reads first (paused when the test says), then checks its step still holds the session, then
+ * changes the setting. `turn` is what the next turn would run on.
+ */
 function pooled() {
-  const log: string[] = [];
-  let model = "gpt-5.5";
+  let settings = { model: "gpt-5.5", effort: "low" };
   let paused: Promise<void> | undefined;
   const session = {
     id: "sess_pooled",
@@ -39,101 +49,124 @@ function pooled() {
       kinds: ["model", "effort"],
       diagnostics: async () => {
         if (paused) await paused;
-        return { ...DIAGNOSTICS, model };
+        return { ...DIAGNOSTICS, ...settings };
       },
-      apply: async (control: LiveSessionControl) => {
+      apply: async (control: LiveSessionControl, scope?: LiveControlScope) => {
         if (paused) await paused;
-        if (control.kind !== "model") throw new Error("not in this fixture");
-        model = control.model;
-        log.push(`model -> ${control.model}`);
-        return { record: `model switched to ${control.model}` };
+        if (scope && !scope.held()) throw new OrcaError("RUN_STATE", "the step let go of the session");
+        if (control.kind === "model") settings = { ...settings, model: control.model };
+        else if (control.kind === "effort") settings = { ...settings, effort: control.effort };
+        else throw new OrcaError("NOT_SUPPORTED", "not in this fixture");
+        return { record: `${control.kind} switched` };
+      },
+      checkpoint: () => {
+        const before = settings;
+        return {
+          restore: (): LiveSettingRestored[] => {
+            const out: LiveSettingRestored[] = [];
+            if (settings.model !== before.model)
+              out.push({ kind: "model", record: `model put back to ${before.model}` });
+            if (settings.effort !== before.effort)
+              out.push({ kind: "effort", record: `effort put back to ${before.effort}` });
+            settings = before;
+            return out;
+          },
+        };
       },
     },
   } as unknown as AgentSession;
   return {
     session,
-    log,
-    model: () => model,
+    turn: () => ({ ...settings }),
     pause: (p: Promise<void> | undefined): void => {
       paused = p;
     },
   };
 }
 
-describe("live controls are bound to the step that holds the session (#1181)", () => {
-  it("lets a paused control under A finish before B can hold the session, and refuses one asked after A let go", async () => {
-    const live = new LiveSessions();
-    const s = pooled();
-    const events: { step: string; record: string }[] = [];
-    const holdFor = (stepRunId: string) =>
-      live.hold({
-        runId: "run_1",
-        stepRunId,
-        session: s.session,
-        emit: async (e) => {
-          events.push({ step: stepRunId, record: (e.payload as { record: string }).record });
-        },
-      });
+function registry(s: ReturnType<typeof pooled>) {
+  const live = new LiveSessions();
+  const events: { step: string; control: string; record: string; actor?: unknown }[] = [];
+  const holdFor = (stepRunId: string) =>
+    live.hold({
+      runId: "run_1",
+      stepRunId,
+      session: s.session,
+      emit: async (e) => {
+        const p = e.payload as { control: string; record: string; actor?: unknown };
+        events.push({ step: stepRunId, control: p.control, record: p.record, ...(p.actor ? { actor: p.actor } : {}) });
+      },
+    });
+  const control = (step: string, c: LiveSessionControl) =>
+    live.control("run_1", step, "sess_pooled", c, { principalId: "prn_casey", credentialId: "cred" });
+  return { live, events, holdFor, control };
+}
 
+describe("live controls are the step's own (#1181)", () => {
+  it("a switch still reading when A lets go changes nothing, and B's first turn runs on the session's settings", async () => {
+    const s = pooled();
+    const { live, events, holdFor, control } = registry(s);
     const letGoA = holdFor("step_a");
     const paused = gate();
     s.pause(paused.opened);
-    const control = live.control("run_1", "step_a", "sess_pooled", { kind: "model", model: "gpt-5" }, undefined);
+    const switched = control("step_a", { kind: "model", model: "gpt-5" });
     const diagnostics = live.view("run_1", "step_a");
 
-    // A lets go while its control is paused: the release waits on it, and the session is not handed on.
     let released = false;
-    const release = letGoA().then(() => {
-      released = true;
-      s.log.push("A released");
-    });
+    const release = letGoA().then(() => (released = true));
     await new Promise((r) => setTimeout(r, 20));
+    // The release waits for the switch, and nothing more is taken under A.
     expect(released).toBe(false);
-    // Nothing more is taken under A once it began to let go.
-    await expect(
-      live.control("run_1", "step_a", "sess_pooled", { kind: "model", model: "gpt-4" }, undefined),
-    ).rejects.toMatchObject({ code: "RUN_STATE" });
+    await expect(control("step_a", { kind: "effort", effort: "high" })).rejects.toMatchObject({ code: "RUN_STATE" });
     expect(await live.view("run_1", "step_a")).toBeUndefined();
 
     paused.open();
-    await expect(control).resolves.toEqual({ record: "model switched to gpt-5" });
+    await expect(switched).rejects.toMatchObject({ code: "RUN_STATE" });
     await release;
-    // The diagnostics read began under A and answered after A let go: dropped.
     expect(await diagnostics).toBeUndefined();
 
-    // Only now does B hold the session; nothing of A's runs from here on.
     s.pause(undefined);
-    s.log.push("B holds");
     const letGoB = holdFor("step_b");
-    expect(s.log).toEqual(["model -> gpt-5", "A released", "B holds"]);
-    expect(events).toEqual([{ step: "step_a", record: "model switched to gpt-5" }]);
-    // B's own control is B's, and A's ids reach nothing.
-    await expect(
-      live.control("run_1", "step_a", "sess_pooled", { kind: "model", model: "gpt-4" }, undefined),
-    ).rejects.toMatchObject({ code: "RUN_STATE" });
-    await live.control("run_1", "step_b", "sess_pooled", { kind: "model", model: "gpt-5.5" }, undefined);
-    expect(s.model()).toBe("gpt-5.5");
-    expect(events.at(-1)).toEqual({ step: "step_b", record: "model switched to gpt-5.5" });
+    expect(s.turn()).toEqual({ model: "gpt-5.5", effort: "low" });
+    expect(events).toEqual([]);
     await letGoB();
   });
 
-  it("a release waits out a control that fails, and the failure is not recorded", async () => {
-    const live = new LiveSessions();
+  it("a switch that took effect under A is put back before B, recorded without an actor, and B's first turn runs on the old settings", async () => {
     const s = pooled();
-    const events: unknown[] = [];
-    const letGo = live.hold({
-      runId: "r",
-      stepRunId: "a",
-      session: s.session,
-      emit: async (e) => void events.push(e),
+    const { events, holdFor, control } = registry(s);
+    const letGoA = holdFor("step_a");
+    await control("step_a", { kind: "model", model: "gpt-5" });
+    await control("step_a", { kind: "effort", effort: "high" });
+    // A's own next turn runs on its switches.
+    expect(s.turn()).toEqual({ model: "gpt-5", effort: "high" });
+    await letGoA();
+
+    const letGoB = holdFor("step_b");
+    expect(s.turn()).toEqual({ model: "gpt-5.5", effort: "low" });
+    expect(events).toEqual([
+      { step: "step_a", control: "model", record: "model switched", actor: { principalId: "prn_casey" } },
+      { step: "step_a", control: "effort", record: "effort switched", actor: { principalId: "prn_casey" } },
+      { step: "step_a", control: "model", record: "model put back to gpt-5.5" },
+      { step: "step_a", control: "effort", record: "effort put back to low" },
+    ]);
+    // A's ids reach nothing now; B's switch is B's, and ends with B.
+    await expect(control("step_a", { kind: "model", model: "gpt-5" })).rejects.toMatchObject({ code: "RUN_STATE" });
+    await control("step_b", { kind: "effort", effort: "medium" });
+    expect(s.turn()).toEqual({ model: "gpt-5.5", effort: "medium" });
+    await letGoB();
+    expect(s.turn()).toEqual({ model: "gpt-5.5", effort: "low" });
+  });
+
+  it("puts nothing back for a step whose controls all failed", async () => {
+    const s = pooled();
+    const { events, holdFor, control } = registry(s);
+    const letGo = holdFor("a");
+    await expect(control("a", { kind: "mcp-reconnect", server: "m" } as never)).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
     });
-    const paused = gate();
-    s.pause(paused.opened);
-    const control = live.control("r", "a", "sess_pooled", { kind: "effort", effort: "high" }, undefined);
-    const release = letGo();
-    paused.open();
-    await expect(control).rejects.toThrow(/not in this fixture/);
-    await release;
+    await letGo();
     expect(events).toEqual([]);
+    expect(s.turn()).toEqual({ model: "gpt-5.5", effort: "low" });
   });
 });

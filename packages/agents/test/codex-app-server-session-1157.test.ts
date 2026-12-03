@@ -3993,6 +3993,67 @@ describe("live controls and diagnostics (#1181)", () => {
     expect(session.configOptions.find((o) => o.id === "model")?.currentValue).toBe("gpt-5.5");
   });
 
+  it("keeps a step's switches to that step: refused once it let go, put back for the next step's first turn", async () => {
+    let pause = false;
+    const waiting: Msg[] = [];
+    const { table, finish } = held({
+      "model/list": (msg) => {
+        if (!pause) return MODELS;
+        waiting.push(msg);
+        return NO_ANSWER;
+      },
+    });
+    const s = scriptedHost(table);
+    const session = await open(s.host);
+    const live = session.liveControls!;
+    const turn = async () => {
+      const n = s.peer.received.filter((m) => m.method === "turn/start").length;
+      const p = session.prompt("go");
+      await vi.waitFor(() => expect(s.peer.received.filter((m) => m.method === "turn/start")).toHaveLength(n + 1));
+      finish.shift()!();
+      await p;
+      return s.peer.received.filter((m) => m.method === "turn/start").at(-1)!.params;
+    };
+
+    // Step A switches model and effort; its own next turn runs on them.
+    let heldA = true;
+    const checkpointA = live.checkpoint!();
+    await live.apply({ kind: "model", model: "gpt-5.5" }, { held: () => heldA });
+    await live.apply({ kind: "effort", effort: "high" }, { held: () => heldA });
+    expect(await turn()).toMatchObject({ model: "gpt-5.5", effort: "high" });
+    // A begins to let go while a switch is still reading the model list: it changes nothing.
+    pause = true;
+    const late = live.apply({ kind: "model", model: "gpt-5" }, { held: () => heldA });
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    heldA = false;
+    s.peer.say({ id: waiting[0]!.id, result: MODELS });
+    await expect(late).rejects.toMatchObject({ code: "RUN_STATE" });
+    pause = false;
+    // A's switches are put back, and said so; step B's first turn runs on the session's own settings.
+    expect(checkpointA.restore()).toEqual([
+      { kind: "effort", record: "reasoning effort put back to low for the next step" },
+    ]);
+    expect(await turn()).toMatchObject({ model: "gpt-5.5", effort: "low" });
+    expect(checkpointA.restore()).toEqual([]);
+    await session.close();
+  });
+
+  it("puts a model switch back too, with the effort the new model forced", async () => {
+    const s = scriptedHost(BASE);
+    const session = await open(s.host);
+    const live = session.liveControls!;
+    const checkpoint = live.checkpoint!();
+    await live.apply({ kind: "model", model: "gpt-5" });
+    expect((await live.diagnostics()).effort).toBeUndefined();
+    expect(checkpoint.restore()).toEqual([
+      { kind: "model", record: "model put back to gpt-5.5 for the next step" },
+      { kind: "effort", record: "reasoning effort put back to low for the next step" },
+    ]);
+    expect(await live.diagnostics()).toMatchObject({ model: "gpt-5.5", effort: "low" });
+    expect(session.configOptions.find((o) => o.id === "reasoning_effort")?.currentValue).toBe("low");
+    await session.close();
+  });
+
   it("refuses the controls of a closed session", async () => {
     const s = scriptedHost(BASE);
     const session = await open(s.host);

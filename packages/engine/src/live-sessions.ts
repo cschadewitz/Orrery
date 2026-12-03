@@ -10,13 +10,26 @@
  * Only the process driving the run holds its sessions: a run driven elsewhere, parked or
  * finished has none here, and a control for it is refused.
  *
- * **Bound to the step's hold** (#1181, Cal on PR 1639). A pooled session passes from step to
- * step, so a control is bound to the hold it was asked for, through its mutation: letting go of
- * a session waits for the controls in flight on that hold, and only then can the session reach
- * the next step. A control asked after the hold began to end is refused. Diagnostics do not hold
- * the session up; an answer that arrives after its hold ended is dropped (`session: null`).
+ * **Step-scoped** (#1181, Cal on PR 1639). A pooled session passes from step to step, and a
+ * live control is the step's own, never the run's:
+ *
+ * - A control is bound to the hold it was asked under, through its mutation. Letting go of a
+ *   session waits for the controls in flight on that hold. A control whose step began to let go
+ *   while it was being read changes nothing (`LiveControlScope`), and one asked after that is
+ *   refused.
+ * - The settings a control changed (model, effort) are put back before the session reaches the
+ *   next step (`LiveSessionControls.checkpoint`). Each one put back is recorded in the run's log
+ *   as `agent.session.controlled` with no actor, so the log says the change ended with the step.
+ * - Diagnostics do not hold the session up. An answer that arrives after its hold ended is
+ *   dropped (`session: null`).
  */
-import type { AgentSession, LiveSessionControl, LiveSessionControlKind, LiveSessionDiagnostics } from "@orca/agents";
+import type {
+  AgentSession,
+  LiveSessionControl,
+  LiveSessionControlKind,
+  LiveSessionDiagnostics,
+  LiveSettingsCheckpoint,
+} from "@orca/agents";
 import { OrcaError, publicActor, type MutationActor, type OrcaEventInput } from "@orca/core";
 
 export interface LiveSessionEntry {
@@ -40,6 +53,10 @@ interface Hold {
   entry: LiveSessionEntry;
   ended: boolean;
   running: Set<Promise<unknown>>;
+  /** The step-scoped settings as the step took the session. */
+  checkpoint?: LiveSettingsCheckpoint;
+  /** Whether a control took effect under this hold, so its settings are put back. */
+  changed: boolean;
 }
 
 export class LiveSessions {
@@ -52,14 +69,35 @@ export class LiveSessions {
    * before it does.
    */
   hold(entry: LiveSessionEntry): () => Promise<void> {
-    if (!entry.session.liveControls) return async () => undefined;
+    const controls = entry.session.liveControls;
+    if (!controls) return async () => undefined;
     const key = keyOf(entry.runId, entry.stepRunId);
-    const hold: Hold = { entry, ended: false, running: new Set() };
+    const checkpoint = controls.checkpoint?.();
+    const hold: Hold = {
+      entry,
+      ended: false,
+      running: new Set(),
+      changed: false,
+      ...(checkpoint ? { checkpoint } : {}),
+    };
     this.entries.set(key, hold);
     return async () => {
       hold.ended = true;
       if (this.entries.get(key) === hold) this.entries.delete(key);
       while (hold.running.size) await Promise.allSettled([...hold.running]);
+      if (!hold.changed || !hold.checkpoint) return;
+      for (const restored of hold.checkpoint.restore())
+        await entry
+          .emit({
+            type: "agent.session.controlled",
+            payload: {
+              stepRunId: entry.stepRunId,
+              sessionId: entry.session.id,
+              control: restored.kind,
+              record: restored.record.slice(0, 400),
+            },
+          })
+          .catch(() => undefined);
     };
   }
 
@@ -113,7 +151,7 @@ export class LiveSessions {
         kind: control.kind,
       });
     // Registered before anything is awaited: letting go of the session waits for it.
-    const work = this.run(entry, controls, control, stepRunId, sessionId, actor);
+    const work = this.run(hold, controls, control, stepRunId, sessionId, actor);
     hold.running.add(work);
     try {
       return await work;
@@ -123,14 +161,16 @@ export class LiveSessions {
   }
 
   private async run(
-    entry: LiveSessionEntry,
+    hold: Hold,
     controls: NonNullable<AgentSession["liveControls"]>,
     control: LiveSessionControl,
     stepRunId: string,
     sessionId: string,
     actor: MutationActor | undefined,
   ): Promise<{ record: string }> {
-    const { record } = await controls.apply(control);
+    const entry = hold.entry;
+    const { record } = await controls.apply(control, { held: () => !hold.ended });
+    hold.changed = true;
     await entry.emit({
       type: "agent.session.controlled",
       payload: {

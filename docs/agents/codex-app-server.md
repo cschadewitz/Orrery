@@ -106,7 +106,9 @@ signed in.
   running session reports its model and reasoning effort, the models
   Codex lists and the efforts the current model takes, the status of ORCA's own MCP servers,
   and the hooks Codex runs. A person can switch the model or the effort, which applies from the
-  next turn (Codex's stable protocol has no mid-turn switch). A switch to a model that does not
+  next turn (Codex's stable protocol has no mid-turn switch). A switch is the step's own: if
+  the session is pooled, ORCA puts the model and effort back before the next step is handed it,
+  and writes that to the run's log. A switch still reading when its step ends changes nothing. A switch to a model that does not
   take the current effort puts the effort back to that model's default. No control changes the
   approval policy, the approvals reviewer or the sandbox. Two things are not offered: reloading
   MCP servers (Codex's reload reads its config at that moment and starts any server added there,

@@ -22,8 +22,9 @@
  * - **MCP servers** reconnect, or turn off and on again (Claude; a Codex session offers neither).
  * - **Reasoning effort** (Codex, `effort`): a select of the efforts the current model takes.
  *
- * A Codex session applies a model or effort switch from the next turn (`settingsApply`), and the
- * section says so. It also lists the hooks Codex runs. No control here changes an approval
+ * A Codex session applies a model or effort switch from the step's next turn (`settingsApply`),
+ * and the switch is the step's own: the daemon puts it back before another step is handed the
+ * session (#1181). The section says both. It also lists the hooks Codex runs. No control here changes an approval
  * policy, reviewer or sandbox: the protocol has none.
  *
  * Each control that took effect is in the run's log (`agent.session.controlled`); the line the
@@ -264,7 +265,7 @@ function Ready({
       />
       {nextTurn && (can("model") || can("effort")) && (
         <Text style="caption" className="orca-faint" as="div">
-          A model or effort switch applies from the next turn.
+          A model or effort switch applies from this step's next turn and ends with the step.
         </Text>
       )}
 

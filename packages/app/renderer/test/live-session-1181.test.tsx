@@ -257,7 +257,7 @@ describe("the live session section (#1144, #1181)", () => {
     it("shows the model, effort, servers and hooks, says switches apply next turn, and leaves out what Codex has not", async () => {
       mount();
       fake.script(answering(CODEX));
-      await screen.findByText("A model or effort switch applies from the next turn.");
+      await screen.findByText("A model or effort switch applies from this step's next turn and ends with the step.");
       const panel = section();
       expect(within(panel).getByText("between turns")).toBeTruthy();
       expect(within(panel).getByText(/connected, 2.tools/)).toBeTruthy();
