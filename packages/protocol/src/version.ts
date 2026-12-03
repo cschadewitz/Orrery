@@ -252,7 +252,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * The log's `human.answered.actor` (seen through `runs.events`) likewise names who answered;
  * from 2.14 every public `actor` in the log is a principal id only, with no credential id.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 14 };
+/**
+ * 2.72 (#1184, the Codex branch's reserved block) adds the experimental `networkHosts` judge kind: a
+ * `networkHosts` row in `judge.status` grants, `network` as a judge ask note's and permission event's
+ * `kind`, and an optional `network` on an effective judged rule in `config.get`. A 2.14 client strips the
+ * rule field and reads an unknown grant row or note kind as data it does not show.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 72 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
