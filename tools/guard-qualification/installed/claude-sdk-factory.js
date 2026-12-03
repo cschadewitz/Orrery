@@ -7,5 +7,5 @@
  * diagnostics (#1129) run on the bridge this same file carries.
  */
 export { makeSessionFactory } from "../../../packages/cli/src/bootstrap.ts";
-export { LocalHost, claudeSdkPermissionBridge } from "@orca/agents";
-export { AgentSpecSchema, silentLogger } from "@orca/core";
+export { LocalHost, SshHost, claudeSdkPermissionBridge } from "@orca/agents";
+export { AgentSpecSchema, HostSpecSchema, silentLogger } from "@orca/core";
