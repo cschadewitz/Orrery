@@ -48,6 +48,22 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "workflowDrafts.deleteWorkflow",
   "workflowDrafts.renameWorkflow",
   "templates.rename",
+  // Main's 2.15-2.21 methods, merged into this branch after its 2.36: a 2.36 client of the held
+  // config branch knows none of them, and with them `operations` passes 100 for a full grant.
+  "memory.list",
+  "memory.get",
+  "memory.add",
+  "memory.supersede",
+  "memory.pin",
+  "memory.unpin",
+  "memory.forget",
+  "memory.digest",
+  "memory.accept",
+  "memory.reject",
+  "memory.undo",
+  "memory.declinePin",
+  "remotes.binding",
+  "remotes.tailnetBinding",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {
