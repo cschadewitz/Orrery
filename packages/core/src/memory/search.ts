@@ -7,13 +7,12 @@
  * workspace allows them in a brief. Each line is shown as the brief shows it (`briefLine`).
  *
  * Ranking is lexical: an entry scores for each distinct query term found in its text, why or
- * topic (a topic match counts double), and ties are broken as the brief breaks them (place, kind,
- * trust, recency). Entries matching no term are not returned. Bounded: at most `limit` results,
+ * topic (a topic match counts double), and ties are broken as the brief breaks them (`rankNotes`:
+ * place, kind, trust, confirmations and reads, recency). Entries matching no term are not returned. Bounded: at most `limit` results,
  * and at most `maxChars` characters of text, footer included.
  */
-import type { MemoryEntry, MemoryKind, MemoryTrust } from "../model/memory.js";
-import { MEMORY_PLACE_PRECEDENCE } from "../model/memory.js";
-import { briefLine } from "./brief.js";
+import type { MemoryEntry } from "../model/memory.js";
+import { briefLine, rankNotes, type MemoryRankCounts } from "./brief.js";
 
 /** The default and largest number of results one search returns. */
 export const MEMORY_SEARCH_LIMIT = 8;
@@ -25,9 +24,6 @@ export const MEMORY_SEARCH_MAX_QUERY_CHARS = 500;
 /** At most this many distinct terms of a query count. */
 const MAX_TERMS = 32;
 
-const KIND_ORDER: readonly MemoryKind[] = ["convention", "preference", "lesson", "rationale", "context", "person"];
-const TRUST_ORDER: readonly MemoryTrust[] = ["stated", "confirmed", "inferred"];
-
 export interface MemorySearchOptions {
   readonly query: string;
   /** Now (ISO), for ages. */
@@ -38,6 +34,8 @@ export interface MemorySearchOptions {
   readonly limit?: number;
   /** At most `MEMORY_SEARCH_MAX_CHARS`. */
   readonly maxChars?: number;
+  /** Each entry's counters (#1404), which break ties as the brief ranks notes. */
+  readonly counts?: MemoryRankCounts;
 }
 
 export interface MemorySearchResult {
@@ -62,6 +60,7 @@ export function searchTerms(text: string): string[] {
 /** Search `entries` (what `selectMemory` returned for the step's reader) for `options.query`. */
 export function searchMemory(entries: readonly MemoryEntry[], options: MemorySearchOptions): MemorySearchResult {
   const terms = searchTerms(options.query);
+  const rank = rankNotes(options.counts);
   const limit = Math.max(1, Math.min(Math.floor(options.limit ?? MEMORY_SEARCH_LIMIT), MEMORY_SEARCH_MAX_LIMIT));
   const maxChars = Math.min(options.maxChars ?? MEMORY_SEARCH_MAX_CHARS, MEMORY_SEARCH_MAX_CHARS);
   const visible = entries.filter(
@@ -71,7 +70,7 @@ export function searchMemory(entries: readonly MemoryEntry[], options: MemorySea
     ? visible
         .map((entry) => ({ entry, score: score(entry, terms) }))
         .filter((hit) => hit.score > 0)
-        .sort((a, b) => b.score - a.score || byRank(a.entry, b.entry))
+        .sort((a, b) => b.score - a.score || rank(a.entry, b.entry))
     : [];
   const header = scored.length
     ? `Project memory notes matching "${clip(options.query)}", best first. Weigh an inferred or old note accordingly.`
@@ -120,10 +119,3 @@ function clip(query: string): string {
   const one = query.replace(/\s+/g, " ").replace(/"/g, "'").trim();
   return one.length > 100 ? `${one.slice(0, 100)}…` : one;
 }
-
-const recency = (entry: MemoryEntry) => entry.lastConfirmed ?? entry.updatedAt;
-const byRank = (a: MemoryEntry, b: MemoryEntry) =>
-  MEMORY_PLACE_PRECEDENCE.indexOf(a.place.kind) - MEMORY_PLACE_PRECEDENCE.indexOf(b.place.kind) ||
-  KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) ||
-  TRUST_ORDER.indexOf(a.trust) - TRUST_ORDER.indexOf(b.trust) ||
-  (recency(a) < recency(b) ? 1 : recency(a) > recency(b) ? -1 : a.id < b.id ? -1 : 1);

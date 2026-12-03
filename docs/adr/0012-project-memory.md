@@ -158,6 +158,16 @@ runs, and what was learned in one repository must not leak into another.
   applies only while the admitted and live configurations both choose it. Every admission names
   its policy; a digest lists what was admitted, with undo, and the proposals waiting for a person
   to accept (trust `confirmed`) or reject. Learning can be paused without forgetting anything.
+- **Promotion by rules, with two counters** (#1404). How often a note was read (put into a brief
+  or a search result) is kept beside the journal, one bounded file per journal holding ids and
+  counts only, so reads never append events or rewrite entries; how often later work confirmed it
+  is counted from the journal. After each consolidation a deterministic policy (`promotion-v1`)
+  moves notes and journals each move with its reason and counts: the least-read pinned note drops
+  to L1 while any session's core is over its budget; an inferred note never confirmed and unread
+  for a period (90 days) is marked stale; and a note read and confirmed often enough is pinned
+  only when the owner named its kind, a person stated or confirmed it and it fits, else it is
+  suggested to a person. The counters also rank notes in a brief. The thresholds are
+  configuration, to be tuned against the benchmark.
 - **ORCA is the source of truth in ORCA sessions.** Agent auto memory is turned off where the
   driver allows; repository instruction files are still read.
 - **The judge does not read memory.** The plain‑language rule judge sees the written rule and

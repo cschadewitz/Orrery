@@ -34,6 +34,8 @@ import {
   type OrcaConfig,
   type Logger,
   type MemoryAdmissionMethodName,
+  MEMORY_PROMOTION_DEFAULTS,
+  type MemoryPromotionSettings,
   type MemoryEntry,
   type MemoryEvidence,
   type MemorySessionPlace,
@@ -50,7 +52,7 @@ import {
   type StepOutcome,
 } from "../executors/types.js";
 import { requestEvidence, type RequestEvidence } from "./consolidation.js";
-import { briefScope, type MemoryAdmissionResult, type MemoryService } from "./service.js";
+import { briefScope, type MemoryAdmissionResult, type MemoryPromotionResult, type MemoryService } from "./service.js";
 
 /** The launch var naming the request a consolidation run consolidates. */
 export const MEMORY_CONSOLIDATION_VAR = "consolidation";
@@ -71,6 +73,26 @@ export interface MemoryConsolidationSettings {
   readonly evidenceChars: number;
   /** How learned notes become active (#1403): `auto` only while both configurations choose it. */
   readonly admission: MemoryAdmissionMethodName;
+  /** The promotion ladder's rules (#1404), the narrower of both configurations' (`narrowerPromotion`). */
+  readonly promotion: MemoryPromotionSettings;
+}
+
+/**
+ * The promotion rules both configurations allow: the kinds both name, the higher thresholds and
+ * the longer fade. A configuration without them (an older admitted one) has the defaults.
+ */
+export function narrowerPromotion(
+  live: MemoryPromotionSettings | undefined,
+  admitted: MemoryPromotionSettings | undefined,
+): MemoryPromotionSettings {
+  const a = live ?? MEMORY_PROMOTION_DEFAULTS;
+  const b = admitted ?? MEMORY_PROMOTION_DEFAULTS;
+  return {
+    pinKinds: a.pinKinds.filter((kind) => b.pinKinds.includes(kind)),
+    pinConfirmations: Math.max(a.pinConfirmations, b.pinConfirmations),
+    pinReads: Math.max(a.pinReads, b.pinReads),
+    fadeDays: Math.max(a.fadeDays, b.fadeDays),
+  };
 }
 
 /**
@@ -107,6 +129,7 @@ export function consolidationSettings(
     // The narrower method: `ask` unless both choose the same other one (an older admitted
     // configuration, which had no choice, asks).
     admission: chosen === (admitted ? (admitted.memory?.admission ?? "ask") : chosen) ? chosen : "ask",
+    promotion: narrowerPromotion(live?.promotion, admitted ? admitted.memory?.promotion : live?.promotion),
   };
 }
 
@@ -331,7 +354,13 @@ export function memoryConsolidateExecutor(
               { consolidationRunId: ctx.run.id, guard: admitGuard, method },
             )
           : { admitted: [], waiting: [] };
-        return completed({ data: { ...written, dropped: [...check.dropped], admission } });
+        // Promotion (#1404): the ladder's rules after every consolidation, so the core is within
+        // its budget once this run ends. Like admission it never throws for a stop partway.
+        const promotion: MemoryPromotionResult = await source!.memory.promote(reader.person, settings.promotion, {
+          consolidationRunId: ctx.run.id,
+          guard,
+        });
+        return completed({ data: { ...written, dropped: [...check.dropped], admission, promotion } });
       } catch (error) {
         return refused(error);
       }
