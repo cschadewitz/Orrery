@@ -59,6 +59,7 @@ import {
   SshHost,
   redactError,
   claudeSdkPlatformUnsupported,
+  ClaudeSdkSparePool,
   openClaudeSdkSession,
   ownMemoryLaunch,
   withProviderGuards,
@@ -360,6 +361,9 @@ export function makeSessionFactory(
   const protectedPaths = orcaProtectedPaths(layout);
   // Provider-specific launch checks and session guards (#709, #710, #711): Copilot CLI, OpenCode, Cline.
   const guarded = withProviderGuards(open);
+  // Prewarmed Claude Code processes for agents that ask for them (#1143), kept for the daemon's
+  // life and ended with it.
+  const claudeSpares = new ClaudeSdkSparePool();
   // Left out of every store copy (backups, carryover, conversion): see HOOK_SESSION_DIR.
   const contextDir = join(resolve(layout.configDir, layout.storeDir), ...HOOK_SESSION_DIR.split("/"));
   // Telemetry spools a stopped process left behind (#1000) are discarded, never ingested,
@@ -460,6 +464,10 @@ export function makeSessionFactory(
       ).catch((error: unknown) => {
         throw redactError(error, secrets.values);
       });
+      if (sshHost && (options.agent.claudeCode?.prewarm ?? 0) > 0)
+        options.logger?.warn("claudeCode.prewarm has no effect on an SSH host; this session starts cold", {
+          agentId: options.agent.id,
+        });
       // Asked last, immediately before Claude starts and is handed its servers (#337, #1125).
       await options.authorizeCapabilityDelivery?.();
       return openClaudeSdkSession({
@@ -503,6 +511,10 @@ export function makeSessionFactory(
         runtimeAttestation: { required: options.agent.nativeToolHook === "experimental" },
         // On an SSH host, `claude` is started there over the host's SSH configuration (#1130).
         ...(sshHost ? { remote: claudeSdkSshLaunch(sshHost, options.agent.id, secrets.withheld) } : {}),
+        // Spare Claude Code processes (#1143), opt-in per agent; never on an SSH host.
+        ...(!sshHost && (options.agent.claudeCode?.prewarm ?? 0) > 0
+          ? { spares: { pool: claudeSpares, count: options.agent.claudeCode!.prewarm! } }
+          : {}),
       });
     }
     // ORCA's gate in Codex's executor path (#1026): its own route, which refuses every session
