@@ -149,8 +149,15 @@ runs, and what was learned in one repository must not leak into another.
   to the request's person; a proposed replacement names the note it would replace and changes
   nothing until admitted. The whole write is one journal event under a request-and-evidence key
   the journal takes once: all or nothing, and a replay changes nothing.
-- **Admission.** Inferred notes with two sources become active at narrow scope without review;
-  notes about other people wait for review; a weekly digest lists what was learned, with undo.
+- **Admission** (#1403). The owner chooses how a learned note becomes active
+  (`memory.admission`), from pluggable methods: `ask` (the default) leaves every note for a person;
+  `auto` is a deterministic policy, not a model, that admits only an inferred L1 note, one person's
+  own, private, at the narrowest place it was learned, changing no other note, not about a person,
+  that its owner typed as worded in two distinct verified actions (nothing stripped: a question, a
+  negation or a quotation never matches). A judge-based method can be added beside them. `auto`
+  applies only while the admitted and live configurations both choose it. Every admission names
+  its policy; a digest lists what was admitted, with undo, and the proposals waiting for a person
+  to accept (trust `confirmed`) or reject. Learning can be paused without forgetting anything.
 - **ORCA is the source of truth in ORCA sessions.** Agent auto memory is turned off where the
   driver allows; repository instruction files are still read.
 - **The judge does not read memory.** The plain‑language rule judge sees the written rule and

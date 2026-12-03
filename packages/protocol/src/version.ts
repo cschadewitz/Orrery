@@ -266,6 +266,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * events in 2.15 or earlier (`EVENT_TYPES_SINCE`), keeping cursors.
  */
 /**
+ * 2.17 (#1403) adds `memory.digest` (`memory.read`) and `memory.accept`, `memory.reject`,
+ * `memory.undo` (`memory.write`): admission's digest and a person's answers to proposals. Behind
+ * `project-memory` like the 2.15 methods: listed in `hello.methods` only with the flag on.
+ */
+/**
  * 2.19 (#1237) adds remote pools to `agents.list`, behind the incubating flag `tailnet-hosts`:
  * an optional `pools` (each pool's members, whether each is draining, and the session cap this
  * daemon has learned for it) and an optional `sessionSlots.inUse.remotes` (slots held per

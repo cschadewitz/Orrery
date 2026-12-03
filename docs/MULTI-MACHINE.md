@@ -248,6 +248,36 @@ orca-cli remote add you@build-1 --tailnet --push-bundle --confirm CODE   # host 
 orca-cli remote enroll build-1 --tailnet                  # a remotes[] entry whose host is build-1 (setup 4)
 ```
 
+**All of it in one command (#1233).** In your workspace, the same `remote add` carries on after
+the install: `--pool ID` (or `--join`, with `--remote-id ID` to choose the id) adds the machine
+to this workspace's `remotes[]` and that pool, editing `orca.config.yaml` in place (comments
+kept, no YAML to copy), and enrolls it as a delegation worker with the host keys you just
+confirmed; `--repo DIR` pushes a repository there, and each `--agent ID` installs that agent and
+signs it in (Claude Code prints the command to sign it in yourself). Then it sets the server's
+own `workspace:` (the pushed checkout) and `agents:` (the installed agents) in its config and
+applies them on its daemon, with the same plans as the app's Config surface: over the pinned ssh,
+the server's CLI issues a credential for this one change (`config.read` and `config.write` only,
+expiring in 15 minutes), and it is revoked as soon as the change is made; if the revoke cannot be
+confirmed, the command says so with the expiry and exits 1. A workspace or agent entry you wrote
+yourself is left as it is, with the reason, and the command exits 2. When the server's saved
+configuration is not the one its daemon runs (a change saved and not applied, or one that waits
+for a restart), nothing is written and the command says which: it never applies other saved
+changes along with its own.
+
+```sh
+orca-cli remote add you@build-1 --tailnet --pool builders --repo . --agent codex                 # inspect
+orca-cli remote add you@build-1 --tailnet --pool builders --repo . --agent codex --confirm CODE  # everything
+```
+
+Each step that finishes is recorded under `~/.local/state/orca/host-setup/` (or
+`$XDG_STATE_HOME`), bound to the machine's node ID, the account, the directory and the host keys
+you confirmed. Run the same command again after an interruption and it carries on after the last
+finished step, without asking you to confirm again; if the machine now presents another key,
+account or directory, nothing recorded is reused and the command stops until you check it and
+pass `--restart`. Enrollment waits (exit 4) until an agent delegates to the machine, through
+`pool:` or `profile:`; add one and run the command again. The config edit names the machine
+`remotes[]` and a running daemon uses it once the configuration is applied.
+
 **In the desktop app:** Connect to a daemon → **Add a machine…** lists the machines on your
 tailnet. Pick one, enter the account to log in as (`you@`), and save: the app checks the machine,
 shows the host keys your tailnet advertises for it, and sets it up once you confirm, carrying the
@@ -472,6 +502,64 @@ away; switch back with `tailscale switch`.
 **Other overlays.** Without Tailscale (WireGuard, ZeroTier, Nebula, a corporate VPN or a plain
 LAN), typed SSH profiles keep working: give the host's address, confirm its fingerprint, and
 everything above that does not say "tailnet" works the same.
+
+### Reaching a Linux host without SSH (HTTPS ingress)
+
+A client that cannot run SSH can reach a Linux daemon host over HTTPS through
+`tailscale serve` (#1644, #1645). The daemon opens a second listener on a private Unix socket;
+serve terminates TLS with the tailnet's certificate and proxies to it. The loopback API and SSH
+profiles are unchanged, and every request still needs an ORCA credential. The rules are in
+[daemon security](daemon-security.md#tailnet-ingress-behind-tailscale-serve-linux).
+
+Needs the `tailnet-hosts` flag, a running `tailscaled` on the host that is a release build of
+1.104.4 or a later 1.104.x with the `tailscale` CLI on the same release (other releases are not
+vetted yet; `orca serve` checks the running daemon with `tailscale version --daemon --json` and
+refuses to open the ingress otherwise), and MagicDNS with HTTPS certificates turned on for your
+tailnet.
+
+On the host, first check what Serve and Funnel already do. The command below takes over HTTPS
+port 443 on this machine: if `tailscale serve status` or `tailscale funnel status` shows anything
+on 443 that is not this daemon, stop and resolve that first rather than replacing it.
+
+```sh
+mkdir -m 0700 -p ~/.orca-ingress
+orca serve --tailnet-ingress ~/.orca-ingress/daemon.sock
+# orca serve prints this once it listens; run it once, as root (it survives restarts):
+sudo /usr/bin/tailscale serve --bg --https=443 unix:/home/you/.orca-ingress/daemon.sock
+# a credential for the client, shown once:
+orca auth issue laptop --preset client --expires-at 2027-06-01T00:00:00Z
+```
+
+On the client, connect to `https://<machine>.<tailnet>.ts.net` as a URL connection, with the
+credential in a file named by `ORCA_DAEMON_TOKEN_FILE` (mode `0600`), as for any remote URL
+([daemon connection](daemon-connection.md)).
+
+Three separate things let a client in, and each is needed:
+
+1. **Network access (tailnet policy).** A grant that lets the client devices reach TCP 443 on the
+   host. Keep it to a narrow, named group rather than everyone in the tailnet.
+2. **Optional app capability (tailnet policy).** A second grant that tells serve which of those
+   devices carry a capability under a domain you control. It gives no network access by itself.
+   Start the daemon with `--tailnet-app-capability example.com/cap/orca` (the printed serve
+   command then adds `--accept-app-caps`) and the daemon refuses requests without it.
+3. **The ORCA credential.** Always required. Tailnet membership and the capability only narrow
+   who may try; they never replace the credential.
+
+```json
+"groups": { "group:orca-clients": ["you@example.com"] },
+"tagOwners": { "tag:orca-server": ["you@example.com"] },
+"grants": [
+  { "src": ["group:orca-clients"], "dst": ["tag:orca-server"], "ip": ["tcp:443"] },
+  { "src": ["group:orca-clients"], "dst": ["tag:orca-server"], "app": { "example.com/cap/orca": [{}] } }
+]
+```
+
+Things to know:
+
+- The machine's `*.ts.net` name appears in public Certificate Transparency logs once serve gets
+  a certificate for it. Name the machine accordingly.
+- Funnel (public internet) requests are refused by the daemon. Do not turn Funnel on for it.
+- Windows hosts cannot use this: `tailscale serve` does not proxy to Unix sockets on Windows.
 
 ### Windows hosts
 

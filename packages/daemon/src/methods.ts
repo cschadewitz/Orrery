@@ -92,8 +92,16 @@ import type { Maintenance } from "./maintenance.js";
 import { OrcaError, type MutationActor } from "@orca/core";
 import {
   REMOTES_ENROLL_METHOD,
+  MEMORY_ACCEPT_METHOD,
   MEMORY_ADD_METHOD,
+  MEMORY_DIGEST_METHOD,
   MEMORY_FORGET_METHOD,
+  MEMORY_REJECT_METHOD,
+  MEMORY_UNDO_METHOD,
+  MemoryAcceptParamsSchema,
+  MemoryDigestParamsSchema,
+  MemoryRejectParamsSchema,
+  MemoryUndoParamsSchema,
   MEMORY_GET_METHOD,
   MEMORY_LIST_METHOD,
   MEMORY_PIN_METHOD,
@@ -1090,6 +1098,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       params: MemoryGetParamsSchema,
       handle: (p: z.infer<typeof MemoryGetParamsSchema>, call) => memory.get(p, call.mutationActor),
     };
+    table[MEMORY_DIGEST_METHOD] = {
+      params: MemoryDigestParamsSchema,
+      handle: (p: z.infer<typeof MemoryDigestParamsSchema>, call) => memory.digest(p, call.mutationActor),
+    };
     if (ctx.control) {
       table[MEMORY_ADD_METHOD] = {
         params: MemoryAddParamsSchema,
@@ -1110,6 +1122,18 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       table[MEMORY_FORGET_METHOD] = {
         params: MemoryForgetParamsSchema,
         handle: (p: z.infer<typeof MemoryForgetParamsSchema>, call) => memory.forget(p, call.mutationActor),
+      };
+      table[MEMORY_ACCEPT_METHOD] = {
+        params: MemoryAcceptParamsSchema,
+        handle: (p: z.infer<typeof MemoryAcceptParamsSchema>, call) => memory.accept(p, call.mutationActor),
+      };
+      table[MEMORY_REJECT_METHOD] = {
+        params: MemoryRejectParamsSchema,
+        handle: (p: z.infer<typeof MemoryRejectParamsSchema>, call) => memory.reject(p, call.mutationActor),
+      };
+      table[MEMORY_UNDO_METHOD] = {
+        params: MemoryUndoParamsSchema,
+        handle: (p: z.infer<typeof MemoryUndoParamsSchema>, call) => memory.undo(p, call.mutationActor),
       };
     }
   }
