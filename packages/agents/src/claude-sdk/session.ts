@@ -1045,6 +1045,31 @@ async function openClaudeSdkProcess(
       return false;
     }
   };
+  /**
+   * Put the permission mode back to `target` before anything else runs: no turn starts until
+   * Claude Code's answer names `target` (and a running one is interrupted when `interrupt`), and
+   * any other answer, or none, stops the session.
+   */
+  const fenceMode = async (target: LivePermissionMode, interrupt: boolean, why: string): Promise<void> => {
+    modeFenced = true;
+    permissionMode = undefined;
+    if (interrupt && activeTurn) requestCancel(why);
+    if (!(await confirmedMode(target))) {
+      const stopped = new OrcaError(
+        "AGENT_TRANSPORT",
+        `agent ${options.agent.id}: Claude Code did not confirm a permission mode ORCA offers; the session was stopped`,
+      );
+      logger.warn("Claude Code did not confirm a permission mode ORCA offers; stopping the session", {
+        agentId: options.agent.id,
+      });
+      ended ??= stopped;
+      if (activeTurn) settle(activeTurn, stopped);
+      void terminate();
+      throw stopped;
+    }
+    permissionMode = target;
+    modeFenced = false;
+  };
   const applyLive = async (
     control: LiveSessionControl,
     scope: LiveControlScope | undefined,
@@ -1081,12 +1106,23 @@ async function openClaudeSdkProcess(
             available: [...LIVE_PERMISSION_MODES],
           });
         const before = permissionMode;
+        const back: LivePermissionMode =
+          before !== undefined && (LIVE_PERMISSION_MODES as readonly string[]).includes(before)
+            ? (before as LivePermissionMode)
+            : "default";
+        // A step that let go is refused before anything is sent: then nothing changed.
+        held();
         let answered: string | undefined;
         try {
-          held();
           answered = (await q.setPermissionMode(control.mode))?.mode;
         } catch (e) {
-          throw liveRefusal(`Claude Code refused permission mode ${control.mode}`, { sdkError: errorName(e) });
+          // Sent, but not answered: whether the mode changed is unknown (#1144 review). Nothing
+          // more runs until Claude Code confirms the mode the step had, or the session stops.
+          await fenceMode(back, false, "Claude Code did not answer a permission mode change");
+          throw liveRefusal(
+            `Claude Code did not answer permission mode ${control.mode}; it confirmed it is back to ${back}`,
+            { sdkError: errorName(e) },
+          );
         }
         // Only Claude Code's answer naming a mode says which mode is on: an answer with no mode
         // confirms nothing, not even the one asked for (#1144 review).
@@ -1095,37 +1131,25 @@ async function openClaudeSdkProcess(
           // itself confirms `default`, nothing more runs: no turn starts, and a running one is
           // interrupted. Only an answer naming `default` is that confirmation; an answer with no
           // mode, another mode, or a failure is none, and the session is stopped.
-          modeFenced = true;
-          permissionMode = undefined;
-          if (activeTurn) requestCancel("Claude Code did not confirm a permission mode ORCA offers");
-          let confirmed: string | undefined;
-          try {
-            confirmed = (await q.setPermissionMode("default"))?.mode;
-          } catch {
-            confirmed = undefined;
-          }
-          if (confirmed !== "default") {
-            const stopped = new OrcaError(
-              "AGENT_TRANSPORT",
-              `agent ${options.agent.id}: Claude Code did not confirm a permission mode ORCA offers; the session was stopped`,
-            );
-            logger.warn("Claude Code did not confirm a permission mode ORCA offers; stopping the session", {
-              agentId: options.agent.id,
-            });
-            ended ??= stopped;
-            if (activeTurn) settle(activeTurn, stopped);
-            void terminate();
-            throw stopped;
-          }
-          permissionMode = "default";
-          modeFenced = false;
+          await fenceMode("default", true, "Claude Code did not confirm a permission mode ORCA offers");
           throw liveRefusal(
             `Claude Code did not confirm permission mode ${control.mode}; it confirmed it is back to default`,
           );
         }
+        if (answered !== control.mode && answered === back) {
+          permissionMode = answered;
+          throw liveRefusal(`Claude Code answered permission mode ${control.mode} with ${answered}, as before`);
+        }
+        if (answered !== control.mode) {
+          // Another mode ORCA offers is on: a change all the same, and not the one asked for. It
+          // is put back now, with Claude Code's confirmation, so no caller has to know of it.
+          permissionMode = answered;
+          await fenceMode(back, false, "Claude Code answered another permission mode");
+          throw liveRefusal(
+            `Claude Code answered permission mode ${control.mode} with ${answered}; it confirmed it is back to ${back}`,
+          );
+        }
         permissionMode = answered;
-        if (answered !== control.mode)
-          throw liveRefusal(`Claude Code answered permission mode ${control.mode} with ${answered}`);
         return { record: `permission mode set to ${answered} (was ${before ?? "unknown"})` };
       }
       case "stop-task": {

@@ -241,10 +241,53 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK live controls (#1
     const session = await open({ STAND_IN_REFUSE_LIVE: "1" }, withServer());
     const live = controls(session);
     await session.prompt("bg");
-    await refusal(live.apply({ kind: "permission-mode", mode: "plan" }));
     await refusal(live.apply({ kind: "stop-task", taskId: "task-1" }));
     await refusal(live.apply({ kind: "mcp-reconnect", server: "tools" }));
+    expect((await live.diagnostics()).tasks.map((t) => t.taskId)).toContain("task-1");
+    // A mode change Claude Code answers with an error may have happened all the same: its
+    // put-back is refused too, so the session stops (#1144 review).
+    expect((await refusal(live.apply({ kind: "permission-mode", mode: "plan" }))).code).toBe("AGENT_TRANSPORT");
+    expect((await refusal(session.prompt("hello there"))).code).toBe("AGENT_TRANSPORT");
+  });
+
+  it("puts the step's mode back when Claude Code answers a mode change with an error (#1144 review)", async () => {
+    // The stand-in takes plan and then answers with an error: the change happened, unanswered.
+    const session = await open({ STAND_IN_MODE_ANSWER: "error", STAND_IN_MODE_RECOVERY: "confirm" });
+    const live = controls(session);
+    const checkpoint = live.checkpoint!();
+    const error = await refusal(live.apply({ kind: "permission-mode", mode: "plan" }));
+    expect(error.code).toBe("AGENT_PROTOCOL");
+    expect(error.message).toContain("it confirmed it is back to default");
     expect((await live.diagnostics()).permissionMode).toBe("default");
+    // The next prompt runs in the mode the step had; nothing is left for the handoff.
+    expect((await said(session, "live")).mode).toBe("default");
+    expect(await checkpoint.restore()).toEqual([]);
+  });
+
+  for (const recovery of ["error", "none", "plan"])
+    it(`stops the session when a mode change answered with an error is not put back (${recovery})`, async () => {
+      const session = await open({ STAND_IN_MODE_ANSWER: "error", STAND_IN_MODE_RECOVERY: recovery });
+      const live = controls(session);
+      expect((await refusal(live.apply({ kind: "permission-mode", mode: "plan" }))).code).toBe("AGENT_TRANSPORT");
+      expect((await refusal(session.prompt("hello there"))).code).toBe("AGENT_TRANSPORT");
+    });
+
+  it("puts the step's mode back when Claude Code names another mode ORCA offers (#1144 review)", async () => {
+    const session = await open({ STAND_IN_MODE_ANSWER: "plan", STAND_IN_MODE_RECOVERY: "confirm" });
+    const live = controls(session);
+    const checkpoint = live.checkpoint!();
+    const error = await refusal(live.apply({ kind: "permission-mode", mode: "default" }));
+    expect(error.message).toContain("with plan; it confirmed it is back to default");
+    expect((await live.diagnostics()).permissionMode).toBe("default");
+    expect((await said(session, "live")).mode).toBe("default");
+    expect(await checkpoint.restore()).toEqual([]);
+  });
+
+  it("stops the session when another mode Claude Code named is not put back", async () => {
+    const session = await open({ STAND_IN_MODE_ANSWER: "plan", STAND_IN_MODE_RECOVERY: "none" });
+    const live = controls(session);
+    expect((await refusal(live.apply({ kind: "permission-mode", mode: "default" }))).code).toBe("AGENT_TRANSPORT");
+    expect((await refusal(session.prompt("hello there"))).code).toBe("AGENT_TRANSPORT");
   });
 
   it("takes secret values out of what it reports", async () => {

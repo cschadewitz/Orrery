@@ -117,8 +117,10 @@ export interface LiveSettingRestored {
 /**
  * The settings a step's controls may change, as they were when the step took the session. A
  * step's switches are the step's own: `restore` puts them back before another step is handed
- * the session, and says what it put back. A route whose put-back talks to the agent answers a
- * promise; one that cannot put a setting back stops the session rather than hand it on.
+ * the session, and says what it put back. It compares the settings with the checkpoint, so a
+ * caller calls it whenever a step lets go, whether or not any control succeeded: a refused
+ * control may have changed a setting all the same. A route whose put-back talks to the agent
+ * answers a promise; one that cannot put a setting back stops the session rather than hand it on.
  */
 export interface LiveSettingsCheckpoint {
   restore(): LiveSettingRestored[] | Promise<LiveSettingRestored[]>;

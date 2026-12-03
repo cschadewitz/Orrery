@@ -23,7 +23,7 @@
  * `STAND_IN_MCP_ON_END=<server>` lists them once its input has ended.
  * Live controls (#1144): it lists two commands (one it should not), answers `get_context_usage`,
  * `mcp_status` (the SDK servers it was given, `disabled` once toggled off, and one foreign
- * server), `set_permission_mode` (answering `STAND_IN_MODE_ANSWER` when set), `stop_task` (a
+ * server), `set_permission_mode` (answering `STAND_IN_MODE_ANSWER` when set, `error` after taking the mode), `stop_task` (a
  * `task_notification` and the new task set), `mcp_toggle` and `mcp_reconnect`;
  * `STAND_IN_REFUSE_LIVE` refuses those changes. The `bg` script starts two background tasks
  * (one ambient) and `live` reports what the controls changed.
@@ -708,9 +708,17 @@ lines.on("line", (line) => {
     if (req.subtype === "set_permission_mode") {
       // The first answer is STAND_IN_MODE_ANSWER when set; later ones (ORCA putting the mode
       // back) follow STAND_IN_MODE_RECOVERY: `confirm` names the mode asked for, `none` names
-      // no mode, any other value is answered as that mode.
+      // no mode, `error` takes the mode asked for and then answers with an error (so whether it
+      // changed is unknown to ORCA), any other value is answered as that mode.
       const recovery = modeAnswers++ > 0 ? process.env.STAND_IN_MODE_RECOVERY : undefined;
       const said = recovery === undefined ? (process.env.STAND_IN_MODE_ANSWER ?? req.mode) : recovery;
+      if (said === "error") {
+        live.mode = req.mode;
+        return out({
+          type: "control_response",
+          response: { subtype: "error", request_id: m.request_id, error: "SENTINEL-7c1e-cli-text lost" },
+        });
+      }
       live.mode = said === "none" ? live.mode : said === "confirm" ? req.mode : said;
       if (said === "none") return answer({});
       return answer({ mode: said === "confirm" ? req.mode : said });
