@@ -267,7 +267,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `kind`, and an optional `network` on an effective judged rule in `config.get`. A 2.14 client strips the
  * rule field and reads an unknown grant row or note kind as data it does not show.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 72 };
+/**
+ * 2.73 (#1179, from the 2.70-2.89 block reserved for the held feature/codex-app-server branch,
+ * renumbered above main when it merges) adds an optional `usageLimits` on `AgentView`: the usage
+ * windows of the login an agent runs on, as its last session reported them. An optional field
+ * a 2.14 client strips; the app shows the limits only when the key is present.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 73 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
