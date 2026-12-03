@@ -5,6 +5,10 @@ Status: findings, 2026-12-03. Part of #1225. No code has changed. This note reco
 change the daemon's transport contract (`docs/daemon-security.md`), so it needs the owner's
 explicit decision before any implementation.
 
+Decision, 2026-12-03: the owner approved this option for 0.9.0. Implementation is tracked in
+#1644 (daemon listener), #1645 (CLI and setup) and #1646 (clients); the open decisions below
+are settled in those issues. Enablement still waits for #1645's vetted-version check.
+
 ## Question
 
 Can a client that cannot run SSH (for example a future iOS companion) reach a daemon over the
