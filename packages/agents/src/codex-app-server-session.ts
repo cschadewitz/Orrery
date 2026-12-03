@@ -117,6 +117,22 @@ import {
   codexMcpStartupProblem,
   type CodexMcpServerStatus,
 } from "./codex-app-server-mcp.js";
+import {
+  codexListedModels,
+  codexLiveHooks,
+  codexLiveMcpServers,
+  codexLiveModelChoices,
+  codexVisibleModels,
+  type CodexListedModel,
+} from "./codex-app-server-live-controls.js";
+import type {
+  LiveControlScope,
+  LiveSettingRestored,
+  LiveSessionControl,
+  LiveSessionControlOutcome,
+  LiveSessionControls,
+  LiveSessionDiagnostics,
+} from "./live-controls.js";
 import type { FsAuthorizationRecord, FsOutcomeRecorder, PermissionInvocation } from "./acp-session.js";
 import { answerCodexOrcaTool, codexOrcaToolSpecs, type CodexOrcaToolsOptions } from "./codex-app-server-orca-tools.js";
 import { judgedLane, judgedMcpLane, judgedNetworkLane, type JudgedOperation } from "./judged-lane.js";
@@ -3192,8 +3208,173 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     }, cancelGraceMs);
   };
 
+  /**
+   * Live controls and diagnostics (#1181). On Codex's stable protocol a model or effort switch
+   * applies from the next turn (`turn/start` carries it). No control here reaches the approval
+   * policy, the approvals reviewer or the sandbox: those stay what `policyParams` set. There is
+   * no MCP reload: Codex's `config/mcpServer/reload` reads its config at the call and starts any
+   * server added there, and ORCA cannot bind that config to what it admitted (Cal, PR 1639).
+   */
+  const LIVE_PART_MS = 5_000;
+  const liveConnection = (): Connection => {
+    if (broken) throw broken;
+    if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
+    const c = conn;
+    if (!c || c.client.closed || restarting)
+      throw new OrcaError(
+        "RUN_STATE",
+        `agent ${agent.id}: the Codex app-server is restarting; try again once it runs`,
+        {
+          agentId: agent.id,
+        },
+      );
+    return c;
+  };
+  /**
+   * After an await: the control still applies to the connection it was asked on. A session that
+   * broke, closed or restarted meanwhile takes no change from it (#1181, Cal on PR 1639).
+   */
+  const stillOn = (c: Connection, scope: LiveControlScope | undefined) => {
+    if (scope && !scope.held())
+      throw new OrcaError("RUN_STATE", `agent ${agent.id}: the step let go of the session; nothing was changed`, {
+        agentId: agent.id,
+      });
+    if (conn !== c || c.client.closed || broken || closing)
+      throw new OrcaError(
+        "RUN_STATE",
+        `agent ${agent.id}: the session changed while the control was read; nothing was changed`,
+        {
+          agentId: agent.id,
+        },
+      );
+  };
+  /** Codex's models, read now; a list Codex cannot give is a refusal that quotes nothing Codex said. */
+  const listModels = async (c: Connection): Promise<CodexListedModel[]> => {
+    try {
+      return codexListedModels(await c.client.request("model/list", {}, { timeoutMs: LIVE_PART_MS }));
+    } catch {
+      throw new OrcaError("AGENT_PROTOCOL", `agent ${agent.id}: Codex did not list its models`, { agentId: agent.id });
+    }
+  };
+  /** One page-bounded read of ORCA's MCP servers on the thread. */
+  const listMcpServers = async (c: Connection) => {
+    const servers: LiveSessionDiagnostics["mcpServers"] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 20; page++) {
+      const answer: unknown = await c.client.request(
+        "mcpServerStatus/list",
+        { threadId, detail: "toolsAndAuthOnly", ...(cursor ? { cursor } : {}) },
+        { timeoutMs: LIVE_PART_MS },
+      );
+      servers.push(...codexLiveMcpServers(answer, mcpNames));
+      const next = isObject(answer) ? answer.nextCursor : undefined;
+      if (typeof next !== "string" || !next) break;
+      cursor = next;
+    }
+    return servers;
+  };
+  const liveControls: LiveSessionControls = {
+    kinds: ["model", "effort"],
+    diagnostics: () =>
+      redacted(async (): Promise<LiveSessionDiagnostics> => {
+        const c = liveConnection();
+        const [models, servers, hooks] = await Promise.allSettled([
+          listModels(c),
+          mcpNames.size ? listMcpServers(c) : Promise.resolve([]),
+          c.client.request("hooks/list", { threadId }, { timeoutMs: LIVE_PART_MS }),
+        ]);
+        const unavailable: LiveSessionDiagnostics["unavailable"] = [];
+        if (models.status === "rejected") unavailable.push("models");
+        if (servers.status === "rejected") unavailable.push("mcpServers");
+        if (hooks.status === "rejected") unavailable.push("hooks");
+        const listed = models.status === "fulfilled" ? models.value : [];
+        const current = listed.find((m) => m.model === model);
+        return {
+          ...(model ? { model } : {}),
+          ...(effort ? { effort } : {}),
+          permissionModes: [],
+          turnRunning: active !== undefined,
+          models: codexLiveModelChoices(codexVisibleModels(listed, model)),
+          commands: [],
+          mcpServers: servers.status === "fulfilled" ? servers.value : [],
+          tasks: [],
+          ...(current?.efforts.length ? { efforts: [...current.efforts] } : {}),
+          ...(hooks.status === "fulfilled" ? { hooks: codexLiveHooks(hooks.value) } : {}),
+          settingsApply: "next-turn",
+          unavailable,
+        };
+      }),
+    checkpoint: () => {
+      const before = { model, effort, configOptions };
+      return {
+        restore: () => {
+          const restored: LiveSettingRestored[] = [];
+          if (model !== before.model)
+            restored.push({
+              kind: "model",
+              record: `model put back to ${before.model ?? "Codex's default"} for the next step`,
+            });
+          if (effort !== before.effort)
+            restored.push({
+              kind: "effort",
+              record: before.effort
+                ? `reasoning effort put back to ${before.effort} for the next step`
+                : "reasoning effort left to Codex again for the next step",
+            });
+          if (restored.length) {
+            model = before.model;
+            effort = before.effort;
+            configOptions = before.configOptions;
+            logger.info("Codex model and effort put back for the next step", { model, effort });
+          }
+          return restored;
+        },
+      };
+    },
+    apply: (control: LiveSessionControl, scope?: LiveControlScope) =>
+      redacted(async (): Promise<LiveSessionControlOutcome> => {
+        const c = liveConnection();
+        const refuse = (message: string, details: Record<string, unknown> = {}) =>
+          new OrcaError("NOT_SUPPORTED", `agent ${agent.id}: ${message}`, { agentId: agent.id, ...details });
+        switch (control.kind) {
+          case "model": {
+            const listed = codexVisibleModels(await listModels(c), model);
+            stillOn(c, scope);
+            const chosen =
+              typeof control.model === "string" ? listed.find((m) => m.model === control.model) : undefined;
+            if (!chosen) throw refuse("Codex does not offer that model", { control: "model" });
+            const from = model;
+            model = chosen.model;
+            // An effort the new model does not take would fail the next turn: it runs on the model's default.
+            let note = "";
+            if (effort && !chosen.efforts.includes(effort)) {
+              effort = chosen.defaultEffort ?? null;
+              note = effort ? `; reasoning effort set to its default, ${effort}` : "; reasoning effort left to Codex";
+            }
+            configOptions = configOptionsFrom(listed, model, effort);
+            logger.info("Codex model switched", { from, to: model });
+            return { record: `model switched to ${model} from the next turn${note}` };
+          }
+          case "effort": {
+            const listed = await listModels(c);
+            stillOn(c, scope);
+            const efforts = listed.find((m) => m.model === model)?.efforts ?? [];
+            if (typeof control.effort !== "string" || !efforts.includes(control.effort))
+              throw refuse("the current model does not take that reasoning effort", { control: "effort" });
+            effort = control.effort;
+            configOptions = configOptionsFrom(codexVisibleModels(listed, model), model, effort);
+            logger.info("Codex reasoning effort switched", { effort });
+            return { record: `reasoning effort switched to ${effort} from the next turn` };
+          }
+          default:
+            throw refuse("Codex sessions do not take that control", { control: "unsupported" });
+        }
+      }),
+  };
+
   const session: AgentSession = {
     id,
+    liveControls,
     agentId: agent.id,
     hostId: opts.host.id,
     cwd: opts.cwd,
@@ -3524,32 +3705,23 @@ async function readConfigOptions(
   effort: string | null,
   logger: Logger,
 ): Promise<SessionConfigOption[]> {
-  let models: { model: string; displayName: string; description: string; hidden: boolean; efforts: string[] }[] = [];
+  let models: CodexListedModel[] = [];
   try {
-    const answer = await client.request("model/list", {}, { timeoutMs: 10_000 });
-    const data = isObject(answer) && Array.isArray(answer.data) ? answer.data : [];
-    models = data.filter(isObject).flatMap((m) =>
-      typeof m.model === "string"
-        ? [
-            {
-              model: m.model,
-              displayName: typeof m.displayName === "string" ? m.displayName : m.model,
-              description: typeof m.description === "string" ? m.description : "",
-              hidden: m.hidden === true,
-              efforts: Array.isArray(m.supportedReasoningEfforts)
-                ? m.supportedReasoningEfforts.flatMap((e) =>
-                    isObject(e) && typeof e.reasoningEffort === "string" ? [e.reasoningEffort] : [],
-                  )
-                : [],
-            },
-          ]
-        : [],
-    );
+    models = codexListedModels(await client.request("model/list", {}, { timeoutMs: 10_000 }));
   } catch (error) {
     logger.warn("Codex did not list its models", { error: (error as Error).message });
   }
+  return configOptionsFrom(models, model, effort);
+}
+
+/** The model and reasoning-effort options from Codex's listed models; only the current model when none are listed. */
+function configOptionsFrom(
+  models: readonly CodexListedModel[],
+  model: string | undefined,
+  effort: string | null,
+): SessionConfigOption[] {
   if (!model) return [];
-  const visible = models.filter((m) => !m.hidden || m.model === model);
+  const visible = codexVisibleModels(models, model);
   if (!visible.some((m) => m.model === model))
     visible.unshift({ model, displayName: model, description: "", hidden: false, efforts: [] });
   const options: SessionConfigOption[] = [

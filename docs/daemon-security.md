@@ -293,6 +293,8 @@ that the two match. A method that is missing from the table is refused with
 | `continuations.reconcile` | `runs.control` | original principal and run; original decision also requires `inputs.answer`, execution authority is rechecked separately | mutation |
 | `runs.cancel` | `runs.control` | the run | mutation |
 | `runs.reviewEffect` | `runs.control` | the run; one review of an uncertain step attempt | mutation |
+| `runs.liveSession` | `runs.read` | the run; a running step's live agent session and its diagnostics (#1144, #1181) | — |
+| `runs.controlSession` | `runs.control` | the run; one live control of a running step's agent session (#1144, #1181) | mutation |
 | `runs.recover` | `runs.start` | the source run, plus its workflow and authorized associations as `runs.admit`; only the principal that started it; prompt durable receipt | mutation |
 | `inputs.answer` | `inputs.answer` | the exact open gate and its run; `always` also needs `permissions.grant` | decision |
 | `claims.release` | `claims.release` | the claim's owning run | mutation |
