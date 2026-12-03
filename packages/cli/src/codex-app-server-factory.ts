@@ -45,8 +45,8 @@ export function codexAppServerSessionOptions(
   // outside Codex's sandbox, so it is not admitted for a step: nothing on this route invokes
   // the callback, and it is not carried. Codex's own reads and writes run inside its sandbox.
   if (options.authorizeCapabilityDelivery !== undefined) throw refuse("capability delivery");
-  // The driver's judge advises on commands and on network access (#1184), and may allow an MCP call on a server ORCA
-  // configured once (#1185). Edit advice is for writes ORCA performs itself, which this route has none of.
+  // The driver's judge advises on commands, on network access (#1184) and on an MCP call's pending elicitation on a
+  // server ORCA configured (#1185); a person decides each. Edit advice is for writes ORCA performs itself, which this route has none of.
   if (options.judgeKinds?.edit) throw refuse("a judge for edits");
   const protectedPaths = options.protectedPaths;
   return {
@@ -81,7 +81,7 @@ export function codexAppServerSessionOptions(
             ...(options.judgeKinds.command ? { command: options.judgeKinds.command } : {}),
             // Advice on the network access a command ask carries, by host (#1184).
             ...(options.judgeKinds.network ? { network: options.judgeKinds.network } : {}),
-            // An MCP call on a server ORCA configured, allowed once by a rule naming it (#1185).
+            // Advice on an MCP call on a server ORCA configured, by a rule naming it (#1185).
             ...(options.judgeKinds.mcp ? { mcp: options.judgeKinds.mcp } : {}),
           },
         }
