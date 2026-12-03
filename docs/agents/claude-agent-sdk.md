@@ -78,6 +78,45 @@ no credentials):
   (HTTP 429), once Claude Code stops retrying, ends the step with its own message. ORCA does not
   retry either itself, and never switches to another account.
 
+### Turn and budget caps
+
+An agent, or one step, can set hard caps that Claude Code enforces itself, inside the session
+(#1138), so a runaway step stops where you said rather than when the turn timeout comes:
+
+```yaml
+agents:
+  - id: claude
+    driver: claude-agent-sdk
+    claudeCode:
+      maxTurns: 40        # model turns per prompt
+      maxBudgetUsd: 5     # estimated spend per session, in US dollars
+```
+
+```yaml
+nodes:
+  triage:
+    type: agent
+    agent: { role: claude }
+    limits: { maxTurns: 2, maxBudgetUsd: 0.5 }
+```
+
+- **`maxTurns`** is the most model turns (one response from Claude and the tool calls in it)
+  one prompt may take: the step's first prompt, and again each follow-up ORCA sends for a
+  missing deliverable.
+- **`maxBudgetUsd`** is the most estimated spend the session may reach, as Claude Code prices
+  it (the same estimate as the cost the run shows, not a bill). On the agent it counts per
+  session: one step with `sessionMode: per-step`, the steps that share it with `per-run`.
+- **A step's `limits`** lower the agent's for that step; where both set a cap, the lower one
+  holds. A capped step gets a Claude Code session of its own, opened for the step and closed
+  with it, even for a `per-run` agent, so its budget counts that step alone.
+- **A cap hit ends the step** with `AGENT_CAP_REACHED`, `reason` `turn-cap` or `budget-cap`,
+  the cap, and the usage so far (`turns`, `costUsd`), for example "Claude reached the turn cap
+  (2 turns), so the step ended; estimated spend so far $0.0312." ORCA does not retry it.
+- **Only this driver enforces caps.** The config refuses `claudeCode.maxTurns` or
+  `maxBudgetUsd` on any other agent, and a step with `limits` whose agent is not on this driver
+  is refused before anything starts, never run uncapped. Budgets across agents and runs (#346)
+  are separate work.
+
 ## 3. Add the agent
 
 ```yaml

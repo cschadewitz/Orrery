@@ -1276,6 +1276,13 @@ export const AgentSpecSchema = z
      *   eligible offer; `off` shows none, and a flagged turn ends with the refusal. Left out it
      *   is off, and the first eligible offer asks a person once whether to turn offers on; ORCA
      *   remembers that answer in its store, and setting it here overrides the answer.
+     * - `maxTurns`, `maxBudgetUsd` (`driver: claude-agent-sdk` only, #1138): hard caps that
+     *   Claude Code enforces itself in each session ORCA opens for this agent. `maxTurns` is
+     *   the most model turns (a model response and its tool calls) one prompt may take;
+     *   `maxBudgetUsd` the most estimated spend, in US dollars, the session may reach. A cap
+     *   hit ends the step with `AGENT_CAP_REACHED`, the cap and the usage so far. With
+     *   `sessionMode: per-step` a session is one step; with `per-run` the budget spans the
+     *   steps that share the session. A step's `limits` can lower them for that step.
      */
     claudeCode: z
       .object({
@@ -1286,6 +1293,8 @@ export const AgentSpecSchema = z
           .optional(),
         sandbox: z.enum(["off", "on"]).optional(),
         modelFallbackOffer: z.enum(["off", "on"]).optional(),
+        maxTurns: z.number().int().positive().optional(),
+        maxBudgetUsd: z.number().positive().finite().optional(),
       })
       .strict()
       .refine((c) => c.sandbox !== "on" || (c.settingSources !== undefined && c.settingSources.length === 0), {
@@ -1379,6 +1388,15 @@ export const AgentSpecSchema = z
           path: ["codexExecGate"],
           message: "codexExecGate is Codex's gate; driver: claude-agent-sdk runs Claude",
         });
+    } else {
+      // Caps are enforced by Claude Code on the SDK route (#1138); nothing enforces them elsewhere.
+      for (const key of ["maxTurns", "maxBudgetUsd"] as const)
+        if (agent.claudeCode?.[key] !== undefined)
+          ctx.addIssue({
+            code: "custom",
+            path: ["claudeCode", key],
+            message: `claudeCode.${key} applies only to driver: claude-agent-sdk`,
+          });
     }
     if (agent.type === "acp") {
       if (agent.command.length === 0 && agent.driver !== "claude-agent-sdk")

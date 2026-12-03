@@ -97,7 +97,7 @@ import {
   refusalFallbackNotice,
   type ClaudeSdkFallbackOfferSetting,
 } from "./refusal-fallback.js";
-import { rateLimitNotice, usageLimitFailure, usageUpdate, type CallSample } from "./usage.js";
+import { capFailure, rateLimitNotice, usageLimitFailure, usageUpdate, type CallSample } from "./usage.js";
 import { claudeSdkRemoteCleanupUnconfirmed, type ClaudeSdkRemoteLaunch } from "./remote.js";
 import { attestClaudeSdkRuntime, type ClaudeSdkRuntimeAttestation, type ClaudeSdkVerifiedPair } from "./attestation.js";
 
@@ -517,6 +517,7 @@ async function openClaudeSdkProcess(
       exitGraceMs,
     });
   }
+  const caps = { maxTurns: options.agent.claudeCode?.maxTurns, maxBudgetUsd: options.agent.claudeCode?.maxBudgetUsd };
   const q: Query = query({
     prompt: input,
     options: {
@@ -527,6 +528,9 @@ async function openClaudeSdkProcess(
       abortController: abort,
       permissionMode: "default",
       ...claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths),
+      // Hard caps Claude Code enforces itself (#1138): the agent's, with a step's folded in.
+      ...(caps.maxTurns !== undefined ? { maxTurns: caps.maxTurns } : {}),
+      ...(caps.maxBudgetUsd !== undefined ? { maxBudgetUsd: caps.maxBudgetUsd } : {}),
       // The `--settings` layer outranks the user's, project and local settings files and the
       // agent's environment, so what ORCA sets there holds whatever they say. A refused turn
       // stays refused (#1135): no switch to another model, and, with no dialog kinds declared,
@@ -856,7 +860,8 @@ async function openClaudeSdkProcess(
             rejectedInTurn: turn.rejectedInTurn === true,
             now: clock.now(),
           });
-      settle(turn, limit ?? turnOutcome(m, turn, clock.now(), options.agent.id));
+      const cap = turn.cancelReason ? undefined : capFailure(options.agent.id, m, caps);
+      settle(turn, limit ?? cap ?? turnOutcome(m, turn, clock.now(), options.agent.id));
     }
   };
 
