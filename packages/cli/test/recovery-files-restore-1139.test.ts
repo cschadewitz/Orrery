@@ -73,6 +73,17 @@ describe("fileRestoreLines (#1139)", () => {
     expect(
       fileRestoreLines({
         ...base,
+        outcome: "withdrawn",
+        files: [{ path: "/w/a.ts", status: "changed" }],
+        reason:
+          "changed after the restore started: 1 of the files Claude Code would put back is not as Claude's last edit left it.",
+      })[0],
+    ).toBe(
+      "Nothing was restored: changed after the restore started: 1 of the files Claude Code would put back is not as Claude's last edit left it. Claude Code was not asked; you may restore again once the files are as Claude left them.",
+    );
+    expect(
+      fileRestoreLines({
+        ...base,
         outcome: "partial",
         files: [
           { path: "/w/a.ts", status: "restored" },

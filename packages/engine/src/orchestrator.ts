@@ -1545,7 +1545,7 @@ export class Orchestrator {
   async restoreFiles(
     runId: string,
     stepRunId: string,
-    options: { actor?: MutationActor } = {},
+    options: { actor?: MutationActor; exclusive?: boolean } = {},
   ): Promise<{ state: RunState; restore: FileRestore }> {
     if (this.running.has(runId) || this.live.has(runId))
       throw new OrcaError("RUN_LEASED", `run ${runId} is being driven in this process; restore files once it stops`, {
@@ -1585,6 +1585,7 @@ export class Orchestrator {
           sessionFactory: this.sessionFactory,
           ...(this.secretUse ? { authorizeSecretUse: (uses) => this.secretUse!({ runId, uses }) } : {}),
           ...(options.actor ? { actor: options.actor } : {}),
+          exclusive: options.exclusive === true,
           append: (event) => this.stores.events.append({ ...event, runId } as OrcaEventInput),
           logger: this.logger.child({ runId, stepRunId }),
           clock: this.clock,

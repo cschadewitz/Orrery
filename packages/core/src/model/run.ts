@@ -152,10 +152,13 @@ export type NotRestoredCall = z.infer<typeof NotRestoredCallSchema>;
  * How a restore ended (#1139). `restored`: every file Claude Code put back holds what it held
  * before the step. `partial`: some do not (`unconfirmed`). `uncertain`: Claude Code's answer was
  * lost or it failed, and the files could not all be confirmed either way. `failed`: Claude Code
- * refused the rewind, and the files were checked untouched. `refused` (never recorded: nothing
- * was written): ORCA did not ask, because a file changed since, or there was nothing to restore.
+ * refused the rewind, and the files were checked untouched. `withdrawn`: a file changed after
+ * the restore was recorded as started and before Claude Code was asked, so it was not asked; a
+ * later restore may be tried. `refused` (never recorded: nothing was written): ORCA did not ask,
+ * because a file changed since, the operator did not say the files were theirs alone, or there
+ * was nothing to restore.
  */
-export const FileRestoreOutcomeSchema = z.enum(["restored", "partial", "uncertain", "failed", "refused"]);
+export const FileRestoreOutcomeSchema = z.enum(["restored", "partial", "uncertain", "failed", "withdrawn", "refused"]);
 export type FileRestoreOutcome = z.infer<typeof FileRestoreOutcomeSchema>;
 export const FileRestoreSchema = z.object({
   outcome: FileRestoreOutcomeSchema,

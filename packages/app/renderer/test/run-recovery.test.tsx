@@ -195,11 +195,15 @@ describe("the recovery section", () => {
     await screen.findByText(/Reviewing leaves the files as they are\. Restoring puts back the files Claude edited/);
     fireEvent.click(await screen.findByRole("button", { name: "Restore Claude's edits" }));
     expect(calls("runs.restoreFiles")).toHaveLength(0);
-    fireEvent.click(await screen.findByRole("button", { name: "Restore Claude's edits — confirm" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Nobody else is editing these files — restore" }));
     await screen.findByText(
       "deploy: 2 files Claude edited were put back as they were before the step. 1 other tool call (shell commands and the like) may have changed files that were not put back.",
     );
-    expect(calls("runs.restoreFiles")[0]!.params).toEqual({ runId: "run-parent", stepRunId: "s-deploy-1" });
+    expect(calls("runs.restoreFiles")[0]!.params).toEqual({
+      runId: "run-parent",
+      stepRunId: "s-deploy-1",
+      exclusive: true,
+    });
     await screen.findByText("Claude's edits were restored (2 files restored). 1 other tool call not covered.");
     expect(screen.queryByRole("button", { name: "Restore Claude's edits" })).toBeNull();
   });
@@ -226,7 +230,7 @@ describe("the recovery section", () => {
       }),
     });
     fireEvent.click(await screen.findByRole("button", { name: "Restore Claude's edits" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Restore Claude's edits — confirm" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Nobody else is editing these files — restore" }));
     await screen.findByText(
       "deploy: Nothing was restored: 1 of the files Claude Code would put back is not as Claude's last edit left it.",
     );
@@ -474,6 +478,9 @@ describe("filesRestoredSentence and filesRestoreCaption (#1139)", () => {
     );
     expect(filesRestoredSentence({ outcome: "failed", files: files("unconfirmed"), notRestored: 0 })).toBe(
       "Claude Code did not put the files back. They are as Claude left them.",
+    );
+    expect(filesRestoredSentence({ outcome: "withdrawn", files: [], notRestored: 0 })).toBe(
+      "Nothing was restored: a file changed as the restore began, so Claude Code was not asked. You can restore again once the files are as Claude left them.",
     );
     expect(filesRestoreCaption({ state: "started", restored: 0, unconfirmed: 0, notRestored: 0 })).toBe(
       "A restore of Claude's edits started and its outcome is unknown. Check the files.",

@@ -220,6 +220,19 @@ describe("what a row says, per event type", () => {
         type: "step.files.restored",
         payload: {
           stepRunId: STEP,
+          outcome: "withdrawn",
+          checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
+          files: [{ path: "/w/a.ts", status: "changed" }],
+          notRestored: [],
+        },
+      },
+      reads: "build file restore withdrawn, a file changed",
+    },
+    {
+      event: {
+        type: "step.files.restored",
+        payload: {
+          stepRunId: STEP,
           outcome: "restored",
           checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
           files: [

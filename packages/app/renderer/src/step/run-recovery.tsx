@@ -186,7 +186,7 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
       setPending(`restore:${step.stepRunId}`);
       setArmed(undefined);
       void bridge
-        .restoreFiles({ runId: step.runId, stepRunId: step.stepRunId })
+        .restoreFiles({ runId: step.runId, stepRunId: step.stepRunId, exclusive: true })
         .then((result) => {
           if (current.current !== asked) return;
           if (!result.ok) {
@@ -337,7 +337,7 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
                         <Text style="caption" className="orca-faint" as="div">
                           {step.filesRestore
                             ? filesRestoreCaption(step.filesRestore)
-                            : "Reviewing leaves the files as they are. Restoring puts back the files Claude edited in this step, only if nobody changed them since; changes made by shell commands or other tools stay."}
+                            : "Reviewing leaves the files as they are. Restoring puts back the files Claude edited in this step, in place, only if nobody changed them since. Restore only while nothing else is editing them: ORCA cannot keep other editors out. Changes made by shell commands or other tools stay."}
                         </Text>
                       )}
                       {step.fileCheckpoint && !step.filesRestore && restorable && (
@@ -348,7 +348,9 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
                             {...why}
                             onClick={() => (armed === restoreSubject ? restore(step) : setArmed(restoreSubject))}
                           >
-                            {armed === restoreSubject ? "Restore Claude's edits — confirm" : "Restore Claude's edits"}
+                            {armed === restoreSubject
+                              ? "Nobody else is editing these files — restore"
+                              : "Restore Claude's edits"}
                           </Button>
                         </div>
                       )}
@@ -563,6 +565,8 @@ export function filesRestoredSentence(restore: RunsRestoreFilesResult["restore"]
       return `Claude Code's answer was lost${reason}. Check the files Claude edited; ORCA will not ask again.${others}`;
     case "failed":
       return `Claude Code did not put the files back${reason}. They are as Claude left them.${others}`;
+    case "withdrawn":
+      return `Nothing was restored: a file changed as the restore began, so Claude Code was not asked. You can restore again once the files are as Claude left them.`;
     case "refused":
       return `Nothing was restored${reason}.`;
   }
@@ -577,6 +581,7 @@ export function filesRestoreCaption(r: NonNullable<RecoveryStep["filesRestore"]>
     partial: "Claude's edits were partly restored",
     uncertain: "Claude's edits may or may not have been restored",
     failed: "Claude's edits were not restored",
+    withdrawn: "Claude's edits were not restored: a file changed as the restore began",
   };
   return `${head[r.state]} (${counts}).${r.notRestored ? ` ${counted(r.notRestored, "other tool call")} not covered.` : ""}`;
 }

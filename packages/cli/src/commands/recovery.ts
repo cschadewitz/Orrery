@@ -9,7 +9,7 @@
  * `orca recovery start <runId> [--checkpoint <stepRunId|nodeId>] [--idempotency-key k]` - start a
  * checkpoint attempt of a failed run and follow it, as `orca run` does (#357, phase 2).
  *
- * `orca recovery restore-files <runId> <stepRunId> [--json]` - restore the files Claude's edit
+ * `orca recovery restore-files <runId> <stepRunId> --exclusive [--json]` - restore the files Claude's edit
  * tools changed in an interrupted step to its file checkpoint (#1139); see `restoreFilesCommand`.
  *
  * `orca recovery retire <runId> <attemptRunId>` - retire a checkpoint attempt that was reserved
@@ -156,7 +156,7 @@ async function reviewCommand(ctx: CommandContext): Promise<number> {
   const restorable = state.steps[stepRunId]?.fileCheckpoint && !state.steps[stepRunId]?.filesRestore;
   if (restorable)
     ctx.out(
-      `Claude's edits in ${stepRunId} were left as they are. 'orca recovery restore-files ${runId} ${stepRunId}' restores them.`,
+      `Claude's edits in ${stepRunId} were left as they are. 'orca recovery restore-files ${runId} ${stepRunId} --exclusive' restores them while nothing else edits them.`,
     );
   ctx.out(
     runAgain
@@ -176,7 +176,10 @@ async function restoreFilesCommand(ctx: CommandContext): Promise<number> {
   if (!runId || !stepRunId)
     throw new OrcaError("CONFIG_INVALID", "recovery restore-files needs a run id and a step run id");
   const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
-  const { restore } = await app.orchestrator.restoreFiles(runId, stepRunId);
+  // `--exclusive`: the operator states nothing else writes these files until the restore ends.
+  const { restore } = await app.orchestrator.restoreFiles(runId, stepRunId, {
+    exclusive: Boolean(ctx.flags.exclusive),
+  });
   if (ctx.flags.json) {
     ctx.out(JSON.stringify({ runId, stepRunId, restore }));
   } else for (const line of fileRestoreLines(restore)) ctx.out(line);
@@ -200,6 +203,7 @@ export function fileRestoreLines(restore: FileRestore): string[] {
     partial: "Some files Claude edited could not be confirmed restored; check them.",
     uncertain: `Claude Code's answer to the restore was lost or it failed${reason}; check these files, it will not be asked again.`,
     failed: `Claude Code refused to restore the files${reason}; they were checked and are as Claude left them.`,
+    withdrawn: `Nothing was restored${reason}. Claude Code was not asked; you may restore again once the files are as Claude left them.`,
     refused: `Nothing was restored${reason}.`,
   };
   out.push(head[restore.outcome]);
@@ -279,6 +283,7 @@ const RESTORE_SUMMARY = {
   partial: "were partly restored",
   uncertain: "may or may not have been restored",
   failed: "were not restored",
+  withdrawn: "were not restored (a file changed as the restore began)",
 } as const;
 
 /** Claude's file checkpoint for the step (#1139): whether its files can be, or were, restored. */

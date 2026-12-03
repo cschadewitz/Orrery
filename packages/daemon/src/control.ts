@@ -488,7 +488,10 @@ export class ControlModel {
   async restoreFiles(params: RunsRestoreFilesParams, actor?: MutationActor): Promise<RunsRestoreFilesResult> {
     await refuseIfLeasedElsewhere(this.orc, params.runId);
     const { restore } = await leased(params.runId, () =>
-      this.orc.restoreFiles(params.runId, params.stepRunId, actor ? { actor } : {}),
+      this.orc.restoreFiles(params.runId, params.stepRunId, {
+        ...(actor ? { actor } : {}),
+        ...(params.exclusive === true ? { exclusive: true } : {}),
+      }),
     );
     return {
       run: await this.runView(params.runId),

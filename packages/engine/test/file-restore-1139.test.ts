@@ -220,6 +220,9 @@ async function interrupted(app: App, checkpoint: boolean = true): Promise<string
   return runId;
 }
 
+/** The operator states nothing else writes the files until the restore ends. */
+const EXCLUSIVE = { exclusive: true };
+
 const NOT_RESTORED = [
   { toolCallId: "t3", title: "Bash", command: "npm version patch" },
   { toolCallId: "t4", title: "mcp__db__migrate" },
@@ -282,6 +285,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
     const app = setup();
     const runId = await interrupted(app);
     const { restore, state } = await app.orchestrator.restoreFiles(runId, "s_w", {
+      ...EXCLUSIVE,
       actor: { principalId: "operator" },
     });
 
@@ -326,7 +330,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
     expect(state.steps.s_w!.filesRestore).toMatchObject({ state: "ended", outcome: "restored" });
 
     // A second restore is refused before anything is opened.
-    await expect(app.orchestrator.restoreFiles(runId, "s_w")).rejects.toMatchObject({
+    await expect(app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE)).rejects.toMatchObject({
       code: "RUN_STATE",
       message: expect.stringMatching(/already restored/),
     });
@@ -347,7 +351,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
     // The operator fixes a.ts by hand before restoring.
     writeFileSync(app.a, "export const a = 42; // mine\n");
 
-    const { restore } = await app.orchestrator.restoreFiles(runId, "s_w");
+    const { restore } = await app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE);
     expect(restore).toMatchObject({
       outcome: "refused",
       files: [
@@ -365,7 +369,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
 
     // A refusal recorded nothing, so restoring stays open once the files are Claude's again.
     writeFileSync(app.a, "export const a = 3;\n");
-    expect((await app.orchestrator.restoreFiles(runId, "s_w")).restore.outcome).toBe("restored");
+    expect((await app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE)).restore.outcome).toBe("restored");
   });
 
   it("refuses when Claude Code would put back a file ORCA never saw an edit of", async () => {
@@ -374,7 +378,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
     const stranger = join(app.dir, "stranger.txt");
     writeFileSync(stranger, "not ours\n");
     app.behaviour.preview = async () => ({ canRewind: true, files: [app.a, stranger] });
-    const { restore } = await app.orchestrator.restoreFiles(runId, "s_w");
+    const { restore } = await app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE);
     expect(restore.outcome).toBe("refused");
     expect(restore.files).toEqual([
       { path: app.a, status: "ours" },
@@ -392,17 +396,17 @@ describe("restoring an interrupted step's files (#1139)", () => {
       error: "No file checkpoint found for this message.",
       files: [],
     });
-    expect((await app.orchestrator.restoreFiles(runId, "s_w")).restore).toMatchObject({
+    expect((await app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE)).restore).toMatchObject({
       outcome: "refused",
       reason: "No file checkpoint found for this message.",
     });
     app.behaviour.preview = async () => ({ canRewind: true, files: [] });
-    expect((await app.orchestrator.restoreFiles(runId, "s_w")).restore).toMatchObject({
+    expect((await app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE)).restore).toMatchObject({
       outcome: "refused",
       reason: expect.stringMatching(/changed no file/),
     });
     app.factory.checkpoints = false;
-    expect((await app.orchestrator.restoreFiles(runId, "s_w")).restore).toMatchObject({
+    expect((await app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE)).restore).toMatchObject({
       outcome: "refused",
       reason: expect.stringMatching(/does not keep file checkpoints now/),
     });
@@ -414,7 +418,9 @@ describe("restoring an interrupted step's files (#1139)", () => {
     const app = setup();
     const runId = await interrupted(app);
     app.factory.fail = new OrcaError("AGENT_TRANSPORT", "agent claude: could not load the earlier session");
-    await expect(app.orchestrator.restoreFiles(runId, "s_w")).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+    await expect(app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE)).rejects.toMatchObject({
+      code: "AGENT_TRANSPORT",
+    });
     expect(await restoreEvents(app, runId)).toEqual([]);
     expect(readFileSync(app.a, "utf8")).toBe("export const a = 3;\n");
   });
@@ -425,7 +431,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
     app.behaviour.rewind = async () => {
       throw new OrcaError("AGENT_TRANSPORT", "Claude Code exited");
     };
-    const { restore } = await app.orchestrator.restoreFiles(runId, "s_w");
+    const { restore } = await app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE);
     expect(restore).toMatchObject({
       outcome: "uncertain",
       files: [
@@ -438,7 +444,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
     expect(await typesOf(app, runId)).toEqual(
       expect.arrayContaining(["step.files.restore.started", "step.files.restored"]),
     );
-    await expect(app.orchestrator.restoreFiles(runId, "s_w")).rejects.toMatchObject({
+    await expect(app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE)).rejects.toMatchObject({
       message: expect.stringMatching(/already ran \(uncertain\); check the files yourself/),
     });
     expect(app.opened).toHaveLength(1);
@@ -457,7 +463,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
       };
       return { canRewind: true, skippedLinks: 0 };
     };
-    await expect(app.orchestrator.restoreFiles(runId, "s_w")).rejects.toThrow("disk full");
+    await expect(app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE)).rejects.toThrow("disk full");
     app.stores.events.append = append;
 
     const types = await typesOf(app, runId);
@@ -467,18 +473,86 @@ describe("restoring an interrupted step's files (#1139)", () => {
     expect(state.steps.s_w!.filesRestore).toMatchObject({ state: "started", files: [app.a, app.notes] });
     expect((await previewRecovery(app.stores, runId)).uncertain[0]?.filesRestore?.state).toBe("started");
 
-    await expect(app.orchestrator.restoreFiles(runId, "s_w")).rejects.toMatchObject({
+    await expect(app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE)).rejects.toMatchObject({
       code: "RUN_STATE",
       message: expect.stringMatching(/outcome is unknown/),
     });
     expect(app.opened).toHaveLength(1);
   });
 
+  it("restores nothing unless the operator says nothing else is editing the files", async () => {
+    const app = setup();
+    const runId = await interrupted(app);
+    expect((await app.orchestrator.restoreFiles(runId, "s_w")).restore).toMatchObject({
+      outcome: "refused",
+      reason: expect.stringMatching(/ORCA cannot keep other writers out of the workspace/),
+    });
+    expect(app.opened).toEqual([]);
+    expect(await restoreEvents(app, runId)).toEqual([]);
+    expect(readFileSync(app.a, "utf8")).toBe("export const a = 3;\n");
+  });
+
+  it("an inert edit after the preview and before the rewind withdraws the restore, and survives", async () => {
+    const app = setup();
+    const runId = await interrupted(app);
+    // Someone saves a.ts in the moment between the first check and the handoff to Claude Code.
+    const append = app.stores.events.append.bind(app.stores.events);
+    app.stores.events.append = async (event) => {
+      const done = await append(event);
+      if (event.type === "step.files.restore.started") writeFileSync(app.a, "export const a = 42; // mine\n");
+      return done;
+    };
+    const { restore, state } = await app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE);
+    app.stores.events.append = append;
+
+    expect(restore).toMatchObject({
+      outcome: "withdrawn",
+      files: [
+        { path: app.a, status: "changed" },
+        { path: app.notes, status: "ours" },
+      ],
+      reason: expect.stringMatching(/^changed after the restore started: 1 of the files/),
+    });
+    expect(app.opened[0]!.previews).toEqual([CHECKPOINT.id]);
+    expect(app.opened[0]!.rewinds).toEqual([]);
+    expect(readFileSync(app.a, "utf8")).toBe("export const a = 42; // mine\n");
+    expect(readFileSync(app.notes, "utf8")).toBe("# notes\n");
+    expect((await restoreEvents(app, runId)).map((e) => e.type)).toEqual([
+      "step.files.restore.started",
+      "step.files.restored",
+    ]);
+    expect(state.steps.s_w!.filesRestore).toMatchObject({ state: "ended", outcome: "withdrawn" });
+
+    // Claude Code was never asked, so a later restore may be tried once the file is Claude's again.
+    writeFileSync(app.a, "export const a = 3;\n");
+    expect((await app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE)).restore.outcome).toBe("restored");
+    expect(readFileSync(app.a, "utf8")).toBe("export const a = 1;\n");
+  });
+
+  it("an edit made while Claude Code writes is not prevented, only detected (unconfirmed)", async () => {
+    const app = setup();
+    const runId = await interrupted(app);
+    app.behaviour.rewind = async () => {
+      writeFileSync(app.a, "export const a = 1;\n");
+      rmSync(app.notes);
+      // Someone saves a.ts the instant after Claude Code wrote it.
+      writeFileSync(app.a, "export const a = 99; // racing\n");
+      return { canRewind: true, skippedLinks: 0 };
+    };
+    expect((await app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE)).restore).toMatchObject({
+      outcome: "partial",
+      files: [
+        { path: app.a, status: "unconfirmed" },
+        { path: app.notes, status: "restored" },
+      ],
+    });
+  });
+
   it("tells a refused rewind that changed nothing (failed) from one that put back only some files (partial)", async () => {
     const refused = setup();
     const a = await interrupted(refused);
     refused.behaviour.rewind = async () => ({ canRewind: false, error: "Rewind failed" });
-    expect((await refused.orchestrator.restoreFiles(a, "s_w")).restore).toMatchObject({
+    expect((await refused.orchestrator.restoreFiles(a, "s_w", EXCLUSIVE)).restore).toMatchObject({
       outcome: "failed",
       reason: "Rewind failed",
       files: [
@@ -494,7 +568,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
       writeFileSync(some.a, "export const a = 1;\n"),
       { canRewind: true, skippedLinks: 1 }
     );
-    expect((await some.orchestrator.restoreFiles(b, "s_w")).restore).toMatchObject({
+    expect((await some.orchestrator.restoreFiles(b, "s_w", EXCLUSIVE)).restore).toMatchObject({
       outcome: "partial",
       skippedLinks: 1,
       files: [
@@ -507,7 +581,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
   it("refuses a step without a checkpoint, one that finished, and one the run went on after", async () => {
     const none = setup();
     const a = await interrupted(none, false);
-    await expect(none.orchestrator.restoreFiles(a, "s_w")).rejects.toMatchObject({
+    await expect(none.orchestrator.restoreFiles(a, "s_w", EXCLUSIVE)).rejects.toMatchObject({
       code: "RUN_STATE",
       message: expect.stringMatching(/no file checkpoint/),
     });
@@ -517,7 +591,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
     writeFileSync(done.a, "export const a = 1;\n");
     const { run } = await done.orchestrator.startAndRun({ workflowId: "single" });
     const work = Object.values((await done.orchestrator.getState(run.id)).steps).find((s) => s.nodeId === "work")!;
-    await expect(done.orchestrator.restoreFiles(run.id, work.id)).rejects.toMatchObject({
+    await expect(done.orchestrator.restoreFiles(run.id, work.id, EXCLUSIVE)).rejects.toMatchObject({
       code: "RUN_STATE",
       message: expect.stringMatching(/only an interrupted step/),
     });

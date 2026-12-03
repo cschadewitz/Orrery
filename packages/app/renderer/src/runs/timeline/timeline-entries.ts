@@ -266,6 +266,7 @@ export function summarise(event: OrcaEvent, subject: string): string {
         partial: `restored ${restored} of ${counted(event.payload.files.length, "file")} Claude edited`,
         uncertain: "file restore outcome unknown",
         failed: "files not restored",
+        withdrawn: "file restore withdrawn, a file changed",
       }[event.payload.outcome];
       return `${subject} ${outcome}${rest}`;
     }

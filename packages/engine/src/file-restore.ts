@@ -13,11 +13,19 @@
  * 2. reads each of them: unless every one still holds exactly what Claude's last edit of it left,
  *    nothing is restored and nothing is written, since Claude Code winds back all or nothing and
  *    would overwrite somebody's later change, or a change ORCA never saw;
- * 3. records `step.files.restore.started` before asking for the rewind, so that a lost answer or
- *    a failed append can never lead to a second restore;
- * 4. reads each file again and records `step.files.restored`: `restored` only for a file that
- *    holds what it held before the step's first edit of it (or is gone, if the step created it),
- *    `unconfirmed` otherwise, whatever Claude Code said.
+ * 3. records `step.files.restore.started`, so that a lost answer or a failed append can never
+ *    lead to a second restore, and reads each file once more after that record is durable, at
+ *    the handoff: a file that changed meanwhile withdraws the restore (`withdrawn`, recorded)
+ *    and Claude Code is never asked;
+ * 4. asks for the rewind, reads each file again and records `step.files.restored`: `restored`
+ *    only for a file that holds what it held before the step's first edit of it (or is gone, if
+ *    the step created it), `unconfirmed` otherwise, whatever Claude Code said.
+ *
+ * Claude Code writes the files in place, and nothing ORCA holds (the run lease included) keeps
+ * another writer out of the workspace. The last check narrows the window to the rewind itself but
+ * cannot close it: an edit made while Claude Code writes is overwritten, and only detected after
+ * (`unconfirmed`). So a restore runs only when the operator states that nothing else writes these
+ * files until it ends (`exclusive`); ORCA does not promise it.
  *
  * Calls no checkpoint covers (a shell command, an MCP tool) are listed as not restored.
  */
@@ -109,6 +117,11 @@ export interface StepFileRestoreOptions {
   authorizeSecretUse?: AuthorizeSecretUse | undefined;
   /** Who asked, recorded on `step.files.restore.started`. */
   actor?: MutationActor | undefined;
+  /**
+   * The operator states that nothing else writes the step's files until the restore ends. ORCA
+   * cannot keep other writers out of a workspace; without this, nothing is restored.
+   */
+  exclusive?: boolean | undefined;
   /** Appends one event to the run's log (under the caller's lease). */
   append(
     event: Omit<Extract<OrcaEventInput, { type: "step.files.restore.started" | "step.files.restored" }>, "runId">,
@@ -134,6 +147,10 @@ export async function restoreStepFiles(o: StepFileRestoreOptions): Promise<FileR
     notRestored,
     reason: reason.slice(0, 500),
   });
+  if (o.exclusive !== true)
+    return refused(
+      "Claude Code puts the files back in place and ORCA cannot keep other writers out of the workspace; restore only when nothing else is editing these files, and say so (exclusive)",
+    );
   // The ORCA session whose turn named the checkpoint, and where it ran.
   const turn = o.events.find(
     (e) =>
@@ -172,27 +189,51 @@ export async function restoreStepFiles(o: StepFileRestoreOptions): Promise<FileR
 
     // Every file must still be Claude's: Claude Code winds back all of them or none.
     const observed = observedFiles(o.events, o.step.id);
-    const checked: FileRestoreFile[] = [];
-    for (const path of preview.files) {
-      const seen = observed.get(path);
-      const now = await fileDigest(path);
-      checked.push({
-        path,
-        status: !seen ? "unobserved" : comparable(now) && now === seen.last ? "ours" : "changed",
-      });
-    }
-    const others = checked.filter((f) => f.status !== "ours");
-    if (others.length > 0)
-      return refused(
-        `${others.length} of the files Claude Code would put back ${others.length === 1 ? "is" : "are"} not as Claude's last edit left ${others.length === 1 ? "it" : "them"}; nothing was restored, so no later change is lost`,
-        checked,
-      );
+    const check = async (): Promise<FileRestoreFile[]> => {
+      const checked: FileRestoreFile[] = [];
+      for (const path of preview.files) {
+        const seen = observed.get(path);
+        const now = await fileDigest(path);
+        checked.push({
+          path,
+          status: !seen ? "unobserved" : comparable(now) && now === seen.last ? "ours" : "changed",
+        });
+      }
+      return checked;
+    };
+    const notOurs = (checked: FileRestoreFile[]) => {
+      const n = checked.filter((f) => f.status !== "ours").length;
+      return n === 0
+        ? undefined
+        : `${n} of the files Claude Code would put back ${n === 1 ? "is" : "are"} not as Claude's last edit left ${n === 1 ? "it" : "them"}; nothing was restored, so no later change is lost`;
+    };
+    const first = await check();
+    const before = notOurs(first);
+    if (before) return refused(before, first);
 
     // From here on, the outcome is recorded whatever happens; a lost one stays `started`.
     await o.append({
       type: "step.files.restore.started",
       payload: { stepRunId: o.step.id, checkpoint, files: preview.files, ...(o.actor ? { actor: o.actor } : {}) },
     });
+    // Once more at the handoff, now that the intent is durable: a file changed since the check
+    // above withdraws the restore before Claude Code is asked to write anything.
+    const handoff = await check();
+    const changed = notOurs(handoff);
+    if (changed) {
+      const withdrawn: FileRestore = {
+        outcome: "withdrawn",
+        checkpoint,
+        files: handoff,
+        notRestored,
+        reason: `changed after the restore started: ${changed}`.slice(0, 500),
+      };
+      await o.append({
+        type: "step.files.restored",
+        payload: { stepRunId: o.step.id, ...withdrawn, outcome: "withdrawn" },
+      });
+      return withdrawn;
+    }
     let applied: Awaited<ReturnType<typeof checkpoints.rewind>> | undefined;
     let lost: string | undefined;
     try {

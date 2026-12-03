@@ -319,7 +319,8 @@ export function fileRestoreRefusal(state: RunState, step: StepRun): string | und
     return "the run went on after this step, so restoring its files would undo later work too";
   if (step.filesRestore?.state === "started")
     return "a restore of these files was started and its outcome is unknown; check the files yourself";
-  if (!step.filesRestore) return undefined;
+  // Withdrawn at the handoff: Claude Code was never asked, so asking again is safe.
+  if (!step.filesRestore || step.filesRestore.outcome === "withdrawn") return undefined;
   if (step.filesRestore.outcome === "restored") return "these files were already restored";
   return `a restore of these files already ran (${step.filesRestore.outcome}); check the files yourself`;
 }

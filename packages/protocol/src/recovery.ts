@@ -86,6 +86,12 @@ export const RunsRestoreFilesParamsSchema = z.strictObject({
   runId: z.string().min(1),
   /** An uncertain step whose `fileCheckpoint` is set, from `runs.recovery`. */
   stepRunId: z.string().min(1),
+  /**
+   * The operator states that nothing else writes the step's files until the restore ends.
+   * Claude Code puts them back in place and ORCA cannot keep other writers out of a workspace,
+   * so without it nothing is restored (`refused`).
+   */
+  exclusive: z.boolean().optional(),
 });
 export type RunsRestoreFilesParams = z.infer<typeof RunsRestoreFilesParamsSchema>;
 

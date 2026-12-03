@@ -15,7 +15,7 @@ orca recovery <runId> --checkpoint <stepRunId|nodeId> # one checkpoint: what it 
 orca recovery <runId> --json                # the RecoveryAssessment, for tools
 orca recovery review <runId> <stepRunId> --run-again [--note text]  # checked it; it may run again
 orca recovery review <runId> <stepRunId> --abandon [--note text]    # it must not; end the run here
-orca recovery restore-files <runId> <stepRunId> [--json]            # put back Claude's edits (claudeCode.fileCheckpoints)
+orca recovery restore-files <runId> <stepRunId> --exclusive [--json] # put back Claude's edits in place (claudeCode.fileCheckpoints)
 orca recovery start <runId> [--checkpoint <stepRunId|nodeId>] [--idempotency-key k]  # start a checkpoint attempt and follow it
 orca recovery retire <runId> <attemptRunId> # retire an attempt that was reserved and never created
 ```
@@ -201,8 +201,9 @@ Protocol 2.5 carries the same three actions for the app:
   `orca recovery review` does, and returns the run. It touches no file.
 - `runs.restoreFiles` (`runs.control`) restores the files Claude's edit tools changed in one
   uncertain step attempt to its Claude Code file checkpoint, as `orca recovery restore-files`
-  does, only while every file still holds what Claude's last edit left; at most once per
-  attempt (see [Restoring a step's edits](agents/claude-agent-sdk.md#restoring-a-steps-edits)).
+  does: only with `exclusive: true` (the operator states nothing else is editing them), only
+  while every file still holds what Claude's last edit left, checked again at the handoff, and
+  Claude Code is asked at most once per attempt (see [Restoring a step's edits](agents/claude-agent-sdk.md#restoring-a-steps-edits)).
 - `runs.recover` (`runs.start`, on a daemon with retry-safe admission) starts a checkpoint
   attempt as `orca recovery start` does: one attempt per idempotency key, authorized as a new
   run of the source's workflow and only for the principal that started the source. The daemon
@@ -268,7 +269,7 @@ none of it and a `--read-only` daemon shows the assessment without buttons.
 - **Mark to run again** and **Abandon the run** record a review (`runs.reviewEffect`).
   Abandoning asks for confirmation first.
 - **Restore Claude's edits**, on a step whose agent kept Claude Code's file checkpoints, sends
-  `runs.restoreFiles` after a confirmation, and says what was put back, what could not be
+  `runs.restoreFiles` after a confirmation that nobody else is editing the files, and says what was put back, what could not be
   confirmed, or which file stopped it.
 - **Start an attempt from here** sends `runs.recover` for that checkpoint. The intent (the
   verified connection and principal, the source run, the checkpoint, its idempotency key, a
