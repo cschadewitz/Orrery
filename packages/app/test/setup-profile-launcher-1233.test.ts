@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { launcherCommand } from "@orca/protocol/server-setup";
-import { setUpProfile } from "../renderer/src/daemon-connection/profiles.js";
+import { setUpProfile } from "../renderer/src/daemon-connection/profile-binding.js";
 
 const ROOT = "/home/casey/.local/share/orca-server";
 const profile = {

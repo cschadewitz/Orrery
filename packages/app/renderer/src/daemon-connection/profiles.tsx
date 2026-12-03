@@ -20,6 +20,7 @@ import type {
   TailnetMachineView,
 } from "../../../src/daemon-connection.js";
 import { useTransientLayer } from "../layers-context.js";
+import { profileBinding, setUpProfile } from "./profile-binding.js";
 import { Button, Chip, ConfigField, Text, textClass } from "../ui/index.js";
 
 interface Draft {
@@ -630,45 +631,6 @@ export function ConnectionProfiles({
       )}
     </section>
   );
-}
-
-/**
- * The profile as a setup confirmed for it leaves it: its server command is the launcher in the
- * confirmed directory, and it names no server config (the managed launcher passes it). Mirrors
- * `launcherCommand` in `@orca/protocol/server-setup`, which is not renderer code; a test holds
- * the two to the same answer.
- */
-export function setUpProfile(
-  profile: RemoteProfileView,
-  inspection: Pick<ServerInspectionView, "root" | "os">,
-): RemoteProfileView {
-  const windows = inspection.os === "windows";
-  const sep = windows ? "\\" : "/";
-  let end = inspection.root.length;
-  while (end > 0 && inspection.root[end - 1] === sep) end -= 1;
-  const launcher = `${inspection.root.slice(0, end)}${sep}${windows ? "orca.cmd" : "orca"}`;
-  const { serverConfig: _config, ...rest } = profile;
-  return { ...rest, serverCommand: windows ? launcher.replace(/\\/g, "/") : launcher };
-}
-
-/**
- * Everything that decides which machine a profile reaches and how: two views with the same
- * binding reach the same machine the same way (#1233 review).
- */
-export function profileBinding(profile: RemoteProfileView): string {
-  const hop = (h: { destination: string; sshPort?: number; identityFile?: string }) => [
-    h.destination,
-    h.sshPort ?? null,
-    h.identityFile ?? null,
-  ];
-  return JSON.stringify([
-    hop(profile),
-    profile.jump ? hop(profile.jump) : null,
-    profile.remotePort,
-    profile.serverCommand ?? null,
-    profile.serverConfig ?? null,
-    profile.tailnet?.node ?? null,
-  ]);
 }
 
 /**
