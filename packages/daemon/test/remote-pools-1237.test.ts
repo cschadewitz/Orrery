@@ -71,6 +71,28 @@ describe("pools in the config (#1237)", () => {
     expect(issues({ remotes: [remote("box-a")], pools: [{ id: "Builders", remotes: ["box-a"] }] })).toHaveLength(1);
   });
 
+  it("takes draining members, each a member of the pool and listed once", () => {
+    expect(
+      OrcaConfigSchema.parse({
+        remotes: [remote("box-a"), remote("box-b")],
+        pools: [{ id: "builders", remotes: ["box-a", "box-b"], draining: ["box-a"] }],
+      }).pools[0]!.draining,
+    ).toEqual(["box-a"]);
+    expect(
+      issues({
+        remotes: [remote("box-a"), remote("box-b")],
+        pools: [{ id: "builders", remotes: ["box-a"], draining: ["box-b", "box-a", "box-a"] }],
+      }),
+    ).toEqual([
+      "pools.0.draining.0: remote box-b is not a member of pool builders, so it cannot be draining there",
+      "pools.0.draining.2: remote box-a is listed twice under draining in pool builders",
+    ]);
+    // Every member draining is valid config: such a pool's steps are refused at dispatch.
+    expect(
+      issues({ remotes: [remote("box-a")], pools: [{ id: "builders", remotes: ["box-a"], draining: ["box-a"] }] }),
+    ).toEqual([]);
+  });
+
   it("refuses an agent naming a pool that does not exist", () => {
     expect(issues({ remotes: [remote("box-a")], agents: [poolAgent] })).toEqual([
       "agents.0.pool: no pools[] entry has id builders",
