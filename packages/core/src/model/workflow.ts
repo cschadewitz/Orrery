@@ -132,6 +132,26 @@ export const AgentNodeSchema = NodeBaseSchema.extend({
     })
     .strict()
     .optional(),
+  /**
+   * ORCA roles this step's agent may hand work to as its own subagents (#1141): each runs inside
+   * the step's session with its own prompt, tools and model, and every tool call it makes is held
+   * to the rules of the agent that fills the role as well as the step's agent's. Only an agent
+   * on `driver: claude-agent-sdk` takes them.
+   */
+  subagents: z
+    .array(
+      z
+        .object({
+          role: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/, "a role name: letters, digits, '-' and '_'"),
+          description: z.string().min(1),
+          prompt: z.string().min(1),
+          tools: z.array(z.string().min(1)).optional(),
+          model: z.string().min(1).optional(),
+          background: z.boolean().optional(),
+        })
+        .strict(),
+    )
+    .optional(),
 });
 export type AgentNode = z.infer<typeof AgentNodeSchema>;
 

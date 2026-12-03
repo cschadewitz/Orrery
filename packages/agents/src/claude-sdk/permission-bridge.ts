@@ -228,9 +228,16 @@ export interface ClaudeSdkPermissionBridgeOptions {
     | undefined;
   /** The agent's id, for the first-occurrence question about retry offers. */
   agentId?: string | undefined;
-  /** Each decision, for the run log. */
+  /** Each decision, for the run log; `subagent` names the role subagent that made the call (#1141). */
   onPermission?:
-    ((info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void) | undefined;
+    | ((info: {
+        toolCallId?: string;
+        title: string;
+        decision: string;
+        rule?: PermissionRuleRecord;
+        subagent?: string;
+      }) => void)
+    | undefined;
   /** The live turn now, or undefined between turns and once a turn is cancelled. */
   liveTurn: () => ClaudeSdkLiveTurn | undefined;
   /** The tool call that started the subagent making this call, when one did. */
@@ -316,7 +323,28 @@ export interface ClaudeSdkPermissionBridgeOptions {
    * for any judge: a call holding a secret is never sent to one (`disclosable`).
    */
   redact?: ((text: string) => string) | undefined;
+  /**
+   * ORCA roles defined as Claude subagents (#1141): a tool call a role's subagent makes is
+   * decided by that role's agent's rules as well as the session agent's, the stricter of the two
+   * winning, and its ask names the role. `taskRole` maps a subagent's id (Claude Code's task id)
+   * to the role it was started as. A call from any other subagent is decided by the session
+   * agent's rules alone.
+   */
+  subagents?:
+    | {
+        roles: ReadonlyMap<string, ClaudeSdkSubagentPolicy>;
+        taskRole: (agentId: string) => string | undefined;
+      }
+    | undefined;
   logger: Logger;
+}
+
+/** The rules a role subagent's calls are held to (#1141): those of the agent that fills the role. */
+export interface ClaudeSdkSubagentPolicy {
+  role: string;
+  /** The ORCA agent that fills the role, whose configured rules and sidecar rules apply. */
+  agentId: string;
+  permissions: ConfiguredPermissionPolicy;
 }
 
 /** What Claude's ask decided for one MCP tool use, so the relayed call is not asked twice (#1125). */
@@ -379,26 +407,52 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   const warned = new Set<string>();
   const decisionTimeoutMs = o.decisionTimeoutMs ?? CLAUDE_SDK_DECISION_TIMEOUT_MS;
   // A policy that cannot be read in time decides nothing: the caller denies (#1306 review).
-  const policy = (seen?: { unreadable: boolean }) =>
+  const policy = (seen?: { unreadable: boolean }, role?: ClaudeSdkSubagentPolicy) =>
     bounded(
-      o.loadPolicy?.() ??
-        loadEffectivePermissionPolicy(agent, o.permissionFiles ?? [], (file) => {
-          if (seen) seen.unreadable = true;
-          if (warned.has(file)) return;
-          warned.add(file);
-          o.logger.warn("permission sidecar unreadable; asking instead of allowing anything it could have refused", {
-            file,
-          });
-        }),
+      (role ? undefined : o.loadPolicy?.()) ??
+        loadEffectivePermissionPolicy(
+          role ? { id: role.agentId, permissions: role.permissions } : agent,
+          o.permissionFiles ?? [],
+          (file) => {
+            if (seen) seen.unreadable = true;
+            if (warned.has(file)) return;
+            warned.add(file);
+            o.logger.warn("permission sidecar unreadable; asking instead of allowing anything it could have refused", {
+              file,
+            });
+          },
+        ),
       decisionTimeoutMs,
     );
-  const record = (call: PolicyCall, toolUseId: string | undefined, decision: string, rule?: PermissionRuleRecord) =>
+  /** The role subagent each tool use came from, as the hook found it (#1141); bounded like `workspaceScope`. */
+  const roleByToolUse = new Map<string, ClaudeSdkSubagentPolicy>();
+  /** The role a subagent's call is held to: only a subagent of a configured role has one. */
+  const roleOf = (agentId: unknown, agentType: unknown): ClaudeSdkSubagentPolicy | undefined => {
+    if (!o.subagents || typeof agentId !== "string" || agentId === "") return undefined;
+    const name = o.subagents.taskRole(agentId) ?? (typeof agentType === "string" ? agentType : undefined);
+    return name === undefined ? undefined : o.subagents.roles.get(name);
+  };
+  const STRICTNESS = { allow: 0, ask: 1, deny: 2 } as const;
+  /**
+   * What the policy says about `call`: the session agent's rules, and for a role subagent's call
+   * also the role's, the stricter of the two winning (#1141): a role never widens the session.
+   */
+  const explain = async (call: PolicyCall, role?: ClaudeSdkSubagentPolicy, seen?: { unreadable: boolean }) => {
+    const own = explainPermission(await policy(seen), call, scope);
+    if (!role) return own;
+    const theirs = explainPermission(await policy(seen, role), call, scope);
+    return STRICTNESS[theirs.decision] >= STRICTNESS[own.decision] ? theirs : own;
+  };
+  const record = (call: PolicyCall, toolUseId: string | undefined, decision: string, rule?: PermissionRuleRecord) => {
+    const role = toolUseId ? roleByToolUse.get(toolUseId) : undefined;
     o.onPermission?.({
       ...(toolUseId ? { toolCallId: toolUseId } : {}),
       title: call.title,
       decision,
       ...(rule ? { rule } : {}),
+      ...(role ? { subagent: role.role } : {}),
     });
+  };
   const describe = (toolName: string, toolInput: unknown, extra: Partial<PolicyCall> = {}): PolicyCall => ({
     ...claudeToolPolicyCall({ toolName, toolInput: asInput(toolInput), cwd: o.cwd }),
     ...extra,
@@ -600,6 +654,13 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     const toolName = hookInput.tool_name;
     const call = describe(toolName, hookInput.tool_input);
     const toolUseId = hookInput.tool_use_id;
+    // Which role subagent makes this call (#1141), settled first so every record names it.
+    const role = roleOf(hookInput.agent_id, hookInput.agent_type);
+    if (toolUseId) {
+      roleByToolUse.delete(toolUseId);
+      while (roleByToolUse.size >= WORKSPACE_SCOPE_LIMIT) roleByToolUse.delete(roleByToolUse.keys().next().value!);
+      if (role) roleByToolUse.set(toolUseId, role);
+    }
     const gated = (out: HookJSONOutput, decision: Gated["decision"], rule: string): Gated => ({
       out,
       decision,
@@ -654,7 +715,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       });
     }
     const seen = { unreadable: false };
-    const explained = explainPermission(await policy(seen), call, scope);
+    const explained = await explain(call, role, seen);
     if (o.liveTurn()?.id !== turn.id) {
       record(call, toolUseId, "gate:turn-ended");
       return gated(deny(CLAUDE_SDK_DENIALS.noTurn), "deny", "no-turn");
@@ -705,6 +766,9 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     const where = workspaceScope.get(toolUseId);
     workspaceScope.delete(toolUseId);
     const parent = o.parentOf(toolUseId);
+    // The role subagent asking (#1141): from its id, or as the hook found this very call.
+    const role = roleOf(ctx.agentID, undefined) ?? roleByToolUse.get(toolUseId);
+    if (role) roleByToolUse.set(toolUseId, role);
     const reason = claudeLabel(ctx.decisionReason, MAX_CONTEXT);
     const call = describe(toolName, toolInput, {
       ...(parent ? { caller: { parentToolCallId: parent } } : {}),
@@ -752,7 +816,21 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     const mcp = mcpToolName(toolName);
     let resolved: Awaited<ReturnType<typeof resolvePermission>>;
     try {
-      const loaded = await policy();
+      // A role subagent's call (#1141) is resolved on the role's rules, never more widely than the
+      // session agent's: what the session agent denies is refused, and what it does not allow
+      // outright no rule of the role's allows either.
+      let loaded = await policy(undefined, role);
+      if (role) {
+        const own = explainPermission(await policy(), call, scope);
+        if (own.decision === "deny")
+          return refuse(
+            own.basis === "protected" ? "deny:protected" : "deny",
+            own.basis === "protected" ? CLAUDE_SDK_DENIALS.protected : CLAUDE_SDK_DENIALS.policy,
+            false,
+            ruleOf(own),
+          );
+        if (own.decision !== "allow") loaded = withoutAllows(loaded);
+      }
       const decided = personOnly ? withoutAllows(loaded) : loaded;
       // Only for a call a person will be asked about: advice decides nothing (#1146).
       const typed = explainPermission(decided, call, scope);
@@ -768,7 +846,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
           : undefined;
       if (advice) record(call, toolUseId, "judged:advisory", permissionRuleRecord({ ...typed, judged: advice }));
       resolved = await resolvePermission(decided, {
-        request: askRequest(o.sessionId, toolUseId, call, toolInput, ctx),
+        request: askRequest(o.sessionId, toolUseId, call, toolInput, ctx, role?.role),
         call,
         signal: invocation.signal,
         scope,
@@ -805,7 +883,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       // The policy may have changed meanwhile. A deny always wins. An automatic allow stands only
       // while the policy still allows: if it now asks, nobody answered this call, so it is refused.
       // A person's one-time allow stands while the policy still asks (or allows).
-      const now = explainPermission(await policy(), call, scope);
+      const now = await explain(call, role);
       if (now.decision === "deny") return refuse(`${decision}:denied-since`, CLAUDE_SDK_DENIALS.changed, false, rule);
       if (decision === "allow" && now.decision !== "allow")
         return refuse("allow:ask-since", CLAUDE_SDK_DENIALS.askedSince, false, rule);
@@ -932,9 +1010,9 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         grantedBy = grant.grantedBy;
       }
     }
+    const role = context?.toolUseId ? roleByToolUse.get(context.toolUseId) : undefined;
     const decide = async (stage: string) => {
-      const loaded = await policy();
-      const now = explainPermission(loaded, policyCall, scope).decision;
+      const now = (await explain(policyCall, role)).decision;
       if (now === "deny") return refuse(`${stage}denied`, "ORCA's policy denies it");
       if (now === "ask" && grantedBy !== "ask:allow_once")
         return refuse(`${stage}asks`, "ORCA's policy asks about it, and nobody was asked for this call");
@@ -1388,6 +1466,7 @@ function askRequest(
   call: PolicyCall,
   toolInput: unknown,
   ctx: AskContext,
+  role?: string,
 ): acp.RequestPermissionRequest {
   const text = (v: unknown) => claudeLabel(v, MAX_CONTEXT);
   const sdk = {
@@ -1401,6 +1480,7 @@ function askRequest(
       ? { mcpServer: { name: text(ctx.mcpServer.name) ?? "", source: text(ctx.mcpServer.source) ?? "" } }
       : {}),
     ...(text(ctx.agentID) ? { agentId: text(ctx.agentID) } : {}),
+    ...(role ? { subagentRole: role } : {}),
     ...(call.caller ? { parentToolCallId: call.caller.parentToolCallId } : {}),
     ...(ctx.suppressAlwaysAllowRule ? { suppressAlwaysAllowRule: true } : {}),
     ...(ctx.defaultToNo ? { defaultToNo: true } : {}),
@@ -1411,7 +1491,8 @@ function askRequest(
     sessionId,
     toolCall: {
       toolCallId: toolUseId,
-      title: call.title,
+      // A role subagent's call (#1141) says whose it is where the person reads it.
+      title: role ? `${role}: ${call.title}` : call.title,
       kind: call.kind as acp.ToolKind,
       locations: call.locations.map((path) => ({ path })),
       rawInput: toolInput,

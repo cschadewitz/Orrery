@@ -170,6 +170,8 @@ export function claudeSdkSpareIneligible(s: {
   caps: boolean;
   /** ORCA's own tools (#1142): Claude Code's `Read` is taken away and its server added at start. */
   orcaTools?: boolean | undefined;
+  /** ORCA roles as subagents (#1141): Claude Code takes their definitions at `initialize`. */
+  subagents?: boolean | undefined;
   mcpServers: number;
   secretValues: number;
   settingSources: readonly string[];
@@ -180,6 +182,7 @@ export function claudeSdkSpareIneligible(s: {
   if (s.fileCheckpoints) return "it keeps file checkpoints, which Claude Code takes only at start";
   if (s.caps) return "it has turn or budget caps, which Claude Code takes only at start";
   if (s.orcaTools) return "it uses ORCA's own tools, which Claude Code takes only at start";
+  if (s.subagents) return "it defines roles as subagents, which Claude Code takes only at start";
   if (s.mcpServers > 0) return "it has MCP servers, which ORCA relays per session";
   if (s.secretValues > 0) return "it was delivered secrets";
   if (s.settingSources.includes("project") || s.settingSources.includes("local"))

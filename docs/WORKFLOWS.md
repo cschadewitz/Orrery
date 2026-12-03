@@ -1318,6 +1318,47 @@ nodes:
 - **Checked when the workflow is validated.** `fork.from` must name another agent node of the
   same graph.
 
+### Roles as subagents of a step's agent
+
+An agent step can hand its agent ORCA roles as subagents that run inside its own session (#1141,
+held branch `feature/claude-agent-sdk`), for lighter work that does not need a session of its own:
+
+```yaml
+nodes:
+  implement:
+    type: agent
+    agent: { role: coder }
+    template: implement
+    subagents:
+      - role: reviewer
+        description: Reviews a change before it is handed back
+        prompt: You review the change you are given and report problems.
+        tools: [Read, Grep, Glob]
+        model: sonnet
+      - { role: planner, description: Plans the next steps, prompt: You plan., background: true }
+```
+
+- **Each role's rules still apply.** A tool call a role's subagent makes is decided by the rules
+  of the agent that fills that role in this run (its configured `permissions` and sidecar
+  rules) and by the step's agent's rules, the stricter winning: a role can narrow what the
+  session may do, never widen it. A call from any other subagent the agent starts by itself is
+  decided by the step's agent's rules alone. A role that no agent fills refuses the step with
+  `CONFIG_INVALID`.
+- **Attributed.** An ask for a role subagent's call names the role in its title
+  (`reviewer: Fetch …`) and in `_meta.claudeAgentSdk.subagentRole`, and each decision in the run
+  log (`agent.permission`) carries `subagent: <role>`.
+- **Its own prompt, tools and model.** `description` tells the agent when to use it; `tools`
+  (absent: the session's) and `model` (an alias or id; absent: Claude Code's default for
+  subagents) are the subagent's own. `background: true` lets the turn that starts it go on
+  without waiting.
+- **Stopping one.** The session lists the role subagents it started (`subagentTasks`) and stops
+  one with `stopSubagent(taskId)` (Claude Code's `stopTask`); the turn that started it keeps
+  running. There is no app or daemon control for it yet.
+- **A session of its own.** A step with `subagents` does not take or leave a pooled session.
+- **Which agents.** Only `driver: claude-agent-sdk`. Any other agent refuses the step with
+  `NOT_SUPPORTED` before anything starts. Each role is defined once per step; names are letters,
+  digits, `-` and `_`.
+
 ## Templates
 
 Markdown files with front matter (`id`, `name`, `description`, `version`, `requires`,

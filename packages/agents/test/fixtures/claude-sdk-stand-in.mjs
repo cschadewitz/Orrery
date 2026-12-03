@@ -185,6 +185,10 @@ async function fire(event, input, toolUseId) {
 /** The dialog kinds the SDK declared at initialize. */
 let dialogKinds = [];
 let outputSchema;
+/** The subagents the SDK defined at initialize (#1141). */
+let initAgents = {};
+/** Background subagent tasks waiting to be stopped, by task id (#1141). */
+const stoppable = new Map();
 let nextRequest = 0;
 const pending = new Map();
 let interrupted;
@@ -268,7 +272,7 @@ const result = (extra = {}) =>
  */
 /** What the next tool that runs does, set by the script before calling `tool`. */
 let toolEffect;
-async function tool(id, name, input, asks = false, extra = {}, parent = null, cwd = process.cwd()) {
+async function tool(id, name, input, asks = false, extra = {}, parent = null, cwd = process.cwd(), hookExtra = {}) {
   assistant([{ type: "tool_use", id, name, input }], parent);
   const pre = {
     hook_event_name: "PreToolUse",
@@ -277,6 +281,7 @@ async function tool(id, name, input, asks = false, extra = {}, parent = null, cw
     tool_use_id: id,
     session_id: SESSION,
     cwd,
+    ...hookExtra,
   };
   // The deciding hook and every other PreToolUse hook that takes this tool, together; only the
   // deciding one's answer is read here.
@@ -414,6 +419,92 @@ async function turn(text) {
       await fire("PreCompact", { trigger: "manual", custom_instructions: null });
       await fire("PostCompact", { trigger: "manual", compact_summary: `summary ${secret}` });
       assistant([{ type: "text", text: JSON.stringify({ ok, failed }) }]);
+      return result();
+    }
+    case "subagent": {
+      // `subagent {"role":…,"call":{"name":…,"input":…,"asks":…}}` (#1141): the main thread starts
+      // the role's subagent, which makes one tool call as Claude Code reports a subagent's.
+      const c = JSON.parse(text.slice("subagent ".length).split("\n")[0]);
+      const agentTool = `ag${nextRequest++}`;
+      const taskId = `task${nextRequest++}`;
+      assistant([{ type: "tool_use", id: agentTool, name: "Agent", input: { subagent_type: c.role, prompt: "go" } }]);
+      out({
+        type: "system",
+        subtype: "task_started",
+        task_id: taskId,
+        tool_use_id: agentTool,
+        description: "go",
+        subagent_type: c.role,
+        is_backgrounded: false,
+        session_id: SESSION,
+        uuid: `ts${nextRequest++}`,
+      });
+      lastAnswer = undefined;
+      const ran = await tool(
+        `s${nextRequest++}`,
+        c.call.name,
+        c.call.input,
+        c.call.asks ?? false,
+        { agent_id: taskId },
+        agentTool,
+        process.cwd(),
+        { agent_id: taskId, agent_type: c.role },
+      );
+      out({
+        type: "system",
+        subtype: "task_notification",
+        task_id: taskId,
+        tool_use_id: agentTool,
+        status: "completed",
+        output_file: "",
+        summary: "done",
+        session_id: SESSION,
+        uuid: `tn${nextRequest++}`,
+      });
+      toolResult(agentTool, "subagent done", false);
+      assistant([{ type: "text", text: JSON.stringify({ ran, answer: lastAnswer ?? null, agents: initAgents }) }]);
+      return result();
+    }
+    case "bgsub": {
+      // `bgsub <role>` (#1141): starts the role's subagent in the background, and the turn goes on
+      // until the SDK stops that subagent; then the turn says so and ends.
+      const role = text.split(/\s+/)[1];
+      const agentTool = `ag${nextRequest++}`;
+      const taskId = `task${nextRequest++}`;
+      assistant([
+        {
+          type: "tool_use",
+          id: agentTool,
+          name: "Agent",
+          input: { subagent_type: role, prompt: "go", run_in_background: true },
+        },
+      ]);
+      out({
+        type: "system",
+        subtype: "task_started",
+        task_id: taskId,
+        tool_use_id: agentTool,
+        description: "go",
+        subagent_type: role,
+        is_backgrounded: true,
+        session_id: SESSION,
+        uuid: `ts${nextRequest++}`,
+      });
+      toolResult(agentTool, `started ${taskId} in the background`, false);
+      assistant([{ type: "text", text: `working beside ${taskId}` }]);
+      await new Promise((r) => stoppable.set(taskId, r));
+      out({
+        type: "system",
+        subtype: "task_notification",
+        task_id: taskId,
+        tool_use_id: agentTool,
+        status: "stopped",
+        output_file: "",
+        summary: "stopped",
+        session_id: SESSION,
+        uuid: `tn${nextRequest++}`,
+      });
+      assistant([{ type: "text", text: "the turn went on after the subagent stopped" }]);
       return result();
     }
     case "history":
@@ -734,6 +825,7 @@ lines.on("line", (line) => {
         eventHooks[event] = (matchers ?? []).map((m) => ({ matcher: m.matcher, ids: m.hookCallbackIds ?? [] }));
       dialogKinds = req.supportedDialogKinds ?? [];
       outputSchema = req.jsonSchema ?? (flag("--json-schema") ? JSON.parse(flag("--json-schema")) : undefined);
+      initAgents = req.agents ?? {};
       // Stops reading its input once it has answered, so whatever is sent next backs up.
       if (process.env.STAND_IN_DEAF)
         setImmediate(() => {
@@ -797,6 +889,16 @@ lines.on("line", (line) => {
           response: rewindFiles(req.user_message_id, req.dry_run === true),
         },
       });
+    }
+    if (req.subtype === "stop_task") {
+      const stop = stoppable.get(req.task_id);
+      stoppable.delete(req.task_id);
+      if (!stop)
+        return out({
+          type: "control_response",
+          response: { subtype: "error", request_id: m.request_id, error: `no task ${req.task_id}` },
+        });
+      setImmediate(stop);
     }
     if (req.subtype === "set_model" || req.subtype === "apply_flag_settings") {
       const refuse =

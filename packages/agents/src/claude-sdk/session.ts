@@ -37,6 +37,11 @@
  * - **Typed results (#1137).** A session opened with `outputSchema` passes it as Claude Code's
  *   `outputFormat`, which Claude Code takes only at start: every turn of that session ends with
  *   an answer of that shape (`TurnResult.finalAnswer`), and a prompt for another shape is refused.
+ * - **Role subagents (#1141).** `subagents` defines ORCA roles as Claude Code subagents (its
+ *   `agents` option): each has its own prompt, tools and model, and every tool call one of them
+ *   makes is held to its role's rules as well as the session agent's (`permission-bridge.ts`),
+ *   and asked about under the role's name. `subagentTasks` lists those started; `stopSubagent`
+ *   stops one (Claude Code's `stopTask`) and leaves the turn that started it running.
  * - **Tools (#1122).** Every tool call is decided by ORCA's permission policy, its people and
  *   the run's answerer, in a `PreToolUse` hook and in `canUseTool` (`permission-bridge.ts`).
  *   An allow is for one call only: Claude is never told to remember it.
@@ -112,7 +117,11 @@ import {
   type ClaudeEffort,
 } from "./config-options.js";
 import type { ClaudeSdkPreflight } from "./launch.js";
-import { claudeSdkPermissionBridge, type ClaudeSdkPermissionBridgeOptions } from "./permission-bridge.js";
+import {
+  claudeSdkPermissionBridge,
+  type ClaudeSdkPermissionBridgeOptions,
+  type ClaudeSdkSubagentPolicy,
+} from "./permission-bridge.js";
 import { inProcessHookTelemetry } from "./tool-telemetry.js";
 import { claudeSdkAuditHooks } from "./audit-hooks.js";
 import { fileEditObserver } from "./file-checkpoints.js";
@@ -209,7 +218,14 @@ export interface ClaudeSdkSessionOptions {
   incomingPrompts?: ClaudeSdkPermissionBridgeOptions["incomingPrompts"];
   /** Each permission decision, for the run log. */
   onPermission?:
-    ((info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void) | undefined;
+    | ((info: {
+        toolCallId?: string;
+        title: string;
+        decision: string;
+        rule?: PermissionRuleRecord;
+        subagent?: string;
+      }) => void)
+    | undefined;
   /**
    * Claude Code's file checkpoints (#1139, `claudeCode.fileCheckpoints: on`): Claude Code copies
    * each file before its edit tools change it, a turn's message carries the id its caller chose
@@ -225,6 +241,8 @@ export interface ClaudeSdkSessionOptions {
    * Not with `resumeSessionId`, and not on another machine (`remote`).
    */
   fork?: ClaudeSdkFork | undefined;
+  /** ORCA roles defined as Claude subagents (#1141): see the module comment. */
+  subagents?: readonly ClaudeSdkSubagent[] | undefined;
   /** Whether the session continued an earlier one, told once it is open. */
   onSessionContinuity?: ((state: SessionContinuity) => void) | undefined;
   /** More directories Claude may work in beside `cwd` (Claude Code's `additionalDirectories`). */
@@ -293,6 +311,52 @@ export interface ClaudeSdkFork {
    * when it had none. Required: a fork whose source's write roots are not known is refused.
    */
   sourceAdditionalDirectories: readonly string[];
+}
+
+/** An ORCA role as a Claude subagent (#1141). */
+export interface ClaudeSdkSubagent extends ClaudeSdkSubagentPolicy {
+  /** When Claude should hand work to it. */
+  description: string;
+  /** Its system prompt. */
+  prompt: string;
+  /** The tools it may use; absent, the session's. */
+  tools?: readonly string[] | undefined;
+  /** Its model (an alias or id); absent, Claude Code's default for subagents. */
+  model?: string | undefined;
+  /** Runs in the background: the turn that starts it goes on without waiting for it. */
+  background?: boolean | undefined;
+}
+
+/** A role subagent Claude Code started in this session (#1141), by its task id. */
+export interface ClaudeSdkSubagentTask {
+  taskId: string;
+  role: string;
+  /** The tool call that started it. */
+  toolUseId?: string | undefined;
+  background: boolean;
+  status: "running" | "completed" | "failed" | "stopped";
+}
+
+/** A role name Claude Code can be given as a subagent type. */
+const SUBAGENT_ROLE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+/** How many ended subagent tasks a session remembers. */
+const ENDED_TASKS_KEPT = 64;
+
+/** Refuses role subagents ORCA cannot define as asked (#1141), before anything starts. */
+function checkClaudeSdkSubagents(agentId: string, subagents: readonly ClaudeSdkSubagent[]): void {
+  const seen = new Set<string>();
+  for (const s of subagents) {
+    const refuse = (why: string) =>
+      new OrcaError("CONFIG_INVALID", `agent ${agentId}: cannot define role '${s.role}' as a Claude subagent: ${why}`, {
+        agentId,
+        role: s.role,
+      });
+    if (!SUBAGENT_ROLE.test(s.role)) throw refuse("a role name is letters, digits, '-' and '_'");
+    if (seen.has(s.role)) throw refuse("it is defined twice");
+    seen.add(s.role);
+    if (!s.description.trim()) throw refuse("it needs a description");
+    if (!s.prompt.trim()) throw refuse("it needs a prompt");
+  }
 }
 
 export const CLAUDE_SDK_STARTUP_TIMEOUT_MS = 30_000;
@@ -557,6 +621,8 @@ async function openClaudeSdkProcess(
     });
     if (refused) throw refused;
   }
+  const subagents = options.subagents ?? [];
+  checkClaudeSdkSubagents(options.agent.id, subagents);
   if (options.signal?.aborted)
     throw new OrcaError("CANCELLED", `opening agent ${options.agent.id} was cancelled before it started`);
 
@@ -599,6 +665,7 @@ async function openClaudeSdkProcess(
         fileCheckpoints: options.fileCheckpoints === true,
         caps: caps.maxTurns !== undefined || caps.maxBudgetUsd !== undefined,
         orcaTools: orcaRead,
+        subagents: subagents.length > 0,
         mcpServers: options.mcpServers?.length ?? 0,
         secretValues: options.secretValues?.filter((v) => v.length > 0).length ?? 0,
         settingSources: host.settingOptions.settingSources,
@@ -668,6 +735,9 @@ async function openClaudeSdkProcess(
    * know its last entry until Claude Code reports one, and a fork without a point takes it all.
    */
   let forkPoint: string | undefined = fork?.at;
+  /** The role subagents Claude Code started in this session (#1141), by task id. */
+  const tasks = new Map<string, ClaudeSdkSubagentTask>();
+  const roleNames = new Set(subagents.map((s) => s.role));
   /** Which tool call started the subagent that made a tool call, from the stream (this turn's). */
   const parents = new Map<string, string>();
   // Set once the session is up; an ask before then has no turn and is denied anyway.
@@ -759,6 +829,16 @@ async function openClaudeSdkProcess(
           ...(options.incomingPrompts ? { incomingPrompts: options.incomingPrompts } : {}),
           mcpServerNames: (options.mcpServers ?? []).map((m) => m.name),
           redact: (text: string) => redactSecretValues(text, [...(options.secretValues ?? [])]),
+        }
+      : {}),
+    ...(subagents.length
+      ? {
+          subagents: {
+            roles: new Map(
+              subagents.map((s) => [s.role, { role: s.role, agentId: s.agentId, permissions: s.permissions }]),
+            ),
+            taskRole: (agentId: string) => tasks.get(agentId)?.role,
+          },
         }
       : {}),
     ...(telemetry ? { onToolCallTelemetry: (line: HookTelemetryLine) => telemetry.record(line) } : {}),
@@ -866,6 +946,24 @@ async function openClaudeSdkProcess(
                     : {}),
                   ...(orcaServer ? { [ORCA_SDK_SERVER]: orcaServer } : {}),
                 },
+              }
+            : {}),
+          // ORCA's roles as Claude Code subagents (#1141), only when the step asked for them.
+          // Sent with `initialize`, so such a session never takes a spare (`claudeSdkSpareIneligible`).
+          ...(subagents.length
+            ? {
+                agents: Object.fromEntries(
+                  subagents.map((s) => [
+                    s.role,
+                    {
+                      description: s.description,
+                      prompt: s.prompt,
+                      ...(s.tools ? { tools: [...s.tools] } : {}),
+                      ...(s.model ? { model: s.model } : {}),
+                      ...(s.background ? { background: true } : {}),
+                    },
+                  ]),
+                ),
               }
             : {}),
           // ORCA reads the files (#1142): Claude Code's own `Read` is gone, and its name is ORCA's read.
@@ -1236,6 +1334,24 @@ async function openClaudeSdkProcess(
     // A subagent's tool calls name the tool call that started it.
     if (m.type === "assistant" && typeof m.parent_tool_use_id === "string")
       for (const block of m.message.content) if (block.type === "tool_use") parents.set(block.id, m.parent_tool_use_id);
+    // A role subagent's task (#1141): started as one of the session's roles, and how it ended.
+    if (m.type === "system" && m.subtype === "task_started" && roleNames.has(m.subagent_type ?? "")) {
+      tasks.set(m.task_id, {
+        taskId: m.task_id,
+        role: m.subagent_type!,
+        ...(m.tool_use_id ? { toolUseId: m.tool_use_id } : {}),
+        background: m.is_backgrounded === true,
+        status: "running",
+      });
+    }
+    if (m.type === "system" && m.subtype === "task_notification") {
+      const task = tasks.get(m.task_id);
+      if (task) {
+        task.status = m.status;
+        const ended = [...tasks.values()].filter((t) => t.status !== "running");
+        for (const t of ended.slice(0, Math.max(0, ended.length - ENDED_TASKS_KEPT))) tasks.delete(t.taskId);
+      }
+    }
     for (const update of sessionUpdates(m, tools)) emit(update);
     // Usage and limits as Claude Code reports them (#1127).
     if (m.type === "assistant" && m.parent_tool_use_id === null) {
@@ -1431,6 +1547,34 @@ async function openClaudeSdkProcess(
       return configOptions;
     },
     ...(fileCheckpoints ? { fileCheckpoints } : {}),
+    get subagentTasks(): readonly ClaudeSdkSubagentTask[] {
+      return [...tasks.values()].map((t) => ({ ...t }));
+    },
+    ...(subagents.length
+      ? {
+          async stopSubagent(taskId: string): Promise<void> {
+            if (ended || terminating)
+              throw new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
+            const task = tasks.get(taskId);
+            if (!task || task.status !== "running")
+              throw new OrcaError("RUN_STATE", `agent ${options.agent.id}: no role subagent ${taskId} is running`, {
+                taskId,
+              });
+            // A session with roles never takes a spare, so its query is its own from the start.
+            if (!q) throw new OrcaError("RUN_STATE", `agent ${options.agent.id}: the session has not started`);
+            await q.stopTask(taskId).catch((e: unknown) => {
+              throw new OrcaError(
+                "AGENT_PROTOCOL",
+                `agent ${options.agent.id}: Claude Code did not stop subagent ${taskId}`,
+                {
+                  taskId,
+                  sdkError: errorName(e),
+                },
+              );
+            });
+          },
+        }
+      : {}),
 
     async prompt(promptInput, promptOptions: PromptOptions = {}): Promise<TurnResult> {
       if (ended || terminating)

@@ -407,6 +407,13 @@ export function makeSessionFactory(
         `agent ${options.agent.id} cannot fork a session: only an agent with driver: claude-agent-sdk can`,
         { agentId: options.agent.id },
       );
+    // Only the Claude Agent SDK route runs ORCA roles as subagents (#1141).
+    if (options.subagents?.length && !claudeSdkRequested(options.agent))
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `agent ${options.agent.id} cannot run roles as subagents: only an agent with driver: claude-agent-sdk can`,
+        { agentId: options.agent.id },
+      );
     if (claudeSdkRequested(options.agent)) {
       // ORCA's own machine, or an SSH host where only `claude` runs (#1130): the SDK and the
       // permission bridge stay here.
@@ -514,6 +521,7 @@ export function makeSessionFactory(
         resumeSessionId: options.resumeSessionId,
         requireContextRecovery: options.requireContextRecovery,
         ...(options.fork ? { fork: options.fork } : {}),
+        ...(options.subagents?.length ? { subagents: options.subagents } : {}),
         onSessionContinuity: options.onSessionContinuity,
         signal: options.origin?.signal,
         logger: options.logger,
