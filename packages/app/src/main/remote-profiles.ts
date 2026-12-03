@@ -696,7 +696,9 @@ export class RemoteProfiles {
     const { id: requested, ...fields } = parsed.data;
     if (fields.tailnet) {
       if (!tailnetEnabled(this.deps.tailnet?.features))
-        throw new ConnectionRefusal("Machines from your tailnet are not available in this build.");
+        throw new ConnectionRefusal(
+          "Machines from your tailnet are turned off. Turn on Tailnet hosts under Config, App preferences, and restart the app.",
+        );
       if (fields.jump)
         throw new ConnectionRefusal("A machine on your tailnet is reached directly, without a jump host.");
     }
@@ -928,7 +930,9 @@ export class RemoteProfiles {
   ): Promise<ServerSetupResult> {
     if (this.closed) throw new ConnectionRefusal("The app is closing.");
     if (options.pushBundle && !tailnetEnabled(this.deps.tailnet?.features))
-      throw new ConnectionRefusal("Setting up a server from this computer's copy is not available in this build.");
+      throw new ConnectionRefusal(
+        "Setting up a server from this computer's copy is turned off. Turn on Tailnet hosts under Config, App preferences, and restart the app.",
+      );
     this.assertIdle(id, "editing");
     const profile = this.get(id);
     if (!profile) throw new ConnectionRefusal("That profile no longer exists.");
@@ -1167,7 +1171,9 @@ export class RemoteProfiles {
   private async agentWork<T>(id: string, work: (target: AgentTarget) => Promise<T>): Promise<T> {
     if (this.closed) throw new ConnectionRefusal("The app is closing.");
     if (!tailnetEnabled(this.deps.tailnet?.features))
-      throw new ConnectionRefusal("Agents on a server are not available in this build.");
+      throw new ConnectionRefusal(
+        "Agents on a server are turned off. Turn on Tailnet hosts under Config, App preferences, and restart the app.",
+      );
     if (this.removing.has(id)) throw new ConnectionRefusal("That profile is being removed.");
     if (this.serverSetups.has(id)) throw new ConnectionRefusal("That profile's server is being set up.");
     if (this.agentLeases.has(id)) throw new ConnectionRefusal("Another agent action is running on that machine.");

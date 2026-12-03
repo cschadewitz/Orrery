@@ -58,6 +58,20 @@ export const AlertPreferencesPatchSchema = z.object({
   unfocusedEscalationMs: z.number().int().positive().optional(),
 });
 
+/**
+ * The app's own opt-ins to experimental features (packages/core/src/features.ts), by flag name,
+ * each off unless `true`. Only the flags the app itself checks are named. Main reads them when
+ * the app starts, so a change takes effect at the next start. The daemon has its own opt-ins,
+ * `experimental:` in its `orca.config.yaml`.
+ */
+export const ExperimentalPreferencesSchema = z
+  .object({
+    /** Machines from this computer's Tailscale tailnet in Add a machine and Configuration (#1225). */
+    "tailnet-hosts": z.boolean().optional(),
+  })
+  .strict();
+export type ExperimentalPreferences = z.infer<typeof ExperimentalPreferencesSchema>;
+
 export const UpdatePreferencesSchema = z.object({ automatic: z.boolean().default(true) });
 export type UpdatePreferences = z.infer<typeof UpdatePreferencesSchema>;
 
@@ -150,6 +164,8 @@ export const PreferencesSchema = z.object({
    * natural idle moment, never during work; off, every step is the person's.
    */
   updates: UpdatePreferencesSchema.prefault({}),
+  /** Experimental features of the app (`ExperimentalPreferencesSchema`). Absent: all off. */
+  experimental: ExperimentalPreferencesSchema.optional(),
 });
 export type Preferences = z.infer<typeof PreferencesSchema>;
 
@@ -168,6 +184,8 @@ export const PreferencesPatchSchema = z.object({
   /** Merges by tier, so turning gates on says only that. */
   alerts: AlertPreferencesPatchSchema.optional(),
   updates: z.object({ automatic: z.boolean().optional() }).optional(),
+  /** Merges by flag, so turning one on says only that. */
+  experimental: ExperimentalPreferencesSchema.optional(),
 });
 export type PreferencesPatch = z.infer<typeof PreferencesPatchSchema>;
 
@@ -213,6 +231,7 @@ export function mergeCanvases(
 
 export function mergePreferences(current: Preferences, patch: PreferencesPatch): Preferences {
   const canvases = mergeCanvases(current.canvases, patch.canvases);
+  const experimental = { ...current.experimental, ...definedOnly(patch.experimental ?? {}) };
   return {
     ...(current.daemonUrl ? { daemonUrl: current.daemonUrl } : {}),
     ...(current.daemonProfile ? { daemonProfile: current.daemonProfile } : {}),
@@ -225,5 +244,6 @@ export function mergePreferences(current: Preferences, patch: PreferencesPatch):
        the entries are filtered rather than spread blind. */
     alerts: { ...current.alerts, ...definedOnly(patch.alerts ?? {}) },
     updates: { ...current.updates, ...definedOnly(patch.updates ?? {}) },
+    ...(Object.keys(experimental).length ? { experimental } : {}),
   };
 }

@@ -1,5 +1,5 @@
 // The feature flag registry (packages/core/src/features.ts, docs/WORKSTREAMS.md).
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   FEATURES,
   experimentalOptIns,
@@ -7,6 +7,7 @@ import {
   featureEnabled,
   featureRegistry,
   featureWarning,
+  setProcessOptIns,
   type FeatureFlag,
 } from "../src/features.js";
 import { parseOrcaConfig } from "../src/config.js";
@@ -106,5 +107,29 @@ describe("experimental opt-ins in the configuration", () => {
     expect(() => parseOrcaConfig({ experimental: { "project-memory": true } })).toThrow(/incubating, not experimental/);
     expect(() => parseOrcaConfig({ experimental: { "claude-sdk": true } })).toThrow(/not an experimental feature/);
     expect(() => parseOrcaConfig({ experimental: { "claude-agent-sdk": "yes" } })).toThrow();
+  });
+});
+
+describe("tailnet hosts (#1225) and the opt-ins a process starts with", () => {
+  afterEach(() => setProcessOptIns({}));
+
+  it("keeps tailnet-hosts experimental: off by default, on by an opt-in or ORCA_EXPERIMENTAL", () => {
+    expect(FEATURES.find((flag) => flag.name === "tailnet-hosts")?.stage).toBe("experimental");
+    expect(featureEnabled("tailnet-hosts", { env: {} })).toBe(false);
+    expect(featureEnabled("tailnet-hosts", { env: { ORCA_INCUBATING: "tailnet-hosts" } })).toBe(false);
+    expect(featureEnabled("tailnet-hosts", { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } })).toBe(true);
+    expect(parseOrcaConfig({ experimental: { "tailnet-hosts": true } }).experimental).toEqual({
+      "tailnet-hosts": true,
+    });
+  });
+
+  it("reads the process's opt-ins when the caller passes none, and never over the caller's own", () => {
+    setProcessOptIns({ "tailnet-hosts": true, "codex-app-server": "yes" });
+    expect(featureEnabled("tailnet-hosts", { env: {} })).toBe(true);
+    expect(featureEnabled("codex-app-server", { env: {} })).toBe(false);
+    expect(featureEnabled("tailnet-hosts", { env: {}, optIns: {} })).toBe(false);
+    setProcessOptIns({ "project-memory": true });
+    expect(featureEnabled("project-memory", { env: {} })).toBe(false);
+    expect(featureEnabled("tailnet-hosts", { env: {} })).toBe(false);
   });
 });

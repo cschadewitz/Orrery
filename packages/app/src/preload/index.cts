@@ -62,7 +62,7 @@ const { contextBridge, ipcRenderer } = electron;
  * rules that make a bare `<T>` on an arrow ambiguous, and the comma is the disambiguator.
  */
 let targetEpoch = (ipcRenderer.sendSync("orca:daemon.read") as DaemonTargetSnapshot).epoch;
-/** The incubating `tailnet-hosts` flag (#1225), as main reads it: agents on a server are offered only with it on. */
+/** The experimental `tailnet-hosts` flag (#1225), as main reads it: agents on a server are offered only with it on. */
 const tailnetHosts = ipcRenderer.sendSync("orca:profiles.tailnetHosts") === true;
 
 const call = <T,>(channel: string, params?: unknown): Promise<BridgeResult<T>> =>

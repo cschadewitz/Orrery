@@ -625,7 +625,7 @@ export interface OrcaBridge {
     /**
      * The same enrollment with the host keys this computer's tailnet advertises for the remote's
      * host (#1229), read by main at the moment of the request; refused when there are none.
-     * Absent unless the incubating `tailnet-hosts` flag is on.
+     * Absent unless the experimental `tailnet-hosts` flag is on.
      */
     enrollFromTailnet?: (
       params: Omit<RemotesEnrollParams, "hostKeys" | "expect"> & { expect: string },

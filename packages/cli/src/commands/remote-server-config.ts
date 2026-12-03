@@ -10,8 +10,11 @@
  * the same way when done, whatever happened. The token is never printed, logged or stored.
  * The ssh login is the server account itself, so this grants nothing that login could not do.
  *
- * The edits are planned by `@orca/protocol`'s `workspacePlan` and `agentEntryPlan`, the same
- * plans the app's Config surface offers, each against the document as the one before leaves it.
+ * The edits are planned by `@orca/protocol`'s `workspacePlan`, `agentEntryPlan` and
+ * `workflowCopyPlan`, the same plans the app's Config surface offers, each against the document as
+ * the one before leaves it. Workflows copied from this computer's workspace (#1235) go to
+ * `copied/` in the server root over the same pinned ssh first, only once the daemon runs its saved
+ * configuration and only when every file they need arrived intact; the edits then list them.
  */
 import { randomBytes } from "node:crypto";
 import { OrcaError } from "@orca/core";
@@ -26,8 +29,20 @@ import {
   type HostAgentEntry,
   type HostConfigEdit,
   type HostRepositoryReport,
+  type HostWorkflowsView,
+  TemplateCatalogSchema,
+  workflowCopyPlan,
+  WorkflowsListResultSchema,
 } from "@orca/protocol";
 import type { RemoteResult } from "@orca/protocol/remote-access";
+import {
+  copiedTemplatePath,
+  serverTemplateDigests,
+  workflowOffers,
+  type WorkflowCatalog,
+  type WorkflowCopyResult,
+  type WorkflowFileCopy,
+} from "@orca/protocol/server-workflows";
 
 /** What a server-config change asks for. */
 export interface ServerConfigWants {
@@ -35,6 +50,20 @@ export interface ServerConfigWants {
   repository?: HostRepositoryReport | undefined;
   /** Installed agents to run. */
   agents: HostAgentEntry[];
+  /** Workflows from this computer's workspace to copy there and run (#1235). */
+  workflows?: ServerWorkflowWants | undefined;
+}
+
+/** Workflows to copy from this computer's workspace to the server. */
+export interface ServerWorkflowWants {
+  /** This computer's workspace, as `workflowCatalog` reads it. */
+  catalog: WorkflowCatalog;
+  /** The workflow ids asked for. Each workflow one of them runs that the server lacks comes along, before it. */
+  ids: string[];
+  /** The server root (`serverRoot`), under which copies go. */
+  root: string;
+  /** Put the files there over the pinned ssh (`copyWorkflowFiles`). */
+  copy: (files: WorkflowFileCopy[]) => Promise<WorkflowCopyResult>;
 }
 
 /** The edits that give the server's config what `wants` asks for, and why any part was left. */
@@ -105,8 +134,15 @@ export type ServerConfigOutcome = ServerConfigChange & { credential: CredentialC
 /** The principal the short-lived credential answers for, and its label prefix. */
 const PRINCIPAL = "orca-host-setup";
 const LIFETIME_MS = 15 * 60_000;
-/** All this change needs: read the config, and save and apply it. Nothing about runs or secrets. */
-const PERMISSIONS = ["config.read", "config.write"];
+/**
+ * All this change needs: read the config, and save and apply it; and to copy workflows, list the
+ * ones the server has. Nothing about runs or secrets.
+ */
+const permissionsFor = (wants: ServerConfigWants) => [
+  "config.read",
+  "config.write",
+  ...(wants.workflows?.ids.length ? ["workflows.read"] : []),
+];
 
 export async function applyServerConfig(input: {
   /** Runs a command on the server over the pinned ssh. */
@@ -137,7 +173,7 @@ export async function applyServerConfig(input: {
       PRINCIPAL,
       "--preset",
       "viewer",
-      ...PERMISSIONS.flatMap((permission) => ["--permission", permission]),
+      ...permissionsFor(input.wants).flatMap((permission) => ["--permission", permission]),
       "--expires-at",
       expiresAt,
       "--label",
@@ -189,16 +225,109 @@ export async function applyServerConfig(input: {
 
 type Call = <T>(method: string, params: unknown, schema: { parse(value: unknown): T }) => Promise<T>;
 
+/**
+ * The workflows to copy, each after the ones it runs that the server lacks and this computer has:
+ * the ids asked for and those, in that order, once each. An id this computer's workspace does not
+ * have is left, with the reason.
+ */
+export function workflowCopyOrder(
+  view: HostWorkflowsView,
+  ids: readonly string[],
+): { order: string[]; left: string[] } {
+  const offers = new Map(view.workflows.map((offer) => [offer.id, offer]));
+  const order: string[] = [];
+  const left: string[] = [];
+  const visiting = new Set<string>();
+  const visit = (id: string) => {
+    if (order.includes(id) || visiting.has(id)) return;
+    const offer = offers.get(id)!;
+    visiting.add(id);
+    for (const used of offer.workflows) if (!used.onServer && offers.has(used.id)) visit(used.id);
+    visiting.delete(id);
+    order.push(id);
+  };
+  for (const id of ids) {
+    if (offers.has(id)) visit(id);
+    else left.push(`${id}: this computer's workspace has no workflow called ${id}.`);
+  }
+  return { order, left };
+}
+
+/** What copying the wanted workflows comes to: the edits that list them, once their files are there. */
+async function copyWorkflows(
+  call: Call,
+  document: unknown,
+  wants: ServerWorkflowWants,
+): Promise<{ edits: HostConfigEdit[]; left: string[] }> {
+  const listed = await call("workflows.list", {}, WorkflowsListResultSchema);
+  // A daemon that will not list its templates is "unreadable": a workflow using one is left.
+  const templates = await call("templates.get", {}, TemplateCatalogSchema).then(
+    (catalog) => serverTemplateDigests(catalog.assets),
+    () => undefined,
+  );
+  const view = workflowOffers(wants.catalog, new Set(listed.workflows.map((item) => item.id)), templates, wants.root);
+  const { order, left } = workflowCopyOrder(view, wants.ids);
+  const edits: HostConfigEdit[] = [];
+  const files = new Map<string, WorkflowFileCopy>();
+  const copied: string[] = [];
+  let doc = document;
+  for (const id of order) {
+    const offer = view.workflows.find((item) => item.id === id)!;
+    const plan = workflowCopyPlan(doc, view, offer);
+    if (plan.kind === "conflict") {
+      left.push(`${id}: ${plan.reason}`);
+      continue;
+    }
+    if (plan.kind === "current") continue;
+    for (const dest of plan.paths) {
+      if (files.has(dest)) continue;
+      const file =
+        dest === offer.path
+          ? wants.catalog.workflows.find((workflow) => workflow.id === id)
+          : wants.catalog.templates.find(
+              (template) =>
+                offer.templates.some((used) => used.id === template.id) &&
+                copiedTemplatePath(wants.root, template.id, template.sha256) === dest,
+            );
+      if (!file) throw new OrcaError("CONFIG_INVALID", `No file on this computer is the one planned for ${dest}.`);
+      files.set(dest, { file: file.file, sha256: file.sha256, dest });
+    }
+    edits.push(...plan.edits);
+    doc = withHostConfigEdits(doc, plan.edits);
+    copied.push(id);
+  }
+  if (!files.size) return { edits, left };
+  const result = await wants.copy([...files.values()]);
+  const missing = [...files.keys()].filter((dest) => !result.installed.includes(dest));
+  // Only a complete copy is listed: some files there and others not lists none of them.
+  if (missing.length || result.notInstalled.length) {
+    const why = result.notInstalled.map((item) => `${item.dest} (${item.reason})`);
+    for (const dest of missing) if (!result.notInstalled.some((item) => item.dest === dest)) why.push(dest);
+    left.push(
+      `${copied.join(", ")}: not all of their files arrived on the server, so none of them was added to its configuration. Not installed: ${why.join(", ")}.`,
+    );
+    return { edits: [], left };
+  }
+  return { edits, left };
+}
+
 /** Read, plan, save and apply, never applying a saved configuration this change did not just write. */
 async function change(call: Call, wants: ServerConfigWants): Promise<ServerConfigChange> {
   const got = await call("config.get", {}, ConfigGetResultSchema);
-  const { edits, left } = serverConfigEdits(got.config.parsed, wants);
+  const planned = serverConfigEdits(got.config.parsed, wants);
+  const left = planned.left;
   const generation = got.generation;
   // Saved and running are not the same configuration: an earlier save (a lost apply of ours, or
   // anyone's edit) is waiting. Matching bytes are not "current" until they run, and applying now
-  // would activate whatever else was saved, so nothing is written and the state is reported.
+  // would activate whatever else was saved, so nothing is written (or copied) and the state is reported.
   if (generation && (generation.activeRevision !== got.config.revision || generation.state !== "active")) {
     return { kind: "pending", state: generation.state, left };
+  }
+  const edits = [...planned.edits];
+  if (wants.workflows?.ids.length) {
+    const workflows = await copyWorkflows(call, withHostConfigEdits(got.config.parsed, edits), wants.workflows);
+    edits.push(...workflows.edits);
+    left.push(...workflows.left);
   }
   if (!edits.length) return { kind: "current", left };
   const set = await call(
