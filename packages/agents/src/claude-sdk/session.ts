@@ -57,7 +57,7 @@ import {
   type Logger,
   type SessionConfigOption,
 } from "@orca/core";
-import { claudeSdkSettingOptions } from "../claude-code-options.js";
+import { claudeSandboxAvailability, claudeSandboxRequested, claudeSdkSettingOptions } from "../claude-code-options.js";
 import { contextRecoveryFailure, type PermissionInvocation, type SessionContinuity } from "../acp-session.js";
 import { redactError, redactingLogger } from "../secrets.js";
 import { redactSecretValues } from "@orca/core";
@@ -284,7 +284,19 @@ export async function openClaudeSdkSession(options: ClaudeSdkSessionOptions): Pr
 
 async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promise<AgentSession> {
   // Checked before anything starts: a config ORCA cannot enforce as written is refused.
-  claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths);
+  claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths, { remote: options.remote !== undefined });
+  // A sandbox asked for and unable to start here is refused now, with what is missing (#1136).
+  // Claude Code refuses it at startup too (`failIfUnavailable`); on an SSH host only that holds.
+  if (claudeSandboxRequested(options.agent.claudeCode) && !options.remote) {
+    const sandbox = claudeSandboxAvailability(process.platform, options.preflight.env["PATH"] ?? process.env["PATH"]);
+    if (!sandbox.available)
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `agent ${options.agent.id} asks for Claude Code's command sandbox, which cannot start here: ${sandbox.reason}. ` +
+          `ORCA refuses the session rather than run its commands unsandboxed.`,
+        { agentId: options.agent.id, platform: process.platform },
+      );
+  }
   const resume = options.resumeSessionId?.trim() ? options.resumeSessionId : undefined;
   const required = options.requireContextRecovery === true;
   if (required && !resume) throw contextRecoveryFailure("missing-session-id");
@@ -361,7 +373,9 @@ async function openClaudeSdkProcess(
     executable,
     claudeCodeVersion: options.preflight.version,
     env: { ...env },
-    settingOptions: claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths),
+    settingOptions: claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths, {
+      remote: remote !== undefined,
+    }),
     // A refused turn stays refused (#1135): no switch to another model, and, with no dialog
     // kinds declared, no offer of one either. Claude Code's own memory follows `ownMemory`
     // (`own-memory.ts`).
@@ -730,7 +744,26 @@ async function openClaudeSdkProcess(
     });
     spares?.pool.claimFailed(claudeSdkSpareKey(host));
     await terminate();
-    await terminated.catch(() => undefined);
+    // A cold Claude Code starts only once the spare's is known to be gone. When its exit cannot
+    // be confirmed, or its cleanup reports a failure, the launch is refused and says so rather
+    // than run a second process beside one that may still be there.
+    if (!proc.exitObserved)
+      throw withStartupTermination(
+        new OrcaError(
+          "AGENT_TRANSPORT",
+          `agent ${options.agent.id}: a prewarmed Claude Code could not take the session and ORCA could not confirm it stopped; no other was started`,
+          { agentId: options.agent.id, reason: "spare-cleanup-unconfirmed", claim: spareFallback },
+        ),
+        terminated,
+      );
+    const cleanup = await terminated.then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    if (cleanup !== undefined)
+      throw cleanup instanceof Error
+        ? cleanup
+        : new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the prewarmed Claude Code's cleanup failed`);
     return openClaudeSdkProcess({ ...options, spares: undefined }, resume).then((session) => {
       spares?.pool.fill(host, spares.count, logger);
       return session;

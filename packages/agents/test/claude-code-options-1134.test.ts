@@ -151,10 +151,11 @@ describe("claudeSdkSettingOptions (the Claude Agent SDK route, #1126)", () => {
     });
   });
 
-  it("runs Bash in Claude Code's sandbox for sandbox: on, with the same settings as over ACP", () => {
+  it("runs Bash in Claude Code's sandbox for sandbox: on, with the ACP route's settings and a strict allowlist", () => {
+    // The SDK route refuses hosts off the (empty) allowlist unasked (#1136 review).
     expect(claudeSdkSettingOptions({ settingSources: [], sandbox: "on" }, protectedPaths)).toEqual({
       settingSources: [],
-      sandbox: claudeSandboxSettings(protectedPaths),
+      sandbox: { ...claudeSandboxSettings(protectedPaths), network: { strictAllowlist: true } },
     });
     expect(() => claudeSdkSettingOptions({ settingSources: ["user"], sandbox: "on" }, protectedPaths)).toThrow(
       /needs settingSources: \[\]/,

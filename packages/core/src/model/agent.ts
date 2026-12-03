@@ -1156,6 +1156,57 @@ export type AgentDriver = z.infer<typeof AgentDriverSchema>;
 /** The executable a `driver: claude-agent-sdk` agent runs when its `command` is left out. */
 export const CLAUDE_SDK_DEFAULT_COMMAND = "claude";
 
+/**
+ * A host a sandboxed command may reach (#1136): a host name or address, or `*.` and a domain
+ * for every host under it. No scheme, port, path or bare `*`: Claude Code's sandbox matches
+ * hosts only, and a pattern that names every host is no allowlist.
+ */
+const SandboxDomainSchema = z
+  .string()
+  .regex(/^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/, {
+    message: "a lowercase host name, or *. and a domain (no scheme, port or path)",
+  })
+  .max(253);
+
+/** An absolute path, as Claude Code's sandbox takes it from ORCA's settings layer. */
+const SandboxPathSchema = z
+  .string()
+  .min(1)
+  .refine((p) => p.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p), { message: "an absolute path" });
+
+/**
+ * The rules of Claude Code's command sandbox for one agent on the Claude Agent SDK route
+ * (#1136). Giving them turns the sandbox on, as `sandbox: on` does, with these on top:
+ *
+ * - `writePaths`: directories sandboxed commands may write beside the workspace (and the
+ *   session's `additionalDirectories`), which are all they may write when left out. A path that
+ *   is or holds one of ORCA's protected paths (its config, its store, its credentials) is
+ *   refused when the session opens, as is any on an SSH host, where ORCA cannot check it.
+ * - `network.allowedDomains`: the only hosts sandboxed commands may reach. Every other host is
+ *   refused, and nobody is asked (Claude Code's strict allowlist): a host a person allowed
+ *   would stay allowed for the rest of the Claude session, out of ORCA's reach if its policy
+ *   changed, so interactive host grants are held on this route until their lifecycle is
+ *   decided (#1150).
+ * - `network.allowUnixSockets`: Unix sockets sandboxed commands may connect to. macOS only:
+ *   Linux's sandbox cannot tell sockets apart by path and keeps every one closed.
+ *
+ * Commands are still asked about as before (`autoAllowBashIfSandboxed` stays off), and none may
+ * leave the sandbox.
+ */
+export const ClaudeSandboxRulesSchema = z
+  .object({
+    writePaths: z.array(SandboxPathSchema).max(32).optional(),
+    network: z
+      .object({
+        allowedDomains: z.array(SandboxDomainSchema).max(256).optional(),
+        allowUnixSockets: z.array(SandboxPathSchema).max(32).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type ClaudeSandboxRules = z.infer<typeof ClaudeSandboxRulesSchema>;
+
 export const AgentSpecSchema = z
   .object({
     id: z.string().min(1),
@@ -1270,7 +1321,10 @@ export const AgentSpecSchema = z
      *   start; no command may leave it, ORCA's private paths and the whole store are kept from
      *   its writes, and every command is still asked about as before. It needs
      *   `settingSources: []`, since Claude Code merges sandbox exceptions from every settings
-     *   file it loads.
+     *   file it loads. With `driver: claude-agent-sdk` it may instead be the sandbox's rules for
+     *   this agent (#1136), which turn it on: `writePaths` the sandbox may write beside the
+     *   workspace, and `network` (`allowedDomains`, `allowUnixSockets`); see
+     *   `ClaudeSandboxRulesSchema`.
      * - `modelFallbackOffer` (`driver: claude-agent-sdk` only, #1135): whether Claude Code's
      *   offer to retry a flagged turn on another model is put to a person. `on` shows each
      *   eligible offer; `off` shows none, and a flagged turn ends with the refusal. Left out it
@@ -1291,16 +1345,22 @@ export const AgentSpecSchema = z
           .max(3)
           .refine((s) => new Set(s).size === s.length, { message: "each settings source at most once" })
           .optional(),
-        sandbox: z.enum(["off", "on"]).optional(),
+        sandbox: z.union([z.enum(["off", "on"]), ClaudeSandboxRulesSchema]).optional(),
         modelFallbackOffer: z.enum(["off", "on"]).optional(),
         prewarm: z.number().int().min(0).max(4).optional(),
       })
       .strict()
-      .refine((c) => c.sandbox !== "on" || (c.settingSources !== undefined && c.settingSources.length === 0), {
-        message:
-          "sandbox: on needs settingSources: [] (Claude Code merges sandbox exceptions from every settings file it loads)",
-        path: ["settingSources"],
-      })
+      .refine(
+        (c) =>
+          c.sandbox === undefined ||
+          c.sandbox === "off" ||
+          (c.settingSources !== undefined && c.settingSources.length === 0),
+        {
+          message:
+            "sandbox: on needs settingSources: [] (Claude Code merges sandbox exceptions from every settings file it loads)",
+          path: ["settingSources"],
+        },
+      )
       .optional(),
     /**
      * MCP servers passed in `session/new`. The legacy inline form: each one is on for this

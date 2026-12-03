@@ -361,6 +361,44 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
     }
   });
 
+  it("refuses the launch, and starts nothing cold, when a refused spare cannot be confirmed stopped", async () => {
+    // A spare whose process ORCA can never see exit: its claim is refused.
+    let claimSent = 0;
+    let rejectClaim: (e: Error) => void = () => undefined;
+    const claimed = new Promise<never>((_, reject) => (rejectClaim = reject));
+    claimed.catch(() => undefined);
+    const fake = {
+      claimed,
+      exited: new Promise<void>(() => undefined),
+      claim: () => {
+        claimSent++;
+        rejectClaim(new Error("cwd_not_found: SENTINEL-claim-cli-text"));
+        return { close: () => undefined };
+      },
+      close: () => undefined,
+    } as unknown as SpareProcess;
+    const p = pool({ prewarm: async () => fake });
+    const spares = { pool: p, count: 1 };
+    // The first session starts cold and has the pool park the (fake) spare for its setup.
+    await open(spares);
+    const coldStarts = (await starts()).length;
+    expect(coldStarts).toBe(1);
+    await new Promise((r) => setTimeout(r, 100));
+    const refused = await open(spares).catch((e: unknown) => e);
+    expect(claimSent).toBe(1);
+    expect(refused).toBeInstanceOf(OrcaError);
+    expect((refused as OrcaError).code).toBe("AGENT_TRANSPORT");
+    expect((refused as OrcaError).details).toMatchObject({
+      reason: "spare-cleanup-unconfirmed",
+      claim: "cwd_not_found",
+    });
+    // Nothing of the CLI's text, and no cold Claude Code started beside the spare.
+    expect(JSON.stringify((refused as OrcaError).details)).not.toContain("SENTINEL");
+    expect((refused as Error).message).not.toContain("SENTINEL");
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await starts()).length).toBe(coldStarts);
+  });
+
   it("attests the spare's own process before the claim, and refuses an unverified one", async () => {
     const p = pool();
     const spares = { pool: p, count: 1 };
