@@ -152,6 +152,7 @@ import {
   type CodeReviewTarget,
   type PromptOptions,
   type SessionUpdateEvent,
+  type SteerResult,
   type TurnResult,
 } from "./session.js";
 
@@ -925,6 +926,11 @@ export function codexFileDiffReports(
   return out;
 }
 
+/** What the model is told when a person sends guidance into its turn (#1174). */
+export function personGuidance(text: string): string {
+  return `A person sent you this guidance while you work: ${text}`;
+}
+
 /** What the model is told when a person declined an ask and wrote why (#1174). */
 export function declineNote(title: string, note: string): string {
   return `A person declined ${title ? `"${title}"` : "your request"} and wrote this note: ${note}`;
@@ -1631,35 +1637,45 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   };
 
   /**
-   * Hands the turn a person's reason for a decline with `turn/steer`, bound to that turn's id.
-   * A turn that ended, or that Codex will not steer (a review or a compaction: Codex answers with
-   * an error), gets it with the next prompt instead. A steer whose outcome is unknown (no answer
-   * in time, the connection ended) may have reached the turn, so it is not sent again: the note
-   * stays in the run log beside the answer, and the miss is logged.
+   * Hands the turn a person's words with `turn/steer`, bound to that turn's id (#1174). A turn
+   * that ended, or that Codex will not steer (a review or a compaction: Codex answers with an
+   * error), gets them with the next prompt instead. A steer whose outcome is unknown (no answer
+   * in time, the connection ended) may have reached the turn, so it is not sent again: the miss
+   * is logged and reported.
    */
-  const steerWithNote = (c: Connection, turn: ActiveTurn, turnId: string, text: string) => {
-    const later = (why: string) => {
-      logger.info("a person's decline note goes with the next prompt", { agentId: agent.id, why });
+  const steerTurn = (c: Connection, turn: ActiveTurn, turnId: string, text: string): Promise<SteerResult> => {
+    const later = (why: string): SteerResult => {
+      logger.info("a person's words go with the next prompt", { agentId: agent.id, why });
       undelivered.push({ text });
+      return { outcome: "next-prompt", reason: why };
     };
-    if (conn !== c || active !== turn || turn.cancelReason || closing || isBroken()) return later("the turn ended");
-    c.client
+    if (conn !== c || active !== turn || turn.cancelReason || closing || isBroken())
+      return Promise.resolve(later("the turn ended"));
+    return c.client
       .request("turn/steer", {
         threadId,
         expectedTurnId: turnId,
         input: [{ type: "text", text, text_elements: [] }],
       })
       .then(
-        () => logger.debug("steered the turn with a person's decline note", { agentId: agent.id }),
-        (error: unknown) => {
+        (): SteerResult => {
+          logger.debug("steered the turn with a person's words", { agentId: agent.id });
+          return { outcome: "steered" };
+        },
+        (error: unknown): SteerResult => {
           if (error instanceof CodexRpcError) return later(error.message);
-          logger.warn("whether a person's decline note reached the turn is unknown; it is not sent again", {
+          const why = error instanceof Error ? error.message : "steer failed";
+          logger.warn("whether a person's words reached the turn is unknown; they are not sent again", {
             agentId: agent.id,
-            why: error instanceof Error ? error.message : "steer failed",
+            why,
           });
+          return { outcome: "unknown", reason: why };
         },
       );
   };
+  /** A person's reason for a decline: the run log already has it beside the answer. */
+  const steerWithNote = (c: Connection, turn: ActiveTurn, turnId: string, text: string) =>
+    void steerTurn(c, turn, turnId, text);
 
   const onNotification = (method: string, params: unknown) => {
     if (!isObject(params)) {
@@ -2980,6 +2996,57 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         return configOptions;
       }),
 
+    steer: (text, options = {}) =>
+      redacted(async (): Promise<SteerResult> => {
+        const words = text.trim();
+        if (!words) throw new OrcaError("NOT_SUPPORTED", "there is nothing to send: the guidance is empty");
+        if (broken) throw broken;
+        if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
+        if (cancelNotCarriedOut || unsettled.size)
+          throw new OrcaError(
+            "RUN_STATE",
+            `agent ${agent.id}: the session takes no further prompt, so it takes no guidance`,
+            {
+              agentId: agent.id,
+            },
+          );
+        const guidance = personGuidance(words);
+        const turn = active;
+        // No turn is running: the words go first in the next one.
+        if (!turn || turn.cancelReason || turn.review) {
+          const why = !turn
+            ? "no turn is running"
+            : turn.review
+              ? "a code review turn takes no guidance"
+              : "the turn was cancelled";
+          logger.info("a person's words go with the next prompt", { agentId: agent.id, why });
+          undelivered.push({ text: guidance });
+          return { outcome: "next-prompt", reason: why };
+        }
+        // Before turn/start answers there is no turn id to bind the steer to: wait for it.
+        if (!turn.turnId) {
+          const signal = options.signal;
+          if (signal?.aborted) throw new OrcaError("CANCELLED", String(signal.reason ?? "cancelled"));
+          let onAbort: (() => void) | undefined;
+          const aborted = new Promise<never>((_, reject) => {
+            onAbort = () => reject(new OrcaError("CANCELLED", String(signal?.reason ?? "cancelled")));
+            signal?.addEventListener("abort", onAbort, { once: true });
+          });
+          aborted.catch(() => undefined);
+          try {
+            await Promise.race([turn.turnIdKnown, aborted]);
+          } finally {
+            if (onAbort) signal?.removeEventListener("abort", onAbort);
+          }
+        }
+        const c = conn;
+        if (!turn.turnId || !c) {
+          undelivered.push({ text: guidance });
+          logger.info("a person's words go with the next prompt", { agentId: agent.id, why: "the turn ended" });
+          return { outcome: "next-prompt", reason: "the turn ended" };
+        }
+        return steerTurn(c, turn, turn.turnId, guidance);
+      }),
     cancel: async () => requestCancel("cancel requested"),
 
     close: () => redacted(terminate),
