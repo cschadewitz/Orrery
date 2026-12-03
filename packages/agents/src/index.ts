@@ -27,6 +27,7 @@ export * from "./codex-exec-gate.js";
 export * from "./codex-exec-gate-policy.js";
 export * from "./codex-exec-isolation.js";
 export * from "./codex-exec-gate-session.js";
+export * from "./codex-app-server-exec-gate.js";
 export * from "./codex-app-server.js";
 export * from "./codex-app-server-client.js";
 export * from "./codex-app-server-session.js";

@@ -139,6 +139,21 @@ describe("the handshake", () => {
     expect(p.closed).toBe(true);
   });
 
+  it("takes an experimental method only when the session asked for the experimental API (#1171)", async () => {
+    const p = peer();
+    const done = initializeCodexAppServer(client(p), {
+      agentId: "codex",
+      orcaVersion: "0.9.0",
+      experimentalApi: true,
+      requiredMethods: ["thread/start", "environment/add", "environment/status"],
+    });
+    await p.until(1);
+    p.say({ id: 1, result: INIT_ANSWER });
+    await expect(done).resolves.toMatchObject({ version: "0.171.0" });
+    expect(CODEX_APP_SERVER_PINNED["0.171.0"]!.experimentalClientRequests).toContain("environment/add");
+    expect(CODEX_APP_SERVER_PINNED["0.171.0"]!.clientRequests).not.toContain("environment/add");
+  });
+
   it("refuses an initialize answer that is not the generated shape", async () => {
     for (const result of [null, {}, { ...INIT_ANSWER, codexHome: 1 }, { userAgent: INIT_ANSWER.userAgent }]) {
       const p = peer();

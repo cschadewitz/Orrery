@@ -25,6 +25,7 @@ import type { Readable, Writable } from "node:stream";
 import { OrcaError } from "@orca/core";
 import type { InitializeParams } from "./codex-protocol/0.171.0/InitializeParams.js";
 import type { InitializeResponse } from "./codex-protocol/0.171.0/InitializeResponse.js";
+import { EXPERIMENTAL_CLIENT_REQUEST_METHODS as v0_171_0_experimental } from "./codex-protocol/0.171.0/experimental.js";
 import * as v0_171_0 from "./codex-protocol/0.171.0/manifest.js";
 
 /** The protocol of each Codex version ORCA is pinned to, by version. */
@@ -33,6 +34,8 @@ export const CODEX_APP_SERVER_PINNED: Readonly<
     string,
     {
       clientRequests: readonly string[];
+      /** Requests only the experimental API has (#1171): required only with `experimentalApi`. */
+      experimentalClientRequests: readonly string[];
       clientNotifications: readonly string[];
       serverRequests: readonly string[];
       serverNotifications: readonly string[];
@@ -41,6 +44,7 @@ export const CODEX_APP_SERVER_PINNED: Readonly<
 > = Object.freeze({
   [v0_171_0.CODEX_PROTOCOL_VERSION]: {
     clientRequests: v0_171_0.CLIENT_REQUEST_METHODS,
+    experimentalClientRequests: v0_171_0_experimental,
     clientNotifications: v0_171_0.CLIENT_NOTIFICATION_METHODS,
     serverRequests: v0_171_0.SERVER_REQUEST_METHODS,
     serverNotifications: v0_171_0.SERVER_NOTIFICATION_METHODS,
@@ -464,7 +468,12 @@ export async function initializeCodexAppServer(
         `and ORCA runs this driver only with Codex ${Object.keys(CODEX_APP_SERVER_PINNED).join(", ")}. Install a supported Codex.`,
       { version: version ?? null, supported: Object.keys(CODEX_APP_SERVER_PINNED) },
     );
-  const missing = (options.requiredMethods ?? []).filter((m) => !pinned.clientRequests.includes(m));
+  // An experimental method counts only when the session asked for the experimental API.
+  const offered =
+    options.experimentalApi === true
+      ? [...pinned.clientRequests, ...pinned.experimentalClientRequests]
+      : pinned.clientRequests;
+  const missing = (options.requiredMethods ?? []).filter((m) => !offered.includes(m));
   if (missing.length > 0)
     throw refuse(
       "NOT_SUPPORTED",

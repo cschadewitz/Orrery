@@ -58,7 +58,7 @@ describe("the option as config sees it", () => {
     expect(AgentSpecSchema.parse({ id: "codex", command: "codex-acp" }).driver).toBeUndefined();
   });
 
-  it("refuses an unknown driver, a missing command, a remote daemon, and either other Codex route", () => {
+  it("refuses an unknown driver, a missing command, a remote daemon, and the hook route", () => {
     expect(issuesOf({ id: "c", command: "codex", driver: "codex-sdk" })).not.toEqual([]);
     expect(issuesOf({ id: "c", driver: "codex-app-server" })).toEqual([
       "command: driver: codex-app-server needs the Codex CLI to start (codex, or a path to it)",
@@ -71,9 +71,19 @@ describe("the option as config sees it", () => {
     expect(issuesOf({ id: "c", command: "codex", driver: "codex-app-server", nativeToolHook: "experimental" })).toEqual(
       ["driver: driver: codex-app-server does not take nativeToolHook yet (#1161); an agent takes one of them"],
     );
-    expect(issuesOf({ id: "c", command: "codex", driver: "codex-app-server", codexExecGate: "experimental" })).toEqual([
-      "driver: driver: codex-app-server does not take codexExecGate yet (#1171); an agent takes one of them",
-    ]);
+    // With the gate it is the exec gate route (#1171), which the schema takes and the factory refuses.
+    expect(issuesOf({ id: "c", command: "codex", driver: "codex-app-server", codexExecGate: "experimental" })).toEqual(
+      [],
+    );
+    expect(
+      issuesOf({
+        id: "c",
+        command: "codex",
+        driver: "codex-app-server",
+        codexExecGate: "experimental",
+        nativeToolHook: "experimental",
+      }),
+    ).not.toEqual([]);
     // Claude Code's own settings would be dropped on this route, so they are refused.
     expect(
       issuesOf({ id: "c", command: "codex", driver: "codex-app-server", claudeCode: { settingSources: [] } }),
@@ -95,6 +105,17 @@ describe("every entry point refuses the session before anything starts", () => {
       "agent codex has driver: codex-app-server, but the route is not qualified yet (#1165). " +
         "ORCA refuses the session; remove driver, and set command back to the ACP adapter (for example codex-acp) " +
         "if it names the Codex CLI, to run Codex through its ACP adapter.",
+    );
+    expect(open).not.toHaveBeenCalled();
+    expect(spawned).not.toHaveBeenCalled();
+  });
+
+  it("the session factory refuses the exec gate route (#1171) the same way, before the gate's admission", async () => {
+    const open = vi.fn();
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
+    const { host, spawned } = watchedHost();
+    await expect(factory({ host, agent: codex({ codexExecGate: "experimental" }), cwd: root })).rejects.toThrow(
+      /driver: codex-app-server, but the route is not qualified yet \(#1165\)/,
     );
     expect(open).not.toHaveBeenCalled();
     expect(spawned).not.toHaveBeenCalled();
