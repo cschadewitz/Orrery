@@ -9,7 +9,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { DaemonConnectionBridge, DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import { ConnectionBoundary } from "../src/daemon-connection/boundary.js";
 import { showAddMachine, takeConnectionIntent } from "../src/daemon-connection/intent.js";
-import { onSurfaceRequest, takeRequestedRemoteNode } from "../src/surface-requests.js";
+import { onSurfaceRequest, takeRemoteFromTailnetRequest } from "../src/surface-requests.js";
+import { profileBinding } from "../src/daemon-connection/profile-binding.js";
 import { MachinesSurface } from "../src/machines/machines-surface.js";
 import { harness, installBridge, stubMatchMedia } from "./harness.js";
 
@@ -280,7 +281,7 @@ describe("Add to this workspace (#1233, with #1229's picker)", () => {
       await run();
     } finally {
       (window as unknown as { orca: Record<string, unknown> }).orca = { ...(orca ?? {}), remotes: before };
-      takeRequestedRemoteNode();
+      takeRemoteFromTailnetRequest();
     }
   };
 
@@ -304,7 +305,13 @@ describe("Add to this workspace (#1233, with #1229's picker)", () => {
       const next = await screen.findByRole("group", { name: "Next steps for Lab" });
       fireEvent.click(within(next).getByText("Add to this workspace"));
       await waitFor(() => expect(asked).toEqual(["config"]));
-      expect(takeRequestedRemoteNode()).toBe("nLab");
+      // What the picker checks: the profile as setup confirmed it, and the connection then.
+      expect(takeRemoteFromTailnetRequest()).toMatchObject({
+        node: "nLab",
+        profileId: "lab",
+        binding: profileBinding({ ...onTailnet, serverCommand: `${ROOT}/orca` }),
+        epoch: 1,
+      });
       expect(screen.queryByRole("dialog")).toBeNull();
       off();
       h.dispose();
@@ -334,7 +341,7 @@ describe("Add to this workspace (#1233, with #1229's picker)", () => {
       fireEvent.click(within(next).getByText("Add to this workspace"));
       expect((await screen.findByRole("alert")).textContent).toContain("Lab was changed or removed");
       expect(asked).toEqual([]);
-      expect(takeRequestedRemoteNode()).toBeUndefined();
+      expect(takeRemoteFromTailnetRequest()).toBeUndefined();
       off();
       h.dispose();
     }),

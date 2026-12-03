@@ -184,6 +184,7 @@ export function ConnectionProfiles({
   startAddingMachine,
   connect,
   close,
+  epoch,
 }: {
   profiles: RemoteProfilesBridge;
   /** The profile the app is connected through now, if any. */
@@ -194,6 +195,8 @@ export function ConnectionProfiles({
   connect(this: void, id: string): void;
   /** Close the dialog, for a next step that goes on in another surface (#1233). */
   close?: () => void;
+  /** The daemon connection's epoch as this dialog shows it: the workspace a next step is for. */
+  epoch?: number;
 }): JSX.Element {
   const canSetUp = profiles.setUpServer !== undefined && profiles.inspectServer !== undefined;
   const adding = startAddingMachine === true && canSetUp;
@@ -611,7 +614,14 @@ export function ConnectionProfiles({
                 addToWorkspace: () =>
                   void stillBound(setUpNext).then((ok) => {
                     if (!ok || setUpNext.node === undefined) return;
-                    requestAddRemoteFromTailnet(setUpNext.node);
+                    // What the picker checks before it uses this: the same profile binding, and
+                    // the same daemon connection (the workspace this asks to add it to).
+                    requestAddRemoteFromTailnet({
+                      node: setUpNext.node,
+                      profileId: setUpNext.id,
+                      binding: setUpNext.binding,
+                      epoch,
+                    });
                     close();
                   }),
               }

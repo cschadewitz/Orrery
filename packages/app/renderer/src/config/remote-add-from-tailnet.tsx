@@ -21,6 +21,8 @@ import { remoteIdFor, withRemote } from "@orca/protocol";
 import type { RemoteProfileView, TailnetMachinesView } from "../../../src/daemon-connection.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { withHost } from "../daemon-connection/profiles.js";
+import { profileBinding } from "../daemon-connection/profile-binding.js";
+import type { RemoteFromTailnetRequest } from "../surface-requests.js";
 import { Button, ConfigField, Text, textClass } from "../ui/index.js";
 import { useConfigurationStudio } from "./configuration-studio-context.js";
 
@@ -56,11 +58,14 @@ const UNAVAILABLE: Record<Exclude<TailnetMachinesView["state"], "running" | "off
 
 export function AddRemoteFromTailnet({
   onClose,
-  initialNode,
+  request,
 }: {
   onClose: () => void;
-  /** Picked already (#1233): the machine the connection dialog just set up. */
-  initialNode?: string;
+  /**
+   * The connection dialog's "Add to this workspace" (#1233): the machine it set up is picked,
+   * but only while its profile and the daemon connection are still the ones it was asked for.
+   */
+  request?: RemoteFromTailnetRequest;
 }): JSX.Element | null {
   const studio = useConfigurationStudio();
   const announce = useAnnounce();
@@ -90,9 +95,21 @@ export function AddRemoteFromTailnet({
   useEffect(() => {
     // Once both lists are read, so the entry is filled from the profile bound to that node.
     // (`pick` is defined below the early return, which these same conditions rule out.)
-    if (picked.current || !initialNode || !studio || tailnet?.state !== "running" || !profilesRead) return;
+    if (picked.current || !request || !studio || tailnet?.state !== "running" || !profilesRead) return;
     picked.current = true;
-    pick(initialNode);
+    const profile = saved.find((p) => p.id === request.profileId);
+    const sameWorkspace = window.orca.daemonConnection?.read().epoch === request.epoch;
+    const sameMachine =
+      profile !== undefined && profileBinding(profile) === request.binding && profile.tailnet?.node === request.node;
+    if (!sameWorkspace || !sameMachine) {
+      setError(
+        sameWorkspace
+          ? "That machine's profile changed after it was set up, so nothing is picked. Pick a machine."
+          : "This app is connected to another daemon than when you asked, so nothing is picked. Pick a machine.",
+      );
+      return;
+    }
+    pick(request.node);
   });
   if (!studio || !read) return null;
 
