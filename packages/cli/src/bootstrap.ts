@@ -487,6 +487,8 @@ export function makeSessionFactory(
           configured: options.agent.claudeCode?.modelFallbackOffer,
           storeDir: resolve(layout.configDir, layout.storeDir),
         }),
+        // A typed step result (#1137): Claude Code takes the schema only when it starts.
+        ...(options.outputSchema ? { outputSchema: options.outputSchema } : {}),
         resumeSessionId: options.resumeSessionId,
         requireContextRecovery: options.requireContextRecovery,
         onSessionContinuity: options.onSessionContinuity,

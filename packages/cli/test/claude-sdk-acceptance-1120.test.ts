@@ -50,6 +50,9 @@
  *   tool call once, ORCA's relay runs the real server, and a checkout's `.mcp.json` does not load;
  * - with `nativeToolHook: experimental` the pinned Claude Code is attested and opens (#1124), and
  *   a copy of it one byte longer, which would report the same version, is refused before it runs;
+ * - a session opened with an output schema (#1137) offers Claude Code's answer tool, ORCA leaves
+ *   Claude's call to it to Claude Code, and the answer comes back as the turn's final answer; a
+ *   wrong-shaped one is refused by Claude Code and none comes back;
  * - cancel ends a turn as `cancelled`, and close leaves no Claude Code process behind.
  */
 import {
@@ -1127,6 +1130,46 @@ rl.on("line", (line) => {
       // ownMemory: on keeps it on, even with the user's settings switching it off.
       const on = await probe(true, forcedOff, { ownMemory: "on" });
       expect(on).toMatchObject({ remembered: true, toldOfMemoryDir: true, record: { asked: "on", sent: "on" } });
+    });
+
+    it("asks Claude Code for a typed result and returns its answer; a wrong shape returns none (#1137)", async () => {
+      const schema = {
+        type: "object",
+        properties: { approve: { type: "boolean" }, reason: { type: "string" } },
+        required: ["approve", "reason"],
+        additionalProperties: false,
+      };
+      const session = await open({ outputSchema: schema });
+      try {
+        expect(session.structuredOutput).toBe(true);
+        const before = model.requests.length;
+        const turn = await session.prompt(
+          `Review it. CALL:${JSON.stringify({ name: "StructuredOutput", input: { approve: true, reason: "fine" } })}`,
+          { outputSchema: schema },
+        );
+        expect(turn.stopReason).toBe("end_turn");
+        expect(JSON.parse(turn.finalAnswer!)).toEqual({ approve: true, reason: "fine" });
+        // Claude Code offered the model its answer tool, carrying the schema.
+        expect(model.requests.slice(before).some((r) => r.tools?.some((t) => t.name === "StructuredOutput"))).toBe(
+          true,
+        );
+        // A prompt for another shape, or none, is refused before it reaches Claude.
+        await expect(session.prompt("hello")).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+        // An answer of the wrong shape: Claude Code refuses it and tells the model why, and no
+        // answer comes back, which the engine fails as ARTIFACT_INVALID (typed-output-1172).
+        const before2 = model.requests.length;
+        const bad = await session.prompt(
+          `Review it. CALL:${JSON.stringify({ name: "StructuredOutput", input: { approve: "yes" } })}`,
+          { outputSchema: schema },
+        );
+        expect(bad.finalAnswer).toBeUndefined();
+        expect(JSON.stringify(model.requests.slice(before2).map((r) => r.messages))).toContain(
+          "does not match required schema",
+        );
+      } finally {
+        await session.close();
+      }
+      await session.terminated;
     });
 
     it("cancels a turn, and close leaves no Claude Code behind", async () => {

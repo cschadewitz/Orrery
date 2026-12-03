@@ -107,3 +107,53 @@ export const ArtifactRefSchema = z.object({
   required: z.boolean().default(true),
 });
 export type ArtifactRef = z.infer<typeof ArtifactRefSchema>;
+
+/**
+ * A typed step result (#1172): the agent's final answer, as JSON that matches `schema`.
+ * A driver that supports it asks the agent for that shape (Codex's `turn/start`
+ * `outputSchema`); the engine checks the answer and records it as an artifact of `kind`,
+ * named `name` (default: the node id), with media type `application/json`.
+ */
+export const StepOutputSchema = z.object({
+  /** A JSON Schema whose root is `type: object`. */
+  schema: z.record(z.string(), z.unknown()),
+  kind: ArtifactKindSchema.default("generic"),
+  name: z.string().min(1).optional(),
+});
+export type StepOutput = z.infer<typeof StepOutputSchema>;
+
+/** Why `schema` cannot be a step's output schema, or undefined when it can. */
+export function stepOutputSchemaProblem(schema: Record<string, unknown>): string | undefined {
+  if (schema.type !== "object") return "the output schema's root must be 'type: object'";
+  try {
+    z.fromJSONSchema(schema);
+  } catch (error) {
+    return `the output schema is not a JSON Schema ORCA can check: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  return undefined;
+}
+
+/**
+ * Checks an agent's final answer against a step's output schema: the parsed value, or why it
+ * does not match (not JSON, or JSON of another shape).
+ */
+export function checkStepOutput(
+  schema: Record<string, unknown>,
+  answer: string | undefined,
+): { value: Record<string, unknown> } | { problem: string } {
+  if (answer === undefined || !answer.trim()) return { problem: "the agent gave no final answer" };
+  let value: unknown;
+  try {
+    value = JSON.parse(answer);
+  } catch {
+    return { problem: "the agent's final answer is not JSON" };
+  }
+  const result = z.fromJSONSchema(schema).safeParse(value);
+  if (!result.success) {
+    const issues = result.error.issues
+      .slice(0, 5)
+      .map((i) => `${i.path.length ? i.path.join(".") : "(root)"}: ${i.message}`);
+    return { problem: `the agent's final answer does not match the output schema (${issues.join("; ")})` };
+  }
+  return { value: result.data as Record<string, unknown> };
+}
