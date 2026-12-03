@@ -16,6 +16,7 @@
  *
  * A store write that fails drops the batch; telemetry never fails a step or a session.
  */
+import { createHash } from "node:crypto";
 import {
   AGENT_REPORT_BUFFER,
   AGENT_REPORT_LIMITS,
@@ -26,6 +27,7 @@ import {
   type AgentReportTelemetry,
   type HookTelemetryLine,
   type Logger,
+  type TelemetryDigest,
   type TelemetryText,
   type ToolCallTelemetry,
 } from "@orca/core";
@@ -158,7 +160,13 @@ export function attachHookTelemetry(options: AttachHookTelemetryOptions): () => 
 export function agentReportRecords(
   reports: readonly AgentReportInput[],
   scope: Omit<HookTelemetryScope, "stepRunId"> & { stepRunId: string | undefined },
-  options: { firstSeq: number; now: Date; redact: <T>(value: T) => T },
+  options: {
+    firstSeq: number;
+    now: Date;
+    redact: <T>(value: T) => T;
+    /** `diagnostics.toolOutputs: keep` (#1145): a tool's output is kept as text beside its fingerprint. */
+    keepOutputs?: boolean | undefined;
+  },
 ): AgentReportTelemetry[] {
   const { now, redact } = options;
   const receivedAt = now.toISOString();
@@ -183,14 +191,16 @@ export function agentReportRecords(
             ...(r.durationMs !== undefined ? { durationMs: r.durationMs } : {}),
             possibleFailOpen: r.possibleFailOpen,
           }
-        : {
-            kind: "file-diff",
-            ...turn,
-            itemId: text(r.itemId, AGENT_REPORT_LIMITS.itemId),
-            path: text(r.path, AGENT_REPORT_LIMITS.path),
-            change: r.change,
-            diff: text(r.diff, AGENT_REPORT_LIMITS.diff),
-          };
+        : r.kind === "file-diff"
+          ? {
+              kind: "file-diff",
+              ...turn,
+              itemId: text(r.itemId, AGENT_REPORT_LIMITS.itemId),
+              path: text(r.path, AGENT_REPORT_LIMITS.path),
+              change: r.change,
+              diff: text(r.diff, AGENT_REPORT_LIMITS.diff),
+            }
+          : claudeAuditReport(r, turn, text, (value) => digest(redact(value), options.keepOutputs === true));
     const record: AgentReportTelemetry = {
       v: 1,
       id: `${scope.sessionId}:report:${seq}`,
@@ -208,11 +218,98 @@ export function agentReportRecords(
   });
 }
 
+/**
+ * A fingerprint of already redacted text (#1145): its SHA-256 and length, and, when `keep`, the
+ * text itself cut to `AGENT_REPORT_LIMITS.output`. The hash is of the redacted text, so it says
+ * nothing about a secret value that was in it.
+ */
+function digest(redacted: string, keep: boolean): TelemetryDigest {
+  return {
+    sha256: createHash("sha256").update(redacted, "utf8").digest("hex"),
+    length: redacted.length,
+    ...(keep ? { text: telemetryText(redacted, AGENT_REPORT_LIMITS.output) } : {}),
+  };
+}
+
+type ClaudeAuditInput = Exclude<AgentReportInput, { kind: "hook-run" } | { kind: "file-diff" }>;
+
+/**
+ * The stored form of what the Claude Agent SDK route's observe-only hooks reported (#1145).
+ * Prompts and compaction summaries are only ever fingerprinted; a tool's output is kept as text
+ * only when `fingerprint` was asked to keep it.
+ */
+function claudeAuditReport(
+  r: ClaudeAuditInput,
+  turn: { turnId?: TelemetryText },
+  text: (value: string, max: number) => TelemetryText,
+  fingerprint: (value: string) => TelemetryDigest,
+): AgentReportTelemetry["report"] {
+  const L = AGENT_REPORT_LIMITS;
+  const bare = ({ sha256, length }: TelemetryDigest) => ({ sha256, length });
+  switch (r.kind) {
+    case "tool-result":
+      return {
+        kind: "tool-result",
+        ...turn,
+        toolUseId: text(r.toolUseId, L.toolUseId),
+        tool: text(r.tool, L.tool),
+        outcome: r.outcome,
+        ...(r.durationMs !== undefined ? { durationMs: r.durationMs } : {}),
+        ...(r.output !== undefined ? { output: fingerprint(r.output) } : {}),
+      };
+    case "permission-denied":
+      return {
+        kind: "permission-denied",
+        ...turn,
+        toolUseId: text(r.toolUseId, L.toolUseId),
+        tool: text(r.tool, L.tool),
+        reason: text(r.reason, L.reason),
+      };
+    case "config-change":
+      return {
+        kind: "config-change",
+        ...turn,
+        source: text(r.source, L.source),
+        ...(r.path !== undefined ? { path: text(r.path, L.path) } : {}),
+      };
+    case "file-changed":
+      return { kind: "file-changed", ...turn, path: text(r.path, L.path), change: r.change };
+    case "subagent":
+      return {
+        kind: "subagent",
+        ...turn,
+        phase: r.phase,
+        agentId: text(r.agentId, L.agentType),
+        agentType: text(r.agentType, L.agentType),
+      };
+    case "prompt-submitted":
+      return {
+        kind: "prompt-submitted",
+        ...turn,
+        ...(r.source !== undefined ? { source: text(r.source, L.source) } : {}),
+        prompt: bare(fingerprint(r.prompt)),
+      };
+    case "compaction":
+      return {
+        kind: "compaction",
+        ...turn,
+        phase: r.phase,
+        trigger: r.trigger,
+        ...(r.summary !== undefined ? { summary: bare(fingerprint(r.summary)) } : {}),
+      };
+  }
+}
+
 /** The characters of text a record keeps: what its place in the buffer is counted by. */
 function reportChars(record: AgentReportTelemetry): number {
   let n = 0;
-  for (const value of Object.values(record.report))
-    if (typeof value === "object" && value !== null && "text" in value) n += (value as TelemetryText).text.length;
+  for (const value of Object.values(record.report)) {
+    if (typeof value !== "object" || value === null) continue;
+    if ("text" in value && typeof value.text === "string") n += value.text.length;
+    // A fingerprint's kept text (#1145).
+    else if ("text" in value && typeof value.text === "object" && value.text !== null)
+      n += (value.text as TelemetryText).text.length;
+  }
   return n;
 }
 
@@ -224,6 +321,8 @@ export interface AttachAgentReportsOptions {
   clock: Clock;
   logger: Logger;
   intervalMs?: number | undefined;
+  /** `diagnostics.toolOutputs: keep` (#1145): tool outputs are kept as text, not only fingerprinted. */
+  keepOutputs?: boolean | undefined;
   /** Test seam: the buffer's bounds (default `AGENT_REPORT_BUFFER`). */
   buffer?: { records: number; chars: number } | undefined;
 }
@@ -248,7 +347,7 @@ export function attachAgentReports(options: AttachAgentReportsOptions): () => Pr
     const [record] = agentReportRecords(
       [report],
       { ...scope, stepRunId: scope.stepRunId() },
-      { firstSeq: seq, now: new Date(clock.now()), redact },
+      { firstSeq: seq, now: new Date(clock.now()), redact, keepOutputs: options.keepOutputs },
     );
     const chars = reportChars(record!);
     if (buffered.length >= bounds.records || bufferedChars + chars > bounds.chars) {

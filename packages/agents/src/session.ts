@@ -103,7 +103,26 @@ export type AgentReportInput =
       path: string;
       change: "add" | "delete" | "update";
       diff: string;
-    };
+    }
+  // Claude Agent SDK route, from observe-only in-process hooks (#1145). Raw text (`output`,
+  // `prompt`, `summary`) is fingerprinted by the engine after redaction; only `output` is ever
+  // kept as text, and only with `diagnostics.toolOutputs: keep`.
+  | {
+      kind: "tool-result";
+      turnId?: string;
+      toolUseId: string;
+      tool: string;
+      outcome: "succeeded" | "failed" | "interrupted";
+      durationMs?: number;
+      /** The tool's response, JSON-encoded, or its error. */
+      output?: string;
+    }
+  | { kind: "permission-denied"; turnId?: string; toolUseId: string; tool: string; reason: string }
+  | { kind: "config-change"; turnId?: string; source: string; path?: string }
+  | { kind: "file-changed"; turnId?: string; path: string; change: "change" | "add" | "unlink" }
+  | { kind: "subagent"; turnId?: string; phase: "start" | "stop"; agentId: string; agentType: string }
+  | { kind: "prompt-submitted"; turnId?: string; source?: string; prompt: string }
+  | { kind: "compaction"; turnId?: string; phase: "pre" | "post"; trigger: "manual" | "auto"; summary?: string };
 
 export interface AgentSession {
   readonly id: string;
@@ -142,7 +161,9 @@ export interface AgentSession {
   readonly ownMemory?: AgentOwnMemoryRecord;
   /**
    * Subscribes to what the agent reports beside its tool calls (#1182): hook runs and applied
-   * file diffs. Only a session whose agent announces them has it (the Codex app-server driver).
+   * file diffs (the Codex app-server driver); tool results, denials, config changes, subagents,
+   * prompts and compactions (the Claude Agent SDK driver, #1145). Only a session whose agent
+   * announces them has it.
    */
   onReport?(listener: (report: AgentReportInput) => void): () => void;
   prompt(input: string | acp.ContentBlock[], options?: PromptOptions): Promise<TurnResult>;

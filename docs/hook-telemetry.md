@@ -70,6 +70,45 @@ redacted and cut to its bound (`AGENT_REPORT_LIMITS`). This needs no installed h
 come from Codex's own notifications. They are what Codex says, never evidence that a guard held.
 `orca-cli diagnostics tool-calls export` lists them with the tool calls.
 
+## The audit trail of a Claude Agent SDK session
+
+An agent on the Claude Agent SDK driver (`driver: claude-agent-sdk`, held, #1153) decides tool
+calls with an in-process `PreToolUse` hook (#1123). With `toolCalls: keep` the session also
+registers observe-only hooks for the rest of what Claude Code reports, and ORCA keeps each one
+as an `agent-reported` record beside the tool calls (#1145):
+
+| `report.kind` | Claude Code event | What it holds |
+| --- | --- | --- |
+| `tool-result` | `PostToolUse`, `PostToolUseFailure` | `toolUseId`, `tool`, `outcome` (`succeeded`, `failed`, `interrupted`), `durationMs`, `output` |
+| `permission-denied` | `PermissionDenied` | `toolUseId`, `tool`, `reason`: a call Claude Code denied itself |
+| `config-change` | `ConfigChange` | `source` (`user_settings`, `project_settings`, `local_settings`, `policy_settings`, `skills`), `path` |
+| `file-changed` | `FileChanged` | `path`, `change` (`change`, `add`, `unlink`) |
+| `subagent` | `SubagentStart`, `SubagentStop` | `phase`, `agentId`, `agentType` |
+| `prompt-submitted` | `UserPromptSubmit` | `source`, `prompt` as a fingerprint |
+| `compaction` | `PreCompact`, `PostCompact` | `phase`, `trigger` (`manual`, `auto`), `summary` as a fingerprint |
+
+Every record carries `turnId`, ORCA's id of the turn under way. A tool call's `tool-result` has
+the same `toolUseId` as its pre-tool record, so the two pair up.
+
+A tool's output, a prompt and a compaction summary are kept as a fingerprint: the SHA-256 of the
+text after the run's secret values are taken out, and its length. Only a tool's output can be
+kept as text, and only when the agent asks for it:
+
+```yaml
+    diagnostics:
+      toolCalls: keep
+      toolOutputs: keep   # default digest: SHA-256 and length only
+```
+
+Kept, an output is redacted and cut to 8,000 characters, with the length it had; a prompt and a
+summary stay fingerprints either way. Every text is redacted twice: of the session's own secret
+values before it leaves the session, and of the run's in the engine, as for tool calls.
+
+These hooks never decide anything. Each answers nothing at once, whatever happens, and a report
+that cannot be built or kept is dropped; only `PreToolUse` decides (non-goal of #1145: blocking
+on these events). What a record says is what Claude Code reported, never evidence a guard held.
+With `toolCalls` off no audit hook is registered at all.
+
 ## How records reach the store
 
 The hook runs under the agent's runtime and has no access to ORCA's store.

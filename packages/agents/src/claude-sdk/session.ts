@@ -74,6 +74,7 @@ import {
   startupTermination,
   summarizeUpdate,
   withStartupTermination,
+  type AgentReportInput,
   type AgentSession,
   type PromptOptions,
   type SessionUpdateEvent,
@@ -91,6 +92,7 @@ import {
 import type { ClaudeSdkPreflight } from "./launch.js";
 import { claudeSdkPermissionBridge, type ClaudeSdkPermissionBridgeOptions } from "./permission-bridge.js";
 import { inProcessHookTelemetry } from "./tool-telemetry.js";
+import { claudeSdkAuditHooks } from "./audit-hooks.js";
 import {
   CLAUDE_REFUSAL_FALLBACK_DIALOG,
   CLAUDE_REFUSAL_SETTINGS,
@@ -449,6 +451,25 @@ async function openClaudeSdkProcess(
   /** Aborted when the session ends: its MCP servers serve nothing after it (#1125). */
   const sessionLive = new AbortController();
   const telemetry = options.toolCallTelemetry === "keep" ? inProcessHookTelemetry() : undefined;
+  /**
+   * Who takes the session's audit trail (#1145): tool results, denials, config changes,
+   * subagents, prompts and compactions. Kept with the tool calls, so observed only when they are.
+   */
+  const reportListeners = new Set<(report: AgentReportInput) => void>();
+  const auditHooks = telemetry
+    ? claudeSdkAuditHooks({
+        report: (r) => {
+          for (const l of reportListeners)
+            try {
+              l(r);
+            } catch (error) {
+              logger.warn("a diagnostics listener failed", { error: errorName(error) });
+            }
+        },
+        turnId: () => activeTurn?.id,
+        secretValues: options.secretValues,
+      })
+    : {};
   // Read once at start: whether Claude Code is told this session takes retry offers at all.
   const fallbackOfferDeclared = options.modelFallbackOffer
     ? (await options.modelFallbackOffer.state().catch(() => "off" as const)) !== "off"
@@ -551,7 +572,8 @@ async function openClaudeSdkProcess(
       ...(options.askElicitation && fallbackOfferDeclared
         ? { onUserDialog: userDialog, supportedDialogKinds: [CLAUDE_REFUSAL_FALLBACK_DIALOG] }
         : {}),
-      hooks: { PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }] },
+      // Only `PreToolUse` decides; the audit hooks observe and answer nothing (#1145).
+      hooks: { ...auditHooks, PreToolUse: [{ hooks: [preToolUse], onFailure: "block" }] },
       spawnClaudeCodeProcess: spawnClaude,
     },
   });
@@ -922,6 +944,14 @@ async function openClaudeSdkProcess(
     terminated,
     promptCapabilities: { embeddedContext: false },
     ...(telemetry ? { hookTelemetry: telemetry } : {}),
+    ...(telemetry
+      ? {
+          onReport(listener: (report: AgentReportInput) => void) {
+            reportListeners.add(listener);
+            return () => void reportListeners.delete(listener);
+          },
+        }
+      : {}),
     // What was sent, never that it took effect; the SDK stands where the ACP route has its adapter.
     ...(options.ownMemory
       ? {

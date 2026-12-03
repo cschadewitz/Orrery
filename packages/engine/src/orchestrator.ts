@@ -3033,7 +3033,11 @@ export class Orchestrator {
    */
   private keepHookTelemetry(
     rc: RunContext,
-    agent: { id: string; diagnostics?: { toolCalls: "off" | "keep"; retainDays: number } | undefined },
+    agent: {
+      id: string;
+      diagnostics?:
+        { toolCalls: "off" | "keep"; retainDays: number; toolOutputs?: "digest" | "keep" | undefined } | undefined;
+    },
     session: AgentSession,
     current: { step: StepRun },
   ): void {
@@ -3052,9 +3056,18 @@ export class Orchestrator {
       const stop = attachHookTelemetry({ spool, store, scope, redact, clock: this.clock, logger: rc.logger });
       void session.closed.then(stop, stop);
     }
-    // What the agent reports itself beside its tool calls (#1182): hook runs and file diffs.
+    // What the agent reports itself beside its tool calls (#1182): hook runs and file diffs, and
+    // on the Claude Agent SDK route its audit trail (#1145).
     if (session.onReport) {
-      const stop = attachAgentReports({ session, store, scope, redact, clock: this.clock, logger: rc.logger });
+      const stop = attachAgentReports({
+        session,
+        store,
+        scope,
+        redact,
+        clock: this.clock,
+        logger: rc.logger,
+        keepOutputs: agent.diagnostics.toolOutputs === "keep",
+      });
       const end = () => void stop();
       void session.closed.then(end, end);
     }

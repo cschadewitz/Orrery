@@ -115,7 +115,26 @@ export const AGENT_REPORT_LIMITS = {
   itemId: 200,
   path: 1_000,
   diff: 8_000,
+  toolUseId: 200,
+  tool: 200,
+  reason: 1_000,
+  source: 64,
+  agentType: 200,
+  /** A tool's output kept with `diagnostics.toolOutputs: keep` (#1145): redacted, then cut. */
+  output: 8_000,
 } as const;
+
+/**
+ * Text an agent reported that ORCA keeps only as a fingerprint by default (#1145): the SHA-256
+ * of the text after the run's secret values are taken out, and its length. `text` is there only
+ * when the agent's `diagnostics.toolOutputs` is `keep`, redacted and cut to its bound.
+ */
+export const TelemetryDigestSchema = z.object({
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  length: z.number().int().nonnegative(),
+  text: TelemetryTextSchema.optional(),
+});
+export type TelemetryDigest = z.infer<typeof TelemetryDigestSchema>;
 
 /**
  * What the agent itself reported, beside a tool call (#1182): a hook run Codex announced
@@ -149,6 +168,63 @@ export const AgentReportSchema = z.discriminatedUnion("kind", [
     change: z.enum(["add", "delete", "update"]),
     /** Redacted, cut to `AGENT_REPORT_LIMITS.diff`. */
     diff: TelemetryTextSchema,
+  }),
+  // ---- Claude Agent SDK route, from observe-only in-process hooks (#1145) ----
+  z.object({
+    /** A tool call's outcome (`PostToolUse`, `PostToolUseFailure`): pairs with its pre-tool record by `toolUseId`. */
+    kind: z.literal("tool-result"),
+    turnId: TelemetryTextSchema.optional(),
+    toolUseId: TelemetryTextSchema,
+    tool: TelemetryTextSchema,
+    outcome: z.enum(["succeeded", "failed", "interrupted"]),
+    durationMs: z.number().nonnegative().optional(),
+    /** The tool's response (JSON-encoded) or its error: a fingerprint unless outputs are kept. */
+    output: TelemetryDigestSchema.optional(),
+  }),
+  z.object({
+    /** Claude Code denied a call itself (`PermissionDenied`), for example its auto mode's classifier. */
+    kind: z.literal("permission-denied"),
+    turnId: TelemetryTextSchema.optional(),
+    toolUseId: TelemetryTextSchema,
+    tool: TelemetryTextSchema,
+    reason: TelemetryTextSchema,
+  }),
+  z.object({
+    /** A settings or skills file changed while the session ran (`ConfigChange`). */
+    kind: z.literal("config-change"),
+    turnId: TelemetryTextSchema.optional(),
+    source: TelemetryTextSchema,
+    path: TelemetryTextSchema.optional(),
+  }),
+  z.object({
+    /** A file Claude Code watches changed (`FileChanged`). */
+    kind: z.literal("file-changed"),
+    turnId: TelemetryTextSchema.optional(),
+    path: TelemetryTextSchema,
+    change: z.enum(["change", "add", "unlink"]),
+  }),
+  z.object({
+    /** A subagent started or stopped (`SubagentStart`, `SubagentStop`). */
+    kind: z.literal("subagent"),
+    turnId: TelemetryTextSchema.optional(),
+    phase: z.enum(["start", "stop"]),
+    agentId: TelemetryTextSchema,
+    agentType: TelemetryTextSchema,
+  }),
+  z.object({
+    /** A prompt reached Claude Code (`UserPromptSubmit`): its fingerprint, never its text. */
+    kind: z.literal("prompt-submitted"),
+    turnId: TelemetryTextSchema.optional(),
+    source: TelemetryTextSchema.optional(),
+    prompt: TelemetryDigestSchema.omit({ text: true }),
+  }),
+  z.object({
+    /** The conversation was compacted (`PreCompact`, `PostCompact`). The summary is a fingerprint. */
+    kind: z.literal("compaction"),
+    turnId: TelemetryTextSchema.optional(),
+    phase: z.enum(["pre", "post"]),
+    trigger: z.enum(["manual", "auto"]),
+    summary: TelemetryDigestSchema.omit({ text: true }).optional(),
   }),
 ]);
 export type AgentReport = z.infer<typeof AgentReportSchema>;
@@ -195,6 +271,13 @@ export const AgentDiagnosticsSchema = z.strictObject({
    * Default `off`: nothing is recorded.
    */
   toolCalls: z.enum(["off", "keep"]).default("off"),
+  /**
+   * What a kept tool-result record holds of the tool's output (#1145, Claude Agent SDK route):
+   * `digest` (the default when absent) its SHA-256 and length only; `keep` also the output,
+   * redacted of the run's secret values and cut to `AGENT_REPORT_LIMITS.output`. No default
+   * is filled in, so a configuration that does not name it parses as it did before.
+   */
+  toolOutputs: z.enum(["digest", "keep"]).optional(),
   /** Days a record is kept after ORCA receives it. */
   retainDays: z.number().int().min(1).max(365).default(30),
 });

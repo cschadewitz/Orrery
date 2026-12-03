@@ -1,0 +1,224 @@
+/**
+ * The audit trail of a Claude Agent SDK session (#1145): observe-only hooks for tool results,
+ * denials, config changes, watched files, subagents, prompts and compactions, reported through
+ * `onReport` beside the pre-tool hook's telemetry lines, only when the agent keeps tool calls.
+ */
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ConfiguredPermissionPolicy, HookTelemetryLine } from "@orca/core";
+import {
+  CLAUDE_SDK_AUDIT_EVENTS,
+  claudeSdkAuditHooks,
+  claudeSdkAuditReport,
+  openClaudeSdkSession,
+  type AgentReportInput,
+  type AgentSession,
+} from "../src/index.js";
+
+const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", import.meta.url));
+const SECRET = "s3cr3t-value-1145";
+
+let dir: string;
+let ws: string;
+const sessions: AgentSession[] = [];
+beforeEach(async () => {
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-audit-")));
+  ws = join(dir, "ws");
+  await mkdir(ws, { recursive: true });
+});
+afterEach(async () => {
+  await Promise.all(sessions.splice(0).map((s) => s.close()));
+  await rm(dir, { recursive: true, force: true });
+});
+
+const permissions: ConfiguredPermissionPolicy = { default: "allow", rules: [] };
+const base = { session_id: "s", transcript_path: "", cwd: "/w" };
+
+describe("audit reports from hook inputs (#1145)", () => {
+  it("reads each audited event, and nothing else", () => {
+    expect(
+      claudeSdkAuditReport(
+        {
+          ...base,
+          hook_event_name: "PostToolUse",
+          tool_name: "Bash",
+          tool_input: {},
+          tool_response: { stdout: "hi" },
+          tool_use_id: "t1",
+          duration_ms: 4,
+        },
+        "turn-1",
+      ),
+    ).toEqual({
+      kind: "tool-result",
+      turnId: "turn-1",
+      toolUseId: "t1",
+      tool: "Bash",
+      outcome: "succeeded",
+      durationMs: 4,
+      output: '{"stdout":"hi"}',
+    });
+    expect(
+      claudeSdkAuditReport({
+        ...base,
+        hook_event_name: "PostToolUseFailure",
+        tool_name: "Bash",
+        tool_input: {},
+        tool_use_id: "t2",
+        error: "stopped",
+        is_interrupt: true,
+      }),
+    ).toMatchObject({ kind: "tool-result", outcome: "interrupted", output: "stopped" });
+    expect(
+      claudeSdkAuditReport({ ...base, hook_event_name: "PreCompact", trigger: "auto", custom_instructions: null }),
+    ).toEqual({ kind: "compaction", phase: "pre", trigger: "auto" });
+    expect(claudeSdkAuditReport({ ...base, hook_event_name: "ConfigChange", source: "skills" })).toEqual({
+      kind: "config-change",
+      source: "skills",
+    });
+    // Not audited, or not readable: no report.
+    expect(
+      claudeSdkAuditReport({ ...base, hook_event_name: "Stop", stop_hook_active: false } as never),
+    ).toBeUndefined();
+    expect(
+      claudeSdkAuditReport({ ...base, hook_event_name: "FileChanged", file_path: "/a", event: "moved" } as never),
+    ).toBeUndefined();
+    expect(
+      claudeSdkAuditReport({ ...base, hook_event_name: "PostToolUse", tool_name: "Bash" } as never),
+    ).toBeUndefined();
+  });
+
+  it("answers nothing, whatever the report or its listener does", async () => {
+    const hooks = claudeSdkAuditHooks({
+      report: () => {
+        throw new Error("listener failed");
+      },
+      turnId: () => undefined,
+    });
+    expect(Object.keys(hooks).sort()).toEqual([...CLAUDE_SDK_AUDIT_EVENTS].sort());
+    expect(Object.values(hooks).every((m) => m.every((x) => x.onFailure === undefined))).toBe(true);
+    const signal = new AbortController().signal;
+    for (const event of CLAUDE_SDK_AUDIT_EVENTS) {
+      const callback = hooks[event]![0]!.hooks[0]!;
+      expect(await callback({ ...base, hook_event_name: event } as never, undefined, { signal })).toEqual({});
+    }
+    const throwing = hooks.PostToolUse![0]!.hooks[0]!;
+    expect(
+      await throwing(
+        { ...base, hook_event_name: "PostToolUse", tool_name: "x", tool_use_id: "t", tool_input: {}, tool_response: 1 },
+        "t",
+        { signal },
+      ),
+    ).toEqual({});
+  });
+
+  it("takes the session's secret values out of every text", () => {
+    const got: AgentReportInput[] = [];
+    const hooks = claudeSdkAuditHooks({ report: (r) => got.push(r), turnId: () => "t", secretValues: [SECRET] });
+    void hooks.PermissionDenied![0]!.hooks[0]!(
+      {
+        ...base,
+        hook_event_name: "PermissionDenied",
+        tool_name: "Bash",
+        tool_input: {},
+        tool_use_id: "d",
+        reason: `no ${SECRET}`,
+      },
+      "d",
+      { signal: new AbortController().signal },
+    );
+    expect(JSON.stringify(got)).not.toContain(SECRET);
+    expect(got).toHaveLength(1);
+  });
+});
+
+describe.runIf(process.platform !== "win32")("the audit trail on a session (#1145)", () => {
+  const open = async (toolCallTelemetry: "off" | "keep" | undefined, log?: string) => {
+    const claude = join(dir, "claude");
+    await writeFile(
+      claude,
+      `#!/bin/sh\ncd "${ws}"\n${log ? `STAND_IN_LOG="${log}" ` : ""}exec "${process.execPath}" "${STAND_IN}" "$@"\n`,
+    );
+    await chmod(claude, 0o755);
+    const session = await openClaudeSdkSession({
+      agent: { id: "claude-sdk", cancelGraceMs: 2_000, permissions },
+      hostId: "local",
+      cwd: ws,
+      preflight: { executable: claude, env: { PATH: process.env.PATH ?? "" } },
+      startupTimeoutMs: 10_000,
+      exitGraceMs: 2_000,
+      toolCallTelemetry,
+      secretValues: [SECRET],
+    });
+    sessions.push(session);
+    return session;
+  };
+
+  it("pairs every tool call's pre-tool line with its result, and reports the rest of the turn", async () => {
+    const log = join(dir, "stand-in.log");
+    const session = await open("keep", log);
+    const pre: HookTelemetryLine[] = [];
+    session.hookTelemetry!.attach((lines) => {
+      pre.push(...lines);
+      return Promise.resolve();
+    });
+    const reports: AgentReportInput[] = [];
+    session.onReport!((r) => reports.push(r));
+    await session.prompt(`audit ${SECRET}`);
+    await session.close();
+
+    const results = reports.filter((r) => r.kind === "tool-result");
+    expect(pre.map((l) => l.toolUseId)).toEqual(["au1", "au2"]);
+    expect(results.map((r) => [r.toolUseId, r.outcome])).toEqual([
+      ["au1", "succeeded"],
+      ["au2", "failed"],
+    ]);
+    expect(reports.map((r) => r.kind)).toEqual([
+      "prompt-submitted",
+      "tool-result",
+      "tool-result",
+      "permission-denied",
+      "config-change",
+      "file-changed",
+      "subagent",
+      "subagent",
+      "compaction",
+      "compaction",
+    ]);
+    expect(reports.find((r) => r.kind === "config-change")).toMatchObject({
+      source: "project_settings",
+      path: join(ws, ".claude", "settings.json"),
+    });
+    // Every report is of the turn under way, by ORCA's id for it.
+    const turns = new Set(reports.map((r) => r.turnId));
+    expect(turns.size).toBe(1);
+    expect([...turns][0]).toMatch(/^[0-9a-f-]{36}$/);
+    // Secret values never leave the session in a report.
+    expect(JSON.stringify(reports)).not.toContain(SECRET);
+    // Every audit hook answered nothing.
+    const answers = (await readFile(log, "utf8"))
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as { hook?: string; answer?: unknown })
+      .filter((l) => l.hook !== undefined);
+    expect(answers.length).toBe(reports.length);
+    expect(answers.every((a) => JSON.stringify(a.answer) === "{}")).toBe(true);
+  });
+
+  it("registers no audit hooks and offers no reports unless tool calls are kept", async () => {
+    const log = join(dir, "stand-in.log");
+    const session = await open(undefined, log);
+    expect("onReport" in session).toBe(false);
+    await session.prompt(`audit ${SECRET}`);
+    const hooks = (await readFile(log, "utf8"))
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as { hook?: string })
+      .filter((l) => l.hook !== undefined);
+    expect(hooks).toEqual([]);
+  });
+});
