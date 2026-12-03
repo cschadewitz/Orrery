@@ -674,18 +674,24 @@ history is replayed as session updates, and a thread that cannot be resumed star
 unless recovery is required.
 
 A session can also branch a thread or take it back (#1175). Opened with `fork` (the source's
-thread id, a fork point and the source's workspace), it starts from `thread/fork`: the new thread
-keeps the source's turns up to and including the fork point and goes on independently, and the
-source never sees the fork's turns. The fork works in its own workspace (one in or around the
-source's is refused), takes ORCA's policy like any other thread, and is never turned into a
-fresh thread when Codex cannot open it. A session's `forkPoint` is its thread's last turn that is
-not running, so read before a step's first turn it names the context the step began with.
-`rewindConversation` takes the session's thread back to such a point with `thread/revert`,
-dropping every later turn from what the model sees next. **It does not restore files**: Codex
-0.171.0 keeps whatever the dropped turns wrote (tested), so a rewind is a conversation rewind
-only. It is refused while a turn runs (Codex itself would accept it), no prompt starts while it
-runs, words held for the next prompt are dropped with the turns, and a revert with no usable
-answer stops the session.
+thread id, a fork point, the source's workspace and every root it could write, and the caller's
+check that the new session may read everything in the source's history), it starts from
+`thread/fork`: the new thread keeps the source's turns up to and including the fork point and goes
+on independently, and the source never sees the fork's turns. A fork is refused before Codex is
+asked to copy anything when its workspace is in or around any of the source's roots, when a root
+on either side cannot be resolved, when the source's roots are not given, or when the caller's
+check refuses; and after, before any of the copied history is published, when the roots Codex
+reports for the fork meet the source's or the fork does not end at the turn asked for. The
+machine's shared `/tmp` and `$TMPDIR`, which any thread may write, are not counted as anyone's
+workspace. A fork is never turned into a fresh thread. A session's `workspaceRoots` are the roots
+it reported at the open, and its `forkPoint` is its thread's last turn that is not running, so
+read before a step's first turn it names the context the step began with. `rewindConversation`
+takes the session's thread back to such a point with `thread/revert`, dropping every later turn
+from what the model sees next, and counts only when Codex then answers for this thread and its
+history, read back, ends right before the dropped turn; anything else stops the session. **It does
+not restore files**: Codex 0.171.0 keeps whatever the dropped turns wrote (tested), so a rewind is
+a conversation rewind only. It is refused while a turn runs (Codex itself would accept it), no
+prompt starts while it runs, and words held for the next prompt are dropped with the turns.
 
 An `ask` is routed to the `humanInput` channel above, or upstream when ORCA runs as an ACP
 agent. **An `ask` nobody can answer is refused, never parked**: a permission cannot outlive

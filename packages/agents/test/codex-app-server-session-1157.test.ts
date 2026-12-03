@@ -5,7 +5,7 @@
  * declined until #1159, config options, close, and the host handle's one-reader rule.
  */
 import { realpathSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
@@ -3766,7 +3766,7 @@ describe("Codex's own code review (#1176)", () => {
 });
 describe("forking a thread and rewinding it (#1175)", () => {
   /** A Codex that keeps the thread's turns: each turn ends at once, and revert and fork act on them. */
-  const threads = (opts: { revert?: "refuse" | "silent"; fork?: "refuse" } = {}) => {
+  const threads = (opts: { revert?: "refuse" | "silent" | "other-thread" | "kept-all"; fork?: "refuse" } = {}) => {
     const turns: Record<string, string[]> = { thr_1: [], thr_src: ["t_a", "t_b", "t_c"] };
     let n = 0;
     const table: Record<string, Responder> = {
@@ -3781,7 +3781,10 @@ describe("forking a thread and rewinding it (#1175)", () => {
         return { turn: { id, status: "inProgress" } };
       },
       "thread/turns/list": (msg) => ({
-        data: turns[(msg.params as { threadId: string }).threadId]!.map((id) => ({ id, items: [] })),
+        data: turns[(msg.params as { threadId: string }).threadId]!.map((id) => ({
+          id,
+          items: [{ type: "agentMessage", id: `m_${id}`, text: `said in ${id}` }],
+        })),
         nextCursor: null,
       }),
       "thread/revert": (msg, peer) => {
@@ -3791,6 +3794,9 @@ describe("forking a thread and rewinding it (#1175)", () => {
         }
         if (opts.revert === "silent") return NO_ANSWER;
         const { threadId, beforeTurnId } = msg.params as { threadId: string; beforeTurnId: string };
+        if (opts.revert === "other-thread") return { thread: { id: "thr_other" } };
+        // Answers as if it reverted, and keeps every turn.
+        if (opts.revert === "kept-all") return { thread: { id: threadId } };
         turns[threadId] = turns[threadId]!.slice(0, turns[threadId]!.indexOf(beforeTurnId));
         return { thread: { id: threadId }, turnsBackwardsCursor: null, itemsBackwardsCursor: null };
       },
@@ -3895,11 +3901,29 @@ describe("forking a thread and rewinding it (#1175)", () => {
     await quiet.close();
   });
 
+  it("stops the session when Codex's answer or the history read back does not show the rewind", async () => {
+    for (const revert of ["other-thread", "kept-all"] as const) {
+      const s = scriptedHost(threads({ revert }).table);
+      const session = await open(s.host);
+      await session.prompt("one");
+      await expect(session.rewindConversation!(), revert).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+      await expect(session.prompt("two"), revert).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
+      await session.close();
+    }
+  });
+
+  const SOURCE = { sessionId: "thr_src", sourceCwd: ELSEWHERE, sourceRoots: [ELSEWHERE], authorize: async () => {} };
+
   it("forks a thread through a turn, in the fork's own workspace, and reports where it came from", async () => {
     const t = threads();
     const s = scriptedHost(t.table);
-    const fork = { sessionId: "thr_src", at: "t_b", sourceCwd: ELSEWHERE };
-    const session = await open(s.host, { fork });
+    const authorize = vi.fn(async () => {});
+    const seen: string[] = [];
+    const session = await open(s.host, {
+      fork: { ...SOURCE, at: "t_b", authorize },
+      onUpdate: (e) => seen.push(e.raw.sessionUpdate),
+    });
+    expect(authorize).toHaveBeenCalledTimes(1);
     const sent = s.peer.received.find((m) => m.method === "thread/fork")!;
     expect(sent.params).toMatchObject({
       threadId: "thr_src",
@@ -3911,9 +3935,12 @@ describe("forking a thread and rewinding it (#1175)", () => {
       excludeTurns: true,
     });
     expect(s.peer.received.map((m) => m.method)).not.toContain("thread/start");
+    // The shared history is replayed, once checked.
+    expect(seen).toEqual(["agent_message_chunk", "agent_message_chunk"]);
     expect(session.acpSessionId).toBe("thr_fork");
     expect(session.forkedFrom).toEqual({ sessionId: "thr_src", at: "t_b" });
     expect(session.forkPoint).toBe("t_b");
+    expect(session.workspaceRoots).toEqual([CWD]);
     await session.prompt("go on");
     // The fork goes on alone: the source keeps its own turns.
     expect(t.turns.thr_fork).toEqual(["t_a", "t_b", "turn_1"]);
@@ -3921,32 +3948,70 @@ describe("forking a thread and rewinding it (#1175)", () => {
     await session.close();
   });
 
-  it("refuses a fork in the source's workspace, with a resume, or that Codex cannot open, and never starts a fresh thread", async () => {
+  it("refuses a fork before anything starts: shared or unverified workspace, unknown roots, resume, no authority", async () => {
     const s = scriptedHost(threads().table);
+    const denied = vi.fn(async () => {
+      throw new OrcaErrorClass("NOT_SUPPORTED", "the step has no grant for the source's secret");
+    });
     for (const [more, forkRefusal] of [
-      [{ fork: { sessionId: "thr_src", sourceCwd: CWD } }, "shared-workspace"],
-      [{ fork: { sessionId: "thr_src", sourceCwd: join(CWD, "packages") } }, "shared-workspace"],
-      [{ fork: { sessionId: "thr_src", sourceCwd: ELSEWHERE }, resumeThreadId: "thr_src" }, "resume-and-fork"],
-      [{ fork: { sessionId: " ", sourceCwd: ELSEWHERE } }, "source-id"],
+      [{ fork: { ...SOURCE, sourceCwd: CWD } }, "shared-workspace"],
+      [{ fork: { ...SOURCE, sourceCwd: join(CWD, "packages") } }, "shared-workspace"],
+      // A root the source could write beside its cwd counts as its workspace too.
+      [{ fork: { ...SOURCE, sourceRoots: [ELSEWHERE, `${CWD}/../x`] } }, "unverified-workspace"],
+      [{ fork: { ...SOURCE, sourceRoots: [ELSEWHERE, dirname(CWD)] } }, "shared-workspace"],
+      [{ fork: { ...SOURCE, sourceCwd: "relative/dir" } }, "unverified-workspace"],
+      [{ fork: { ...SOURCE, sourceRoots: [] } }, "unknown-source-roots"],
+      [{ fork: SOURCE, resumeThreadId: "thr_src" }, "resume-and-fork"],
+      [{ fork: { ...SOURCE, sessionId: " " } }, "source-id"],
+      [{ fork: { ...SOURCE, at: " " } }, "fork-point"],
+      [{ fork: { ...SOURCE, authorize: denied } }, "history-authority"],
     ] as const)
-      await expect(open(s.host, more)).rejects.toMatchObject({ code: "CONFIG_INVALID", details: { forkRefusal } });
+      await expect(open(s.host, more), forkRefusal).rejects.toMatchObject({
+        code: "CONFIG_INVALID",
+        details: { forkRefusal },
+      });
     expect(s.spawnAgent).not.toHaveBeenCalled();
+  });
 
-    const t = scriptedHost(threads({ fork: "refuse" }).table);
-    await expect(open(t.host, { fork: { sessionId: "thr_src", sourceCwd: ELSEWHERE } })).rejects.toMatchObject({
-      details: { contextRecoveryReason: "load-failed" },
-    });
-    // A fork that does not end where it was asked to is not the fork asked for either.
-    const u = threads();
-    const v = scriptedHost({
-      ...u.table,
-      "thread/fork": () => ((u.turns.thr_fork = ["t_a"]), THREAD({ thread: { id: "thr_fork" } })),
-    });
-    await expect(
-      open(v.host, { fork: { sessionId: "thr_src", at: "t_b", sourceCwd: ELSEWHERE } }),
-    ).rejects.toMatchObject({
-      details: { contextRecoveryReason: "load-failed" },
-    });
-    for (const host of [t, v]) expect(host.peer.received.map((m) => m.method)).not.toContain("thread/start");
+  it("publishes none of the copied history when the fork is refused after Codex made it", async () => {
+    const cases: [string, Record<string, Responder>, Record<string, unknown>][] = [];
+    // Codex cannot fork.
+    cases.push(["refused", threads({ fork: "refuse" }).table, { contextRecoveryReason: "load-failed" }]);
+    // The fork does not end at the turn asked for.
+    const short = threads();
+    cases.push([
+      "wrong end",
+      {
+        ...short.table,
+        "thread/fork": () => ((short.turns.thr_fork = ["t_a"]), THREAD({ thread: { id: "thr_fork" } })),
+      },
+      { contextRecoveryReason: "load-failed" },
+    ]);
+    // Codex reports the fork can write a root of the source's.
+    const wide = threads();
+    cases.push([
+      "shared root",
+      {
+        ...wide.table,
+        "thread/fork": () => (
+          (wide.turns.thr_fork = ["t_a", "t_b"]),
+          THREAD({ thread: { id: "thr_fork" }, sandbox: { ...WRITE_SANDBOX, writableRoots: [ELSEWHERE] } })
+        ),
+      },
+      { forkRefusal: "shared-workspace" },
+    ]);
+    for (const [label, table, details] of cases) {
+      const s = scriptedHost(table);
+      const seen: unknown[] = [];
+      await expect(
+        open(s.host, { fork: { ...SOURCE, at: "t_b" }, onUpdate: (e) => seen.push(e.raw) }),
+        label,
+      ).rejects.toMatchObject({ details });
+      expect(seen, label).toEqual([]);
+      expect(
+        s.peer.received.map((m) => m.method),
+        label,
+      ).not.toContain("thread/start");
+    }
   });
 });

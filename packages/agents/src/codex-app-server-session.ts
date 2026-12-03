@@ -38,7 +38,6 @@
  */
 import { realpathSync } from "node:fs";
 import { realpath } from "node:fs/promises";
-import { isAbsolute as isAbsolutePath, relative as relativePath, resolve as resolvePath } from "node:path";
 import { randomUUID } from "node:crypto";
 import type * as acp from "@agentclientprotocol/sdk";
 import {
@@ -131,6 +130,8 @@ import {
 import {
   codexConfigCheck,
   codexSessionFlags,
+  codexWorkspaceOverlap,
+  codexWorkspaceRoots,
   codexWritableRoots,
   codexWritableRootsProblem,
   type CodexThreadPolicy,
@@ -283,44 +284,51 @@ export interface CodexFork {
   at?: string | undefined;
   /** The workspace the source session worked in. The fork must work somewhere else. */
   sourceCwd: string;
-}
-
-/** A directory as the file system names it, so two spellings of one directory compare equal. */
-function canonicalDir(dir: string): string {
-  const absolute = resolvePath(dir);
-  try {
-    return realpathSync.native(absolute);
-  } catch {
-    return absolute;
-  }
-}
-
-/** Whether one directory is the other or holds it. */
-function dirsOverlap(a: string, b: string): boolean {
-  const inside = (child: string, parent: string) => {
-    const rel = relativePath(parent, child);
-    return rel === "" || (!rel.startsWith("..") && !isAbsolutePath(rel));
-  };
-  return inside(a, b) || inside(b, a);
+  /**
+   * Every root the source could write beside its cwd: its `workspaceRoots`. No fork is opened
+   * without them, and none whose own workspace meets one of them.
+   */
+  sourceRoots: readonly string[];
+  /**
+   * The caller's check that the session being opened may read everything in the source's
+   * history (what the source was given, its secrets included), called before Codex is asked to
+   * copy it. Throwing refuses the fork.
+   */
+  authorize: () => Promise<void>;
 }
 
 /**
  * Refuses a fork ORCA cannot open as asked (#1175), before anything starts: a resume asked for
- * as well, an empty source or fork point, or a workspace that overlaps the source's (two
- * sessions must never write the same files).
+ * as well, an empty source or fork point, source roots ORCA was not given, or a workspace that
+ * cannot be resolved or that meets the source's (two sessions must never write the same files).
  */
 export function codexForkRefusal(
   agentId: string,
   opts: { cwd: string; resumeThreadId?: string | undefined; fork: CodexFork },
-) {
+): OrcaError | undefined {
   const refuse = (why: string, forkRefusal: string) =>
     new OrcaError("CONFIG_INVALID", `agent ${agentId}: cannot fork a Codex thread: ${why}`, { agentId, forkRefusal });
+  const fork = opts.fork;
   if (opts.resumeThreadId?.trim()) return refuse("a session is either resumed or forked, not both", "resume-and-fork");
-  if (!opts.fork.sessionId.trim()) return refuse("the source has no thread id", "source-id");
-  if (opts.fork.at !== undefined && !opts.fork.at.trim()) return refuse("the fork point is empty", "fork-point");
-  if (dirsOverlap(canonicalDir(opts.cwd), canonicalDir(opts.fork.sourceCwd)))
-    return refuse("a fork works in its own workspace, never in or around the one it branched from", "shared-workspace");
-  return undefined;
+  if (!fork.sessionId.trim()) return refuse("the source has no thread id", "source-id");
+  if (fork.at !== undefined && !fork.at.trim()) return refuse("the fork point is empty", "fork-point");
+  if (!fork.sourceRoots.length)
+    return refuse("ORCA does not know where the source could write", "unknown-source-roots");
+  return codexForkWorkspaceRefusal(agentId, [opts.cwd], fork);
+}
+
+/** The fork's workspace against the source's, as `codexForkRefusal` checks it. */
+function codexForkWorkspaceRefusal(agentId: string, ours: readonly string[], fork: CodexFork): OrcaError | undefined {
+  const problem = codexWorkspaceOverlap(ours, [fork.sourceCwd, ...fork.sourceRoots]);
+  if (problem === undefined) return undefined;
+  const unverified = problem.startsWith("ORCA could not resolve");
+  return new OrcaError(
+    "CONFIG_INVALID",
+    `agent ${agentId}: cannot fork a Codex thread: ${
+      unverified ? problem : "a fork works in its own workspace, never in or around the one it branched from"
+    }`,
+    { agentId, forkRefusal: unverified ? "unverified-workspace" : "shared-workspace" },
+  );
 }
 
 /** As `SessionContinuity` on the ACP route: the thread was resumed, or a new one started. */
@@ -1099,6 +1107,20 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   if (opts.fork) {
     const refusal = codexForkRefusal(agent.id, { cwd: opts.cwd, resumeThreadId: opts.resumeThreadId, fork: opts.fork });
     if (refusal) throw refusal;
+    // Before Codex is asked to copy anything: may this session read all of the source's history?
+    try {
+      await opts.fork.authorize();
+    } catch (error) {
+      throw new OrcaError(
+        "CONFIG_INVALID",
+        `agent ${agent.id}: cannot fork a Codex thread: the session is not allowed everything in the source's history`,
+        {
+          agentId: agent.id,
+          forkRefusal: "history-authority",
+          ...(error instanceof OrcaError ? { cause: error.code } : {}),
+        },
+      );
+    }
   } else if (opts.requireContextRecovery && !opts.resumeThreadId?.trim())
     throw codexRecoveryFailure("missing-thread-id");
   // ORCA starts only a Codex build it verified for this machine (#1162): the file is checked
@@ -2304,6 +2326,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       );
     return {
       id: thread.id,
+      workspace: codexWorkspaceRoots(t.sandbox, opts.cwd) ?? [opts.cwd],
       model: typeof t.model === "string" ? t.model : undefined,
       effort: typeof t.reasoningEffort === "string" ? t.reasoningEffort : null,
     };
@@ -2389,6 +2412,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     );
 
   let configOptions: SessionConfigOption[] = [];
+  /** The workspace roots Codex reported for the thread at the open, checked (#1175). */
+  let workspaceRoots: readonly string[] = [opts.cwd];
   let model: string | undefined;
   let effort: string | null = null;
   let continuity: CodexSessionContinuity = { mode: "fresh", reason: "new" };
@@ -2455,20 +2480,26 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           }),
         );
         threadId = opened.id;
-        // The shared history is the fork: one whose history cannot be read is not opened.
+        // The roots Codex reports the fork can write stay out of the source's, too.
+        const shared = codexForkWorkspaceRefusal(agent.id, opened.workspace, fork);
+        if (shared) throw shared;
+        // The shared history is the fork: one whose history cannot be read, or that does not end
+        // at the turn asked for, is not opened. Nothing of it is published until it is checked.
         const ids: string[] = [];
-        for (const update of await codexThreadHistory(conn.client, threadId, agent.id, ids)) emit(update);
+        const history = await codexThreadHistory(conn.client, threadId, agent.id, ids);
         if (fork.at !== undefined && ids.at(-1) !== fork.at)
           throw new OrcaError(
             "AGENT_PROTOCOL",
             `agent ${agent.id}: the fork does not end at the turn it was asked for`,
           );
+        for (const update of history) emit(update);
         turnIds = ids;
         continuity = { mode: "loaded", reason: "load-supported" };
       } catch (error) {
         if (conn.client.closed) throw conn.client.closed;
-        // A thread that is not what ORCA asked for is refused as such.
-        if (error instanceof OrcaError && error.code === "NOT_SUPPORTED") throw error;
+        // A thread that is not what ORCA asked for, or that meets the source's workspace, is refused as such.
+        if (error instanceof OrcaError && (error.code === "NOT_SUPPORTED" || error.code === "CONFIG_INVALID"))
+          throw error;
         // Never a fresh thread instead: without the shared history it is not a fork.
         logger.warn("Codex could not fork the thread", {
           code: error instanceof OrcaError ? error.code : error instanceof CodexRpcError ? error.code : "unknown",
@@ -2500,6 +2531,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     verified = await verifyConfig(conn, threadId);
     model = opened.model;
     effort = opened.effort;
+    workspaceRoots = opened.workspace;
     configOptions = await readConfigOptions(conn.client, model, effort, logger);
   } catch (error) {
     return refuseOpen(error);
@@ -2859,8 +2891,20 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       throw new OrcaError("RUN_STATE", `agent ${agent.id}: the session changed while it was being rewound`, {
         agentId: agent.id,
       });
+    /** The revert's outcome is unknown: the thread's history is unknown, so the session stops. */
+    const unknown = (what: string) => {
+      const stop = new OrcaError(
+        "AGENT_TRANSPORT",
+        `agent ${agent.id}: thread/revert got ${what}, so the thread's history is unknown; ` +
+          `ORCA stops the session and takes no further prompt on it`,
+        { agentId: agent.id },
+      );
+      breakSession(stop);
+      return stop;
+    };
+    let answer: unknown;
     try {
-      await c.client.request("thread/revert", { threadId, beforeTurnId: ids[keep]! });
+      answer = await c.client.request("thread/revert", { threadId, beforeTurnId: ids[keep]! });
     } catch (error) {
       // Codex refused: the history is as it was.
       if (error instanceof CodexRpcError)
@@ -2868,17 +2912,21 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           agentId: agent.id,
           code: error.code,
         });
-      // No usable answer: the thread's history is unknown, so the session stops.
-      const stop = new OrcaError(
-        "AGENT_TRANSPORT",
-        `agent ${agent.id}: thread/revert got no usable answer, so the thread's history is unknown; ` +
-          `ORCA stops the session and takes no further prompt on it`,
-        { agentId: agent.id },
-      );
-      breakSession(stop);
-      throw stop;
+      throw unknown("no usable answer");
     }
-    turnIds = ids.slice(0, keep);
+    // Success is what Codex then holds: this thread, ending right before the dropped turn.
+    if (!isObject(answer) || !isObject(answer.thread) || answer.thread.id !== threadId)
+      throw unknown("an answer for another thread");
+    const after: string[] = [];
+    try {
+      await codexThreadHistory(c.client, threadId, agent.id, after);
+    } catch {
+      throw unknown("a history ORCA could not read back");
+    }
+    const kept = ids.slice(0, keep);
+    if (after.length !== kept.length || after.some((id, n) => id !== kept[n]))
+      throw unknown("a history that does not end where it was asked to");
+    turnIds = kept;
     // What was held for the next prompt was about turns that are gone.
     undelivered = [];
     logger.info("rewound the Codex thread; files are not restored", { agentId: agent.id, removedTurns: removed });
@@ -2896,6 +2944,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     promptCapabilities: { embeddedContext: false },
     structuredOutput: true,
     codeReview: true,
+    get workspaceRoots() {
+      return workspaceRoots;
+    },
     // The last turn of the thread that is not running: Codex forks through no turn in progress.
     get forkPoint() {
       const last = turnIds.at(-1);

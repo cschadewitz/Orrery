@@ -115,10 +115,13 @@ describe.skipIf(!CODEX)("forking and rewinding a thread against the real pinned 
         sessionId: source.acpSessionId,
         at: point!,
         sourceCwd: join(root, "work"),
+        sourceRoots: source.workspaceRoots!,
+        authorize: async () => {},
       });
       try {
         expect(fork.acpSessionId).not.toBe(source.acpSessionId);
         expect(fork.forkedFrom).toEqual({ sessionId: source.acpSessionId, at: point });
+        expect(fork.workspaceRoots).toEqual([join(root, "fork")]);
         await fork.prompt(say("orca-1175-fork-only"), { timeoutMs: 60_000 });
         // The fork has the shared history up to its point, and not what the source did after it.
         expect(lastRequest()).toContain("orca-1175-shared");

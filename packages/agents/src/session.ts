@@ -158,6 +158,13 @@ export interface AgentSession {
    * transcript has an entry the session saw.
    */
   readonly forkPoint?: string | undefined;
+  /**
+   * Every root the session's agent can write as part of its workspace, its cwd first, as the
+   * agent reported and ORCA checked it at the open (#1175); without the machine's shared temporary
+   * directories. A fork of this session must stay out of all of them. Only the Codex app-server
+   * driver reports it.
+   */
+  readonly workspaceRoots?: readonly string[];
   /** The session this one branched (#1140, #1175), and the point it branched at; absent for any other. */
   readonly forkedFrom?: { readonly sessionId: string; readonly at?: string };
   /**
