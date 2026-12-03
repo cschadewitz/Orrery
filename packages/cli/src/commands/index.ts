@@ -100,6 +100,7 @@ import {
   PlanService,
   createMemoryService,
   briefScope,
+  type MemorySearchRun,
   configuredGenerationSecrets,
   autoHumanInput,
   builtinExecutors,
@@ -1162,6 +1163,24 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           allowPrivate: scope.allowPrivate,
           budgetTokens: scope.budgetTokens,
         });
+      }
+    : undefined;
+  // A step's `memory_search` (#1398): over exactly what its brief could draw on, scoped the same way.
+  const searchScope = (run: MemorySearchRun) =>
+    briefScope(workspaceId, run, app.generations.effectiveConfig().memory, MEMORY_BRIEF_BUDGET_TOKENS);
+  app.orchestrator.memorySearch = memoryService
+    ? {
+        // Opted in by both the run's admitted settings and the live ones, or not at all.
+        offered: (run) => searchScope(run).search,
+        search: (call) => {
+          const scope = searchScope(call.run);
+          if (!scope.search) return Promise.resolve(undefined);
+          return memoryService.searchForRun(call.runId, scope.place, {
+            query: call.query,
+            allowPrivate: scope.allowPrivate,
+            ...(call.limit !== undefined ? { limit: call.limit } : {}),
+          });
+        },
       }
     : undefined;
   // The plain-rule review judge (#701): prepared per session from the judge config, the run
