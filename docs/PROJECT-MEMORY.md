@@ -44,6 +44,31 @@ then notes ranked by how closely their place matches the session, within `memory
 (1,500 by default). The run log records which entries were given and the brief's hash, never
 its text.
 
+### Searching mid-turn
+
+An agent that takes the MCP servers ORCA relays to it (Claude Code today) is also given ORCA's
+own `memory_search` tool, on a server named `orca-memory`. It takes `query` (1 to 500
+characters) and an optional `limit` (1 to 20, 8 by default). It searches exactly what the step's
+brief could draw on: the same run, the same place, active entries, private ones only where
+`memory.privateEntries` allows them in a brief. Results are ranked by how many of the query's
+words an entry's text, why or topic holds (a topic counts double), then as the brief ranks them,
+and shown as brief lines. One answer holds at most 4,000 characters, and a search has five
+seconds.
+
+- A call is answered only in the session's live turn, and each call is recorded on the step as
+  an `agent.permission` event titled `orca-memory: memory_search`. ORCA's permission policy for
+  the agent's own tools does not decide it: it is ORCA's tool and reads only what the brief could.
+- A search that fails or runs out of time answers a tool error. The turn goes on.
+- Codex, Gemini and other agents ORCA does not relay MCP servers for are not given the tool, and
+  neither is a delegated worker (`orca-daemon`). A configured MCP server named `orca-memory`
+  keeps its name; ORCA's tool is then left out.
+
+Searching the run event log as well is left for later. It needs all of these first: a run-read
+check per event for the step's reader (a step must not find another run's events it could not
+read); redaction of event payloads as the public log redacts them; an index, so a search stays
+inside its deadline on a long-lived workspace; and a benchmark result showing the extra recall
+helps.
+
 ## Configuration
 
 ```yaml

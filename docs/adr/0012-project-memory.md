@@ -121,6 +121,13 @@ runs, and what was learned in one repository must not leak into another.
   a forgotten entry leaves no text in a past run. A retried or resumed step composes a fresh
   brief. A delegated worker (`orca-daemon`) is told nothing (#1410). The judge's request never
   carries the brief.
+- **Search: what a step can ask** (#1398). ORCA's own `memory_search` tool, served as a local
+  MCP server through the relay a hooked session's servers use, so only to an agent that takes
+  relayed servers. It searches what the step's brief could draw on, nothing wider, with lexical
+  ranking, a result limit, a size cap and a deadline. A call needs the live turn and is recorded
+  on the step; a failure or timeout answers a tool error and never ends the turn. Event-log
+  search waits for per-event read checks, payload redaction, an index and a benchmark result
+  (`docs/PROJECT-MEMORY.md`).
 - **Admission.** Inferred notes with two sources become active at narrow scope without review;
   notes about other people wait for review; a weekly digest lists what was learned, with undo.
 - **ORCA is the source of truth in ORCA sessions.** Agent auto memory is turned off where the

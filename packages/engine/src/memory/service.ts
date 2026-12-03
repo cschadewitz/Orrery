@@ -50,6 +50,7 @@ import {
   newId,
   repoIdentity,
   OrcaError,
+  searchMemory,
   selectMemory,
   systemClock,
   type Clock,
@@ -62,6 +63,8 @@ import {
   type MemoryLevel,
   type MemoryOwner,
   type MemoryPlace,
+  type MemorySearchOptions,
+  type MemorySearchResult,
   type MemorySessionPlace,
   type MemoryState,
   type MemoryVisibility,
@@ -280,6 +283,19 @@ export class MemoryService {
   ): Promise<MemoryBrief | undefined> {
     const scoped = await this.forRun(runId, place);
     return composeBrief(scoped.entries, { ...options, now: this.clock.isoNow() });
+  }
+
+  /**
+   * A search by a step of run `runId` in `place` (#1398): over what the run may be told
+   * (`forRun`), exactly what its brief could draw on, private entries only with `allowPrivate`.
+   */
+  async searchForRun(
+    runId: string,
+    place: MemorySessionPlace,
+    options: Omit<MemorySearchOptions, "now">,
+  ): Promise<MemorySearchResult> {
+    const scoped = await this.forRun(runId, place);
+    return searchMemory(scoped.entries, { ...options, now: this.clock.isoNow() });
   }
 
   /** The current entries of the workspace journal and, for the home's person, the home's. */

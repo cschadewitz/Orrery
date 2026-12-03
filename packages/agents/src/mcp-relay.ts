@@ -35,6 +35,12 @@
  * configured environment on top. What a server or ORCA's side says about a failure reaches the
  * agent as a fixed reason, or for an error the server answered, its code and a bounded message
  * with the session's secret values redacted; nothing else the server attached is passed on.
+ *
+ * A session may also be given ORCA's own tools as local servers (`local`, #1398): answered in
+ * ORCA's process, with nothing started. They pass the same admission and the same `authorize`
+ * (the call says `local: true`, so the session can decide ORCA's own tools on their own terms),
+ * and each request has its server's own deadline. A local tool that fails or runs out of time
+ * answers a tool error, never a protocol failure, so the agent's turn goes on without it.
  */
 import * as acpUnstable from "@agentclientprotocol/sdk/unstable";
 import type * as acp from "@agentclientprotocol/sdk";
@@ -50,6 +56,31 @@ export interface RelayedMcpServer {
   env: Record<string, string>;
 }
 
+/** One tool a local server offers, as `tools/list` describes it. */
+export interface LocalMcpTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+/** What a local tool answers: MCP `tools/call` result content, text only. */
+export interface LocalMcpToolResult {
+  content: { type: "text"; text: string }[];
+  isError?: boolean;
+}
+
+/** A server ORCA answers itself, in its own process (#1398). */
+export interface LocalMcpServer {
+  name: string;
+  serverInfo: { name: string; version: string };
+  instructions?: string;
+  tools: readonly LocalMcpTool[];
+  /** How long one request may take, from its arrival. Default: `requestTimeoutMs`. */
+  timeoutMs?: number;
+  /** Answers one call of one of `tools`. `signal` aborts when the request ends for any reason. */
+  call(tool: string, args: unknown, signal: AbortSignal): Promise<LocalMcpToolResult>;
+}
+
 export interface McpRelayOptions {
   host: AgentHost;
   cwd: string;
@@ -60,6 +91,8 @@ export interface McpRelayOptions {
   /** Replaces the session's secret values in text that leaves ORCA. */
   redact: (text: string) => string;
   servers: readonly RelayedMcpServer[];
+  /** ORCA's own servers, answered in this process (#1398). */
+  local?: readonly LocalMcpServer[] | undefined;
   /** Fulfils true once the session may be served; false refuses every request. */
   admitted: Promise<boolean>;
   logger: Logger;
@@ -80,9 +113,13 @@ export interface McpRelayOptions {
 }
 
 /** One request the agent sent a relayed server, as `authorize` sees it. */
-export type McpRelayCall =
+export type McpRelayCall = (
   | { server: string; method: (typeof MCP_RELAY_LISTING_METHODS)[number] }
-  | { server: string; method: "tools/call"; tool: string; arguments: unknown };
+  | { server: string; method: "tools/call"; tool: string; arguments: unknown }
+) & {
+  /** One of ORCA's own local servers (#1398), not a configured one. */
+  local?: true;
+};
 
 export interface McpRelayDispatch {
   /** Throws if the request may no longer go out; run in the same step that sends it. */
@@ -112,6 +149,7 @@ const NOT_ADMITTED = -32002;
 const REFUSED = -32001;
 const UPSTREAM_FAILED = -32603;
 const METHOD_NOT_FOUND = -32601;
+const INVALID_PARAMS = -32602;
 /** The longest message from a server's error that reaches the agent. */
 export const MCP_RELAY_ERROR_MESSAGE_LIMIT = 500;
 
@@ -212,6 +250,114 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
     return up;
   };
 
+  /**
+   * Admission, then `authorize`: what every request passes before anything acts on it. The
+   * request's deadline runs from its arrival, and with cancellation it bounds every wait the
+   * request makes: admission, deciding it (and retiring any ask), and whatever follows.
+   */
+  const admit = async (
+    name: string,
+    op: Parameters<acpUnstable.McpRequestHandler>[0],
+    deadline: AbortSignal,
+    local: boolean,
+  ): Promise<{ call: McpRelayCall; gate: McpRelayDispatch }> => {
+    const early = AbortSignal.any([op.signal, stopping.signal, deadline]);
+    let admitted: boolean;
+    try {
+      admitted = await untilAborted(opts.admitted, early);
+    } catch (error) {
+      throw failure(error instanceof RelayFailure ? error : new RelayFailure("failed"));
+    }
+    if (!admitted) {
+      opts.logger.warn("MCP request refused: the session was not admitted", { server: name, method: op.method });
+      throw new acpUnstable.McpProtocolError(NOT_ADMITTED, "the session was not admitted");
+    }
+    if (closing) throw failure(new RelayFailure("session-closed"));
+    const call = relayCall(name, op.method, op.params, local);
+    if (!call) {
+      opts.logger.warn("MCP request refused: ORCA does not relay this method", { server: name, method: op.method });
+      throw new acpUnstable.McpProtocolError(METHOD_NOT_FOUND, `${op.method} is not relayed by ORCA`);
+    }
+    // A request that has already ended is not decided at all: no ask is started for it.
+    if (early.aborted) throw failure(new RelayFailure(abortFailure(early)));
+    try {
+      return { call, gate: await untilAborted(opts.authorize(call, early), early) };
+    } catch (error) {
+      if (error instanceof RelayFailure && early.aborted) throw failure(error);
+      opts.logger.warn("MCP request refused", {
+        server: name,
+        method: op.method,
+        reason: describeError(error).message,
+      });
+      throw new acpUnstable.McpProtocolError(
+        REFUSED,
+        `not allowed: ${bounded(opts.redact(describeError(error).message))}`,
+      );
+    }
+  };
+
+  /** Decided again on the policy as it is now, then sent: for a request ORCA answers itself. */
+  const handOff = async (gate: McpRelayDispatch, signal: AbortSignal): Promise<void> => {
+    try {
+      await untilAborted(gate.recheck(), signal);
+      if (signal.aborted) throw new RelayFailure(abortFailure(signal));
+      gate.dispatch();
+    } catch (error) {
+      if (error instanceof RelayFailure) throw failure(error);
+      throw new acpUnstable.McpProtocolError(
+        REFUSED,
+        `not allowed: ${bounded(opts.redact(describeError(error).message))}`,
+      );
+    }
+  };
+
+  const localHandlerFor =
+    (server: LocalMcpServer): acpUnstable.McpRequestHandler =>
+    async (op) => {
+      const deadline = AbortSignal.timeout(server.timeoutMs ?? opts.requestTimeoutMs ?? MCP_RELAY_REQUEST_TIMEOUT_MS);
+      const { call, gate } = await admit(server.name, op, deadline, true);
+      const signal = AbortSignal.any([op.signal, gate.signal, stopping.signal, deadline]);
+      if (closing) throw failure(new RelayFailure("session-closed"));
+      if (signal.aborted) throw failure(new RelayFailure(abortFailure(signal)));
+      await handOff(gate, signal);
+      if (call.method === "server/discover")
+        return {
+          result: {
+            supportedVersions: [RELAY_PROTOCOL_VERSION],
+            capabilities: { tools: {} },
+            serverInfo: server.serverInfo,
+            ...(server.instructions !== undefined ? { instructions: server.instructions } : {}),
+          },
+        };
+      if (call.method === "tools/list") return { result: { tools: server.tools.map((tool) => ({ ...tool })) } };
+      // `ping`.
+      if (call.method !== "tools/call") return { result: {} };
+      if (!server.tools.some((tool) => tool.name === call.tool))
+        throw new acpUnstable.McpProtocolError(
+          INVALID_PARAMS,
+          `no tool "${bounded(call.tool, 100)}" on ${server.name}`,
+        );
+      try {
+        const answer = await untilAborted(server.call(call.tool, call.arguments, signal), signal);
+        return { result: { content: answer.content, ...(answer.isError ? { isError: true } : {}) } };
+      } catch (error) {
+        // ORCA's own tool is advice: its failure is the agent's to work around, not the turn's end.
+        const reason = error instanceof RelayFailure ? error.reason : "failed";
+        if (!(error instanceof RelayFailure))
+          opts.logger.warn("local MCP tool failed", {
+            server: server.name,
+            tool: call.tool,
+            error: describeError(error),
+          });
+        return {
+          result: {
+            content: [{ type: "text", text: `${call.tool} did not answer: ${FAILURE_TEXT[reason]}` }],
+            isError: true,
+          },
+        };
+      }
+    };
+
   const handlerFor =
     (server: RelayedMcpServer): acpUnstable.McpRequestHandler =>
     async (op) => {
@@ -219,46 +365,7 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
       // the request makes: admission, deciding it (and retiring any ask), starting its server
       // and the server's answer.
       const deadline = AbortSignal.timeout(opts.requestTimeoutMs ?? MCP_RELAY_REQUEST_TIMEOUT_MS);
-      const early = AbortSignal.any([op.signal, stopping.signal, deadline]);
-      let admitted: boolean;
-      try {
-        admitted = await untilAborted(opts.admitted, early);
-      } catch (error) {
-        throw failure(error instanceof RelayFailure ? error : new RelayFailure("failed"));
-      }
-      if (!admitted) {
-        opts.logger.warn("MCP request refused: the session was not admitted", {
-          server: server.name,
-          method: op.method,
-        });
-        throw new acpUnstable.McpProtocolError(NOT_ADMITTED, "the session was not admitted");
-      }
-      if (closing) throw failure(new RelayFailure("session-closed"));
-      const call = relayCall(server.name, op.method, op.params);
-      if (!call) {
-        opts.logger.warn("MCP request refused: ORCA does not relay this method", {
-          server: server.name,
-          method: op.method,
-        });
-        throw new acpUnstable.McpProtocolError(METHOD_NOT_FOUND, `${op.method} is not relayed by ORCA`);
-      }
-      // A request that has already ended is not decided at all: no ask is started for it.
-      if (early.aborted) throw failure(new RelayFailure(abortFailure(early)));
-      let gate: McpRelayDispatch;
-      try {
-        gate = await untilAborted(opts.authorize(call, early), early);
-      } catch (error) {
-        if (error instanceof RelayFailure && early.aborted) throw failure(error);
-        opts.logger.warn("MCP request refused", {
-          server: server.name,
-          method: op.method,
-          reason: describeError(error).message,
-        });
-        throw new acpUnstable.McpProtocolError(
-          REFUSED,
-          `not allowed: ${bounded(opts.redact(describeError(error).message))}`,
-        );
-      }
+      const { gate } = await admit(server.name, op, deadline, false);
       const signal = AbortSignal.any([op.signal, gate.signal, stopping.signal, deadline]);
       // Nothing is started for a request that has already ended.
       if (closing) throw failure(new RelayFailure("session-closed"));
@@ -277,17 +384,7 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
       }
       if (op.method === "server/discover") {
         // Answered here, from the start: decided now, as a request handed to the server would be.
-        try {
-          await untilAborted(gate.recheck(), signal);
-          if (signal.aborted) throw new RelayFailure(abortFailure(signal));
-          gate.dispatch();
-        } catch (error) {
-          if (error instanceof RelayFailure) throw failure(error);
-          throw new acpUnstable.McpProtocolError(
-            REFUSED,
-            `not allowed: ${bounded(opts.redact(describeError(error).message))}`,
-          );
-        }
+        await handOff(gate, signal);
         const { capabilities, serverInfo, instructions } = up.initialized;
         return {
           result: {
@@ -317,11 +414,19 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
   return {
     handleRequest: provider.handleRequest,
     declare(connection) {
-      return opts.servers.map((server) => {
-        const reg = provider.registerServer(connection, { name: server.name, handler: handlerFor(server) });
+      const register = (name: string, handler: acpUnstable.McpRequestHandler) => {
+        const reg = provider.registerServer(connection, { name, handler });
         registrations.push(reg);
         return reg.declaration as unknown as acp.McpServer;
-      });
+      };
+      const configured = new Set(opts.servers.map((server) => server.name));
+      return [
+        ...opts.servers.map((server) => register(server.name, handlerFor(server))),
+        // A configured server keeps its name: ORCA's own is left out rather than shadow it.
+        ...(opts.local ?? [])
+          .filter((server) => !configured.has(server.name))
+          .map((server) => register(server.name, localHandlerFor(server))),
+      ];
     },
     async close() {
       closing = true;
@@ -337,13 +442,15 @@ function relayCall(
   server: string,
   method: string,
   params: Record<string, unknown> | undefined,
+  local: boolean,
 ): McpRelayCall | undefined {
+  const mark = local ? { local: true as const } : {};
   if ((MCP_RELAY_LISTING_METHODS as readonly string[]).includes(method))
-    return { server, method: method as McpRelayCall["method"] } as McpRelayCall;
+    return { server, method: method as (typeof MCP_RELAY_LISTING_METHODS)[number], ...mark };
   if (method === "tools/call") {
     const tool = params?.["name"];
     if (typeof tool !== "string" || tool === "") return undefined;
-    return { server, method, tool, arguments: params?.["arguments"] };
+    return { server, method, tool, arguments: params?.["arguments"], ...mark };
   }
   return undefined;
 }

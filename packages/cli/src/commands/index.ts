@@ -1164,6 +1164,22 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         });
       }
     : undefined;
+  // A step's `memory_search` (#1398): over exactly what its brief could draw on, scoped the same way.
+  app.orchestrator.memorySearch = memoryService
+    ? (call) => {
+        const scope = briefScope(
+          workspaceId,
+          call.run,
+          app.generations.effectiveConfig().memory,
+          MEMORY_BRIEF_BUDGET_TOKENS,
+        );
+        return memoryService.searchForRun(call.runId, scope.place, {
+          query: call.query,
+          allowPrivate: scope.allowPrivate,
+          ...(call.limit !== undefined ? { limit: call.limit } : {}),
+        });
+      }
+    : undefined;
   // The plain-rule review judge (#701): prepared per session from the judge config, the run
   // owner's key and disclosure grants and the qualified budget, from each run's pinned judge
   // settings while they match the active generation's. Token mode only: loopback keeps no
