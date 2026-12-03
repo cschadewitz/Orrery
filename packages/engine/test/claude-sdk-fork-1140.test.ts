@@ -146,9 +146,13 @@ describe("forking a step's Claude session through a run (#1140)", () => {
 
     const forks = opened.slice(1).map((e) => e.payload);
     expect(forks.map((f) => f.fork)).toEqual([
-      { fromStepRunId: impl.id, fromSessionId: source.sessionId, at: implStart },
-      { fromStepRunId: impl.id, fromSessionId: source.sessionId, at: implEnd },
+      { fromStepRunId: impl.id, fromSessionId: source.sessionId, at: implStart, point: "start" },
+      { fromStepRunId: impl.id, fromSessionId: source.sessionId, at: implEnd, point: "end" },
     ]);
+    // The run's state says which step each fork branched, for the app to draw it beside it.
+    expect(stepOf("reviewStart").forkedFrom).toEqual({ stepRunId: impl.id, point: "start" });
+    expect(stepOf("reviewEnd").forkedFrom).toEqual({ stepRunId: impl.id, point: "end" });
+    expect(impl.forkedFrom).toBeUndefined();
     // Never the run's checkout, never each other's.
     const cwds = forks.map((f) => f.cwd);
     expect(new Set([repo, ...cwds]).size).toBe(3);
@@ -242,7 +246,7 @@ describe("forking a step's Claude session through a run (#1140)", () => {
     expect(forkLaunches).toHaveLength(0);
     const events = await stores.events.read(state.run.id);
     expect(of(events, "agent.session.opened").flatMap((e) => (e.payload.fork ? [e.payload.fork] : []))).toEqual([
-      expect.objectContaining({ fromStepRunId: stepOf("impl").id, empty: true }),
+      expect.objectContaining({ fromStepRunId: stepOf("impl").id, point: "start", empty: true }),
     ]);
     expect(JSON.stringify(events)).not.toContain("dummy-not-a-real-secret");
   });

@@ -1315,6 +1315,10 @@ nodes:
   A source session that was itself a fork, or that loaded an earlier conversation, carries
   history this run's log cannot attribute to steps, so forking it is refused the same way
   (unless it began with no history).
+- **In the app.** The run tree draws a fork step right after the step it forked, at the same
+  level, marked "fork of implement, from its start" (or end, or "started fresh"), so two
+  approaches from one point read as sibling attempts. `runs.get` carries it as the step's
+  `forkedFrom` (protocol 2.66).
 - **Checked when the workflow is validated.** `fork.from` must name another agent node of the
   same graph.
 

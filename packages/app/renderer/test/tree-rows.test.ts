@@ -16,6 +16,7 @@ import {
   buildTree,
   descendants,
   filterAttention,
+  forkCaption,
   groupSteps,
   MAX_INDENT,
   parentIndex,
@@ -129,6 +130,42 @@ describe("the run tree's rows", () => {
       PARENT.steps[0]!,
     ]);
     expect(groups.map((g) => `${g.nodeId}#${g.iteration ?? ""}`)).toEqual(["build#1", "build#0", "build#"]);
+  });
+
+  it("draws a fork right after the step it forked, marked as its fork (#1140)", () => {
+    const step = (id: string, nodeId: string, extra: object = {}) => ({
+      ...PARENT.steps[0]!,
+      id,
+      nodeId,
+      attempt: 1,
+      status: "succeeded" as const,
+      children: [],
+      skippedBranches: [],
+      ...extra,
+    });
+    const detail: RunsGetResult = {
+      ...PARENT,
+      steps: [
+        step("s-plan", "plan"),
+        step("s-impl", "impl"),
+        step("s-test", "test"),
+        step("s-review", "review", { forkedFrom: { stepRunId: "s-impl", point: "start" } }),
+        step("s-retry", "retryImpl", { forkedFrom: { stepRunId: "s-impl", point: "end" } }),
+        step("s-fresh", "fresh", { forkedFrom: { stepRunId: "s-plan", empty: true } }),
+        step("s-lost", "lost", { forkedFrom: { stepRunId: "s-not-in-this-run", point: "end" } }),
+      ],
+    };
+    const rows = buildTree({ roots, details: new Map([["run-parent", detail]]), expanded: new Set(["run-parent"]) });
+    expect(rows.slice(1).map((r) => `${r.level} ${r.name}${r.fork ? ` <${forkCaption(r.fork)}>` : ""}`)).toEqual([
+      "1 plan",
+      "1 fresh <fork of plan, started fresh>",
+      "1 impl",
+      "1 review <fork of impl, from its start>",
+      "1 retryImpl <fork of impl, from its end>",
+      "1 test",
+      // Its source is not in this run: it stays where it was scheduled, unmarked.
+      "1 lost",
+    ]);
   });
 
   it("walks up and down a flattened tree", () => {

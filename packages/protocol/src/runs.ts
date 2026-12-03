@@ -290,6 +290,19 @@ export const StepViewSchema = z.object({
    * another run. It did not run here; its result is the one recorded there.
    */
   reusedFrom: z.object({ runId: z.string(), stepRunId: z.string() }).optional(),
+  /**
+   * Protocol 2.66 (#1140): this attempt's agent session is a fork of the session of an earlier
+   * step run of the same run, kept up to that step's `start` or `end` (absent when the log did
+   * not record which). `empty`: that step began with no history, so this one started fresh.
+   * The app shows such a step as a sibling attempt of the step it forked.
+   */
+  forkedFrom: z
+    .object({
+      stepRunId: z.string(),
+      point: z.enum(["start", "end"]).optional(),
+      empty: z.literal(true).optional(),
+    })
+    .optional(),
   /** The children the reused step had where it ran. History only: this run owns none of them. */
   reusedChildren: z.array(ChildRunViewSchema).optional(),
   /** Protocol 2.5 (#357): an operator's review of this attempt's possible effects outside ORCA. */

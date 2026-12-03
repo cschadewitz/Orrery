@@ -19,6 +19,9 @@
  * - **Attempts hang off the newest attempt.** A re-attempted node is one row — the highest
  *   attempt — with the earlier ones as `attempt` children, so a retried step does not
  *   double the height of the tree (#156).
+ * - **A fork sits beside the step it forked (#1140).** A step whose session branched an
+ *   earlier step's is drawn right after that step, at the same level and marked as a fork of
+ *   it: two approaches from one point read as siblings, not as unrelated steps further down.
  */
 import type { RunStatus } from "@orca/design";
 import type {
@@ -67,6 +70,11 @@ export interface TreeRow {
   stepRunId?: string;
   /** "attempt 2 of 3" — set only when the node was attempted more than once. */
   attempt?: { n: number; of: number };
+  /**
+   * The step whose agent session this one forked (#1140): its name as the tree shows it, and
+   * which end of it the fork kept history up to, when known. `empty`: it began with none.
+   */
+  fork?: { of: string; point?: "start" | "end"; empty?: true };
   agent?: string;
   /** Total for a finished object, elapsed-so-far for a live one (the daemon's `asOf`). */
   durationMs?: number;
@@ -119,7 +127,7 @@ const ATTENTION: readonly RunStatus[] = ["failed", "waiting"];
  * returns the steps in scheduling order, so the first attempt seen fixes the group's
  * position and the highest attempt is the row that stands for it.
  */
-interface StepGroup {
+export interface StepGroup {
   nodeId: string;
   iteration: number | undefined;
   /** Ascending by attempt; the last is the one the tree shows. */
@@ -145,6 +153,48 @@ export function groupSteps(steps: readonly StepView[]): StepGroup[] {
     ...group,
     attempts: [...group.attempts].sort((a, b) => a.attempt - b.attempt),
   }));
+}
+
+/** The name a step group's row shows: its node, and its iteration inside a loop. */
+const groupName = (group: StepGroup): string =>
+  group.iteration === undefined ? group.nodeId : `${group.nodeId}[${group.iteration}]`;
+
+/**
+ * Step groups with every fork moved to sit right after the group it forked (#1140), forks of
+ * one step in the order they were scheduled. A fork of a step that is not in this run's steps
+ * stays where it was scheduled: there is nothing to put it beside.
+ */
+export function withForksBesideSources(groups: readonly StepGroup[]): { group: StepGroup; forkOf?: StepGroup }[] {
+  const groupOfStep = new Map<string, StepGroup>();
+  for (const group of groups) for (const step of group.attempts) groupOfStep.set(step.id, group);
+  const sourceOf = (group: StepGroup): StepGroup | undefined => {
+    const from = group.attempts[group.attempts.length - 1]?.forkedFrom?.stepRunId;
+    const source = from === undefined ? undefined : groupOfStep.get(from);
+    return source === group ? undefined : source;
+  };
+  const forksOf = new Map<StepGroup, StepGroup[]>();
+  for (const group of groups) {
+    const source = sourceOf(group);
+    if (source) forksOf.set(source, [...(forksOf.get(source) ?? []), group]);
+  }
+  const out: { group: StepGroup; forkOf?: StepGroup }[] = [];
+  const placed = new Set<StepGroup>();
+  const place = (group: StepGroup, forkOf?: StepGroup) => {
+    if (placed.has(group)) return;
+    placed.add(group);
+    out.push(forkOf ? { group, forkOf } : { group });
+    for (const fork of forksOf.get(group) ?? []) place(fork, group);
+  };
+  for (const group of groups) if (!sourceOf(group)) place(group);
+  // A cycle of forks cannot happen in one run, but a group never goes missing over it.
+  for (const group of groups) place(group, sourceOf(group));
+  return out;
+}
+
+/** What a fork's row says after its name: "fork of impl, from its end" (#1140). */
+export function forkCaption(fork: NonNullable<TreeRow["fork"]>): string {
+  if (fork.empty) return `fork of ${fork.of}, started fresh`;
+  return fork.point ? `fork of ${fork.of}, from its ${fork.point}` : `fork of ${fork.of}`;
 }
 
 /** The flattened tree: roots, then whatever each open row reveals, in document order. */
@@ -227,7 +277,7 @@ function pushSteps(
   level: number,
   ancestors: readonly string[],
 ): void {
-  for (const group of groupSteps(detail.steps)) {
+  for (const { group, forkOf } of withForksBesideSources(groupSteps(detail.steps))) {
     const head = group.attempts[group.attempts.length - 1];
     if (!head) continue;
     const earlier = group.attempts.slice(0, -1);
@@ -240,11 +290,20 @@ function pushSteps(
       kind: "step",
       level,
       indent: Math.min(level, MAX_INDENT),
-      name: group.iteration === undefined ? head.nodeId : `${head.nodeId}[${group.iteration}]`,
+      name: groupName(group),
       status: head.status,
       runId: detail.run.id,
       stepRunId: head.id,
       ...(group.attempts.length > 1 ? { attempt: { n: head.attempt, of: group.attempts.length } } : {}),
+      ...(forkOf && head.forkedFrom
+        ? {
+            fork: {
+              of: groupName(forkOf),
+              ...(head.forkedFrom.point ? { point: head.forkedFrom.point } : {}),
+              ...(head.forkedFrom.empty ? { empty: true as const } : {}),
+            },
+          }
+        : {}),
       ...(head.agentId === undefined ? {} : { agent: head.agentId }),
       ...(head.durationMs === undefined ? {} : { durationMs: head.durationMs }),
       ...(head.startedAt === undefined ? {} : { startedAt: head.startedAt }),
