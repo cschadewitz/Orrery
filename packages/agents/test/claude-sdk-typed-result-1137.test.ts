@@ -86,6 +86,13 @@ describe.runIf(process.platform !== "win32")("typed step results on the Claude A
     expect(JSON.parse(turn.finalAnswer!)).toEqual({ approve: false, reason: "no" });
   });
 
+  it("returns no answer from a refused turn, even a schema-valid one", async () => {
+    const session = await open({ outputSchema: SCHEMA });
+    const turn = await session.prompt(`typed-refused {"approve":true,"reason":"fine"}`, { outputSchema: SCHEMA });
+    expect(turn.stopReason).toBe("refusal");
+    expect(turn.finalAnswer).toBeUndefined();
+  });
+
   it("refuses a prompt for another schema, or for none, before it reaches Claude", async () => {
     const session = await open({ outputSchema: SCHEMA });
     await expect(session.prompt("hello")).rejects.toMatchObject({ code: "NOT_SUPPORTED" });

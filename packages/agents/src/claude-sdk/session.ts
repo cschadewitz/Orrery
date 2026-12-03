@@ -1221,7 +1221,12 @@ function turnOutcome(
   if (m.subtype === "success" && !m.is_error) {
     const stopReason: acp.StopReason =
       m.stop_reason === "max_tokens" ? "max_tokens" : m.stop_reason === "refusal" ? "refusal" : "end_turn";
-    const answer = typed && m.structured_output !== undefined ? JSON.stringify(m.structured_output) : undefined;
+    // Only a turn that ended normally hands in an answer: one that came with a refusal or a
+    // token limit is dropped, whatever it holds (#1137 review).
+    const answer =
+      typed && stopReason === "end_turn" && m.structured_output !== undefined
+        ? JSON.stringify(m.structured_output)
+        : undefined;
     return { stopReason, durationMs, ...(answer !== undefined ? { finalAnswer: answer } : {}) };
   }
   if (m.subtype === "error_max_turns") return { stopReason: "max_turn_requests", durationMs };

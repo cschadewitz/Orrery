@@ -22,7 +22,8 @@
  * before answering it (as Claude Code may), and logs the answer as `{ mcp }`.
  * `STAND_IN_MCP_ON_END=<server>` lists them once its input has ended.
  * The output schema a query passes (`outputFormat`, #1137) is kept: `typed <json>` ends the turn
- * with `<json>` as its `structured_output` (none without a schema), `typed-give-up` as Claude
+ * with `<json>` as its `structured_output` (none without a schema), `typed-refused <json>` the same
+ * with a refusal stop reason, `typed-give-up` as Claude
  * Code does when its own retries for a matching answer run out, and `schema` reports the schema.
  * `STAND_IN_CLAIM=<path>` makes it claim to be that program: its process title (so its
  * `/proc/<pid>/cmdline`) and what it says in `initialize` and its init message name the path.
@@ -262,6 +263,12 @@ async function turn(text) {
     case "typed":
       assistant([{ type: "tool_use", id: `so${nextRequest++}`, name: "StructuredOutput", input: {} }]);
       return result(outputSchema ? { structured_output: JSON.parse(text.slice("typed ".length)) } : {});
+    case "typed-refused":
+      // A refusal that still carries a schema-valid object (#1137 review).
+      return result({
+        stop_reason: "refusal",
+        ...(outputSchema ? { structured_output: JSON.parse(text.slice("typed-refused ".length)) } : {}),
+      });
     case "typed-give-up":
       return out({
         type: "result",

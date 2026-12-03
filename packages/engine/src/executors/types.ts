@@ -110,6 +110,13 @@ export interface StepContext {
        * throws `ARTIFACT_INVALID` with it (#1172).
        */
       check?: (stored: string) => string | undefined;
+      /**
+       * Structured data the artifact is (#1137): when set, what is stored is this value with the
+       * run's secret values redacted in it, keys included, then serialized as JSON, never
+       * `content`. Redacting the value rather than its JSON text catches a secret whose JSON
+       * form differs from the value (an escaped quote or backslash).
+       */
+      json?: unknown;
     },
   ): Promise<Artifact>;
   /**
