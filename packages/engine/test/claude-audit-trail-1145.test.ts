@@ -15,8 +15,10 @@ import {
   type OpenSessionOptions,
 } from "@orca/agents";
 import {
+  AGENT_REPORT_INGRESS,
   AGENT_REPORT_LIMITS,
   FakeClock,
+  silentLogger,
   HOOK_TELEMETRY_LINE_VERSION,
   parseOrcaConfig,
   parseWorkflow,
@@ -26,10 +28,12 @@ import {
   type DiagnosticsRecord,
   type ToolCallTelemetry,
 } from "@orca/core";
-import { agentReportRecords, LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
+import { agentReportRecords, attachAgentReports, LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
 import { memoryStores } from "@orca/store";
 
-const VALUE = "sk-ant-synthetic-audit-secret-1145";
+/** A dummy secret that JSON writes differently: a quote and a backslash. */
+const VALUE = 'sk-ant-synthetic"audit\\secret-1145';
+const SERIALIZED = JSON.stringify(VALUE).slice(1, -1);
 const NOW = "2026-12-03T10:00:00.000Z";
 const AT = { now: new Date(NOW) };
 
@@ -44,7 +48,12 @@ nodes:
 edges: [{ from: s, to: work }, { from: work, to: e }]
 `;
 
-const OUTPUT = JSON.stringify({ stdout: `token is ${VALUE}` });
+/** A structured output with the secret nested as a value and as a key. */
+const OUTPUT = { stdout: `token is ${VALUE}`, env: { [VALUE]: [`a ${VALUE} b`] } };
+const REDACTED_OUTPUT = JSON.stringify({
+  stdout: "token is [REDACTED]",
+  env: { "[REDACTED]": ["a [REDACTED] b"] },
+});
 const REPORTS: AgentReportInput[] = [
   { kind: "prompt-submitted", turnId: "turn_1", source: "sdk", prompt: `do it with ${VALUE}` },
   {
@@ -176,12 +185,12 @@ describe("the Claude Agent SDK audit trail through a run (#1145)", () => {
   it("keeps outputs, prompts and summaries as fingerprints of the redacted text by default", async () => {
     const records = (await run({ toolCalls: "keep" })).filter(isReport);
     const first = records.find((r) => r.report.kind === "tool-result")!.report as { output: unknown };
-    const redacted = OUTPUT.replace(VALUE, "[REDACTED]");
-    expect(first.output).toEqual({ sha256: sha(redacted), length: redacted.length });
+    expect(first.output).toEqual({ sha256: sha(REDACTED_OUTPUT), length: REDACTED_OUTPUT.length });
     const prompt = records.find((r) => r.report.kind === "prompt-submitted")!.report as { prompt: unknown };
     expect(prompt.prompt).toEqual({ sha256: sha("do it with [REDACTED]"), length: "do it with [REDACTED]".length });
     expect(JSON.stringify(records)).not.toContain("token is");
     expect(JSON.stringify(records)).not.toContain(VALUE);
+    expect(JSON.stringify(records)).not.toContain(SERIALIZED);
   });
 
   it("keeps a tool's output as redacted text only when the agent keeps outputs", async () => {
@@ -190,11 +199,12 @@ describe("the Claude Agent SDK audit trail through a run (#1145)", () => {
     const first = reports.find((r) => r.report.kind === "tool-result")!.report as {
       output: { text: { text: string } };
     };
-    expect(first.output.text.text).toBe(OUTPUT.replace(VALUE, "[REDACTED]"));
+    expect(first.output.text.text).toBe(REDACTED_OUTPUT);
     // A prompt and a summary stay fingerprints.
     expect(reports.find((r) => r.report.kind === "prompt-submitted")!.report).not.toHaveProperty("prompt.text");
     expect(reports.find((r) => r.report.kind === "compaction")!.report).not.toHaveProperty("summary.text");
     expect(JSON.stringify(records)).not.toContain(VALUE);
+    expect(JSON.stringify(records)).not.toContain(SERIALIZED);
   });
 
   it("keeps nothing unless the agent keeps tool calls", async () => {
@@ -214,5 +224,75 @@ describe("the Claude Agent SDK audit trail through a run (#1145)", () => {
     expect((record!.report as { output: { text: { text: string } } }).output.text.text).toHaveLength(
       AGENT_REPORT_LIMITS.output,
     );
+  });
+
+  it("leaves out an oversized or deep report's content at ingress, before redacting or hashing it", () => {
+    /** The largest thing redaction was handed, by its JSON length. */
+    let largest = 0;
+    const redact = <T>(v: T): T => {
+      largest = Math.max(largest, JSON.stringify(v)?.length ?? 0);
+      return v;
+    };
+    let deep: unknown = "x";
+    for (let i = 0; i < AGENT_REPORT_INGRESS.depth + 5; i++) deep = { d: deep };
+    const huge = "y".repeat(AGENT_REPORT_INGRESS.chars + 1);
+    const records = agentReportRecords(
+      [
+        { kind: "tool-result", toolUseId: "t1", tool: "Read", outcome: "succeeded", output: { lines: [huge] } },
+        { kind: "tool-result", toolUseId: "t2", tool: "Read", outcome: "succeeded", output: deep as never },
+        // A wide array is refused on its length, before any item is visited.
+        {
+          kind: "tool-result",
+          toolUseId: "t3",
+          tool: "Read",
+          outcome: "succeeded",
+          output: new Array(5_000_000).fill(0),
+        },
+        { kind: "prompt-submitted", prompt: huge },
+        { kind: "permission-denied", toolUseId: "t4", tool: "Bash", reason: huge },
+      ],
+      { runId: "run_1", sessionId: "sess_1", agentId: "claude", stepRunId: undefined, retainDays: 1 },
+      { firstSeq: 0, now: new Date(NOW), redact, keepOutputs: true },
+    );
+    expect(records.map((r) => (r.report as { output?: unknown }).output).slice(0, 3)).toEqual([
+      { omitted: "too-large" },
+      { omitted: "too-deep" },
+      { omitted: "too-large" },
+    ]);
+    expect(records[3]!.report).toMatchObject({ prompt: { omitted: "too-large" } });
+    expect(records[4]!.report).toMatchObject({
+      reason: { text: `[left out: ${huge.length} characters]`, length: huge.length },
+    });
+    // Redaction only ever saw the short fields, never the left-out content.
+    expect(largest).toBeLessThan(100);
+    expect(JSON.stringify(records).length).toBeLessThan(10_000);
+  });
+
+  it("refuses a report into a full buffer before doing any work on it", async () => {
+    const listeners = new Set<(r: AgentReportInput) => void>();
+    let redactions = 0;
+    const appended: unknown[] = [];
+    const stop = attachAgentReports({
+      session: { onReport: (l) => (listeners.add(l), () => void listeners.delete(l)) },
+      store: { append: async (records: readonly unknown[]) => (appended.push(...records), records.length) } as never,
+      scope: { runId: "run_1", sessionId: "sess_1", agentId: "claude", stepRunId: () => undefined, retainDays: 1 },
+      redact: <T>(v: T): T => {
+        redactions++;
+        return v;
+      },
+      clock: new FakeClock(Date.parse(NOW)),
+      logger: silentLogger,
+      intervalMs: 60_000,
+      buffer: { records: 1, chars: 1_000_000 },
+    });
+    const report: AgentReportInput = { kind: "prompt-submitted", prompt: "p" };
+    for (const l of listeners) l(report);
+    const after = redactions;
+    expect(after).toBeGreaterThan(0);
+    for (const l of listeners) l(report);
+    for (const l of listeners) l(report);
+    expect(redactions).toBe(after);
+    await stop();
+    expect(appended).toHaveLength(1);
   });
 });

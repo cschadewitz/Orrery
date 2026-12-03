@@ -18,6 +18,8 @@
  */
 import { createHash } from "node:crypto";
 import {
+  boundedReportText,
+  boundedReportValue,
   AGENT_REPORT_BUFFER,
   AGENT_REPORT_LIMITS,
   TOOL_TELEMETRY_LIMITS,
@@ -28,6 +30,7 @@ import {
   type HookTelemetryLine,
   type Logger,
   type TelemetryDigest,
+  type TelemetryOmitted,
   type TelemetryText,
   type ToolCallTelemetry,
 } from "@orca/core";
@@ -200,7 +203,7 @@ export function agentReportRecords(
               change: r.change,
               diff: text(r.diff, AGENT_REPORT_LIMITS.diff),
             }
-          : claudeAuditReport(r, turn, text, (value) => digest(redact(value), options.keepOutputs === true));
+          : claudeAuditReport(r, turn, text, redact, options.keepOutputs === true);
     const record: AgentReportTelemetry = {
       v: 1,
       id: `${scope.sessionId}:report:${seq}`,
@@ -235,59 +238,89 @@ type ClaudeAuditInput = Exclude<AgentReportInput, { kind: "hook-run" } | { kind:
 
 /**
  * The stored form of what the Claude Agent SDK route's observe-only hooks reported (#1145).
- * Prompts and compaction summaries are only ever fingerprinted; a tool's output is kept as text
- * only when `fingerprint` was asked to keep it.
+ *
+ * Ingress is checked again here before any work, whoever made the report: a text past
+ * `AGENT_REPORT_INGRESS` is replaced by a note of its length unread, and an output past it is
+ * left out whole. A structured output is redacted value by value, keys included, and serialized
+ * only after that, so serializing cannot change how a secret value is written before the redactor
+ * looks for it. Prompts and summaries are only ever fingerprinted; an output is kept as text only
+ * with `keepOutputs`.
  */
 function claudeAuditReport(
   r: ClaudeAuditInput,
   turn: { turnId?: TelemetryText },
   text: (value: string, max: number) => TelemetryText,
-  fingerprint: (value: string) => TelemetryDigest,
+  redact: <T>(value: T) => T,
+  keepOutputs: boolean,
 ): AgentReportTelemetry["report"] {
   const L = AGENT_REPORT_LIMITS;
-  const bare = ({ sha256, length }: TelemetryDigest) => ({ sha256, length });
+  const short = (value: string, max: number) => {
+    const bounded = boundedReportText(value);
+    return "value" in bounded
+      ? text(bounded.value, max)
+      : { text: `[left out: ${value.length} characters]`, length: value.length };
+  };
+  /** A redacted text's fingerprint, or why it was left out. */
+  const fingerprint = (value: string | TelemetryOmitted) => {
+    if (typeof value !== "string") return { omitted: value.omitted };
+    const bounded = boundedReportText(value);
+    if (!("value" in bounded)) return bounded;
+    const { sha256, length } = digest(redact(bounded.value), false);
+    return { sha256, length };
+  };
   switch (r.kind) {
-    case "tool-result":
+    case "tool-result": {
+      let output: TelemetryDigest | TelemetryOmitted | undefined;
+      if (r.outputOmitted !== undefined) output = { omitted: r.outputOmitted };
+      else if (r.output !== undefined) {
+        const bounded = boundedReportValue(r.output);
+        if (!("value" in bounded)) output = bounded;
+        else {
+          const redacted = redact(bounded.value);
+          output = digest(typeof redacted === "string" ? redacted : JSON.stringify(redacted), keepOutputs);
+        }
+      }
       return {
         kind: "tool-result",
         ...turn,
-        toolUseId: text(r.toolUseId, L.toolUseId),
-        tool: text(r.tool, L.tool),
+        toolUseId: short(r.toolUseId, L.toolUseId),
+        tool: short(r.tool, L.tool),
         outcome: r.outcome,
         ...(r.durationMs !== undefined ? { durationMs: r.durationMs } : {}),
-        ...(r.output !== undefined ? { output: fingerprint(r.output) } : {}),
+        ...(output !== undefined ? { output } : {}),
       };
+    }
     case "permission-denied":
       return {
         kind: "permission-denied",
         ...turn,
-        toolUseId: text(r.toolUseId, L.toolUseId),
-        tool: text(r.tool, L.tool),
-        reason: text(r.reason, L.reason),
+        toolUseId: short(r.toolUseId, L.toolUseId),
+        tool: short(r.tool, L.tool),
+        reason: short(r.reason, L.reason),
       };
     case "config-change":
       return {
         kind: "config-change",
         ...turn,
-        source: text(r.source, L.source),
-        ...(r.path !== undefined ? { path: text(r.path, L.path) } : {}),
+        source: short(r.source, L.source),
+        ...(r.path !== undefined ? { path: short(r.path, L.path) } : {}),
       };
     case "file-changed":
-      return { kind: "file-changed", ...turn, path: text(r.path, L.path), change: r.change };
+      return { kind: "file-changed", ...turn, path: short(r.path, L.path), change: r.change };
     case "subagent":
       return {
         kind: "subagent",
         ...turn,
         phase: r.phase,
-        agentId: text(r.agentId, L.agentType),
-        agentType: text(r.agentType, L.agentType),
+        agentId: short(r.agentId, L.agentType),
+        agentType: short(r.agentType, L.agentType),
       };
     case "prompt-submitted":
       return {
         kind: "prompt-submitted",
         ...turn,
-        ...(r.source !== undefined ? { source: text(r.source, L.source) } : {}),
-        prompt: bare(fingerprint(r.prompt)),
+        ...(r.source !== undefined ? { source: short(r.source, L.source) } : {}),
+        prompt: fingerprint(r.prompt),
       };
     case "compaction":
       return {
@@ -295,7 +328,7 @@ function claudeAuditReport(
         ...turn,
         phase: r.phase,
         trigger: r.trigger,
-        ...(r.summary !== undefined ? { summary: bare(fingerprint(r.summary)) } : {}),
+        ...(r.summary !== undefined ? { summary: fingerprint(r.summary) } : {}),
       };
   }
 }
@@ -344,6 +377,11 @@ export function attachAgentReports(options: AttachAgentReportsOptions): () => Pr
   let dropped = 0;
   let pending: Promise<void> | undefined;
   const unsubscribe = session.onReport?.((report) => {
+    // A full buffer refuses the report before any work is done on it (#1145).
+    if (buffered.length >= bounds.records) {
+      dropped++;
+      return;
+    }
     const [record] = agentReportRecords(
       [report],
       { ...scope, stepRunId: scope.stepRunId() },

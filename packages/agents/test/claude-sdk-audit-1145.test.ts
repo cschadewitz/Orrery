@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ConfiguredPermissionPolicy, HookTelemetryLine } from "@orca/core";
+import { AGENT_REPORT_INGRESS, type ConfiguredPermissionPolicy, type HookTelemetryLine } from "@orca/core";
 import {
   CLAUDE_SDK_AUDIT_EVENTS,
   claudeSdkAuditHooks,
@@ -60,7 +60,7 @@ describe("audit reports from hook inputs (#1145)", () => {
       tool: "Bash",
       outcome: "succeeded",
       durationMs: 4,
-      output: '{"stdout":"hi"}',
+      output: { stdout: "hi" },
     });
     expect(
       claudeSdkAuditReport({
@@ -220,5 +220,79 @@ describe.runIf(process.platform !== "win32")("the audit trail on a session (#114
       .map((l) => JSON.parse(l) as { hook?: string })
       .filter((l) => l.hook !== undefined);
     expect(hooks).toEqual([]);
+  });
+});
+
+describe("audit ingress (#1145)", () => {
+  /** A dummy secret JSON writes differently: a quote, a backslash and a newline. */
+  const ODD = 'odd"secret\\value\n1145';
+  const serialized = JSON.stringify(ODD).slice(1, -1);
+  const report = (tool_response: unknown) => {
+    const got: AgentReportInput[] = [];
+    const hooks = claudeSdkAuditHooks({ report: (r) => got.push(r), turnId: () => "t", secretValues: [ODD] });
+    void hooks.PostToolUse![0]!.hooks[0]!(
+      { ...base, hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, tool_use_id: "r", tool_response },
+      "r",
+      { signal: new AbortController().signal },
+    );
+    return got;
+  };
+
+  it("redacts a structured output value by value, keys included, before anything serializes it", () => {
+    const got = report({
+      stdout: `line ${ODD}`,
+      nested: { [ODD]: [{ deeper: ODD }] },
+      // A tool that already wrote the secret into JSON text itself.
+      json: JSON.stringify({ token: ODD }),
+    });
+    const out = JSON.stringify(got);
+    expect(out).not.toContain(ODD);
+    expect(out).not.toContain(serialized);
+    expect(got[0]).toMatchObject({
+      output: { stdout: "line [REDACTED]", nested: { "[REDACTED]": [{ deeper: "[REDACTED]" }] } },
+    });
+  });
+
+  it("leaves out an output past the ingress bound whole, and notes a long text by its length", () => {
+    const huge = "z".repeat(AGENT_REPORT_INGRESS.chars + 1);
+    expect(report({ a: huge })[0]).toMatchObject({ outputOmitted: "too-large" });
+    expect(report(new Array(10_000_000).fill(1))[0]).toMatchObject({ outputOmitted: "too-large" });
+    let deep: unknown = 1;
+    for (let i = 0; i < AGENT_REPORT_INGRESS.depth + 2; i++) deep = [deep];
+    expect(report(deep)[0]).toMatchObject({ outputOmitted: "too-deep" });
+    expect(report(deep)[0]).not.toHaveProperty("output");
+    expect(
+      claudeSdkAuditReport({
+        ...base,
+        hook_event_name: "PermissionDenied",
+        tool_name: "Bash",
+        tool_input: {},
+        tool_use_id: "d",
+        reason: huge,
+      }),
+    ).toMatchObject({ reason: `[left out: ${huge.length} characters]` });
+    expect(claudeSdkAuditReport({ ...base, hook_event_name: "UserPromptSubmit", prompt: huge })).toMatchObject({
+      prompt: { omitted: "too-large" },
+    });
+  });
+
+  it("answers a synthetic oversized report at once", async () => {
+    const hooks = claudeSdkAuditHooks({ report: () => undefined, turnId: () => "t", secretValues: [ODD] });
+    const wide = new Array(10_000_000).fill("x");
+    const started = performance.now();
+    const answer = await hooks.PostToolUse![0]!.hooks[0]!(
+      {
+        ...base,
+        hook_event_name: "PostToolUse",
+        tool_name: "Read",
+        tool_input: {},
+        tool_use_id: "w",
+        tool_response: wide,
+      },
+      "w",
+      { signal: new AbortController().signal },
+    );
+    expect(answer).toEqual({});
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });

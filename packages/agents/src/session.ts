@@ -9,7 +9,10 @@ import {
   toolCallBody,
   type AgentOwnMemoryRecord,
   type AgentUpdateSummary,
+  type ReportJson,
+  type ReportOmission,
   type SessionConfigOption,
+  type TelemetryOmitted,
   type ToolCallBody,
 } from "@orca/core";
 import type { HookTelemetrySource } from "./hook-telemetry.js";
@@ -104,9 +107,11 @@ export type AgentReportInput =
       change: "add" | "delete" | "update";
       diff: string;
     }
-  // Claude Agent SDK route, from observe-only in-process hooks (#1145). Raw text (`output`,
-  // `prompt`, `summary`) is fingerprinted by the engine after redaction; only `output` is ever
-  // kept as text, and only with `diagnostics.toolOutputs: keep`.
+  // Claude Agent SDK route, from observe-only in-process hooks (#1145). Every text here is
+  // within `AGENT_REPORT_INGRESS` (a longer one is replaced by a note of its length), and
+  // `output` is plain JSON data within it, or left out: what the engine redacts, serializes and
+  // fingerprints is bounded. `prompt` and `summary` are only ever fingerprinted; `output` is kept
+  // as text only with `diagnostics.toolOutputs: keep`.
   | {
       kind: "tool-result";
       turnId?: string;
@@ -114,15 +119,23 @@ export type AgentReportInput =
       tool: string;
       outcome: "succeeded" | "failed" | "interrupted";
       durationMs?: number;
-      /** The tool's response, JSON-encoded, or its error. */
-      output?: string;
+      /** The tool's response as plain data, or its error text. */
+      output?: ReportJson;
+      /** Why the output was left out at ingress, unprocessed. */
+      outputOmitted?: ReportOmission;
     }
   | { kind: "permission-denied"; turnId?: string; toolUseId: string; tool: string; reason: string }
   | { kind: "config-change"; turnId?: string; source: string; path?: string }
   | { kind: "file-changed"; turnId?: string; path: string; change: "change" | "add" | "unlink" }
   | { kind: "subagent"; turnId?: string; phase: "start" | "stop"; agentId: string; agentType: string }
-  | { kind: "prompt-submitted"; turnId?: string; source?: string; prompt: string }
-  | { kind: "compaction"; turnId?: string; phase: "pre" | "post"; trigger: "manual" | "auto"; summary?: string };
+  | { kind: "prompt-submitted"; turnId?: string; source?: string; prompt: string | TelemetryOmitted }
+  | {
+      kind: "compaction";
+      turnId?: string;
+      phase: "pre" | "post";
+      trigger: "manual" | "auto";
+      summary?: string | TelemetryOmitted;
+    };
 
 export interface AgentSession {
   readonly id: string;

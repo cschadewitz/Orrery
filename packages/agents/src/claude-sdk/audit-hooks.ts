@@ -8,12 +8,19 @@
  * adds context or changes input. Only `PreToolUse` decides (`permission-bridge.ts`). A report
  * that cannot be built, or a listener that throws, is dropped; the answer is already `{}`.
  *
- * What a report carries is what Claude Code says, as it says it. Text that could hold anything
- * (a tool's output, a prompt, a compaction summary) is handed over raw for the engine to redact
- * and fingerprint; the session's own secret values are taken out here first as well.
+ * Ingress is bounded before anything else is done (`AGENT_REPORT_INGRESS`): a text past the
+ * bound is replaced by a note of its length without being read, and a tool's output is taken as
+ * plain JSON data only while it stays within the bound, otherwise left out whole and marked so.
+ * The work one report costs here, and in the engine after it, is bounded by those limits, never
+ * by what Claude Code sent.
+ *
+ * A tool's output stays structured: it is redacted value by value, keys included, and only the
+ * engine serializes it, after its own redaction. Serializing first could change how a secret
+ * value is written (escaped quotes, backslashes, control characters) so that a redactor looking
+ * for the value no longer finds it.
  */
 import type { HookCallback, HookCallbackMatcher, HookEvent, HookInput } from "@anthropic-ai/claude-agent-sdk";
-import { redactSecretValues } from "@orca/core";
+import { boundedReportText, boundedReportValue, redactSecretValues } from "@orca/core";
 import type { AgentReportInput } from "../session.js";
 
 /** The events the audit trail observes, in the order the SDK lists them. */
@@ -39,33 +46,32 @@ export interface ClaudeSdkAuditOptions {
   secretValues?: readonly string[] | undefined;
 }
 
-/** JSON text of a tool's response, or its own text when it is a string. */
-function outputText(value: unknown): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return "[unencodable output]";
-  }
+/** A short text field within the ingress bound, or a note of its length, read only when within it. */
+function shortText(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const bounded = boundedReportText(value);
+  return "value" in bounded ? bounded.value : `[left out: ${value.length} characters]`;
 }
 
-const str = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 const duration = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 
-/** The report for one hook input, or undefined when it is not one the audit trail reads. */
+/**
+ * The report for one hook input, or undefined when it is not one the audit trail reads.
+ * Bounded (see the module comment), not yet redacted.
+ */
 export function claudeSdkAuditReport(input: HookInput, turnId?: string): AgentReportInput | undefined {
   const turn = turnId !== undefined ? { turnId } : {};
   const i = input as HookInput & Record<string, unknown>;
   switch (input.hook_event_name) {
     case "PostToolUse":
     case "PostToolUseFailure": {
-      const toolUseId = str(i.tool_use_id);
-      const tool = str(i.tool_name);
+      const toolUseId = shortText(i.tool_use_id);
+      const tool = shortText(i.tool_name);
       if (!toolUseId || !tool) return undefined;
       const failed = input.hook_event_name === "PostToolUseFailure";
-      const output = failed ? str(i.error) : outputText(i.tool_response);
+      const raw = failed ? i.error : i.tool_response;
+      const bounded = raw === undefined ? undefined : boundedReportValue(raw);
       const ms = duration(i.duration_ms);
       return {
         kind: "tool-result",
@@ -74,56 +80,68 @@ export function claudeSdkAuditReport(input: HookInput, turnId?: string): AgentRe
         tool,
         outcome: failed ? (i.is_interrupt === true ? "interrupted" : "failed") : "succeeded",
         ...(ms !== undefined ? { durationMs: ms } : {}),
-        ...(output !== undefined ? { output } : {}),
+        ...(bounded === undefined
+          ? {}
+          : "value" in bounded
+            ? { output: bounded.value }
+            : { outputOmitted: bounded.omitted }),
       };
     }
     case "PermissionDenied": {
-      const toolUseId = str(i.tool_use_id);
-      const tool = str(i.tool_name);
+      const toolUseId = shortText(i.tool_use_id);
+      const tool = shortText(i.tool_name);
       if (!toolUseId || !tool) return undefined;
-      return { kind: "permission-denied", ...turn, toolUseId, tool, reason: str(i.reason) ?? "" };
+      return { kind: "permission-denied", ...turn, toolUseId, tool, reason: shortText(i.reason) ?? "" };
     }
     case "ConfigChange": {
-      const source = str(i.source);
+      const source = shortText(i.source);
       if (!source) return undefined;
-      const path = str(i.file_path);
+      const path = shortText(i.file_path);
       return { kind: "config-change", ...turn, source, ...(path !== undefined ? { path } : {}) };
     }
     case "FileChanged": {
-      const path = str(i.file_path);
+      const path = shortText(i.file_path);
       const change = i.event;
       if (!path || (change !== "change" && change !== "add" && change !== "unlink")) return undefined;
       return { kind: "file-changed", ...turn, path, change };
     }
     case "SubagentStart":
     case "SubagentStop": {
-      const agentId = str(i.agent_id);
+      const agentId = shortText(i.agent_id);
       if (!agentId) return undefined;
       return {
         kind: "subagent",
         ...turn,
         phase: input.hook_event_name === "SubagentStart" ? "start" : "stop",
         agentId,
-        agentType: str(i.agent_type) ?? "",
+        agentType: shortText(i.agent_type) ?? "",
       };
     }
     case "UserPromptSubmit": {
-      const prompt = str(i.prompt);
-      if (prompt === undefined) return undefined;
-      const source = str(i.source);
-      return { kind: "prompt-submitted", ...turn, ...(source !== undefined ? { source } : {}), prompt };
+      if (typeof i.prompt !== "string") return undefined;
+      const prompt = boundedReportText(i.prompt);
+      const source = shortText(i.source);
+      return {
+        kind: "prompt-submitted",
+        ...turn,
+        ...(source !== undefined ? { source } : {}),
+        prompt: "value" in prompt ? prompt.value : prompt,
+      };
     }
     case "PreCompact":
     case "PostCompact": {
       const trigger = i.trigger;
       if (trigger !== "manual" && trigger !== "auto") return undefined;
-      const summary = input.hook_event_name === "PostCompact" ? str(i.compact_summary) : undefined;
+      const summary =
+        input.hook_event_name === "PostCompact" && typeof i.compact_summary === "string"
+          ? boundedReportText(i.compact_summary)
+          : undefined;
       return {
         kind: "compaction",
         ...turn,
         phase: input.hook_event_name === "PreCompact" ? "pre" : "post",
         trigger,
-        ...(summary !== undefined ? { summary } : {}),
+        ...(summary !== undefined ? { summary: "value" in summary ? summary.value : summary } : {}),
       };
     }
     default:
@@ -131,22 +149,40 @@ export function claudeSdkAuditReport(input: HookInput, turnId?: string): AgentRe
   }
 }
 
-/** Every string in the report with the session's secret values taken out. */
-function redactReport(report: AgentReportInput, values: readonly string[]): AgentReportInput {
-  if (values.length === 0) return report;
+/**
+ * The needles a session's secret values are looked for as: each value, and each as it reads
+ * inside a JSON string, for a value a tool already put into JSON text itself.
+ */
+export function secretNeedles(values: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const v of values) {
+    if (!v) continue;
+    out.add(v);
+    const inJson = JSON.stringify(v).slice(1, -1);
+    if (inJson && inJson !== v) out.add(inJson);
+  }
+  return [...out];
+}
+
+/**
+ * The report with the session's secret values taken out: every string, and in a structured
+ * output every string value and key, before anything serializes it.
+ */
+export function redactAuditReport(report: AgentReportInput, needles: readonly string[]): AgentReportInput {
+  if (needles.length === 0) return report;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(report))
-    out[key] = typeof value === "string" && key !== "kind" ? redactSecretValues(value, values) : value;
+    out[key] = key === "kind" || typeof value === "number" ? value : redactSecretValues(value, needles);
   return out as AgentReportInput;
 }
 
 /** The hooks to give the SDK beside `PreToolUse`: one observe-only callback per audited event. */
 export function claudeSdkAuditHooks(options: ClaudeSdkAuditOptions): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
-  const values = [...(options.secretValues ?? [])].filter((v) => v.length > 0);
+  const needles = secretNeedles(options.secretValues ?? []);
   const observe: HookCallback = (input) => {
     try {
       const report = claudeSdkAuditReport(input, options.turnId());
-      if (report) options.report(redactReport(report, values));
+      if (report) options.report(redactAuditReport(report, needles));
     } catch {
       // Dropped: the audit trail never changes what Claude Code does.
     }

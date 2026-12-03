@@ -104,6 +104,21 @@ Kept, an output is redacted and cut to 8,000 characters, with the length it had;
 summary stay fingerprints either way. Every text is redacted twice: of the session's own secret
 values before it leaves the session, and of the run's in the engine, as for tool calls.
 
+A structured output stays structured until both redactions are done: every string value and
+every key is redacted on its own, and only then is it serialized for its fingerprint or kept
+text, so serializing (escaping a quote or a backslash, say) cannot change how a secret value is
+written before the redactor looks for it. The session also looks for each of its own secret
+values as it reads inside JSON text, for a tool that already put one into JSON itself. As
+everywhere in ORCA, other encodings, transformations and fragments of a value are not caught.
+
+**Ingress bounds.** Before any redaction, serialization or hashing, a report is held to
+`AGENT_REPORT_INGRESS` (256 KiB of string and key characters per value, 32 levels deep), both
+where the session makes it and again where the engine takes it. An output past either bound is
+left out whole and stored as `{ "omitted": "too-large" }` or `"too-deep"`; a prompt or summary past
+it as `{ "omitted": "too-large" }`; any other text as a note of its length. The walk stops at the
+bound, so the work one report costs is bounded whatever Claude Code sent, and a report arriving
+while the session's buffer is full is dropped and counted before any work is done on it.
+
 These hooks never decide anything. Each answers nothing at once, whatever happens, and a report
 that cannot be built or kept is dropped; only `PreToolUse` decides (non-goal of #1145: blocking
 on these events). What a record says is what Claude Code reported, never evidence a guard held.
