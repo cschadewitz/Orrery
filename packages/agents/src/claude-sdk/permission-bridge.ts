@@ -70,6 +70,8 @@ import {
   type ProtectedPaths,
 } from "../permissions.js";
 import type { PolicyCall } from "../policy-call.js";
+import { explainFsCall, fsToolCall, stricterExplanation } from "../owned-fs-gate.js";
+import { OrcaReadRefused, type OrcaReadAuthorization } from "./orca-tools.js";
 import {
   judgedEditAdvice,
   judgedLane,
@@ -282,6 +284,12 @@ export interface ClaudeSdkPermissionBridgeOptions {
   /** One line per call the hook decided, when the agent keeps tool-call telemetry (#1123, #1000). */
   onToolCallTelemetry?: ((line: HookTelemetryLine) => void) | undefined;
   /**
+   * ORCA's own tools Claude is given (#1142, `orca-tools.ts`), by Claude's name for them. Each
+   * decides what it does itself when it runs (the read by `authorizeRead`), so Claude's use of
+   * one is not a call the policy is asked about: in a live turn it goes ahead.
+   */
+  orcaTools?: ReadonlySet<string> | undefined;
+  /**
    * The judge for this agent's plain-language rules (#701), as on the ACP route: the `read`
    * class. Here it only stands for "a judge was prepared for this session"; every class below is
    * used only alongside it, as on the ACP route. Omitted, no judge is asked anything.
@@ -360,6 +368,15 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
    * policy that cannot be read, revokes them all and calls `onHostGrantRevoked` once.
    */
   hostGrants: { check: () => Promise<boolean>; size: () => number };
+  /** ORCA's read (#1142): one read decided by the policy and its people; throws `OrcaReadRefused`. */
+  authorizeRead: (
+    path: string,
+    resolved: string,
+    toolUseId: string | undefined,
+    signal: AbortSignal,
+  ) => Promise<OrcaReadAuthorization>;
+  /** The effective policy as it is now, bounded as every decision's read of it is. */
+  currentPolicy: () => Promise<PermissionPolicy>;
 } {
   /** Claude's tool uses of ORCA-run MCP tools that ORCA allowed, by tool use id; each is used once. */
   const mcpGrants = new Map<string, McpGrant>();
@@ -676,6 +693,14 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     }
     if (STATE_ONLY_TOOLS.has(toolName)) return gated({}, "allow", "state-only");
     if (o.typedResult === true && toolName === CLAUDE_STRUCTURED_OUTPUT_TOOL) return gated({}, "allow", "typed-result");
+    // ORCA's own tool (#1142) decides at run time what it does; outside a live turn it is refused here.
+    if (o.orcaTools?.has(toolName)) {
+      if (!o.liveTurn()) {
+        record(call, toolUseId, "gate:no-turn");
+        return gated(deny(CLAUDE_SDK_DENIALS.noTurn), "deny", "no-turn");
+      }
+      return gated({}, "allow", "orca-tool");
+    }
     // Claude's question (#1135) is a person's to answer, never the policy's: it goes to Claude's
     // ask, where `canUseTool` puts it to a person, in a live turn only.
     if (toolName === CLAUDE_ASK_USER_QUESTION) {
@@ -782,6 +807,11 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     const turn = o.liveTurn();
     if (!turn || ctx.signal.aborted) return refuse("ask:no-turn", CLAUDE_SDK_DENIALS.noTurn);
     if (toolName === CLAUDE_ASK_USER_QUESTION) return question(toolInput, toolUseId, turn, ctx.signal, refuse);
+    // ORCA's own tool (#1142): this call only, and the tool decides what it does when it runs.
+    if (o.orcaTools?.has(toolName)) {
+      record(call, toolUseId, "orca-tool");
+      return { behavior: "allow", updatedInput: asInput(toolInput), toolUseID: toolUseId };
+    }
     // Before any rule or person: a plan nobody could read whole is not approved by anyone.
     if ((planOf(toolName, toolInput)?.length ?? 0) > CLAUDE_PLAN_REVIEW_LIMIT)
       return refuse("plan:too-long", CLAUDE_SDK_DENIALS.planTooLong);
@@ -1157,6 +1187,140 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     return { behavior: "completed", result: choice };
   };
 
+  /**
+   * One read ORCA performs itself (#1142), decided as the ACP route decides `fs/read_text_file`
+   * (`authorizeFs` in `acp-session.ts`): the path as written and the file it reaches, the
+   * stricter answer standing; an allow reads it while the policy still allows it; an ask goes to
+   * a person with one-time options only, and after the answer the policy is read again and a
+   * deny since wins; anything else refuses. An answer Claude got for any earlier ask is not
+   * reused. Each decision is logged prefixed `fs:`.
+   */
+  const authorizeRead = async (
+    path: string,
+    resolved: string,
+    toolUseId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<OrcaReadAuthorization> => {
+    const title = fsToolCall(path, "read").title ?? path;
+    const note = (decision: string, rule?: PermissionRuleRecord) =>
+      o.onPermission?.({
+        ...(toolUseId ? { toolCallId: toolUseId } : {}),
+        title,
+        decision: `fs:${decision}`,
+        ...(rule ? { rule } : {}),
+      });
+    const refuse = (decision: string, message: string, rule?: PermissionRuleRecord): never => {
+      note(decision, rule);
+      throw new OrcaReadRefused(message);
+    };
+    const explain = (policy: PermissionPolicy) => {
+      const written = explainFsCall(policy, path, "read", scope);
+      return resolved === path ? written : stricterExplanation(written, explainFsCall(policy, resolved, "read", scope));
+    };
+    const turn = o.liveTurn();
+    if (!turn || signal.aborted) return refuse("no-turn", CLAUDE_SDK_DENIALS.noTurn);
+    const live = () => o.liveTurn()?.id === turn.id && !turn.signal.aborted && !signal.aborted;
+    let loaded: PermissionPolicy;
+    try {
+      loaded = await policy();
+    } catch {
+      return refuse("failed", CLAUDE_SDK_DENIALS.failed);
+    }
+    if (!live()) return refuse("turn-ended", CLAUDE_SDK_DENIALS.cancelled);
+    const explained = explain(loaded);
+    const rule = ruleOf(explained);
+    if (explained.decision === "allow") {
+      note("allow", rule);
+      return {
+        turnId: turn.id,
+        decision: "allow",
+        rule,
+        // A rule's allow holds only while the policy still allows it.
+        stillAllowed: (now) => explain(now).decision === "allow",
+        live,
+      };
+    }
+    if (explained.decision !== "ask")
+      return refuse(
+        explained.decision,
+        explained.basis === "protected" ? CLAUDE_SDK_DENIALS.protected : CLAUDE_SDK_DENIALS.policy,
+        rule,
+      );
+    let answerNote: string | undefined;
+    const invocation: PermissionInvocation = {
+      sessionId: o.sessionId,
+      turnId: turn.id,
+      invocationId: randomUUID(),
+      signal: AbortSignal.any([turn.signal, signal]),
+      onAnswerNote: (n) => {
+        answerNote = n;
+      },
+    };
+    let asked: Awaited<ReturnType<typeof resolvePermission>>;
+    try {
+      asked = await resolvePermission(loaded, {
+        request: {
+          sessionId: o.sessionId,
+          toolCall: fsToolCall(resolved, "read", toolUseId ?? `orca-fs-${randomUUID()}`),
+          options: [
+            { optionId: "allow", name: "Allow once", kind: "allow_once" },
+            { optionId: "reject", name: "Reject", kind: "reject_once" },
+          ],
+        },
+        signal: invocation.signal,
+        scope,
+        ...(o.askPermission
+          ? {
+              ask: async (request: acp.RequestPermissionRequest) => {
+                try {
+                  return await o.askPermission!(request, invocation);
+                } catch (error) {
+                  // A retired ask has nothing left to fail; a live one fails its turn.
+                  if (live()) o.onAskFailed?.(turn.id, error);
+                  throw error;
+                }
+              },
+            }
+          : {}),
+      });
+    } catch {
+      return refuse("ask:failed", CLAUDE_SDK_DENIALS.failed, rule);
+    }
+    if (!live()) return refuse(`${asked.decision}:turn-ended`, CLAUDE_SDK_DENIALS.cancelled, rule);
+    // Only a person's one-time allow for this very read.
+    if (asked.decision !== "ask:allow_once")
+      return refuse(
+        asked.decision,
+        asked.decision === "ask:no-answerer"
+          ? CLAUDE_SDK_DENIALS.noAnswerer
+          : asked.decision.startsWith("ask:reject")
+            ? declinedWith(answerNote)
+            : asked.decision === "deny" || asked.decision === "deny:protected"
+              ? CLAUDE_SDK_DENIALS.policy
+              : CLAUDE_SDK_DENIALS.unanswered,
+        asked.rule ?? rule,
+      );
+    // The wait may have been long: the policy again, and the turn must still be live.
+    let after: PermissionPolicy;
+    try {
+      after = await policy();
+    } catch {
+      return refuse("ask:allow_once:failed", CLAUDE_SDK_DENIALS.failed, rule);
+    }
+    const now = explain(after);
+    if (now.decision === "deny") return refuse("ask:allow_once:denied-since", CLAUDE_SDK_DENIALS.changed, ruleOf(now));
+    if (!live()) return refuse("ask:allow_once:turn-ended", CLAUDE_SDK_DENIALS.cancelled, rule);
+    note("ask:allow_once", rule);
+    return {
+      turnId: turn.id,
+      decision: "ask:allow_once",
+      rule,
+      // A person's one-time answer holds unless the policy now denies it.
+      stillAllowed: (later) => explain(later).decision !== "deny",
+      live,
+    };
+  };
+
   return {
     preToolUse,
     canUseTool,
@@ -1164,6 +1328,8 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     elicitMcp,
     userDialog,
     hostGrants: { check: checkHostGrants, size: () => hostGrants.size },
+    authorizeRead,
+    currentPolicy: () => policy(),
   };
 }
 

@@ -70,6 +70,14 @@ import type { AgentHost } from "../host.js";
 import { createMcpRelay, type McpRelay, type RelayedMcpServer } from "../mcp-relay.js";
 import { ORCA_CLIENT_INFO } from "../acp-session.js";
 import { checkClaudeSdkMcpServers, claudeSdkMcpServers } from "./mcp-servers.js";
+import {
+  CLAUDE_NATIVE_READ,
+  CLAUDE_ORCA_READ,
+  ORCA_SDK_SERVER,
+  claudeSdkOrcaReadRefusal,
+  claudeSdkOrcaServer,
+} from "./orca-tools.js";
+import type { FsAuthorizationRecord, FsOutcomeRecorder } from "../acp-session.js";
 import type { PermissionRuleRecord, ProtectedPaths } from "../permissions.js";
 import {
   startupTermination,
@@ -220,6 +228,17 @@ export interface ClaudeSdkSessionOptions {
   mcpServers?: readonly RelayedMcpServer[] | undefined;
   /** Where ORCA runs the MCP servers: the session's own host (ORCA's machine). */
   host?: AgentHost | undefined;
+  /**
+   * ORCA reads Claude's files itself (#1142, the agent's `claudeCode.read: orca`): Claude Code's
+   * `Read` is taken away and its name points at ORCA's `read_file` (`orca-tools.ts`), which
+   * `host` performs bound to the file it decided. Refused for a session on another machine.
+   */
+  orcaRead?: boolean | undefined;
+  /**
+   * The engine's durable record of ORCA's own file executor (#703), as on the ACP route: each
+   * read ORCA performs is recorded before its I/O and its outcome after. Required with `orcaRead`.
+   */
+  recordFsOperation?: ((record: FsAuthorizationRecord) => Promise<FsOutcomeRecorder>) | undefined;
   /** Variables of ORCA's environment kept from Claude, and so from its MCP servers. */
   withheldEnv?: readonly string[] | undefined;
   /**
@@ -440,6 +459,16 @@ async function openClaudeSdkProcess(
       { agentId: options.agent.id, host: remote.hostId },
     );
   checkClaudeSdkMcpServers(options.agent.id, options.mcpServers ?? []);
+  const orcaRead = options.orcaRead === true;
+  if (orcaRead) {
+    const refused = claudeSdkOrcaReadRefusal(options.agent.id, {
+      remoteHostId: remote?.hostId,
+      host: options.host,
+      mcpServers: options.mcpServers ?? [],
+      recorded: options.recordFsOperation !== undefined,
+    });
+    if (refused) throw refused;
+  }
   if (options.signal?.aborted)
     throw new OrcaError("CANCELLED", `opening agent ${options.agent.id} was cancelled before it started`);
 
@@ -483,6 +512,7 @@ async function openClaudeSdkProcess(
         remote: remote !== undefined,
         typedResult: options.outputSchema !== undefined,
         fileCheckpoints: options.fileCheckpoints === true,
+        orcaTools: orcaRead,
         mcpServers: options.mcpServers?.length ?? 0,
         secretValues: options.secretValues?.filter((v) => v.length > 0).length ?? 0,
         settingSources: host.settingOptions.settingSources,
@@ -584,7 +614,7 @@ async function openClaudeSdkProcess(
     onDropped: (count) =>
       logger.warn("audit reports came faster than they could be prepared; some were dropped", { count }),
   });
-  const { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog, hostGrants } = claudeSdkPermissionBridge({
+  const bridge = claudeSdkPermissionBridge({
     // A typed result's answer tool (#1137) is Claude handing in its answer, not a tool call.
     ...(outputSchema ? { typedResult: true } : {}),
     agent: options.agent,
@@ -630,8 +660,11 @@ async function openClaudeSdkProcess(
       : {}),
     ...(telemetry ? { onToolCallTelemetry: (line: HookTelemetryLine) => telemetry.record(line) } : {}),
     ...(hostGrantsOn ? { sandboxHostGrants: true, onHostGrantRevoked: () => stopForHostGrant() } : {}),
+    // ORCA's own tools (#1142) decide what they do when they run.
+    ...(orcaRead ? { orcaTools: new Set([CLAUDE_ORCA_READ]) } : {}),
     logger,
   });
+  const { preToolUse, canUseTool, authorizeMcp, elicitMcp, userDialog, hostGrants } = bridge;
   // ORCA's MCP relay (#1125): the real servers run on ORCA's side, started only for a request
   // the bridge allows; Claude is told a name and nothing else.
   const mcpServers = options.mcpServers ?? [];
@@ -660,6 +693,26 @@ async function openClaudeSdkProcess(
       exitGraceMs,
     });
   }
+  // ORCA's own tools (#1142): only what the agent turned on; none, no server.
+  const orcaServer = orcaRead
+    ? claudeSdkOrcaServer({
+        read: {
+          roots: [cwd, ...(options.additionalDirectories ?? [])],
+          protectedPaths: options.protectedPaths,
+          host: options.host!,
+          admitted: ready,
+          liveTurn: () =>
+            activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted
+              ? { id: activeTurn.id }
+              : undefined,
+          authorize: bridge.authorizeRead,
+          currentPolicy: bridge.currentPolicy,
+          recordFsOperation: options.recordFsOperation,
+          onRefused: options.onPermission,
+          logger,
+        },
+      })
+    : undefined;
   const callbacks = { preToolUse, canUseTool, auditHooks: audit.hooks, userDialog, editHooks: edits?.hooks };
   /** The session's query: started here, or, for a spare, the claim's (made once it is attested). */
   let q: Query | undefined = spare
@@ -679,12 +732,21 @@ async function openClaudeSdkProcess(
           // A typed step result (#1137): Claude Code ends each turn with an answer of this shape.
           // Start-only, so such a session never takes a spare (`claudeSdkSpareIneligible`).
           ...(outputSchema ? { outputFormat: { type: "json_schema", schema: outputSchema } } : {}),
-          ...(relay
+          // Only ORCA's relayed servers and its own tools; `strictMcpConfig` keeps every other MCP config out.
+          ...(relay || orcaServer
             ? {
-                mcpServers: claudeSdkMcpServers(relay, mcpServers, (value) =>
-                  redactSecretValues(value, mcpSecretValues),
-                ),
+                mcpServers: {
+                  ...(relay
+                    ? claudeSdkMcpServers(relay, mcpServers, (value) => redactSecretValues(value, mcpSecretValues))
+                    : {}),
+                  ...(orcaServer ? { [ORCA_SDK_SERVER]: orcaServer } : {}),
+                },
               }
+            : {}),
+          // ORCA reads the files (#1142): Claude Code's own `Read` is gone, and its name is ORCA's read.
+          // Start-only, so such a session never takes a spare (`claudeSdkSpareIneligible`).
+          ...(orcaRead
+            ? { disallowedTools: [CLAUDE_NATIVE_READ], toolAliases: { [CLAUDE_NATIVE_READ]: CLAUDE_ORCA_READ } }
             : {}),
         },
       });
