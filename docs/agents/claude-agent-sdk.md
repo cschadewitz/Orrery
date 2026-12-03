@@ -509,6 +509,11 @@ agents:
   options only, and after the answer the rules are read again; a deny since wins.
 - Only an ordinary file is read, bound to the file that was decided, and checked again on the
   open file before a byte is read. A file swapped in between is not read.
+- Nothing about what a path leads to (a link out of the session's directories, a directory, a
+  path that cannot be resolved) is told before the read is allowed: such a path is decided as
+  written first, and a refused read hears the same whatever is behind it.
+- The contents reach Claude only if, after the read, the turn is still live and the rules still
+  allow it. Otherwise the read stays recorded as done and Claude gets nothing.
 - Each read is recorded on the step before it starts and its outcome after
   (`agent.fs.authorized`, `agent.fs.completed`), as on the ACP route. A read whose record cannot
   be written does not start.

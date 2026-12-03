@@ -23,6 +23,13 @@
  * 7. In the step that starts the I/O: the policy is read again and must still allow it, the turn
  *    must be the same live one, and the path must still reach the very file bound. The read then
  *    checks that identity again on the open descriptor (`readBound`).
+ * 8. After the read and its record, before anything is returned: the policy is read again, and
+ *    the turn and the authorization must still hold; otherwise the read stays recorded as it
+ *    happened and Claude gets no contents.
+ *
+ * Nothing about what a path leads to (a link out of the directories, a directory, a path that
+ * cannot be resolved) is told before the read is authorized: such a path is decided as written
+ * first, and a caller refused there hears what any refused read hears.
  *
  * The file's text goes to Claude as Claude Code's own `Read` gives it: numbered lines from
  * `offset` (1-based), at most `limit` of them (2000 by default), long lines cut. Nothing in it is
@@ -71,6 +78,8 @@ export const ORCA_READ_REFUSALS = {
   missing: "File does not exist.",
   unrecorded: "ORCA did not read the file: the read could not be recorded, so it did not start.",
   changed: "ORCA did not read the file: the policy, the turn or the file changed before the read started.",
+  withheld:
+    "ORCA did not hand over the file's contents: the turn ended or the policy changed before they could be delivered.",
   failed: "ORCA could not read the file.",
 } as const;
 
@@ -224,14 +233,26 @@ function orcaRead(o: OrcaReadOptions) {
     }
     // Where it really lands, links followed, and the file there by identity (#703).
     const target = resolveOwnedFsTarget(path, o.roots);
-    if (!target.ok)
-      return refused(
-        target.reason,
-        target.reason === "outside" ? ORCA_READ_REFUSALS.outsideLinked : ORCA_READ_REFUSALS.unresolvable,
-      );
     const bound = o.host.fs.bound;
-    const binding = bound ? bindOwnedFs(target.io) : undefined;
-    if (!bound || !binding) return refused("not-a-file", ORCA_READ_REFUSALS.notFile);
+    const binding = target.ok && bound ? bindOwnedFs(target.io) : undefined;
+    if (!target.ok || !bound || !binding) {
+      // Nothing about the target is told before the read is authorized (#1623 review): the path as
+      // written is decided first, so a caller refused there hears what any refused read hears,
+      // whatever lies behind the path. Only an authorized caller learns why nothing was read.
+      try {
+        await o.authorize(path, path, toolUseId, signal);
+      } catch (error) {
+        if (error instanceof OrcaReadRefused) return refusal(error.message);
+        o.logger.warn("ORCA could not decide Claude's read; refusing it", { error: describeError(error) });
+        return refused("failed", ORCA_READ_REFUSALS.failed);
+      }
+      if (!target.ok)
+        return refused(
+          target.reason,
+          target.reason === "outside" ? ORCA_READ_REFUSALS.outsideLinked : ORCA_READ_REFUSALS.unresolvable,
+        );
+      return refused("not-a-file", ORCA_READ_REFUSALS.notFile);
+    }
     // The policy and its people: the bridge records each decision it reaches.
     let authorized: OrcaReadAuthorization;
     try {
@@ -298,7 +319,18 @@ function orcaRead(o: OrcaReadOptions) {
       o.logger.warn("ORCA's read of a file failed", { path, error: describeError(error) });
       return refusal(ORCA_READ_REFUSALS.failed);
     }
+    // The read happened, and is recorded as it happened.
     await outcome("completed");
+    // The contents go to Claude only while the turn and the authorization still hold after every
+    // wait since the last check (the read, the outcome's record, this policy read) (#1623 review).
+    let after: PermissionPolicy | undefined;
+    try {
+      after = await o.currentPolicy();
+    } catch {
+      after = undefined;
+    }
+    if (after === undefined || signal.aborted || !authorized.live() || !authorized.stillAllowed(after))
+      return refused("withheld", ORCA_READ_REFUSALS.withheld);
     return { content: [{ type: "text", text: numbered(content, input.offset, input.limit) }] };
   };
 }

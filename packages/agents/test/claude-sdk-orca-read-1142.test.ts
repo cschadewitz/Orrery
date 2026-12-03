@@ -47,12 +47,24 @@ const allowAll: PermissionPolicy = { default: "allow", rules: [] };
 const askReads: PermissionPolicy = { default: "allow", rules: [{ match: { kind: "read" }, decision: "ask" }] };
 const denyReads: PermissionPolicy = { default: "allow", rules: [{ match: { kind: "read" }, decision: "deny" }] };
 
+/** ORCA's machine, its bound read wrapped when a test needs a slow one. */
+function hostFor(wrap?: (read: () => Promise<string>) => Promise<string>) {
+  const local = new LocalHost({ id: "local", type: "local" });
+  if (!wrap) return local;
+  const bound = local.fs.bound!;
+  return {
+    fs: { ...local.fs, bound: { ...bound, read: (b: never, o?: never) => wrap(() => bound.read(b, o)) } },
+  } as unknown as LocalHost;
+}
+
 async function setup(opts: {
   policy: () => PermissionPolicy;
   answer?: string;
   turn?: boolean;
   admitted?: boolean;
   record?: (r: FsAuthorizationRecord) => Promise<(o: string) => Promise<void>>;
+  /** Wraps the bound read of the host (a delayed read). */
+  wrapRead?: (read: () => Promise<string>) => Promise<string>;
 }) {
   const turnAbort = new AbortController();
   const state = { turn: opts.turn ?? true };
@@ -83,7 +95,7 @@ async function setup(opts: {
     read: {
       roots: [dir],
       protectedPaths: { noAccess: [join(dir, ".orca")], readOnly: [] },
-      host: new LocalHost({ id: "local", type: "local" }),
+      host: hostFor(opts.wrapRead),
       admitted: Promise.resolve(opts.admitted ?? true),
       liveTurn,
       authorize: bridge.authorizeRead,
@@ -175,10 +187,69 @@ describe("ORCA's read tool on the Claude Agent SDK route (#1142)", () => {
   it("refuses a relative path, a directory and a read the policy denies", async () => {
     const s = await setup({ policy: () => denyReads });
     expect((await s.read({ file_path: "notes.txt" })).text).toBe(ORCA_READ_REFUSALS.badInput);
-    expect((await s.read({ file_path: dir })).text).toBe(ORCA_READ_REFUSALS.notFile);
     const denied = await s.read({ file_path: join(dir, "notes.txt") });
     expect(denied).toEqual({ text: expect.stringContaining("denies") as unknown, isError: true });
     expect(s.decisions).toContain("fs:deny");
+    await client!.close();
+    const allowed = await setup({ policy: () => allowAll });
+    expect((await allowed.read({ file_path: dir })).text).toBe(ORCA_READ_REFUSALS.notFile);
+  });
+
+  it("tells a refused caller nothing about what a path leads to (#1623 review)", async () => {
+    // Inert targets whose metadata differ: a file, a link out of the roots, a directory, nothing.
+    await symlink(join(outside, "secret.txt"), join(dir, "out-link"));
+    await mkdir(join(dir, "sub"));
+    const targets = ["notes.txt", "out-link", "sub", "nothing-here"].map((name) => join(dir, name));
+    const s = await setup({ policy: () => denyReads });
+    const replies = await Promise.all(targets.map((file_path) => s.read({ file_path })));
+    expect(new Set(replies.map((r) => JSON.stringify(r))).size).toBe(1);
+    expect(replies[0]).toEqual({ text: expect.stringContaining("denies") as unknown, isError: true });
+    expect(s.decisions).toEqual(["fs:deny", "fs:deny", "fs:deny", "fs:deny"]);
+    // A person who declines hears the same for each, too.
+    await client!.close();
+    const declined = await setup({ policy: () => askReads, answer: "reject" });
+    const said: string[] = [];
+    for (const file_path of targets) said.push(JSON.stringify(await declined.read({ file_path })));
+    expect(new Set(said).size).toBe(1);
+  });
+
+  it("hands over no contents when the turn ends during a slow read, and records the read", async () => {
+    const records: string[] = [];
+    const s = await setup({
+      policy: () => allowAll,
+      record: () =>
+        Promise.resolve((o) => {
+          records.push(o);
+          return Promise.resolve();
+        }),
+      wrapRead: async (read) => {
+        const text = await read();
+        await new Promise((r) => setTimeout(r, 20));
+        s.state.turn = false;
+        return text;
+      },
+    });
+    expect(await s.read({ file_path: join(dir, "notes.txt") })).toEqual({
+      text: ORCA_READ_REFUSALS.withheld,
+      isError: true,
+    });
+    expect(records).toEqual(["completed"]);
+    expect(s.decisions).toEqual(["fs:allow", "fs:withheld"]);
+  });
+
+  it("hands over no contents when the policy denies the read while its outcome is recorded", async () => {
+    let policy = allowAll;
+    const s = await setup({
+      policy: () => policy,
+      record: () =>
+        Promise.resolve(async (o) => {
+          await new Promise((r) => setTimeout(r, 20));
+          if (o === "completed") policy = denyReads;
+        }),
+    });
+    const r = await s.read({ file_path: join(dir, "notes.txt") });
+    expect(r).toEqual({ text: ORCA_READ_REFUSALS.withheld, isError: true });
+    expect(r.text).not.toContain("one");
   });
 
   it("asks a person about a read the policy asks about, with one-time options", async () => {
