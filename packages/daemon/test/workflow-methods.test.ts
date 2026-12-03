@@ -69,7 +69,7 @@ describe("workflows.list", () => {
   it("lists the shipped workflows, by id, with their node and edge counts", async () => {
     const r = WorkflowsListResultSchema.parse((await call("workflows.list")).result);
     expect(r.asOf).toBe(f.asOf);
-    expect(r.workflows.map((w) => w.id)).toEqual(["ai-sdlc", "plan-resume", "program", "sdlc"]);
+    expect(r.workflows.map((w) => w.id)).toEqual(["ai-sdlc", "memory-consolidate", "plan-resume", "program", "sdlc"]);
     const sdlc = r.workflows.find((w) => w.id === "ai-sdlc")!;
     expect(sdlc.name).toBe("AI-native SDLC loop");
     expect(sdlc.version).toBe("1");

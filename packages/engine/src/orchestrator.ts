@@ -5,6 +5,7 @@
  * Concurrency comes from `parallel` nodes, which spawn child runs. Every state
  * transition is an event; a run can be resumed from its log at any time.
  */
+import { MEMORY_CONSOLIDATION_VAR } from "./memory/consolidation-run.js";
 import { attachHookTelemetry } from "./hook-telemetry-ingest.js";
 import type { MemoryBriefSource } from "./memory/service.js";
 import {
@@ -2441,9 +2442,13 @@ export class Orchestrator {
         rc.abort.signal,
       ),
       plan: this.plan,
+      admittedMemory: () =>
+        this.contextGenerations.has(rc)
+          ? { memory: this.contextGenerations.get(rc)!.snapshot.config.memory }
+          : undefined,
       // Memory is advice: a brief that cannot be composed (a home that will not open, say) leaves
       // the step without one rather than failing it, and says so in the daemon log.
-      ...(this.memoryBrief
+      ...(this.memoryBrief && !this.memoryWithheld(rc)
         ? {
             memoryBrief: () =>
               this.memoryBrief!({
@@ -3118,7 +3123,7 @@ export class Orchestrator {
     sessionId: () => string,
   ): LocalMcpServer[] | undefined {
     const source = this.memoryTools;
-    if (!source) return undefined;
+    if (!source || this.memoryWithheld(rc)) return undefined;
     const offered = source.offered(this.memorySearchRun(rc));
     if (!offered.search && !offered.marks) return undefined;
     const marksOn = () => source.offered(this.memorySearchRun(rc)).marks;
@@ -3192,6 +3197,28 @@ export class Orchestrator {
           : {}),
       }),
     ];
+  }
+
+  /**
+   * Whether run `rc` is, or runs under, a memory consolidation (#1402): it gets no ordinary brief
+   * and no memory tools. What its agent is shown is kept in the run's record for the request's
+   * readers, who may hold no memory access, so it sees only the consolidation's own record and
+   * shareable notes (`shownNotes`), never what a brief or `memory_search` could add. Its launch
+   * vars or its working vars name the request; either withholds, and so does an ancestor's.
+   */
+  private memoryWithheld(rc: RunContext): boolean {
+    const seen = new Set<string>();
+    for (let at: RunContext | undefined = rc; at && !seen.has(at.id);) {
+      seen.add(at.id);
+      if (
+        at.launchVar(MEMORY_CONSOLIDATION_VAR) !== undefined ||
+        Object.hasOwn(at.state.run.vars, MEMORY_CONSOLIDATION_VAR)
+      )
+        return true;
+      const parent: string | undefined = at.state.run.parentRunId;
+      at = parent ? this.live.get(parent) : undefined;
+    }
+    return false;
   }
 
   /** The `memory` settings run `rc` was admitted under, as the brief reads them. */

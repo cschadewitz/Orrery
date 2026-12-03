@@ -104,8 +104,7 @@ helps.
 ## Consolidation
 
 Nobody curates memory by hand: after a request ends, consolidation reads what happened in it and
-proposes notes (#1402). This release has the part that makes its answers safe to keep; the
-workflow that runs it after each request, with a catch-up pass at daemon start, comes next.
+proposes notes (#1402). It is off by default (`memory.consolidate.enabled`).
 
 - **What it is shown.** The request (its title and body) and, from its program run and every run
   below it, what people answered and wrote in review notes, the questions they were asked, what
@@ -145,6 +144,42 @@ workflow that runs it after each request, with a catch-up pass at daemon start, 
   so one retried after it was written (it stopped before anyone heard, even mid-line) syncs that
   write again and changes nothing, not even when a note was last confirmed. A new event in the request's record makes a new key.
 
+### When it runs
+
+With `memory.consolidate.enabled`, the daemon runs the shipped `memory-consolidate` workflow after
+each request ends, one at a time. At daemon start it catches up on requests that ended in the last
+14 days and were not consolidated (the daemon was down, or a run failed), at most five per start.
+Requests never tried go first, newest first, then those tried longest ago, so requests that keep
+failing cannot keep an older one from its turn; the daemon log says how many were left for a later
+start. A request whose run works for nobody, or one already consolidated, starts nothing.
+
+Each consolidation is one agent turn. `evidenceChars` limits how much of the record that turn is
+shown; it is not a spend cap, and nothing yet enforces one per request.
+
+- **The workflow.** Three nodes: one reads the request's record and the notes the agent may be
+  shown, one agent (the `reviewer` role, or `memory.consolidate.agent` for this run only) answers
+  with a `memory-candidates` deliverable, and one checks that answer and writes what survives.
+  The agent is shown shared, shareable notes only: never a person's own notes, and never a private
+  shared note even with `memory.privateEntries` on, since what it is shown stays in the run's
+  record for the request's readers, who need no memory access to read it. For the same reason the
+  agent gets no ordinary brief and no `memory_search` or marks tools in a consolidation run.
+- **Nobody starts it by hand.** Both custom nodes refuse a run a client or another run started, or
+  one with a parent, so a client cannot feed them a record of its choosing.
+- **Only the request's readers see it.** A consolidation run's vars, log and deliverable carry the
+  request's record, so the daemon shows that run only to who may read the request's program run,
+  whatever the consolidation's own workflow or owner. Reading is all they get: cancelling,
+  resuming or answering a consolidation run is for an unrestricted principal alone. An operator who may see other runs but not
+  that request does not see it in the run list, its events, its artifacts or a search. The
+  daemon log says only how many candidates were dropped; the reasons stay in the run.
+- **Opted in twice, checked at the write.** Consolidation runs only while both the configuration
+  the run was admitted under and the live one enable it, and uses the smaller record bound and the repository only while both agree. Both are
+  checked again under the journal's lock just before the write: turning it off stops a write
+  already waiting there, and neither a proposal nor a confirmation is written.
+- **Failure changes nothing.** A run that fails or stops writes nothing and is tried again at the
+  next daemon start. A record that changed between the two nodes is refused, not written.
+- **It counts.** A consolidation run is a run like any other: it counts against the session
+  limit and is admitted under the active configuration.
+
 ## Configuration
 
 ```yaml
@@ -154,6 +189,12 @@ memory:
   briefTokens: 1500                       # a step's brief, pinned core included
   search: false                           # whether steps may call memory_search mid-turn
   marks: false                            # whether steps may leave marks and propose notes
+  consolidate:
+    enabled: false                        # consolidate each request after it ends
+    workflow: memory-consolidate          # the workflow that does it
+    agent: claude                         # optional: the agent for its reviewer role
+    model: sonnet                         # optional: that agent's model
+    evidenceChars: 24000                  # evidence-size limit (100,000 at most); not a spend cap
 ```
 
 ## Protocol

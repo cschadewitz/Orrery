@@ -387,6 +387,12 @@ export class MemoryService {
     };
   }
 
+  /** Whether the workspace journal holds a consolidation under `key` (#1402). */
+  async consolidated(key: string): Promise<boolean> {
+    this.open();
+    return (await this.journal.state(this.options.workspace)).consolidated[key] !== undefined;
+  }
+
   /**
    * Write what survived a consolidation's check (#1402) for the person request run `runId` works
    * for, as one `memory.consolidated` event in the workspace journal, so it lands whole or not at
