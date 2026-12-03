@@ -3970,6 +3970,29 @@ describe("live controls and diagnostics (#1181)", () => {
     ).toEqual([{ name: "m", status: "needs-auth" }]);
   });
 
+  it("changes nothing when the session closes while a switch waits on Codex's model list", async () => {
+    let pause = false;
+    const waiting: Msg[] = [];
+    const s = scriptedHost({
+      ...BASE,
+      "model/list": (msg) => {
+        if (!pause) return MODELS;
+        waiting.push(msg);
+        return NO_ANSWER;
+      },
+    });
+    const session = await open(s.host);
+    pause = true;
+    const switched = session.liveControls!.apply({ kind: "model", model: "gpt-5" });
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    const closing = session.close();
+    // Codex answers the list only after the session began to close.
+    s.peer.say({ id: waiting[0]!.id, result: MODELS });
+    await expect(switched).rejects.toBeInstanceOf(OrcaErrorClass);
+    await closing;
+    expect(session.configOptions.find((o) => o.id === "model")?.currentValue).toBe("gpt-5.5");
+  });
+
   it("refuses the controls of a closed session", async () => {
     const s = scriptedHost(BASE);
     const session = await open(s.host);

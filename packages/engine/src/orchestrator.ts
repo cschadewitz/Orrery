@@ -2534,7 +2534,9 @@ export class Orchestrator {
         return {
           ...opened,
           release: async () => {
-            letGo();
+            // A live control begun under this step finishes before the session can reach
+            // another step (#1181): it is bound to this step's hold through its mutation.
+            await letGo();
             await opened.release();
           },
         };

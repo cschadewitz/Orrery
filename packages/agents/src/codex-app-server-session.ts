@@ -2868,6 +2868,20 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       );
     return c;
   };
+  /**
+   * After an await: the control still applies to the connection it was asked on. A session that
+   * broke, closed or restarted meanwhile takes no change from it (#1181, Cal on PR 1639).
+   */
+  const stillOn = (c: Connection) => {
+    if (conn !== c || c.client.closed || broken || closing)
+      throw new OrcaError(
+        "RUN_STATE",
+        `agent ${agent.id}: the session changed while the control was read; nothing was changed`,
+        {
+          agentId: agent.id,
+        },
+      );
+  };
   /** Codex's models, read now; a list Codex cannot give is a refusal that quotes nothing Codex said. */
   const listModels = async (c: Connection): Promise<CodexListedModel[]> => {
     try {
@@ -2932,6 +2946,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         switch (control.kind) {
           case "model": {
             const listed = codexVisibleModels(await listModels(c), model);
+            stillOn(c);
             const chosen =
               typeof control.model === "string" ? listed.find((m) => m.model === control.model) : undefined;
             if (!chosen) throw refuse("Codex does not offer that model", { control: "model" });
@@ -2949,6 +2964,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           }
           case "effort": {
             const listed = await listModels(c);
+            stillOn(c);
             const efforts = listed.find((m) => m.model === model)?.efforts ?? [];
             if (typeof control.effort !== "string" || !efforts.includes(control.effort))
               throw refuse("the current model does not take that reasoning effort", { control: "effort" });
