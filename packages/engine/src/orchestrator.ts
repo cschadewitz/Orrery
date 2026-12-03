@@ -174,9 +174,11 @@ export interface SessionOrigin {
   generationId?: string;
   remotes?: readonly RemoteDaemonSpec[];
   /**
-   * The pool a pool agent's session was chosen from (#1237). The delegating session then also
-   * checks, before it returns, that the member has the agent's workflow, so the step can go
-   * to another member instead of being refused there at admission.
+   * The pool a pool agent's session was chosen from (#1237), set only when the member was
+   * picked for this open. The delegating session then also checks, before it returns, that the
+   * member has the agent's workflow, so the step can go to another member instead of being
+   * refused there at admission. A retry bound to its member by a receipt has none: it goes back
+   * to the run already admitted there, even when the workflow has left that member's catalog.
    */
   pool?: string;
   /**
@@ -607,6 +609,8 @@ export class Orchestrator {
   sessionFactory: SessionFactory;
   remoteSessionCap: ((remoteId: string) => number | undefined) | undefined;
   private readonly delegatedMember: ((runId: string, delegationId: string) => string | undefined) | undefined;
+  /** Slots granted by picking a pool member for this open (#1237), not a bound retry's member. */
+  private readonly poolPicks = new WeakSet<SessionSlot>();
   private readonly remotePools: (() => OrcaConfig["pools"]) | undefined;
   /**
    * The use check for secret references (#336). Settable so an embedder can wire its
@@ -3440,7 +3444,9 @@ export class Orchestrator {
           : {}),
         origin: {
           ...this.sessionOrigin(rc),
-          ...(isPoolAgent(agent) ? { pool: (agent as { pool: string }).pool } : {}),
+          // Only a member picked from the pool for this open is asked for the workflow: a bound
+          // retry goes back to the run it already admitted, whatever the catalog says now.
+          ...(isPoolAgent(agent) && this.poolPicks.has(slot) ? { pool: (agent as { pool: string }).pool } : {}),
         },
         cwd: rc.workspace.cwd,
         logger: rc.logger,
@@ -3812,9 +3818,13 @@ export class Orchestrator {
       // of its own (#363) holds its slot only for that step.
       ...(pinned ? { pinnedTo: rc.id } : {}),
     };
+    const picked = (slot: SessionSlot) => {
+      if (pool) this.poolPicks.add(slot);
+      return slot;
+    };
     const immediate = this.sessionSlots.tryAcquire(request);
     if (immediate) {
-      if (!rc.abort.signal.aborted) return immediate;
+      if (!rc.abort.signal.aborted) return picked(immediate);
       immediate.release();
       throw new OrcaError("CANCELLED", "cancelled");
     }
@@ -3837,7 +3847,7 @@ export class Orchestrator {
       slot.release();
       throw new OrcaError("CANCELLED", "cancelled");
     }
-    return slot;
+    return picked(slot);
   }
 
   /**

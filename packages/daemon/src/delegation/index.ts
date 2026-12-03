@@ -282,7 +282,7 @@ export interface DelegationOrigin {
   runId: string;
   generationId?: string;
   remotes?: readonly RemoteDaemonSpec[];
-  /** Set when the session goes to a member of this pool (#1237): see `requireWorkflow`. */
+  /** Set when this open picked a member of this pool (#1237), never for a bound retry: see `requireWorkflow`. */
   pool?: string;
 }
 export type SessionFactoryLike = (options: OpenSessionOptions & { origin?: DelegationOrigin }) => Promise<AgentSession>;
