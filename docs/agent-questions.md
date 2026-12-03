@@ -70,7 +70,18 @@ vouches for, so they refuse `elicitation/create` as before (`agent-support.md`).
 question tools can be added per agent once their behaviour is pinned.
 
 The Claude Agent SDK driver and the Codex app-server route handle questions separately (#1135,
-#1170).
+#1170), with the same card and the same rules. On the Codex app-server route:
+
+- Codex's `item/tool/requestUserInput` becomes one form for all of a call's questions: a choice
+  per question with options (and an "Other" box when Codex offers one), a text box for a
+  question without options, nothing required. The answer reaches Codex as the picked label and
+  any typed text as `user_note: <text>`, as Codex's own terminal UI answers. A decline, no
+  answer, a turn that ended, or a non-blocking question whose time ran out answers nothing.
+  A question that asks for a secret is never shown. Codex offers its question tool outside Plan
+  mode only because ORCA turns it on, and only where somebody can be asked.
+- An MCP server's own form (`mcpServer/elicitation/request` in `form` mode, not Codex's ask
+  about running a tool) is shown from one of the agent's configured servers only, in a live
+  turn, prefixed with the server's name. A URL elicitation is declined.
 
 ## For clients
 

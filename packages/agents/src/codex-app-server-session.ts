@@ -49,6 +49,8 @@ import {
   systemClock,
   type AgentSpec,
   type Clock,
+  type ElicitationAnswer,
+  type ElicitationForm,
   type JudgedDecision,
   type Logger,
   type SecretsConfig,
@@ -98,6 +100,16 @@ import {
   type CodexMcpCall,
   type CodexPolicyAsk,
 } from "./codex-app-server-asks.js";
+import {
+  CODEX_QUESTION_FLAGS,
+  CODEX_QUESTION_METHOD,
+  codexMcpForm,
+  codexMcpFormResponse,
+  codexQuestionCall,
+  codexQuestionForm,
+  codexQuestionResponse,
+  isCodexMcpToolCallAsk,
+} from "./codex-app-server-questions.js";
 import {
   codexForeignMcpServer,
   codexForeignMcpServers,
@@ -178,6 +190,17 @@ export interface OpenCodexAppServerSessionOptions {
     invocation?: PermissionInvocation,
     judged?: JudgedDecision,
   ) => Promise<string | undefined>;
+  /**
+   * Puts Codex's questions and an MCP server's own form to a person (#1170), as `askElicitation`
+   * does on the ACP route (#1133): ORCA's checked form, undefined for no answer. Given, Codex is
+   * offered its question tool outside Plan mode; absent, every question is answered with nothing
+   * and every form declined. ORCA's policy, its rules and the judge never answer one.
+   */
+  askElicitation?: (
+    form: ElicitationForm,
+    invocation: PermissionInvocation,
+    about: { toolCallId?: string },
+  ) => Promise<ElicitationAnswer | undefined>;
   /** Permission sidecars layered under the agent's configured rules, as on the ACP route. */
   permissionFiles?: readonly string[];
   /** ORCA's own files, which no ask Codex makes may reach whatever the policy says (C4-01). */
@@ -1074,7 +1097,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   const launch = await codexAppServerLaunch(agent, {
     cwd: opts.cwd,
     env: { ...process.env, ...(opts.env ?? {}) },
-    sessionFlags: [...codexSessionFlags(opts.thread), ...(opts.nativeToolHook?.sessionFlags ?? [])],
+    sessionFlags: [
+      ...codexSessionFlags(opts.thread),
+      // Codex's question tool is offered only where somebody can be asked (#1170).
+      ...(opts.askElicitation ? CODEX_QUESTION_FLAGS : []),
+      ...(opts.nativeToolHook?.sessionFlags ?? []),
+    ],
   });
   // The file itself, not a link to it, is what is checked and then started: a link moved in
   // between cannot change what runs.
@@ -1631,6 +1659,140 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   };
 
   /**
+   * Puts a form to a person for the live turn on `c` (#1170): Codex's question or an MCP
+   * server's own form, from the thread `from` and its turn `askTurn`, which must be this
+   * session's live turn or a subagent turn running for it (#1183). Undefined is no answer: nobody
+   * to ask, the turn moved on, or `waitMs` ran out. Only `opts.askElicitation` answers; ORCA's
+   * policy, its rules and the judge are never consulted.
+   */
+  const askForm = async (
+    c: Connection,
+    from: string,
+    askTurn: string,
+    form: ElicitationForm,
+    about: { toolCallId?: string },
+    waitMs?: number,
+  ): Promise<{ answer: ElicitationAnswer | undefined; why: string }> => {
+    const turn = active;
+    if (conn !== c || !turn || turn.cancelReason || turn.asks.signal.aborted || closing || isBroken())
+      return { answer: undefined, why: "no-live-turn" };
+    if (!turn.turnId) await turn.turnIdKnown;
+    const live = () =>
+      conn === c && active === turn && !turn.cancelReason && !turn.asks.signal.aborted && !closing && !isBroken();
+    if (!live() || !turn.turnId) return { answer: undefined, why: "no-live-turn" };
+    // A code review is unattended and read-only (#1176): nobody is asked anything during one.
+    if (turn.review) return { answer: undefined, why: "review" };
+    const sub = from !== threadId ? subagents.get(from) : undefined;
+    if (
+      from === threadId
+        ? askTurn !== turn.turnId
+        : !sub?.turnId || sub.rootTurnId !== turn.turnId || sub.turnId !== askTurn
+    )
+      return { answer: undefined, why: "not-the-live-turn" };
+    const childLive = sub?.turnLive?.signal;
+    if (childLive?.aborted || cancelledTurns.has(askTurn)) return { answer: undefined, why: "not-the-live-turn" };
+    if (!opts.askElicitation) return { answer: undefined, why: "no-answerer" };
+    // A non-blocking question is answered with nothing once its time runs out, as Codex's own
+    // terminal UI does; the person's open question is withdrawn with it.
+    const expired = new AbortController();
+    const timer = waitMs !== undefined ? setTimeout(() => expired.abort(), waitMs) : undefined;
+    const signals = [turn.asks.signal, expired.signal, ...(childLive ? [childLive] : [])];
+    const invocation: PermissionInvocation = {
+      sessionId: id,
+      turnId: turn.turnId,
+      invocationId: randomUUID(),
+      signal: AbortSignal.any(signals),
+    };
+    const stillLive = () => live() && !invocation.signal.aborted && !cancelledTurns.has(askTurn);
+    try {
+      const answer = await new Promise<ElicitationAnswer | undefined>((resolve, reject) => {
+        const signal = invocation.signal;
+        if (signal.aborted) return resolve(undefined);
+        const abort = () => resolve(undefined);
+        signal.addEventListener("abort", abort, { once: true });
+        opts.askElicitation!(form, invocation, about).then(
+          (a) => {
+            signal.removeEventListener("abort", abort);
+            resolve(a);
+          },
+          (error: unknown) => {
+            signal.removeEventListener("abort", abort);
+            reject(error instanceof Error ? error : new Error("question callback failed", { cause: error }));
+          },
+        );
+      });
+      if (expired.signal.aborted) return { answer: undefined, why: "timed-out" };
+      if (!answer || !stillLive()) return { answer: undefined, why: answer ? "turn-ended" : "unanswered" };
+      return { answer, why: answer.action };
+    } catch (error) {
+      // As for a permission ask: a host that cannot hold or record the question fails the turn;
+      // a late rejection of a retired one fails nothing.
+      if (stillLive()) {
+        turn.fail(error as Error);
+        requestCancel("question callback failed");
+      }
+      return { answer: undefined, why: "ask-failed" };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  /**
+   * Codex's `request_user_input` call (#1170): its questions as one form for a person, answered
+   * in Codex's own shape. Anything but a person's answer (a decline, no answer, a question ORCA
+   * does not show, a turn that ended) answers nothing, which Codex tells the model.
+   */
+  const answerQuestion = async (c: Connection, params: unknown): Promise<unknown> => {
+    const call = codexQuestionCall(params);
+    const done = (why: string, title = "Codex asks") => {
+      opts.onPermission?.({ title, decision: `codex-question:${why}` });
+      logger.debug("Codex question answered", { why });
+    };
+    if ("problem" in call) {
+      done("refused");
+      logger.warn("Codex asked a question ORCA cannot read; it is answered with nothing", { why: call.problem });
+      return codexQuestionResponse([], undefined);
+    }
+    const checked = codexQuestionForm(call.questions);
+    if ("refused" in checked) {
+      done("refused");
+      logger.warn("Codex asked a question ORCA does not show; it is answered with nothing", { why: checked.refused });
+      return codexQuestionResponse(call.questions, undefined);
+    }
+    const { answer, why } = await askForm(
+      c,
+      call.threadId,
+      call.turnId,
+      checked.form,
+      { toolCallId: call.itemId },
+      call.waitMs,
+    );
+    done(why);
+    return codexQuestionResponse(call.questions, answer);
+  };
+
+  /**
+   * An MCP server's own form (#1170), from a server ORCA configured, put to a person in the
+   * live turn. One ORCA does not show is declined, nobody asked; no answer is a cancel.
+   */
+  const answerMcpForm = async (c: Connection, params: unknown): Promise<unknown> => {
+    const call = codexMcpForm(params, mcpNames);
+    const done = (why: string, title: string) => {
+      opts.onPermission?.({ title, decision: `mcp-question:${why}` });
+      logger.debug("MCP server's form answered", { why });
+    };
+    if ("refused" in call) {
+      done("refused", "MCP server form");
+      logger.warn("an MCP server asked for a form ORCA does not show; it is declined", { why: call.refused });
+      return codexMcpFormResponse("decline");
+    }
+    const title = `${call.serverName}: form`;
+    const { answer, why } = await askForm(c, call.threadId, call.turnId, call.form, {});
+    done(why, title);
+    return codexMcpFormResponse(answer);
+  };
+
+  /**
    * Hands the turn a person's reason for a decline with `turn/steer`, bound to that turn's id.
    * A turn that ended, or that Codex will not steer (a review or a compaction: Codex answers with
    * an error), gets it with the next prompt instead. A steer whose outcome is unknown (no answer
@@ -2118,6 +2280,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       // Command, file change and permission asks go through ORCA's policy (#1159). The legacy
       // v1 approvals are declined; anything else is refused.
       onServerRequest: async (method, params) => {
+        // Codex's questions and an MCP server's own form go to a person, never the policy (#1170).
+        if (method === CODEX_QUESTION_METHOD) return answerQuestion(c, params);
+        if (method === "mcpServer/elicitation/request" && !isCodexMcpToolCallAsk(params))
+          return answerMcpForm(c, params);
         if (isCodexPolicyAsk(method)) return answerAsk(c, method, params);
         const answer = APPROVAL_ASKS[method];
         if (answer !== undefined) {
