@@ -12,9 +12,11 @@
  * still live, so the file holds at most one line per entry memory holds, and a forgotten entry's
  * count goes with it.
  *
- * Counts are advisory: a file that cannot be read is treated as empty (every entry unread), which
- * can only make the ladder more cautious about pinning and quicker to let an unread inferred note
- * fade, and a person's confirmation brings a faded note back.
+ * A missing file is no reads yet. A file that is there but cannot be read (damaged JSON, the wrong
+ * shape, an I/O error) is unknown, never zero: `read` and `record` refuse it with `MEMORY_INVALID`
+ * (reason `usage-unreadable`) and leave it as it is. A brief or a search then ranks without counts
+ * and goes on; the promotion pass, which would move notes on them, moves nothing and says why.
+ * Removing the file starts the counts again from zero.
  */
 import { mkdir, open, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -119,12 +121,18 @@ export class FileMemoryUsage implements MemoryUsageLog {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
       throw error;
     }
+    let parsed: ReturnType<typeof UsageFileSchema.safeParse> | undefined;
     try {
-      const parsed = UsageFileSchema.safeParse(JSON.parse(raw));
-      return parsed.success ? parsed.data.entries : {};
+      parsed = UsageFileSchema.safeParse(JSON.parse(raw));
     } catch {
-      return {};
+      parsed = undefined;
     }
+    if (!parsed?.success)
+      throw new OrcaError("MEMORY_INVALID", `the memory read counters in ${file} cannot be read`, {
+        reason: "usage-unreadable",
+        file,
+      });
+    return parsed.data.entries;
   }
 
   private async update(

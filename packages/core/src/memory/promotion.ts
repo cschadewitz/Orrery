@@ -113,6 +113,13 @@ export interface PlanPromotionOptions {
   readonly counts: (entryId: string) => MemoryCounts;
   /** The core's budget, in tokens; `MEMORY_CORE_BUDGET_TOKENS` by default. */
   readonly coreBudgetTokens?: number;
+  /**
+   * The entries this pass may move; every other entry is only measured (its pins count against
+   * the budget, and it is never moved, faded or suggested, and its counters are never read).
+   * All by default. A person's pass over their own notes holds the shared ones fixed, so their
+   * private notes never decide a change to a shared one.
+   */
+  readonly movable?: (entry: MemoryEntry) => boolean;
 }
 
 const DAY_MS = 86_400_000;
@@ -120,13 +127,17 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const said = (c: MemoryCounts) => `${plural(c.reads, "read")}, ${plural(c.confirmations, "confirmation")}`;
 
 /**
- * The moves the ladder's rules make over `entries`: every entry one reader can be told (shared
- * notes and that person's own), so the core is measured as that reader's briefs would hold it.
+ * The moves the ladder's rules make over `entries`, which are measured together as one audience's
+ * briefs would hold them. The service makes two passes, so each change stays within the audience
+ * of the note it changes: the shared notes alone (what every reader is told), then one person's
+ * own notes over the shared ones held fixed (`movable`). Once the shared core fits, a person's own
+ * pins can always be brought within the budget without touching a shared note.
  */
 export function planPromotion(entries: readonly MemoryEntry[], options: PlanPromotionOptions): MemoryPromotionPlan {
   const budget = options.coreBudgetTokens ?? MEMORY_CORE_BUDGET_TOKENS;
   const { settings, now } = options;
   const counts = (entry: MemoryEntry) => options.counts(entry.id);
+  const movable = options.movable ?? (() => true);
   const cost = (entry: MemoryEntry) => estimateTokens(briefLine(entry, now)) + 1;
   const active = entries.filter((entry) => entry.status === "active");
   const pinned = new Set(active.filter((entry) => entry.level === "L3").map((entry) => entry.id));
@@ -163,7 +174,8 @@ export function planPromotion(entries: readonly MemoryEntry[], options: PlanProm
   };
   for (const repo of sessions) {
     while (used(repo) > budget) {
-      const drop = coreOf(repo).sort(leastRead)[0]!;
+      const drop = coreOf(repo).filter(movable).sort(leastRead)[0];
+      if (!drop) break; // Over on fixed notes alone: theirs is the other pass.
       const over = used(repo);
       pinned.delete(drop.id);
       const c = counts(drop);
@@ -181,7 +193,8 @@ export function planPromotion(entries: readonly MemoryEntry[], options: PlanProm
   // 2. Unread guesses fade.
   const fadeBefore = Date.parse(now) - settings.fadeDays * DAY_MS;
   for (const entry of active) {
-    if (entry.level !== "L1" || entry.trust !== "inferred" || entry.lastConfirmed !== undefined) continue;
+    if (!movable(entry) || entry.level !== "L1" || entry.trust !== "inferred" || entry.lastConfirmed !== undefined)
+      continue;
     const c = counts(entry);
     if (c.confirmations > 0) continue;
     const lastSeen = [c.lastRead, entry.updatedAt]
@@ -200,7 +213,7 @@ export function planPromotion(entries: readonly MemoryEntry[], options: PlanProm
   // 3. The core by policy only for named kinds; otherwise a suggestion.
   const faded = new Set(moves.filter((move) => move.kind === "fade").map((move) => move.entryId));
   const candidates = active
-    .filter((entry) => entry.level === "L1" && !faded.has(entry.id))
+    .filter((entry) => movable(entry) && entry.level === "L1" && !faded.has(entry.id))
     .filter((entry) => {
       const c = counts(entry);
       return c.reads >= settings.pinReads && c.confirmations >= settings.pinConfirmations;

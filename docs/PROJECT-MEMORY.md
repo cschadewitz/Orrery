@@ -259,8 +259,10 @@ Two counters per note:
   `<store>/memory/usage/<journal>.json` (and the same under the user-memory home), one line per
   note with its count and when it was last read. No text. The file is replaced whole on each
   write and keeps only notes memory still holds, so it never grows past one line per note, and a
-  forgotten note's count goes with it. Counts are advisory: a file that cannot be read counts as
-  no reads, and a brief never fails for them.
+  forgotten note's count goes with it. A missing file is no reads yet. A file that is there but
+  cannot be read (damaged, the wrong shape) is unknown, never zero: a brief or a search ranks
+  without counts and goes on, and promotion moves nothing that run and says why. Deleting the
+  file starts the counts again from zero.
 - **Confirmations:** how often later work confirmed it. Counted from the journal, which already
   records each confirmation and each consolidation that confirmed a note.
 
@@ -279,6 +281,11 @@ The rules, in order:
    would hold it. An inferred note is never pinned by the policy, and neither is a note about a
    person. Any other note that qualifies is a suggestion in the consolidation's output, for a
    person to pin with `orca memory pin`. Pinning never unpins another note.
+
+Each move stays within its note's audience. The rules run twice: first over the shared notes
+alone, with only shared counts, so a person's private notes never decide a change to a shared
+note or what its reason says; then over one person's own notes, with the shared ones held fixed
+(they count against the budget, but only the person's own notes move).
 
 The counters also rank notes in a brief: among notes of equal place, kind and trust, the more
 confirmed come first, then the more read. A search breaks its ties the same way.

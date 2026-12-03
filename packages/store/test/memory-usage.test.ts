@@ -60,7 +60,7 @@ describe.each<[string, () => Promise<MemoryUsageLog>]>([
 });
 
 describe("FileMemoryUsage", () => {
-  it("holds ids, counts and times only, and reads a damaged file as no counts", async () => {
+  it("holds ids, counts and times only", async () => {
     const dir = await temp();
     const usage = new FileMemoryUsage(dir);
     await usage.record(WS, ["mem_1"], T1, new Set(["mem_1"]));
@@ -69,10 +69,28 @@ describe("FileMemoryUsage", () => {
       entries: { mem_1: { reads: 1, lastRead: T1 } },
     });
     expect((await readdir(dir)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
-    await writeFile(join(dir, `${WS}.json`), "{not json");
+  });
+
+  it.each([
+    ["damaged JSON", "{not json"],
+    ["the wrong shape", JSON.stringify({ version: 1, entries: { mem_1: { reads: -1, lastRead: T1 } } })],
+  ])("refuses a file with %s as unknown, never zero, and leaves it as it is", async (_label, body) => {
+    const dir = await temp();
+    const usage = new FileMemoryUsage(dir);
+    const file = join(dir, `${WS}.json`);
+    await writeFile(file, body);
+    await expect(usage.read(WS)).rejects.toMatchObject({
+      code: "MEMORY_INVALID",
+      details: { reason: "usage-unreadable" },
+    });
+    await expect(usage.record(WS, ["mem_1"], T2, new Set(["mem_1"]))).rejects.toMatchObject({
+      details: { reason: "usage-unreadable" },
+    });
+    await expect(usage.forget(WS, "mem_1")).rejects.toMatchObject({ details: { reason: "usage-unreadable" } });
+    expect(await readFile(file, "utf8")).toBe(body);
+    // Removing it starts the counts again.
+    await rm(file);
     expect(await usage.read(WS)).toEqual({});
-    await usage.record(WS, ["mem_1"], T2, new Set(["mem_1"]));
-    expect(await usage.read(WS)).toEqual({ mem_1: { reads: 1, lastRead: T2 } });
   });
 
   it("keeps up with concurrent writers: no count is lost", async () => {

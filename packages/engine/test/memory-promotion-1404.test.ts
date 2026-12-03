@@ -12,7 +12,10 @@ import {
   OrcaError,
   type Clock,
 } from "@orca/core";
-import { memoryStores, type Stores } from "@orca/store";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileStores, MEMORY_JOURNAL_DIR, MEMORY_USAGE_DIR, memoryStores, type Stores } from "@orca/store";
 import { daemonOwnerPeople, MemoryService, type MemoryWrite } from "../src/index.js";
 
 const WORKSPACE = "0b8d5c2e-5a3f-4c4e-9f1a-2d6b7e8c9a01";
@@ -34,8 +37,14 @@ const note = (text: string, extra: Partial<MemoryWrite> = {}): MemoryWrite => ({
 });
 
 let services: MemoryService[] = [];
-async function setup(): Promise<{ stores: Stores; memory: MemoryService }> {
-  const stores = memoryStores(clock);
+const dirs: string[] = [];
+async function setup(onDisk = false): Promise<{ stores: Stores; memory: MemoryService; dir?: string }> {
+  let dir: string | undefined;
+  if (onDisk) {
+    dir = await mkdtemp(join(tmpdir(), "orca-promotion-"));
+    dirs.push(dir);
+  }
+  const stores = dir ? fileStores(dir, clock) : memoryStores(clock);
   await stores.execution.putInputs({
     runId: "run_owner",
     workflowId: "wf",
@@ -64,17 +73,18 @@ async function setup(): Promise<{ stores: Stores; memory: MemoryService }> {
     clock,
   });
   services.push(memory);
-  return { stores, memory };
+  return { stores, memory, ...(dir ? { dir } : {}) };
 }
 
 beforeEach(() => {
   vi.stubEnv("ORCA_INCUBATING", "project-memory");
   time = START;
 });
-afterEach(() => {
+afterEach(async () => {
   for (const made of services) made.close();
   services = [];
   vi.unstubAllEnvs();
+  while (dirs.length) await rm(dirs.pop()!, { recursive: true, force: true });
 });
 
 describe("read counters", () => {
@@ -220,5 +230,95 @@ describe("the promotion pass", () => {
     });
     expect(result).toMatchObject({ moved: [], stopped: "memory consolidation was turned off before the write" });
     expect((await stores.memory!.read(WORKSPACE)).length).toBe(before);
+  });
+
+  it("keeps each move within its note's audience: private pins never decide a shared change", async () => {
+    /** The shared notes' moves and the shared journal, by text: ids differ between the two stores. */
+    async function sharedOutcome(withPrivatePins: boolean) {
+      time = START;
+      const { stores, memory } = await setup();
+      const text = new Map<string, string>();
+      for (let i = 0; i < 12; i++) {
+        // A minute apart, so equal counts break by recency, not by the store's random ids.
+        time += 60_000;
+        const added = await memory.add(owner, note(`Shared rule ${i}: ${"keep this in mind. ".repeat(8)}`));
+        await memory.pin(owner, added.id);
+        text.set(added.id, added.text);
+      }
+      const own: string[] = [];
+      if (withPrivatePins)
+        for (let i = 0; i < 6; i++) {
+          const mine = await memory.add(
+            owner,
+            note(`My own habit ${i}: ${"a private detail. ".repeat(8)}`, { owner: "user", visibility: "private" }),
+          );
+          await memory.pin(owner, mine.id);
+          own.push(mine.id);
+        }
+      const result = await memory.promote(OWNER, MEMORY_PROMOTION_DEFAULTS, options);
+      expect(result.stopped).toBeUndefined();
+      const sharedMoves = (await stores.memory!.read(WORKSPACE))
+        .filter((event) => event.origin.kind === "policy" && event.type === "memory.level-moved")
+        .filter((event) => event.type === "memory.level-moved" && text.has(event.payload.entryId))
+        .map((event) =>
+          event.type === "memory.level-moved"
+            ? { text: text.get(event.payload.entryId), to: event.payload.to, reason: event.payload.reason }
+            : undefined,
+        );
+      const sharedOut = result.moved
+        .filter((move) => text.has(move.entryId))
+        .map((move) => ({ ...move, entryId: text.get(move.entryId) }));
+      const ownMoved = result.moved.filter((move) => own.includes(move.entryId));
+      const state = (await stores.memory!.state(WORKSPACE)).entries;
+      return { sharedMoves, sharedOut, ownMoved, ownPinned: own.filter((id) => state[id]?.level === "L3") };
+    }
+    const without = await sharedOutcome(false);
+    const withPins = await sharedOutcome(true);
+    expect(without.sharedMoves.length).toBeGreaterThan(0);
+    expect(withPins.sharedMoves).toEqual(without.sharedMoves);
+    expect(withPins.sharedOut).toEqual(without.sharedOut);
+    // The person's own pins over the shared core are their own pass's to move, and it moved them.
+    expect(withPins.ownMoved.length).toBeGreaterThan(0);
+    expect(withPins.ownMoved.every((move) => move.kind === "unpin")).toBe(true);
+  });
+
+  it("moves nothing on counters it cannot read: unknown is not zero", async () => {
+    const { stores, memory, dir } = await setup(true);
+    // An inferred note read 60 days in, so not unread for 90 days at day 100.
+    const guess = MemoryEntrySchema.parse({
+      id: "mem_guess",
+      kind: "convention",
+      owner: { kind: "shared" },
+      place: { kind: "project", workspace: WORKSPACE },
+      text: "Run the slow tests nightly.",
+      sources: [{ kind: "run", ref: "run_owner" }],
+      trust: "inferred",
+      status: "active",
+      visibility: "shareable",
+      validFrom: clock.isoNow(),
+      origin: { kind: "policy", policy: "admission-v1" },
+      createdAt: clock.isoNow(),
+      updatedAt: clock.isoNow(),
+    });
+    await stores.memory!.append(WORKSPACE, { type: "memory.added", origin: guess.origin, payload: { entry: guess } });
+    // And a core over its budget, whose most-read note is the newest.
+    for (let i = 0; i < 12; i++) {
+      const added = await memory.add(owner, note(`Pinned rule ${i}: ${"keep this in mind. ".repeat(8)}`));
+      await memory.pin(owner, added.id);
+    }
+    time += 60 * DAY;
+    await memory.searchForRun("run_owner", place, { query: "slow tests nightly" });
+    time += 40 * DAY;
+    await writeFile(join(dir!, MEMORY_JOURNAL_DIR, MEMORY_USAGE_DIR, `${WORKSPACE}.json`), "{damaged");
+    const before = await stores.memory!.read(WORKSPACE);
+    const result = await memory.promote(OWNER, MEMORY_PROMOTION_DEFAULTS, options);
+    expect(result).toMatchObject({
+      moved: [],
+      suggestions: [],
+      stopped: expect.stringMatching(/read counters .* cannot be read/),
+    });
+    expect(await stores.memory!.read(WORKSPACE)).toEqual(before);
+    // A brief still goes on, ranked without counts.
+    expect((await memory.briefForRun("run_owner", place))?.entries.length).toBeGreaterThan(0);
   });
 });

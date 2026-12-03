@@ -166,7 +166,10 @@ runs, and what was learned in one repository must not leak into another.
   to L1 while any session's core is over its budget; an inferred note never confirmed and unread
   for a period (90 days) is marked stale; and a note read and confirmed often enough is pinned
   only when the owner named its kind, a person stated or confirmed it and it fits, else it is
-  suggested to a person. The counters also rank notes in a brief. The thresholds are
+  suggested to a person. Shared notes are planned in their own pass, on shared counts only, and a
+  person's own notes in a second pass with the shared ones held fixed, so private state never
+  decides a shared change. A counter file that cannot be read is unknown, not zero: promotion
+  moves nothing on it. The counters also rank notes in a brief. The thresholds are
   configuration, to be tuned against the benchmark.
 - **ORCA is the source of truth in ORCA sessions.** Agent auto memory is turned off where the
   driver allows; repository instruction files are still read.
