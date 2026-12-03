@@ -1024,7 +1024,8 @@ function codexImageRefusal(
 
 /**
  * Open a Codex app-server session. Refused unless the spec asks for the driver and the host is
- * ORCA's own; every failure after the process starts stops it, with its exit attached.
+ * ORCA's own or an SSH host (#1166); every failure after the process starts stops it, with its
+ * exit attached.
  */
 export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionOptions): Promise<AgentSession> {
   const agent = opts.agent;
