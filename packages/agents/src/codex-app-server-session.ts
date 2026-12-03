@@ -3209,8 +3209,68 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     }
     return servers;
   };
+  /**
+   * A person's guidance (#1174): into the running turn with `turn/steer`, or first in the next
+   * prompt when no turn can take it. Rechecks the caller's cancel, the step's hold on the session
+   * (a live control), and the session before each thing it changes.
+   */
+  const giveGuidance = (text: string, signal?: AbortSignal, scope?: LiveControlScope): Promise<SteerResult> =>
+    redacted(async (): Promise<SteerResult> => {
+      const words = text.trim();
+      if (!words) throw new OrcaError("NOT_SUPPORTED", "there is nothing to send: the guidance is empty");
+      /** The caller's cancel and the session, checked again before each thing the call changes. */
+      const stopped = (): OrcaError | undefined => {
+        if (signal?.aborted) return new OrcaError("CANCELLED", String(signal.reason ?? "cancelled"));
+        if (scope && !scope.held())
+          return new OrcaError("RUN_STATE", `agent ${agent.id}: the step let go of the session; nothing was sent`, {
+            agentId: agent.id,
+          });
+        if (broken) return broken;
+        if (closing) return new OrcaError("RUN_STATE", "the session is closed");
+        if (cancelNotCarriedOut || unsettled.size)
+          return new OrcaError(
+            "RUN_STATE",
+            `agent ${agent.id}: the session takes no further prompt, so it takes no guidance`,
+            { agentId: agent.id },
+          );
+        return undefined;
+      };
+      const stop = stopped();
+      if (stop) throw stop;
+      const guidance = personGuidance(words);
+      const turn = active;
+      // No turn is running: the words go first in the next one.
+      if (!turn || turn.cancelReason || turn.review)
+        return holdForNext(
+          guidance,
+          !turn
+            ? "no turn is running"
+            : turn.review
+              ? "a code review turn takes no guidance"
+              : "the turn was cancelled",
+          stopped,
+        );
+      // Before turn/start answers there is no turn id to bind the steer to: wait for it.
+      if (!turn.turnId) {
+        let onAbort: (() => void) | undefined;
+        const aborted = new Promise<never>((_, reject) => {
+          onAbort = () => reject(new OrcaError("CANCELLED", String(signal?.reason ?? "cancelled")));
+          signal?.addEventListener("abort", onAbort, { once: true });
+        });
+        aborted.catch(() => undefined);
+        try {
+          await Promise.race([turn.turnIdKnown, aborted]);
+        } finally {
+          if (onAbort) signal?.removeEventListener("abort", onAbort);
+        }
+      }
+      const c = conn;
+      if (!turn.turnId || !c) return holdForNext(guidance, "the turn ended", stopped);
+      return steerTurn(c, turn, turn.turnId, guidance, stopped);
+    });
+
   const liveControls: LiveSessionControls = {
-    kinds: ["model", "effort"],
+    kinds: ["model", "effort", "steer"],
     diagnostics: () =>
       redacted(async (): Promise<LiveSessionDiagnostics> => {
         const c = liveConnection();
@@ -3301,6 +3361,19 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             configOptions = configOptionsFrom(codexVisibleModels(listed, model), model, effort);
             logger.info("Codex reasoning effort switched", { effort });
             return { record: `reasoning effort switched to ${effort} from the next turn` };
+          }
+          case "steer": {
+            stillOn(c, scope);
+            // The record never repeats the person's words: the run's log keeps only what happened.
+            const sent = await giveGuidance(control.text, undefined, scope);
+            return {
+              record:
+                sent.outcome === "steered"
+                  ? "guidance sent into the running turn"
+                  : sent.outcome === "next-prompt"
+                    ? "guidance held for the next prompt"
+                    : "guidance sent, but Codex did not confirm the running turn took it",
+            };
           }
           default:
             throw refuse("Codex sessions do not take that control", { control: "unsupported" });
@@ -3570,57 +3643,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         return configOptions;
       }),
 
-    steer: (text, options = {}) =>
-      redacted(async (): Promise<SteerResult> => {
-        const words = text.trim();
-        if (!words) throw new OrcaError("NOT_SUPPORTED", "there is nothing to send: the guidance is empty");
-        const signal = options.signal;
-        /** The caller's cancel and the session, checked again before each thing the call changes. */
-        const stopped = (): OrcaError | undefined => {
-          if (signal?.aborted) return new OrcaError("CANCELLED", String(signal.reason ?? "cancelled"));
-          if (broken) return broken;
-          if (closing) return new OrcaError("RUN_STATE", "the session is closed");
-          if (cancelNotCarriedOut || unsettled.size)
-            return new OrcaError(
-              "RUN_STATE",
-              `agent ${agent.id}: the session takes no further prompt, so it takes no guidance`,
-              { agentId: agent.id },
-            );
-          return undefined;
-        };
-        const stop = stopped();
-        if (stop) throw stop;
-        const guidance = personGuidance(words);
-        const turn = active;
-        // No turn is running: the words go first in the next one.
-        if (!turn || turn.cancelReason || turn.review)
-          return holdForNext(
-            guidance,
-            !turn
-              ? "no turn is running"
-              : turn.review
-                ? "a code review turn takes no guidance"
-                : "the turn was cancelled",
-            stopped,
-          );
-        // Before turn/start answers there is no turn id to bind the steer to: wait for it.
-        if (!turn.turnId) {
-          let onAbort: (() => void) | undefined;
-          const aborted = new Promise<never>((_, reject) => {
-            onAbort = () => reject(new OrcaError("CANCELLED", String(signal?.reason ?? "cancelled")));
-            signal?.addEventListener("abort", onAbort, { once: true });
-          });
-          aborted.catch(() => undefined);
-          try {
-            await Promise.race([turn.turnIdKnown, aborted]);
-          } finally {
-            if (onAbort) signal?.removeEventListener("abort", onAbort);
-          }
-        }
-        const c = conn;
-        if (!turn.turnId || !c) return holdForNext(guidance, "the turn ended", stopped);
-        return steerTurn(c, turn, turn.turnId, guidance, stopped);
-      }),
+    steer: (text, options = {}) => giveGuidance(text, options.signal),
     cancel: async () => requestCancel("cancel requested"),
 
     close: () => redacted(terminate),

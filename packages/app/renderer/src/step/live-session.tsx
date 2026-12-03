@@ -21,6 +21,9 @@
  *   ✕ Confirm.
  * - **MCP servers** reconnect, or turn off and on again (Claude; a Codex session offers neither).
  * - **Reasoning effort** (Codex, `effort`): a select of the efforts the current model takes.
+ * - **Guidance** (Codex, `steer`, #1174): a text box whose words go into the running turn, or
+ *   first in the step's next prompt when no turn can take them. The daemon's answer says which;
+ *   the run's log keeps that line, not the words. The box empties once the daemon took them.
  *
  * A Codex session applies a model or effort switch from the step's next turn (`settingsApply`),
  * and the switch is the step's own: the daemon puts it back before another step is handed the
@@ -32,6 +35,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 import {
+  LIVE_STEER_MAX_BYTES,
   RUNS_CONTROL_SESSION_METHOD,
   RUNS_LIVE_SESSION_METHOD,
   type LiveSessionControlParam,
@@ -118,6 +122,7 @@ export function LiveSession({ runId, stepRunId, running }: LiveSessionProps): JS
   const [model, setModel] = useState<string | undefined>(undefined);
   const [mode, setMode] = useState<string | undefined>(undefined);
   const [effort, setEffort] = useState<string | undefined>(undefined);
+  const [guidance, setGuidance] = useState("");
   const current = useRef(stepRunId);
   useEffect(() => {
     current.current = stepRunId;
@@ -126,6 +131,7 @@ export function LiveSession({ runId, stepRunId, running }: LiveSessionProps): JS
     setModel(undefined);
     setMode(undefined);
     setEffort(undefined);
+    setGuidance("");
   }, [stepRunId]);
 
   const apply = useCallback(
@@ -142,6 +148,7 @@ export function LiveSession({ runId, stepRunId, running }: LiveSessionProps): JS
             ? { message: sentence(result.result.record), failed: false }
             : { message: `${result.error.code}: ${result.error.message}`, failed: true };
           setReport(next);
+          if (result.ok && control.kind === "steer") setGuidance((now) => (now.trim() === control.text ? "" : now));
           announce(next.message);
           refresh();
         })
@@ -190,6 +197,8 @@ export function LiveSession({ runId, stepRunId, running }: LiveSessionProps): JS
           setMode={setMode}
           effort={effort ?? load.session.diagnostics.effort ?? ""}
           setEffort={setEffort}
+          guidance={guidance}
+          setGuidance={setGuidance}
           apply={apply}
         />
       )}
@@ -221,6 +230,8 @@ function Ready({
   setMode,
   effort,
   setEffort,
+  guidance,
+  setGuidance,
   apply,
 }: {
   session: LiveSessionView;
@@ -236,6 +247,8 @@ function Ready({
   setMode: (value: string) => void;
   effort: string;
   setEffort: (value: string) => void;
+  guidance: string;
+  setGuidance: (value: string) => void;
   apply: (session: LiveSessionView, control: LiveSessionControlParam, subject: string) => void;
 }): JSX.Element {
   const d = session.diagnostics;
@@ -245,6 +258,8 @@ function Ready({
   const modes = d.permissionModes.length > 0 || d.permissionMode !== undefined;
   const efforts = d.efforts ?? [];
   const nextTurn = d.settingsApply === "next-turn";
+  const words = guidance.trim();
+  const tooLong = new TextEncoder().encode(words).length > LIVE_STEER_MAX_BYTES;
   return (
     <>
       <KeyValueList
@@ -325,6 +340,38 @@ function Ready({
             Switch effort
           </Button>
         </div>
+      )}
+
+      {can("steer") && (
+        <form
+          className="orca-live__row"
+          aria-label="Guide the agent"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!busy && words !== "" && !tooLong) apply(session, { kind: "steer", text: words }, "steer");
+          }}
+        >
+          <label className="orca-live__control">
+            <Text style="label">Guidance</Text>
+            <textarea
+              className="orca-input"
+              aria-label="Guidance"
+              value={guidance}
+              disabled={busy}
+              onChange={(e) => setGuidance(e.target.value)}
+            />
+            <Text style="caption" className={tooLong ? "orca-step__error" : "orca-faint"} as="div">
+              {tooLong
+                ? `Too long: guidance is at most ${tokens.format(LIVE_STEER_MAX_BYTES)} bytes.`
+                : d.turnRunning
+                  ? "Goes into the running turn."
+                  : "Goes first in the step's next prompt."}
+            </Text>
+          </label>
+          <Button size="sm" type="submit" disabled={busy || words === "" || tooLong} {...why}>
+            Send guidance
+          </Button>
+        </form>
       )}
 
       {can("permission-mode") && (

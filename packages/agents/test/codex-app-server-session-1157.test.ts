@@ -4122,11 +4122,11 @@ describe("live controls and diagnostics (#1181)", () => {
     return { table, finish };
   };
 
-  it("reports the model, efforts, ORCA's MCP servers and the hooks, and offers only the model and effort switches", async () => {
+  it("reports the model, efforts, ORCA's MCP servers and the hooks, and offers the model and effort switches and guidance", async () => {
     const s = scriptedHost({ ...BASE, "mcpServerStatus/list": () => STATUS([ROW("m", "connected")]) });
     const session = await open(s.host, { agent: agent({ mcpServers: SERVERS }) });
     const live = session.liveControls!;
-    expect(live.kinds).toEqual(["model", "effort"]);
+    expect(live.kinds).toEqual(["model", "effort", "steer"]);
     const d = await live.diagnostics();
     expect(d).toEqual({
       model: "gpt-5.5",
@@ -4432,6 +4432,46 @@ describe("a person's guidance into a running turn (#1174)", () => {
       expectedTurnId: "turn_1",
       input: [{ type: "text", text: GUIDE("look at the failing test first"), text_elements: [] }],
     });
+    t.finish();
+    await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
+    await session.close();
+  });
+
+  it("takes guidance as a live control, and its record never repeats the words", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const live = session.liveControls!;
+    // No turn yet: the words wait for the next prompt.
+    await expect(live.apply({ kind: "steer", text: "use the small fixture" })).resolves.toEqual({
+      record: "guidance held for the next prompt",
+    });
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    expect(texts(s.peer, "turn/start")[0]).toEqual([GUIDE("use the small fixture"), "go"]);
+    await settle();
+    await expect(live.apply({ kind: "steer", text: "secret plan B" })).resolves.toEqual({
+      record: "guidance sent into the running turn",
+    });
+    expect(texts(s.peer, "turn/steer")).toEqual([[GUIDE("secret plan B")]]);
+    t.finish();
+    await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
+    await session.close();
+  });
+
+  it("sends no guidance once the step let go of the session", async () => {
+    const t = longTurn({ steer: "accept", holdStart: true });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    let held = true;
+    const sent = session.liveControls!.apply({ kind: "steer", text: "too late" }, { held: () => held });
+    await settle();
+    held = false;
+    t.answerStart();
+    await expect(sent).rejects.toMatchObject({ code: "RUN_STATE" });
+    expect(s.peer.received.some((m) => m.method === "turn/steer")).toBe(false);
     t.finish();
     await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
     await session.close();
