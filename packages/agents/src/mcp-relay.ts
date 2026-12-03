@@ -514,7 +514,8 @@ async function startUpstream(
   >();
   /** A form the server asks for (#1135): put to `elicit` when it belongs to one tool call, else `cancel`. */
   const answerElicitation = async (id: string | number, params: unknown) => {
-    const respond = (result: McpRelayElicitationResult) => enqueue({ id, result }).catch(() => undefined);
+    const respond = (result: McpRelayElicitationResult | (() => McpRelayElicitationResult)) =>
+      enqueue(typeof result === "function" ? () => ({ id, result: result() }) : { id, result }).catch(() => undefined);
     const calls = [...toolCalls.values()];
     // Only one call in flight says which call, turn and tool use the form is part of.
     if (calls.length !== 1 || !isPlainObject(params)) return respond({ action: "cancel" });
@@ -539,10 +540,11 @@ async function startUpstream(
       opts.logger.debug("relayed MCP form not answered", { server: server.name, error: describeError(error) });
       result = { action: "cancel" };
     }
-    if (live.aborted || ![...toolCalls.values()].includes(call)) result = { action: "cancel" };
-    await respond(
-      result.action === "accept" ? { action: "accept", content: result.content } : { action: result.action },
-    );
+    const answer: McpRelayElicitationResult =
+      result.action === "accept" ? { action: "accept", content: result.content } : { action: result.action };
+    // Decided at the handoff, not when the answer joined the line: the writer may still be busy
+    // with earlier messages, and a call that ends meanwhile takes the person's answer with it.
+    await respond(() => (live.aborted || ![...toolCalls.values()].includes(call) ? { action: "cancel" } : answer));
   };
   let nextId = 0;
   let ended: Error | undefined;
@@ -568,15 +570,18 @@ async function startUpstream(
    */
   let tail: Promise<unknown> = Promise.resolve();
   const enqueue = (
-    message: Message,
+    /** The message, or how to build it at the handoff from what holds then. */
+    message: Message | (() => Message),
     admit: { prepare?: () => Promise<boolean>; check?: () => boolean } = {},
   ): Promise<boolean> => {
     const handoff = tail.then(async () => {
       // Its turn in line: anything asynchronous is decided first, while no other message can
-      // go ahead of it, and then the last check and the write happen in one synchronous step.
+      // go ahead of it, and then the last check, the message and the write happen in one
+      // synchronous step.
       if (ended || (admit.prepare && !(await admit.prepare()))) return false;
       if (ended || (admit.check && !admit.check())) return false;
-      await writer.write({ jsonrpc: "2.0", ...message } as acp.AnyMessage);
+      const built = typeof message === "function" ? message() : message;
+      await writer.write({ jsonrpc: "2.0", ...built } as acp.AnyMessage);
       return true;
     });
     tail = handoff.catch(() => undefined);

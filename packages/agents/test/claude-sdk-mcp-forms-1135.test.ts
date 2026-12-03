@@ -23,6 +23,7 @@ import {
   type PermissionPolicy,
 } from "@orca/core";
 import { LocalHost, claudeSdkMcpServers, claudeSdkPermissionBridge, type PermissionInvocation } from "../src/index.js";
+import type { AgentProcessHandle } from "../src/host.js";
 import { createMcpRelay, type McpRelay } from "../src/mcp-relay.js";
 
 /**
@@ -101,6 +102,8 @@ async function setup(opts: {
   ) => ElicitationAnswer | undefined | Promise<ElicitationAnswer | undefined>;
   askOnList?: boolean;
   completeFirst?: boolean;
+  /** Holds the writer on the `tools/call` write (already passed to the server) until released. */
+  slowWriter?: Promise<void>;
 }) {
   await writeFile(join(dir, "form.json"), JSON.stringify(opts.form));
   const asked: Asked[] = [];
@@ -130,7 +133,7 @@ async function setup(opts: {
     logger: silentLogger,
   });
   relay = createMcpRelay({
-    host: new LocalHost({ id: "local", type: "local" }),
+    host: opts.slowWriter ? new SlowWriterHost(opts.slowWriter) : new LocalHost({ id: "local", type: "local" }),
     cwd: dir,
     redact: (t) => t,
     servers: [
@@ -164,6 +167,41 @@ async function setup(opts: {
     return JSON.parse((r.content as { text: string }[])[0]!.text) as unknown;
   };
   return { asked, decisions, callTool, turn };
+}
+
+/**
+ * A host whose transport takes its time over the `tools/call` write: the server gets the
+ * request at once, but the writer reports it taken only once `release` settles, so anything
+ * queued behind it waits in line meanwhile.
+ */
+class SlowWriterHost extends LocalHost {
+  constructor(private readonly release: Promise<void>) {
+    super({ id: "local", type: "local" });
+  }
+  override async spawnAgent(...args: Parameters<LocalHost["spawnAgent"]>): Promise<AgentProcessHandle> {
+    const proc = await super.spawnAgent(...args);
+    const inner = proc.stream.writable.getWriter();
+    const release = this.release;
+    const writable = new WritableStream<Parameters<typeof inner.write>[0]>({
+      async write(message) {
+        const taken = inner.write(message);
+        if ((message as { method?: unknown }).method === "tools/call") await release;
+        await taken;
+      },
+      close: () => inner.close(),
+      abort: (reason) => inner.abort(reason),
+    });
+    return {
+      stream: { readable: proc.stream.readable, writable },
+      get pid() {
+        return proc.pid;
+      },
+      exited: proc.exited,
+      stderrTail: () => proc.stderrTail(),
+      kill: (signal) => proc.kill(signal),
+      ...(proc.secretValues ? { secretValues: proc.secretValues } : {}),
+    };
+  }
 }
 
 const logged = async () =>
@@ -246,6 +284,34 @@ describe("an MCP server's form on the Claude Agent SDK route (#1135)", () => {
     expect(await callTool()).toBe("done without the form");
     await expect.poll(() => retired).toBe(true);
     expect(asked).toHaveLength(1);
+    await expect
+      .poll(async () => (await logged()).find((l) => l.answer)?.answer)
+      .toMatchObject({ id: "e1", result: { action: "cancel" } });
+    expect(JSON.stringify(await logged())).not.toContain("prod");
+  });
+
+  it("gives the server cancel, not the person's answer, when the call ends while the answer waits for the writer", async () => {
+    let release!: () => void;
+    const slowWriter = new Promise<void>((resolve) => (release = resolve));
+    let answered = false;
+    const { asked, callTool } = await setup({
+      form: deployForm,
+      completeFirst: true,
+      slowWriter,
+      // The person answers at once, while the call is still live; the answer joins the line
+      // behind the write the transport has not finished taking.
+      answer: (_form, invocation) => {
+        expect(invocation.signal.aborted).toBe(false);
+        answered = true;
+        return { action: "accept", content: { env: "prod" } };
+      },
+    });
+    // The server answers the call without the form, so it ends before the answer's turn.
+    expect(await callTool()).toBe("done without the form");
+    expect(answered).toBe(true);
+    expect(asked).toHaveLength(1);
+    expect((await logged()).some((l) => l.answer)).toBe(false);
+    release();
     await expect
       .poll(async () => (await logged()).find((l) => l.answer)?.answer)
       .toMatchObject({ id: "e1", result: { action: "cancel" } });

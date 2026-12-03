@@ -438,7 +438,9 @@ server's command, arguments or environment, and its secrets stay on ORCA's side.
   nobody to ask (`humanInput.mode: auto`). A session with no way to ask a person at all does not
   offer forms, and the server is told so when it starts. A form is shown only while one of Claude's calls to that
   server is running, and is tied to that call: when the call ends first, the card is taken away
-  and the server is answered **cancel**, whatever is filled in later. A form asked outside a tool
+  and the server is answered **cancel**, whatever is filled in later. That holds up to the moment
+  the answer is handed to the server: an answer still waiting its turn to be sent when the call
+  ends goes out as **cancel**, with nothing the person filled in. A form asked outside a tool
   call is cancelled, a form ORCA cannot show whole (a password field, say, or a message that no
   longer fits with the server's name ahead of it) or a page to visit (`mode: url`) is declined,
   and nobody is asked. The permission rules and the judge never answer a form.
