@@ -40,6 +40,7 @@ import {
   runsListCursor,
   type ArtifactView,
   type ClaimView,
+  type AgentsListResult,
   type HelloResult,
   type ItemsListResult,
   type JournalListResult,
@@ -510,6 +511,10 @@ export class Authorizer {
       throw new Denied(visibilityMoved(), "list-visibility-changed");
     };
     if (name === "hello") return this.hello(principal, (await original(params)) as HelloResult);
+    // The second line behind `agents.list`'s own check (#1237): its pool fields are
+    // configuration, so a caller without `config.read` never receives them.
+    if (name === "agents.list" && !holds(principal, "config.read"))
+      return withoutPoolFields((await original(params)) as AgentsListResult);
 
     switch (spec.resource) {
       case "none":
@@ -1170,4 +1175,12 @@ function withoutRunIds(value: unknown, hidden: ReadonlySet<string>): unknown {
     out[key] = withoutRunIds(v, hidden);
   }
   return out;
+}
+
+/** `agents.list` as a caller without `config.read` sees it: no `pools`, no `inUse.remotes`. */
+function withoutPoolFields(result: AgentsListResult): AgentsListResult {
+  const { pools: _pools, sessionSlots, ...rest } = result;
+  if (!sessionSlots) return rest;
+  const { remotes: _remotes, ...inUse } = sessionSlots.inUse;
+  return { ...rest, sessionSlots: { ...sessionSlots, inUse } };
 }

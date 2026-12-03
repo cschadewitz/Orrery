@@ -21,6 +21,8 @@
  *
  * With the `tailnet-hosts` flag on, a managed server ORCA set up also lists its agents
  * (#1236, `machine-agents.tsx`), read only while this surface is open (`use-host-agents.ts`).
+ * With the `tailnet-hosts` flag on, the focused machine also lists its remote pools (#1237,
+ * `machine-pools.tsx`), read from it only while this surface is open (`use-pools.ts`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import type {
@@ -56,6 +58,8 @@ import { ownerText, progressText, waitText } from "../runs/board/board-model.js"
 import { showAddMachine } from "../daemon-connection/intent.js";
 import { MachineAgentsGroup } from "./machine-agents.js";
 import { useEpoch, useHostAgents, type MachineAgents } from "./use-host-agents.js";
+import { MachinePools } from "./machine-pools.js";
+import { usePools, type PoolsRead } from "./use-pools.js";
 import "./machines.css";
 
 export interface MachinesSurfaceProps {
@@ -101,6 +105,7 @@ function Machines({
 }: MachinesSurfaceProps & { bridge: DaemonConnectionBridge; fleet: FleetBridge }): JSX.Element {
   const snapshot = useFleet(fleet);
   const presence = useTailnetPresence(fleet);
+  const pools = usePools(bridge, fleet);
   const [profiles, setProfiles] = useState<readonly RemoteProfileView[]>([]);
   const [problem, setProblem] = useState<string>();
   const [focusing, setFocusing] = useState<string>();
@@ -206,6 +211,7 @@ function Machines({
                 const id = machineProfileId(machine);
                 if (id !== undefined) check(id);
               }}
+              pools={machine.focused ? pools : undefined}
               focusing={focusing === machine.key}
               busy={focusing !== undefined}
               onFocus={() => void focus(machine)}
@@ -241,6 +247,7 @@ function MachineSection({
   presence,
   agents,
   onCheckAgents,
+  pools,
   focusing,
   busy,
   onFocus,
@@ -253,6 +260,8 @@ function MachineSection({
   /** The agents on it, when it is a managed server and the flag is on (#1236). */
   agents: MachineAgents | undefined;
   onCheckAgents: () => void;
+  /** The focused machine's remote pools, when the flag is on and it sends them (#1237). */
+  pools: PoolsRead | undefined;
   focusing: boolean;
   busy: boolean;
   onFocus: () => void;
@@ -357,6 +366,7 @@ function MachineSection({
       {agents !== undefined && (
         <MachineAgentsGroup machineName={machine.name} agents={agents} onCheck={onCheckAgents} />
       )}
+      {pools !== undefined && <MachinePools pools={pools} />}
     </section>
   );
 }
