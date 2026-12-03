@@ -1563,10 +1563,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     try {
       const policy = await policyForAsk();
       if (effects.length === 1) {
-        // One effect: decided as on the ACP route, the person shown it with Codex's context.
+        // One effect: its neutral call decided as on the ACP route (#1155), the person shown it
+        // with Codex's context.
         const effect = effects[0]!;
         const { response, decision, rule } = await resolvePermission(policy, {
-          request: effect,
+          request: effect.request,
+          call: effect.call,
           signal: invocation.signal,
           ...(opts.askPermission
             ? { ask: (_req: acp.RequestPermissionRequest, said?: JudgedDecision) => askPerson(said) }
@@ -1574,7 +1576,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           scope: evalScope,
           ...(judged ? { judged } : {}),
         });
-        opts.onPermission?.({ toolCallId: effect.toolCall.toolCallId, title, decision, ...(rule ? { rule } : {}) });
+        opts.onPermission?.({
+          toolCallId: effect.request.toolCall.toolCallId,
+          title,
+          decision,
+          ...(rule ? { rule } : {}),
+        });
         accepted = response.outcome.outcome === "selected" && response.outcome.optionId === "accept";
       } else {
         // Several effects, which Codex carries out as one: each is decided by the policy on its
@@ -1583,13 +1590,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         let refused = false;
         for (const effect of effects) {
           const { decision, rule } = await resolvePermission(policy, {
-            request: effect,
+            request: effect.request,
+            call: effect.call,
             signal: invocation.signal,
             scope: evalScope,
           });
           opts.onPermission?.({
-            toolCallId: effect.toolCall.toolCallId,
-            title: effect.toolCall.title ?? "",
+            toolCallId: effect.request.toolCall.toolCallId,
+            title: effect.call.title,
             decision,
             ...(rule ? { rule } : {}),
           });

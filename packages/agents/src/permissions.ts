@@ -90,7 +90,15 @@ import type {
 } from "@orca/core";
 
 export interface PermissionContext {
+  /** The ask as a person is shown it, and the options an answer is picked from. */
   request: acp.RequestPermissionRequest;
+  /**
+   * The call the policy decides, when the route mapped its own into the neutral shape (#1155):
+   * the Codex app-server's asks keep context ACP cannot carry. Without it, `request` is mapped
+   * (`policyCallFromAcp`), as before. A route that passes both builds `request` from this call,
+   * so a person is shown the call that is decided.
+   */
+  call?: PolicyCall | undefined;
   /**
    * Called for `ask`; returns the chosen optionId, or undefined to cancel. `judged` is what the
    * judged lane said about this call, when it looked (#701): shown with the ask, never an answer.
@@ -452,9 +460,11 @@ export async function resolvePermission(
   ctx: PermissionContext,
 ): Promise<{ response: acp.RequestPermissionResponse; decision: string; rule?: PermissionRuleRecord }> {
   if (ctx.signal?.aborted) return { response: { outcome: { outcome: "cancelled" } }, decision: "ask:expired" };
+  // The neutral call when the route mapped one (#1155); the ACP ask, mapped the same way, otherwise.
+  const decided = ctx.call ?? ctx.request;
   const explained = ctx.judged
-    ? await ctx.judged(policy, ctx.request, ctx.scope, ctx.signal ?? new AbortController().signal)
-    : explainPermission(policy, ctx.request, ctx.scope);
+    ? await ctx.judged(policy, decided, ctx.scope, ctx.signal ?? new AbortController().signal)
+    : explainPermission(policy, decided, ctx.scope);
   // A judge may take a while: a turn that ended meanwhile is answered as expired, never allowed.
   if (ctx.signal?.aborted)
     return {

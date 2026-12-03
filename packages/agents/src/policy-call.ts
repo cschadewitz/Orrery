@@ -5,7 +5,8 @@
  * "always" recorder used to read ACP's `session/request_permission` shape directly. A second
  * route, the Claude Agent SDK's `canUseTool` and hook inputs, would otherwise need its own
  * copy of that security-critical code. So both routes map their calls into `PolicyCall`, and
- * only this shape is decided.
+ * only this shape is decided. The Codex app-server's asks map into it as well (#1155,
+ * `codex-app-server-asks.ts`), with what Codex says beyond them kept in `context`.
  *
  * The mapping from ACP keeps what the policy read before exactly: the agent's title (empty
  * when it sent none), its kind (`other` when it sent none), its raw input, its locations in
@@ -46,6 +47,55 @@ export interface PolicyCall {
   readonly caller?: { readonly parentToolCallId: string } | undefined;
   /** Why the agent says it asks, when it says: shown to people, never decided by. */
   readonly reason?: string | undefined;
+  /**
+   * What the route was told about the call beyond what the policy reads (#1155): the directory
+   * a command runs in, how the agent itself reads the command, the network access or the MCP
+   * tool it names, a grant it asks for. Shown to people and kept with the call, never decided
+   * by: every field is the agent's own account, which ORCA has not checked unless the field
+   * says so.
+   */
+  readonly context?: PolicyCallContext | undefined;
+}
+
+/** A route's account of a call beyond what the policy reads (`PolicyCall.context`, #1155). */
+export interface PolicyCallContext {
+  /** The directory the agent says the call runs in. */
+  readonly cwd?: string | undefined;
+  /**
+   * The agent's own reading of a command, one entry per action it sees in it (Codex's parsed
+   * `commandActions`). Best-effort display: a command rule matches the command's own words,
+   * never this.
+   */
+  readonly commandActions?: readonly PolicyCommandAction[] | undefined;
+  /** Network access the call asks for, as the agent names it. */
+  readonly network?: { readonly host: string; readonly protocol: string } | undefined;
+  /**
+   * The MCP tool the call is for, as the route names it. `verified: false`: the tool's name is
+   * the agent's claim, as are any title and description; only `serverConfigured` is ORCA's own
+   * check, that the server is one ORCA configured for the session (#1021, #1163).
+   */
+  readonly mcp?:
+    | {
+        readonly server: string;
+        readonly tool: string;
+        readonly description?: string | undefined;
+        readonly verified: false;
+        readonly serverConfigured: boolean;
+      }
+    | undefined;
+  /** The call types into a command that is already running; what it types is not shown. */
+  readonly stdin?: true | undefined;
+  /** A standing grant the agent asks for (for the rest of the turn), not one call. */
+  readonly grant?: { readonly scope: "turn" } | undefined;
+}
+
+/** One action the agent reads in a command (`PolicyCallContext.commandActions`). */
+export interface PolicyCommandAction {
+  readonly type: "read" | "listFiles" | "search" | "unknown";
+  /** The part of the command the action is. */
+  readonly command: string;
+  readonly path?: string | undefined;
+  readonly query?: string | undefined;
 }
 
 /** `request` as the policy reads it: the call ACP describes. */
