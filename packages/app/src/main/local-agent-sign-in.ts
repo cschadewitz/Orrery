@@ -3,17 +3,19 @@
  *
  * What runs is decided here, not by the renderer, and only a build ORCA verified runs:
  * - The preset, named by the renderer, must offer a device sign-in (`deviceSignIn`), and only a
- *   preset with pinned builds does (Copilot CLI). Main takes the fixed arguments and the profile
- *   variables from it; nothing the renderer sends becomes an argument, and only the preset's
- *   own fields reach the environment.
- * - The command is resolved to an absolute path and must hash to the build pinned for this
- *   platform before the person is asked.
+ *   preset with pinned builds does (Copilot CLI, Codex). Main takes the fixed arguments and the
+ *   profile variables from it; nothing the renderer sends becomes an argument, and only the
+ *   preset's own fields reach the environment.
+ * - The executable (the launch command, or for Codex the field naming the Codex the adapter
+ *   runs) is resolved to an absolute path and must hash to the build pinned for this platform
+ *   before the person is asked.
  * - The person then confirms, in a native dialog the renderer cannot answer, that this very
  *   executable may run its sign-in. No confirmation, no process.
  * - After that yes, the executable is copied into a new private directory, hashing the very
  *   bytes written, and only that copy runs, and only if it still hashes to the pin. A file
  *   changed at the path after the check, or during the dialog, is refused, not run.
- * - The sign-in writes the account to the agent's profile directory (`COPILOT_HOME`), so that
+ * - The sign-in writes the account to the agent's profile directory (`COPILOT_HOME`,
+ *   `CODEX_HOME`), so that
  *   destination is checked as well: a canonical absolute path with no link on it, every
  *   directory on the way the person's or root's and closed to other writers, and the profile
  *   itself the person's own and private (no access for group or others). It is named in the
@@ -41,7 +43,7 @@ import { createInterface } from "node:readline";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { loginPrompt, type HostAgentLoginPrompt } from "@orca/protocol/server-agents";
-import { AGENT_PRESETS, agentChoiceProblems, type AgentPreset } from "../agent-presets.js";
+import { AGENT_PRESETS, agentChoiceProblems, deviceSignInProblems, type AgentPreset } from "../agent-presets.js";
 import { ConnectionRefusal } from "./connection-target.js";
 import { locateLocalCommand } from "./first-run/agent-preflight.js";
 
@@ -220,11 +222,16 @@ export async function signInLocalAgent(
   const command = request.command.trim();
   const values = Object.fromEntries(Object.entries(request.values).map(([key, value]) => [key, value.trim()]));
   // The same checks as saving: a sign-in for a profile that could not be saved is not started.
-  const problems = agentChoiceProblems(preset, { id: preset.agentId, command, values, roles: [] }, []);
+  const problems = [
+    ...agentChoiceProblems(preset, { id: preset.agentId, command, values, roles: [] }, []),
+    ...deviceSignInProblems(preset, values),
+  ];
   if (problems.length) throw new ConnectionRefusal(problems.join(" "));
-  const found = await locateLocalCommand(command, options.pathVariable);
+  // The launch command, or the executable the preset names for its sign-in (Codex's own).
+  const program = device.program ? (values[device.program.field] ?? "") : command;
+  const found = await locateLocalCommand(program, options.pathVariable);
   if (found.state !== "handshake-required" || !found.path)
-    throw new ConnectionRefusal(`${command} was not found on this computer, so ${preset.label} cannot sign in here.`);
+    throw new ConnectionRefusal(`${program} was not found on this computer, so ${preset.label} cannot sign in here.`);
   const path = found.path;
   const pinned = device.verifiedSha256[`${platform}-${options.arch ?? process.arch}`];
   const unverified = () =>
