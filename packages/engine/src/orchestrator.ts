@@ -39,6 +39,8 @@ import {
   evaluateExpression,
   mayHaveActed,
   needsEffectReview,
+  fileRestoreRefusal,
+  type FileRestore,
   newId,
   OrcaError,
   outgoing,
@@ -88,6 +90,7 @@ import {
 } from "@orca/core";
 import { featureEnabled, reduceRun, type OrcaConfig } from "@orca/core";
 import { firstAttemptOf } from "./executors/agent-step.js";
+import { restoreStepFiles } from "./file-restore.js";
 import {
   DEFAULT_LEASE_TTL_MS,
   executionEvents,
@@ -1543,6 +1546,68 @@ export class Orchestrator {
     // leaves them for the same review again, or an ordinary cancel, to close.
     for (const child of children) await this.cancel(child, reason, options.actor);
     return this.getState(runId);
+  }
+
+  /**
+   * Restore the files Claude's edit tools changed in an interrupted step to the step's file
+   * checkpoint (#1139): an operator's explicit action, separate from the effect review, under
+   * the run's lease. Refused (`RUN_STATE`) unless `fileRestoreRefusal` allows it; a restore that
+   * finds a file changed since Claude's last edit of it restores nothing and records nothing.
+   * See `file-restore.ts`.
+   */
+  async restoreFiles(
+    runId: string,
+    stepRunId: string,
+    options: { actor?: MutationActor; exclusive?: boolean } = {},
+  ): Promise<{ state: RunState; restore: FileRestore }> {
+    if (this.running.has(runId) || this.live.has(runId))
+      throw new OrcaError("RUN_LEASED", `run ${runId} is being driven in this process; restore files once it stops`, {
+        runId,
+      });
+    const holder = newId("orc", this.clock.now());
+    const lease = await this.stores.leases.acquire({
+      resource: runLeaseResource(runId),
+      holder,
+      ttlMs: this.leaseTtlMs,
+      note: "file restore",
+    });
+    if (!ownsLease(lease, holder))
+      throw new OrcaError(
+        "RUN_LEASED",
+        `run ${runId} is being interpreted by pid ${lease.pid} on ${lease.host}: restore files once that stops`,
+        { runId, ...describeLease(lease) },
+      );
+    let restore!: FileRestore;
+    try {
+      await this.stores.leases.withOwnership(lease, async () => {
+        const events = await this.stores.events.read(runId);
+        const state = reduceRun(events);
+        const step = state.steps[stepRunId];
+        if (!step) throw new OrcaError("RUN_STATE", `run ${runId} has no step run ${stepRunId}`, { runId, stepRunId });
+        const refusal = fileRestoreRefusal(state, step);
+        if (refusal)
+          throw new OrcaError("RUN_STATE", `step run ${stepRunId}: ${refusal}`, {
+            runId,
+            stepRunId,
+            ...(step.filesRestore ? { filesRestore: step.filesRestore.state } : {}),
+          });
+        restore = await restoreStepFiles({
+          events,
+          step,
+          agents: this.agents,
+          sessionFactory: this.sessionFactory,
+          ...(this.secretUse ? { authorizeSecretUse: (uses) => this.secretUse!({ runId, uses }) } : {}),
+          ...(options.actor ? { actor: options.actor } : {}),
+          exclusive: options.exclusive === true,
+          append: (event) => this.stores.events.append({ ...event, runId } as OrcaEventInput),
+          logger: this.logger.child({ runId, stepRunId }),
+          clock: this.clock,
+        });
+      });
+    } finally {
+      await this.stores.leases.release(lease);
+    }
+    return { state: await this.getState(runId), restore };
   }
 
   /**
