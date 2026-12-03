@@ -315,7 +315,7 @@ describe("the live session section (#1144, #1181)", () => {
           result: { record: "guidance sent into the running turn", asOf: AS_OF },
         }),
       });
-      const box = (await screen.findByRole("textbox", { name: "Guidance" })) as HTMLTextAreaElement;
+      const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Guidance" });
       const send = within(section()).getByRole("button", { name: "Send guidance" });
       expect(send.getAttribute("aria-disabled")).toBe("true");
       expect(within(section()).getByText("Goes into the running turn.")).toBeTruthy();
