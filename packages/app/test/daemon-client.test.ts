@@ -73,6 +73,12 @@ import {
 } from "@orca/protocol";
 import { hello, startDaemon, type DaemonHandle, type MethodTable } from "@orca/daemon";
 import {
+  RUNS_CONTROL_SESSION_METHOD,
+  RUNS_LIVE_SESSION_METHOD,
+  RunsControlSessionParamsSchema,
+  RunsLiveSessionParamsSchema,
+} from "@orca/protocol";
+import {
   REMOTES_ENROLL_METHOD,
   REMOTES_LIST_METHOD,
   RemotesEnrollParamsSchema,
@@ -1058,5 +1064,72 @@ describe("the workflow, config and start methods", () => {
     // `vars` is the schema's default: the palette's picker sends none, so a run started
     // from the app runs on the workflow's own.
     expect(seen[0]).toEqual({ method: RUNS_START_METHOD, params: { workflowId: "ai-sdlc", vars: {} } });
+  });
+});
+
+/** Live session controls (#1144): a read of a running step's agent session, and one control. */
+describe("the live session methods", () => {
+  const seen: { method: string; params: unknown }[] = [];
+  const view = {
+    stepRunId: "step-1",
+    sessionId: "sess-1",
+    agentId: "claude-sdk",
+    kinds: ["model", "permission-mode"],
+    diagnostics: {
+      model: "sonnet",
+      permissionMode: "default",
+      permissionModes: ["default", "plan"],
+      turnRunning: false,
+      models: [{ value: "sonnet", name: "Sonnet" }],
+      commands: [],
+      mcpServers: [],
+      tasks: [],
+      unavailable: [],
+    },
+  };
+  const table: MethodTable = {
+    [HELLO_METHOD]: hello,
+    [RUNS_LIVE_SESSION_METHOD]: {
+      params: RunsLiveSessionParamsSchema,
+      handle: (p: unknown) => {
+        seen.push({ method: RUNS_LIVE_SESSION_METHOD, params: p });
+        return { session: view, asOf: "2026-12-03T00:00:00.000Z" };
+      },
+    },
+    [RUNS_CONTROL_SESSION_METHOD]: {
+      params: RunsControlSessionParamsSchema,
+      handle: (p: unknown) => {
+        seen.push({ method: RUNS_CONTROL_SESSION_METHOD, params: p });
+        return { record: "permission mode set to plan (was default)", asOf: "2026-12-03T00:00:00.000Z" };
+      },
+    },
+  };
+  let d: DaemonHandle;
+  beforeAll(async () => {
+    d = await startDaemon({
+      orcaVersion: "0.1.0-test",
+      capabilities: ["runs.read"],
+      auth: { mode: "loopback-unauthenticated" },
+      methods: table,
+    });
+  });
+  afterAll(async () => {
+    await d.close();
+  });
+
+  it("reads a step's live session and applies one control, each parsed with its schema", async () => {
+    const client = new DaemonClient(d.url);
+    expect((await client.runsLiveSession({ runId: "run-1", stepRunId: "step-1" })).session).toEqual(view);
+    const control = { kind: "permission-mode" as const, mode: "plan" as const };
+    expect(
+      (await client.runsControlSession({ runId: "run-1", stepRunId: "step-1", sessionId: "sess-1", control })).record,
+    ).toBe("permission mode set to plan (was default)");
+    expect(seen).toEqual([
+      { method: RUNS_LIVE_SESSION_METHOD, params: { runId: "run-1", stepRunId: "step-1" } },
+      {
+        method: RUNS_CONTROL_SESSION_METHOD,
+        params: { runId: "run-1", stepRunId: "step-1", sessionId: "sess-1", control },
+      },
+    ]);
   });
 });
