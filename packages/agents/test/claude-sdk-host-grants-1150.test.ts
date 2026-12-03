@@ -16,7 +16,13 @@ import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OrcaError, type PermissionRule, type SessionConfigOption } from "@orca/core";
-import { openClaudeSdkSession, type AgentSession, type ClaudeSdkSessionOptions } from "../src/index.js";
+import {
+  openClaudeSdkSession,
+  type AgentSession,
+  type ClaudeSdkSessionOptions,
+  type FileCheckpoints,
+  type FileEditObservation,
+} from "../src/index.js";
 import { CLAUDE_SDK_DENIALS } from "../src/claude-sdk/permission-bridge.js";
 import {
   claudeSdkHostGrantsOn,
@@ -403,6 +409,41 @@ describe("the restart after a revoked host grant, with inert sessions (#1150)", 
     await session.prompt("hello");
     expect(next.prompt).toHaveBeenCalledWith("hello", undefined);
     expect(first.prompt).not.toHaveBeenCalled();
+  });
+});
+
+describe("file checkpoints across a restart (#1139, #1150)", () => {
+  it("winds back through the Claude Code running now, and edits reach the same listeners", async () => {
+    const checkpoints = () => {
+      let hear: ((o: FileEditObservation) => Promise<void> | void) | undefined;
+      const rewind = vi.fn(async () => ({ rewound: true }) as never);
+      const fc: FileCheckpoints = {
+        sessionId: "acp-1",
+        observe: (l) => ((hear = l), () => (hear = undefined)),
+        preview: async () => ({ canRewind: true, files: [] }),
+        rewind,
+      };
+      return { fc, rewind, edit: (o: FileEditObservation) => hear?.(o) };
+    };
+    const a = checkpoints();
+    const b = checkpoints();
+    const first = inertSession();
+    const next = inertSession();
+    const restart = claudeSdkRestartState(false);
+    const session = restart.wrap(Object.assign(first.session, { fileCheckpoints: a.fc }), async () =>
+      Object.assign(next.session, { fileCheckpoints: b.fc }),
+    );
+    const heard: unknown[] = [];
+    session.fileCheckpoints!.observe((o) => void heard.push(o));
+    await a.edit({ path: "a" } as never);
+    restart.hooks.onHostGrantRevoked!(Promise.resolve(true));
+    first.end();
+    await session.fileCheckpoints!.rewind("cp");
+    expect(b.rewind).toHaveBeenCalledWith("cp");
+    expect(a.rewind).not.toHaveBeenCalled();
+    await a.edit({ path: "stale" } as never);
+    await b.edit({ path: "b" } as never);
+    expect(heard).toEqual([{ path: "a" }, { path: "b" }]);
   });
 });
 

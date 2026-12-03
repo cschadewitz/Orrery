@@ -26,7 +26,13 @@
  */
 import { OrcaError } from "@orca/core";
 import { claudeSandboxRequested } from "../claude-code-options.js";
-import type { AgentReportInput, AgentSession, SessionUpdateEvent } from "../session.js";
+import type {
+  AgentReportInput,
+  AgentSession,
+  FileCheckpoints,
+  FileEditObservation,
+  SessionUpdateEvent,
+} from "../session.js";
 import type { ClaudeSdkProcessHooks, ClaudeSdkSessionOptions } from "./session.js";
 import { inProcessHookTelemetry, type InProcessHookTelemetry } from "./tool-telemetry.js";
 
@@ -131,6 +137,15 @@ export function claudeSdkRestartState(keepTelemetry: boolean): ClaudeSdkRestartS
   };
 }
 
+function checkpointsOf(session: AgentSession): FileCheckpoints {
+  if (!session.fileCheckpoints)
+    throw new OrcaError(
+      "AGENT_PROTOCOL",
+      `agent ${session.agentId}: the restarted Claude Code keeps no file checkpoints`,
+    );
+  return session.fileCheckpoints;
+}
+
 function restartingClaudeSdkSession(
   first: AgentSession,
   reopen: (hooks: ClaudeSdkProcessHooks) => Promise<AgentSession>,
@@ -159,7 +174,12 @@ function restartingClaudeSdkSession(
       resolveClosed();
     })());
 
+  /** Who hears file edits (#1139): attached to every Claude Code of the session in turn. */
+  const editListeners = new Set<(o: FileEditObservation) => Promise<void> | void>();
   const attach = (session: AgentSession) => {
+    const edits = session.fileCheckpoints?.observe(async (o) => {
+      for (const l of editListeners) await l(o);
+    });
     const updates = session.onUpdate((e) => {
       for (const l of listeners) l(e.sessionId === first.id ? e : { ...e, sessionId: first.id });
     });
@@ -173,6 +193,7 @@ function restartingClaudeSdkSession(
     return () => {
       updates();
       reports?.();
+      edits?.();
     };
   };
   let detach = attach(first);
@@ -255,6 +276,20 @@ function restartingClaudeSdkSession(
         }
       : {}),
     ...(first.ownMemory ? { ownMemory: first.ownMemory } : {}),
+    // File checkpoints (#1139) live in the transcript, so the Claude Code running now winds back.
+    ...(first.fileCheckpoints
+      ? {
+          fileCheckpoints: {
+            sessionId: first.fileCheckpoints.sessionId,
+            observe(listener) {
+              editListeners.add(listener);
+              return () => void editListeners.delete(listener);
+            },
+            preview: async (checkpoint) => checkpointsOf(await running()).preview(checkpoint),
+            rewind: async (checkpoint) => checkpointsOf(await running()).rewind(checkpoint),
+          } satisfies FileCheckpoints,
+        }
+      : {}),
     get configOptions() {
       return current.configOptions;
     },

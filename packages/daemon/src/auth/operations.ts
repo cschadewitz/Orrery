@@ -152,6 +152,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "runs.resume": { permission: "runs.control", resource: "run", audit: "mutation" },
   "runs.cancel": { permission: "runs.control", resource: "run", audit: "mutation" },
   "runs.reviewEffect": { permission: "runs.control", resource: "run", audit: "mutation" },
+  "runs.restoreFiles": { permission: "runs.control", resource: "run", audit: "mutation" },
   // A checkpoint attempt is a new run of the source's workflow: the admission authority also
   // checks that workflow (and request/work item) like runs.admit, and the engine that the
   // caller started the source.

@@ -487,6 +487,8 @@ export function makeSessionFactory(
           configured: options.agent.claudeCode?.modelFallbackOffer,
           storeDir: resolve(layout.configDir, layout.storeDir),
         }),
+        // Copies of the files Claude's edit tools change, for an operator's restore (#1139).
+        fileCheckpoints: options.agent.claudeCode?.fileCheckpoints === "on",
         // A typed step result (#1137): Claude Code takes the schema only when it starts.
         ...(options.outputSchema ? { outputSchema: options.outputSchema } : {}),
         resumeSessionId: options.resumeSessionId,

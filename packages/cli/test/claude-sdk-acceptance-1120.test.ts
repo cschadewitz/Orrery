@@ -29,6 +29,10 @@
  *   memory on, and does with `ownMemory: on` even when they switch it off;
  * - a closed session resumed by its id (#1121) continues its transcript: the model sees the
  *   earlier turn; a required resume of an unknown id is refused as a failed load;
+ * - with `claudeCode.fileCheckpoints: on` (#1139), the session reports a digest of the file
+ *   Claude's Edit is about to change and has changed (nothing for Bash), and a resumed session
+ *   names that file and winds it back to the turn's message byte for byte; a Bash command's file
+ *   stays;
  * - a checkout's `.claude/settings.json` and `settings.local.json` do not load (#1126): its
  *   hooks do not run and its permission rules do not apply; listed in `claudeCode.settingSources`
  *   they load, and their hook, allow rule and bypass mode still do not run a call ORCA asks
@@ -67,6 +71,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -635,6 +640,61 @@ edges: [{from: s, to: work}, {from: work, to: end}]
       );
       expect(refused?.code).toBe("AGENT_PROTOCOL");
       expect(refused?.details).toEqual({ contextRecoveryReason: "load-failed" });
+    });
+
+    it("winds Claude's edits back byte for byte from a resumed session, and leaves a Bash command's file (#1139)", async () => {
+      const agentExtra = { claudeCode: { fileCheckpoints: "on" } };
+      const permissions = { default: "allow", rules: [] };
+      const call = (name: string, input: unknown) => `CALL:${JSON.stringify({ name, input })}`;
+      // CRLF, a tab, non-ASCII and no final newline: what a text round trip would change.
+      const original = Buffer.from("line one\r\nnaïve ✓\tend", "utf8");
+      const edited = join(workspace, "rewind-1139.txt");
+      const shelled = join(workspace, "rewind-1139-shell.txt");
+      await writeFile(edited, original);
+      const session = await open({}, permissions, agentExtra);
+      const step = crypto.randomUUID();
+      const observed: { phase: string; path: string; digest: string }[] = [];
+      const sha256 = (bytes: Buffer) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+      let id: string;
+      try {
+        expect(session.fileCheckpoints?.sessionId).toBe(session.acpSessionId);
+        session.fileCheckpoints!.observe(({ phase, path, digest }) => void observed.push({ phase, path, digest }));
+        // Claude Code's Edit needs the file read first, in an earlier turn of the session.
+        await session.prompt(call("Read", { file_path: edited }), { fileCheckpoint: crypto.randomUUID() });
+        // The step: its first turn edits, a later one runs a command that writes another file.
+        await session.prompt(call("Edit", { file_path: edited, old_string: "naïve", new_string: "changed" }), {
+          fileCheckpoint: step,
+        });
+        await session.prompt(call("Bash", { command: `printf shell > ${shelled}`, description: "w" }), {
+          fileCheckpoint: crypto.randomUUID(),
+        });
+        expect(await readFile(edited, "utf8")).toContain("changed");
+        expect(await readFile(shelled, "utf8")).toBe("shell");
+        // Claude Code's own hooks saw the Edit before and after it ran, and nothing of Bash.
+        expect(observed).toEqual([
+          { phase: "before", path: edited, digest: sha256(original) },
+          { phase: "after", path: edited, digest: sha256(await readFile(edited)) },
+        ]);
+        id = session.acpSessionId;
+      } finally {
+        await session.close();
+      }
+      await session.terminated;
+
+      // As a review does: Claude Code's session resumed, and nothing else.
+      const rewinder = await open({ resumeSessionId: id, requireContextRecovery: true }, permissions, agentExtra);
+      try {
+        expect(await rewinder.fileCheckpoints!.preview(step)).toMatchObject({ canRewind: true, files: [edited] });
+        expect(await readFile(edited, "utf8")).toContain("changed");
+        expect(await rewinder.fileCheckpoints!.rewind(step)).toMatchObject({ canRewind: true });
+        expect((await readFile(edited)).equals(original)).toBe(true);
+        // No checkpoint holds what a command wrote.
+        expect(await readFile(shelled, "utf8")).toBe("shell");
+        expect(await rewinder.fileCheckpoints!.preview(crypto.randomUUID())).toMatchObject({ canRewind: false });
+      } finally {
+        await rewinder.close();
+      }
+      await rewinder.terminated;
     });
 
     it("loads none of a checkout's Claude settings: its hooks do not run, its rules do not apply (#1126)", async () => {
