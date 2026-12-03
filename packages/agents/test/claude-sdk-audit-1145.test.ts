@@ -13,11 +13,15 @@ import { AGENT_REPORT_INGRESS, type ConfiguredPermissionPolicy, type HookTelemet
 import {
   CLAUDE_SDK_AUDIT_DEFERRED_OUTPUTS,
   CLAUDE_SDK_AUDIT_EVENTS,
+  CLAUDE_SDK_NOTICE_EVENTS,
+  CLAUDE_SDK_NOTICE_REASON,
+  claudeSdkAuditNotice,
   claudeSdkAuditHooks,
   claudeSdkAuditReport,
   openClaudeSdkSession,
   type AgentReportInput,
   type AgentSession,
+  type SessionUpdateEvent,
 } from "../src/index.js";
 
 const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", import.meta.url));
@@ -216,17 +220,73 @@ describe.runIf(process.platform !== "win32")("the audit trail on a session (#114
     expect(answers.every((a) => JSON.stringify(a.answer) === "{}")).toBe(true);
   });
 
-  it("registers no audit hooks and offers no reports unless tool calls are kept", async () => {
+  it("without kept tool calls, observes only what the timeline shows, and offers no reports", async () => {
     const log = join(dir, "stand-in.log");
     const session = await open(undefined, log);
     expect("onReport" in session).toBe(false);
+    const updates: SessionUpdateEvent[] = [];
+    session.onUpdate((e) => updates.push(e));
     await session.prompt(`audit ${SECRET}`);
     const hooks = (await readFile(log, "utf8"))
       .split("\n")
       .filter(Boolean)
-      .map((l) => JSON.parse(l) as { hook?: string })
+      .map((l) => JSON.parse(l) as { hook?: string; answer?: unknown })
       .filter((l) => l.hook !== undefined);
-    expect(hooks).toEqual([]);
+    expect(hooks.map((h) => h.hook)).toEqual(["PermissionDenied", "ConfigChange", "PostCompact"]);
+    expect(hooks.every((h) => JSON.stringify(h.answer) === "{}")).toBe(true);
+    const notices = updates.filter((u) => u.summary.kind === "notice").map((u) => u.summary.text);
+    expect(notices).toEqual([
+      "Claude Code denied Bash. classifier: [REDACTED]",
+      `Claude Code's project settings changed. ${join(ws, ".claude", "settings.json")}`,
+      "Claude Code compacted the conversation. Compaction was asked for.",
+    ]);
+    // The notices hold no secret value (the tool updates beside them are the run log's to redact).
+    expect(JSON.stringify(updates.filter((u) => u.summary.kind === "notice"))).not.toContain(SECRET);
+  });
+});
+
+describe("timeline notices (#1145)", () => {
+  it("shows a denial, a settings change and a compaction, cut to size, and nothing else", () => {
+    const long = "r".repeat(CLAUDE_SDK_NOTICE_REASON + 50);
+    expect(
+      claudeSdkAuditNotice({
+        ...base,
+        hook_event_name: "PermissionDenied",
+        tool_name: "Bash",
+        tool_input: {},
+        tool_use_id: "d",
+        reason: long,
+      }),
+    ).toMatchObject({
+      severity: "warning",
+      title: "Claude Code denied Bash",
+      description: `${"r".repeat(CLAUDE_SDK_NOTICE_REASON)}…`,
+    });
+    expect(claudeSdkAuditNotice({ ...base, hook_event_name: "ConfigChange", source: "policy_settings" })).toMatchObject(
+      {
+        title: "Claude Code's managed policy settings changed",
+      },
+    );
+    expect(
+      claudeSdkAuditNotice({ ...base, hook_event_name: "PostCompact", trigger: "auto", compact_summary: "s" }),
+    ).toMatchObject({
+      description: "It ran out of room and compacted on its own.",
+    });
+    // The summary is never shown, and the other events give no notice.
+    expect(
+      JSON.stringify(
+        claudeSdkAuditNotice({ ...base, hook_event_name: "PostCompact", trigger: "auto", compact_summary: SECRET }),
+      ),
+    ).not.toContain(SECRET);
+    for (const event of ["PostToolUse", "PreCompact", "UserPromptSubmit", "SubagentStart"] as const)
+      expect(claudeSdkAuditNotice({ ...base, hook_event_name: event } as never)).toBeUndefined();
+  });
+
+  it("registers no hook at all with neither reports nor notices wanted", () => {
+    expect(claudeSdkAuditHooks({ turnId: () => undefined }).hooks).toEqual({});
+    expect(Object.keys(claudeSdkAuditHooks({ notice: () => undefined, turnId: () => undefined }).hooks).sort()).toEqual(
+      [...CLAUDE_SDK_NOTICE_EVENTS].sort(),
+    );
   });
 });
 

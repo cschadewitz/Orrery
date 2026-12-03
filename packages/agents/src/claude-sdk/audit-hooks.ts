@@ -19,6 +19,7 @@
  * value is written (escaped quotes, backslashes, control characters) so that a redactor looking
  * for the value no longer finds it.
  */
+import type * as acp from "@agentclientprotocol/sdk";
 import type { HookCallback, HookCallbackMatcher, HookEvent, HookInput } from "@anthropic-ai/claude-agent-sdk";
 import { boundedReportText, boundedReportValue, redactSecretValues } from "@orca/core";
 import type { AgentReportInput } from "../session.js";
@@ -37,9 +38,80 @@ export const CLAUDE_SDK_AUDIT_EVENTS = [
   "FileChanged",
 ] as const satisfies readonly HookEvent[];
 
+/**
+ * The events the run's timeline is told about (#1145), whether or not the agent keeps
+ * diagnostics: a call Claude Code denied itself, a settings change, a compaction. Each becomes
+ * an ACP `notice` in the session's updates, so the run log keeps it as an `agent.update` and the
+ * app shows it as a row of its own. None of them carries a tool's output.
+ */
+export const CLAUDE_SDK_NOTICE_EVENTS = [
+  "PermissionDenied",
+  "ConfigChange",
+  "PostCompact",
+] as const satisfies readonly HookEvent[];
+
+/** The most characters of a denial's reason a notice shows. */
+export const CLAUDE_SDK_NOTICE_REASON = 500;
+
+const SETTINGS_SOURCES: Readonly<Record<string, string>> = {
+  user_settings: "user settings",
+  project_settings: "project settings",
+  local_settings: "local settings",
+  policy_settings: "managed policy settings",
+  skills: "skills",
+};
+
+/** The timeline notice for one hook input, or undefined for an event it does not show. Not yet redacted. */
+export function claudeSdkAuditNotice(input: HookInput): acp.SessionUpdate | undefined {
+  const i = input as HookInput & Record<string, unknown>;
+  switch (input.hook_event_name) {
+    case "PermissionDenied": {
+      const tool = shortText(i.tool_name);
+      if (!tool) return undefined;
+      const reason = typeof i.reason === "string" ? i.reason : "";
+      const shown = reason.length > CLAUDE_SDK_NOTICE_REASON ? `${reason.slice(0, CLAUDE_SDK_NOTICE_REASON)}…` : reason;
+      return {
+        sessionUpdate: "notice",
+        severity: "warning",
+        title: `Claude Code denied ${tool.slice(0, 200)}`,
+        ...(shown ? { description: shown } : {}),
+      };
+    }
+    case "ConfigChange": {
+      const source = shortText(i.source);
+      if (!source) return undefined;
+      const path = shortText(i.file_path);
+      const what = SETTINGS_SOURCES[source] ?? source.slice(0, 64);
+      return {
+        sessionUpdate: "notice",
+        severity: "info",
+        title: `Claude Code's ${what} changed`,
+        ...(path ? { description: path.slice(0, 1_000) } : {}),
+      };
+    }
+    case "PostCompact": {
+      const trigger = i.trigger;
+      if (trigger !== "manual" && trigger !== "auto") return undefined;
+      return {
+        sessionUpdate: "notice",
+        severity: "info",
+        title: "Claude Code compacted the conversation",
+        description: trigger === "auto" ? "It ran out of room and compacted on its own." : "Compaction was asked for.",
+      };
+    }
+    default:
+      return undefined;
+  }
+}
+
 export interface ClaudeSdkAuditOptions {
-  /** Receives each report. Its failure drops that report and nothing else. */
-  report: (report: AgentReportInput) => void;
+  /**
+   * Receives each report, when the agent keeps diagnostics. Without it only the notice events
+   * are observed, and nothing is reported. Its failure drops that report and nothing else.
+   */
+  report?: ((report: AgentReportInput) => void) | undefined;
+  /** Receives each timeline notice (#1145), redacted. Its failure drops that notice. */
+  notice?: ((update: acp.SessionUpdate) => void) | undefined;
   /** ORCA's id of the turn under way, if any. */
   turnId: () => string | undefined;
   /** The values the session's secret references were delivered: taken out of every text. */
@@ -213,7 +285,7 @@ export function claudeSdkAuditHooks(
 
   const deliver = (report: AgentReportInput) => {
     try {
-      options.report(redactAuditReport(report, needles));
+      options.report?.(redactAuditReport(report, needles));
     } catch {
       // Dropped: the audit trail never changes what Claude Code does.
     }
@@ -248,6 +320,15 @@ export function claudeSdkAuditHooks(
   };
 
   const observe: HookCallback = (input) => {
+    // The timeline's notice first: small, its texts cut, and never waiting on the queue.
+    if (options.notice)
+      try {
+        const notice = claudeSdkAuditNotice(input);
+        if (notice) options.notice(redactSecretValues(notice, needles));
+      } catch {
+        // Dropped: the audit trail never changes what Claude Code does.
+      }
+    if (!options.report) return Promise.resolve({});
     try {
       if (queue.length >= CLAUDE_SDK_AUDIT_QUEUE) dropped++;
       else {
@@ -282,6 +363,11 @@ export function claudeSdkAuditHooks(
     return Promise.resolve({});
   };
   const hooks: Partial<Record<HookEvent, HookCallbackMatcher[]>> = {};
-  for (const event of CLAUDE_SDK_AUDIT_EVENTS) hooks[event] = [{ hooks: [observe] }];
+  const events: readonly HookEvent[] = options.report
+    ? CLAUDE_SDK_AUDIT_EVENTS
+    : options.notice
+      ? CLAUDE_SDK_NOTICE_EVENTS
+      : [];
+  for (const event of events) hooks[event] = [{ hooks: [observe] }];
   return { hooks, flush };
 }

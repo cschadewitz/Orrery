@@ -1,0 +1,1 @@
+- **agents, app:** on the `driver: claude-agent-sdk` route, a call Claude Code denied itself, a change to its settings and a compaction of the conversation now show in the run's timeline as rows of their own (#1145, held), whether or not the agent keeps diagnostics. They travel as agent notices, so no protocol change is needed.
