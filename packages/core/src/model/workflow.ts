@@ -95,8 +95,9 @@ export const AgentNodeSchema = NodeBaseSchema.extend({
     .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "an environment variable name"), z.string().min(1))
     .optional(),
   /**
-   * Hard caps for this step (#1138), enforced by Claude Code itself: `maxTurns` per prompt and
-   * `maxBudgetUsd` of estimated spend across the step. Only for an agent with
+   * Caps for this step (#1138), enforced by Claude Code itself: `maxTurns` per prompt, and
+   * `maxBudgetUsd`, which stops the step once its estimated spend has passed it (the call that
+   * crosses it is spent, so the spend ends above it; an estimate, not an invoice limit). Only for an agent with
    * `driver: claude-agent-sdk`; any other agent refuses the step before it starts. Where the
    * agent's `claudeCode` sets the same cap, the lower one holds. A capped step gets a Claude
    * Code session of its own, closed with the step, so its budget counts this step alone.

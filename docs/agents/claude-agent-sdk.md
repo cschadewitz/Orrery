@@ -80,8 +80,8 @@ no credentials):
 
 ### Turn and budget caps
 
-An agent, or one step, can set hard caps that Claude Code enforces itself, inside the session
-(#1138), so a runaway step stops where you said rather than when the turn timeout comes:
+An agent, or one step, can set caps that Claude Code enforces itself, inside the session
+(#1138), so a runaway step stops near where you said rather than when the turn timeout comes:
 
 ```yaml
 agents:
@@ -89,7 +89,7 @@ agents:
     driver: claude-agent-sdk
     claudeCode:
       maxTurns: 40        # model turns per prompt
-      maxBudgetUsd: 5     # estimated spend per session, in US dollars
+      maxBudgetUsd: 5     # stop once the session's estimated spend passes this (US dollars)
 ```
 
 ```yaml
@@ -103,9 +103,16 @@ nodes:
 - **`maxTurns`** is the most model turns (one response from Claude and the tool calls in it)
   one prompt may take: the step's first prompt, and again each follow-up ORCA sends for a
   missing deliverable.
-- **`maxBudgetUsd`** is the most estimated spend the session may reach, as Claude Code prices
-  it (the same estimate as the cost the run shows, not a bill). On the agent it counts per
-  session: one step with `sessionMode: per-step`, the steps that share it with `per-run`.
+- **`maxBudgetUsd`** ends the turn once Claude Code's own running estimate of its spend
+  has passed it. It is a stop, not a ceiling: nothing reserves a call's cost before the call is
+  sent, so the call that crosses the setting is spent in full, and the reported spend ends
+  above it by up to that call (more when several calls were already running, such as
+  subagents). It is an estimate at API list prices, the same as the cost the run shows: not
+  an invoice limit, and on a subscription not what you pay. Only a spend limit on your
+  Anthropic account is a hard ceiling. It counts the session's spend across all its prompts
+  since the session started (a follow-up does not start from zero): one step with
+  `sessionMode: per-step`, the steps that share it with `per-run`. A resumed session counts
+  from when it was reopened, not from its transcript's total.
 - **A step's `limits`** lower the agent's for that step; where both set a cap, the lower one
   holds. A capped step gets a Claude Code session of its own, opened for the step and closed
   with it, even for a `per-run` agent, so its budget counts that step alone.

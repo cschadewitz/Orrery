@@ -42,6 +42,9 @@
  *   tool call once, ORCA's relay runs the real server, and a checkout's `.mcp.json` does not load;
  * - with `nativeToolHook: experimental` the pinned Claude Code is attested and opens (#1124), and
  *   a copy of it one byte longer, which would report the same version, is refused before it runs;
+ * - caps (#1138): `maxTurns` stops each prompt of a session, a follow-up's from its own start;
+ *   `maxBudgetUsd` counts the session's spend across prompts, and the call that crosses it is
+ *   spent, so the reported spend ends above the setting;
  * - cancel ends a turn as `cancelled`, and close leaves no Claude Code process behind.
  */
 import {
@@ -65,6 +68,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   AgentSpecSchema,
   configOptionValues,
+  type OrcaError,
   encodeElicitationAnswer,
   parseWorkflow,
   TemplateRegistry,
@@ -99,7 +103,8 @@ interface Request {
 }
 
 /**
- * A Messages endpoint. A prompt holding `CALL:{...}` is answered with that tool call; anything
+ * A Messages endpoint. A prompt holding `CALL:{...}` is answered with that tool call, and one
+ * holding `LOOP:{...}` with that call every time; `TOKENS:<n>` reports n input tokens a call. Anything
  * after a tool result, or any other prompt, with "done: " and the last tool result's text. A
  * prompt holding `SLOW` is answered only after a long wait (or never, when the turn is cancelled
  * and the request goes away). Every request body is kept.
@@ -131,10 +136,17 @@ function modelStandIn(): Promise<{ server: Server; url: string; requests: Reques
       const last = request.messages[request.messages.length - 1]!;
       const result = blocks(last).find((b) => b.type === "tool_result");
       const calls = [...userText.matchAll(/CALL:(\{.*\})/g)];
-      const call =
-        main && !result && calls.length
-          ? (JSON.parse(calls[calls.length - 1]![1]!) as { name: string; input: unknown })
-          : undefined;
+      // `LOOP:{...}` asks for that call again after every result, so the turn never ends by itself.
+      const loop = /LOOP:(\{.*\})/.exec(userText);
+      const call = !main
+        ? undefined
+        : loop
+          ? (JSON.parse(loop[1]!) as { name: string; input: unknown })
+          : !result && calls.length
+            ? (JSON.parse(calls[calls.length - 1]![1]!) as { name: string; input: unknown })
+            : undefined;
+      // `TOKENS:<n>` reports that many input tokens per call, so each call has a price (#1138).
+      const tokens = Number(/TOKENS:(\d+)/.exec(userText)?.[1] ?? 1);
       const resultText = result
         ? typeof result.content === "string"
           ? result.content
@@ -154,7 +166,7 @@ function modelStandIn(): Promise<{ server: Server; url: string; requests: Reques
               content: [],
               stop_reason: null,
               stop_sequence: null,
-              usage: { input_tokens: 1, output_tokens: 1 },
+              usage: { input_tokens: tokens, output_tokens: 1 },
             },
           },
         ],
@@ -942,6 +954,73 @@ rl.on("line", (line) => {
       // ownMemory: on keeps it on, even with the user's settings switching it off.
       const on = await probe(true, forcedOff, { ownMemory: "on" });
       expect(on).toMatchObject({ remembered: true, toldOfMemoryDir: true, record: { asked: "on", sent: "on" } });
+    });
+
+    it("stops each prompt of a session at maxTurns, a follow-up prompt included (#1138)", async () => {
+      const session = await open({}, undefined, { claudeCode: { maxTurns: 2 } });
+      try {
+        const loop = `LOOP:${JSON.stringify({ name: "Read", input: { file_path: join(workspace, "notes.txt") } })}`;
+        const calls = () => model.requests.length;
+        const before = calls();
+        const first = (await session.prompt(`keep reading ${loop}`).catch((e: unknown) => e)) as OrcaError;
+        expect(first.code).toBe("AGENT_CAP_REACHED");
+        expect(first.details).toMatchObject({ reason: "turn-cap", maxTurns: 2, turns: 2 });
+        const afterFirst = calls();
+        expect(afterFirst - before).toBe(2);
+        // The follow-up in the same session gets the cap again, counted from its own start.
+        const followUp = (await session.prompt(`go on ${loop}`).catch((e: unknown) => e)) as OrcaError;
+        expect(followUp.code).toBe("AGENT_CAP_REACHED");
+        expect(followUp.details).toMatchObject({ reason: "turn-cap", maxTurns: 2, turns: 2 });
+        expect(calls() - afterFirst).toBe(2);
+      } finally {
+        await session.close();
+      }
+      await session.terminated;
+    });
+
+    it("counts maxBudgetUsd across a session's prompts, and the call that crosses it is spent (#1138)", async () => {
+      const spend = (events: SessionUpdateEvent[]) =>
+        events
+          .map((e) => (e.raw as { cost?: { amount: number } }).cost?.amount)
+          .filter((c): c is number => typeof c === "number")
+          .at(-1);
+      // One priced call's estimate, measured on an uncapped session.
+      const measure = await open();
+      let one: number;
+      try {
+        const events: SessionUpdateEvent[] = [];
+        measure.onUpdate((e) => events.push(e));
+        expect((await measure.prompt("price this TOKENS:200000")).stopReason).toBe("end_turn");
+        one = spend(events)!;
+        expect(one).toBeGreaterThan(0);
+      } finally {
+        await measure.close();
+      }
+      await measure.terminated;
+
+      // A budget of one and a half calls: the first prompt (one call) stays under it.
+      const budget = Math.round(one * 1.5 * 1e6) / 1e6;
+      const session = await open({}, undefined, { claudeCode: { maxBudgetUsd: budget } });
+      try {
+        const events: SessionUpdateEvent[] = [];
+        session.onUpdate((e) => events.push(e));
+        expect((await session.prompt("first TOKENS:200000")).stopReason).toBe("end_turn");
+        expect(spend(events)).toBeCloseTo(one, 6);
+        // The follow-up does not start from zero: its first call takes the session past the
+        // budget, that call is spent, and the turn ends on the cap with the spend reported.
+        const before = model.requests.length;
+        const loop = `LOOP:${JSON.stringify({ name: "Read", input: { file_path: join(workspace, "notes.txt") } })}`;
+        const followUp = (await session.prompt(`again ${loop}`).catch((e: unknown) => e)) as OrcaError;
+        expect(followUp.code).toBe("AGENT_CAP_REACHED");
+        expect(followUp.details).toMatchObject({ reason: "budget-cap", maxBudgetUsd: budget });
+        const spent = (followUp.details as { costUsd: number }).costUsd;
+        expect(spent).toBeGreaterThan(budget);
+        expect(spent).toBeCloseTo(2 * one, 6);
+        expect(model.requests.length - before).toBe(1);
+      } finally {
+        await session.close();
+      }
+      await session.terminated;
     });
 
     it("cancels a turn, and close leaves no Claude Code behind", async () => {
