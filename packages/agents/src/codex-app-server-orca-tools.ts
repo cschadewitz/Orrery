@@ -434,7 +434,12 @@ async function readFile(
   }
   let content: string;
   try {
-    content = await bound.read(binding, { maxBytes: ORCA_READ_MAX_FILE_BYTES });
+    // A judged read (#1186) opens only a file with one hard link, checked on the opened descriptor before any byte is
+    // read, as on the ACP route; a typed or a person's allow reads as before.
+    content = await bound.read(binding, {
+      maxBytes: ORCA_READ_MAX_FILE_BYTES,
+      ...(authorized.decision === "judged" ? { singleLink: true } : {}),
+    });
   } catch (error) {
     if (error instanceof OwnedFsNotDispatched) {
       await outcome("not-dispatched");

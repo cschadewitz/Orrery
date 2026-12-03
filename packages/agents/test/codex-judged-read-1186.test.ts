@@ -16,8 +16,10 @@ import {
   ORCA_READ_REFUSALS,
   type CodexOrcaToolsOptions,
 } from "../src/codex-app-server-orca-tools.js";
+import { OwnedFsNotDispatched, type OwnedFsBinding } from "../src/owned-fs-io.js";
 import { judgedLane } from "../src/judged-lane.js";
 import { LocalHost, loadEffectivePermissionPolicy } from "../src/index.js";
+import type { AgentHost, HostFileSystem } from "../src/host.js";
 import type { JudgePermission, PlainRuleJudgeOutcome } from "../src/review-judge/plain-rule.js";
 
 const RULE = { match: { kind: "read", pathPrefix: "docs" }, judge: { criterion: "Reading the docs is fine." } };
@@ -156,6 +158,57 @@ describe("the judged read lane through ORCA's read tool (#1186)", () => {
     const r = await read(options(judge));
     expect(r.success).toBe(false);
     expect(JSON.stringify(r)).not.toContain("swapped");
+  });
+
+  // What a judged allow lets ORCA read (Cal on #1681): an inert fake reader stands in for the host's bound I/O, so this
+  // shows the options the read is opened with, not the host's own enforcement (`owned-fs-io.ts` checks the descriptor).
+  describe("the opened file's single link, checked on the descriptor before any byte is read", () => {
+    /** The local host, its bound reader replaced by one that records its options and may refuse as the descriptor check does. */
+    const fakeReader = (refuse: boolean) => {
+      const real = new LocalHost({ id: "local", type: "local" });
+      const calls: { singleLink?: boolean; maxBytes?: number }[] = [];
+      const read = vi.fn(async (binding: OwnedFsBinding, opts?: { singleLink?: boolean; maxBytes?: number }) => {
+        calls.push({ ...opts });
+        if (refuse && opts?.singleLink === true) throw new OwnedFsNotDispatched("changed");
+        return real.fs.bound!.read(binding, opts);
+      });
+      const host = Object.assign(Object.create(Object.getPrototypeOf(real) as object) as AgentHost, real, {
+        fs: Object.assign(Object.create(Object.getPrototypeOf(real.fs) as object) as HostFileSystem, real.fs, {
+          bound: { ...real.fs.bound!, read },
+        }),
+      });
+      return { host, calls, read };
+    };
+
+    it("asks for the single-link check on a judged read, and returns no content when the opened file fails it", async () => {
+      const passing = fakeReader(false);
+      const ok = await read({ ...options(fakeJudge()), host: passing.host });
+      expect(ok.success).toBe(true);
+      expect(passing.calls).toEqual([expect.objectContaining({ singleLink: true })]);
+      const refusing = fakeReader(true);
+      const r = await read({ ...options(fakeJudge()), host: refusing.host });
+      expect(refusing.read).toHaveBeenCalledTimes(1);
+      expect(r).toMatchObject({ success: false, contentItems: [{ text: ORCA_READ_REFUSALS.changed }] });
+      expect(JSON.stringify(r)).not.toContain("# a");
+      expect(records.at(-1)).toBe("not-dispatched");
+    });
+
+    it("leaves a typed or a person's allow as it was: no single-link requirement", async () => {
+      const typed = fakeReader(true);
+      current = await policyOf([{ match: { kind: "read" }, decision: "allow" }]);
+      const t = await read({ ...options(fakeJudge()), host: typed.host });
+      expect(t.success).toBe(true);
+      expect(typed.calls).toEqual([expect.not.objectContaining({ singleLink: true })]);
+      current = await policyOf([RULE]);
+      const person = fakeReader(true);
+      const p = await read({
+        ...options(undefined),
+        host: person.host,
+        askPermission: async () => "accept",
+      });
+      expect(p.success).toBe(true);
+      expect(person.calls).toEqual([expect.not.objectContaining({ singleLink: true })]);
+    });
   });
 
   it("is closed by a typed ask anywhere in the policy, and a deny written meanwhile refuses without asking", async () => {
