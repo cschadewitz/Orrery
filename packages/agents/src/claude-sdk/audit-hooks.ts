@@ -42,7 +42,13 @@ export const CLAUDE_SDK_AUDIT_EVENTS = [
  * The events the run's timeline is told about (#1145), whether or not the agent keeps
  * diagnostics: a call Claude Code denied itself, a settings change, a compaction. Each becomes
  * an ACP `notice` in the session's updates, so the run log keeps it as an `agent.update` and the
- * app shows it as a row of its own. None of them carries a tool's output.
+ * app shows it as a row of its own.
+ *
+ * The run log is durable and kept with diagnostics off, so a notice holds only fixed text and
+ * safe categories, never text Claude Code supplied: no denial reason, no file path, no summary,
+ * and a tool named only when it is one of Claude Code's own built-in tools. What the source
+ * said is in the diagnostics record (`permission-denied`, `config-change`), kept only when the
+ * agent keeps tool calls.
  */
 export const CLAUDE_SDK_NOTICE_EVENTS = [
   "PermissionDenied",
@@ -50,8 +56,32 @@ export const CLAUDE_SDK_NOTICE_EVENTS = [
   "PostCompact",
 ] as const satisfies readonly HookEvent[];
 
-/** The most characters of a denial's reason a notice shows. */
-export const CLAUDE_SDK_NOTICE_REASON = 500;
+/** Claude Code's built-in tools: the only tool names a notice repeats. */
+const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
+  "Agent",
+  "Bash",
+  "BashOutput",
+  "Edit",
+  "ExitPlanMode",
+  "Glob",
+  "Grep",
+  "KillShell",
+  "MultiEdit",
+  "NotebookEdit",
+  "Read",
+  "Task",
+  "TodoWrite",
+  "WebFetch",
+  "WebSearch",
+  "Write",
+]);
+
+/** How a notice names a tool: a built-in by its name, anything else by category only. */
+function toolCategory(name: unknown): string {
+  if (typeof name === "string" && BUILT_IN_TOOLS.has(name)) return name;
+  if (typeof name === "string" && name.startsWith("mcp__")) return "an MCP tool";
+  return "a tool";
+}
 
 const SETTINGS_SOURCES: Readonly<Record<string, string>> = {
   user_settings: "user settings",
@@ -61,32 +91,23 @@ const SETTINGS_SOURCES: Readonly<Record<string, string>> = {
   skills: "skills",
 };
 
-/** The timeline notice for one hook input, or undefined for an event it does not show. Not yet redacted. */
+/** The timeline notice for one hook input, or undefined for an event it does not show. Fixed text only. */
 export function claudeSdkAuditNotice(input: HookInput): acp.SessionUpdate | undefined {
   const i = input as HookInput & Record<string, unknown>;
   switch (input.hook_event_name) {
-    case "PermissionDenied": {
-      const tool = shortText(i.tool_name);
-      if (!tool) return undefined;
-      const reason = typeof i.reason === "string" ? i.reason : "";
-      const shown = reason.length > CLAUDE_SDK_NOTICE_REASON ? `${reason.slice(0, CLAUDE_SDK_NOTICE_REASON)}…` : reason;
+    case "PermissionDenied":
       return {
         sessionUpdate: "notice",
         severity: "warning",
-        title: `Claude Code denied ${tool.slice(0, 200)}`,
-        ...(shown ? { description: shown } : {}),
+        title: `Claude Code denied a call to ${toolCategory(i.tool_name)}`,
+        description: "Claude Code refused this call itself, before ORCA was asked.",
       };
-    }
     case "ConfigChange": {
-      const source = shortText(i.source);
-      if (!source) return undefined;
-      const path = shortText(i.file_path);
-      const what = SETTINGS_SOURCES[source] ?? source.slice(0, 64);
+      const source = typeof i.source === "string" ? SETTINGS_SOURCES[i.source] : undefined;
       return {
         sessionUpdate: "notice",
         severity: "info",
-        title: `Claude Code's ${what} changed`,
-        ...(path ? { description: path.slice(0, 1_000) } : {}),
+        title: source ? `Claude Code's ${source} changed` : "Claude Code's settings changed",
       };
     }
     case "PostCompact": {
@@ -324,6 +345,7 @@ export function claudeSdkAuditHooks(
     if (options.notice)
       try {
         const notice = claudeSdkAuditNotice(input);
+        // Fixed text only, so nothing to redact; it goes through the redactor anyway.
         if (notice) options.notice(redactSecretValues(notice, needles));
       } catch {
         // Dropped: the audit trail never changes what Claude Code does.

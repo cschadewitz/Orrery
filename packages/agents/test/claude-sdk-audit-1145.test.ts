@@ -14,7 +14,6 @@ import {
   CLAUDE_SDK_AUDIT_DEFERRED_OUTPUTS,
   CLAUDE_SDK_AUDIT_EVENTS,
   CLAUDE_SDK_NOTICE_EVENTS,
-  CLAUDE_SDK_NOTICE_REASON,
   claudeSdkAuditNotice,
   claudeSdkAuditHooks,
   claudeSdkAuditReport,
@@ -236,57 +235,91 @@ describe.runIf(process.platform !== "win32")("the audit trail on a session (#114
     expect(hooks.every((h) => JSON.stringify(h.answer) === "{}")).toBe(true);
     const notices = updates.filter((u) => u.summary.kind === "notice").map((u) => u.summary.text);
     expect(notices).toEqual([
-      "Claude Code denied Bash. classifier: [REDACTED]",
-      `Claude Code's project settings changed. ${join(ws, ".claude", "settings.json")}`,
+      "Claude Code denied a call to Bash. Claude Code refused this call itself, before ORCA was asked.",
+      "Claude Code's project settings changed",
       "Claude Code compacted the conversation. Compaction was asked for.",
     ]);
-    // The notices hold no secret value (the tool updates beside them are the run log's to redact).
-    expect(JSON.stringify(updates.filter((u) => u.summary.kind === "notice"))).not.toContain(SECRET);
+    // Nothing the stand-in supplied reaches the timeline: no reason, no path, no part of the secret.
+    const shown = JSON.stringify(updates.filter((u) => u.summary.kind === "notice"));
+    expect(shown).not.toContain(SECRET.slice(0, 6));
+    expect(shown).not.toContain("classifier");
+    expect(shown).not.toContain(ws);
   });
 });
 
 describe("timeline notices (#1145)", () => {
-  it("shows a denial, a settings change and a compaction, cut to size, and nothing else", () => {
-    const long = "r".repeat(CLAUDE_SDK_NOTICE_REASON + 50);
-    expect(
+  /** A dummy secret straddling where a cut at 500 characters would fall, in a private path too. */
+  const DUMMY = "dummy-secret-straddle-1145";
+  const straddling = `${"r".repeat(490)}${DUMMY}${"r".repeat(50)}`;
+  const privatePath = `/home/someone/private/${DUMMY}/.claude/settings.json`;
+
+  it("holds fixed text and safe categories only, with diagnostics off", () => {
+    const got: string[] = [];
+    const { hooks } = claudeSdkAuditHooks({
+      notice: (u) => got.push(JSON.stringify(u)),
+      turnId: () => "t",
+      secretValues: [DUMMY],
+    });
+    expect(Object.keys(hooks).sort()).toEqual([...CLAUDE_SDK_NOTICE_EVENTS].sort());
+    const signal = new AbortController().signal;
+    void hooks.PermissionDenied![0]!.hooks[0]!(
+      {
+        ...base,
+        hook_event_name: "PermissionDenied",
+        tool_name: `mcp__${DUMMY}__x`,
+        tool_input: { DUMMY },
+        tool_use_id: "d",
+        reason: straddling,
+      },
+      "d",
+      { signal },
+    );
+    void hooks.ConfigChange![0]!.hooks[0]!(
+      { ...base, hook_event_name: "ConfigChange", source: "user_settings", file_path: privatePath },
+      undefined,
+      { signal },
+    );
+    void hooks.PostCompact![0]!.hooks[0]!(
+      { ...base, hook_event_name: "PostCompact", trigger: "auto", compact_summary: straddling },
+      undefined,
+      { signal },
+    );
+    expect(got).toHaveLength(3);
+    const all = got.join("\n");
+    for (const part of [DUMMY.slice(0, 6), DUMMY.slice(-6), "rrrr", "/home/someone", "private", "[REDACTED]"])
+      expect(all).not.toContain(part);
+    expect(JSON.parse(got[0]!)).toMatchObject({ title: "Claude Code denied a call to an MCP tool" });
+    expect(JSON.parse(got[1]!)).toEqual({
+      sessionUpdate: "notice",
+      severity: "info",
+      title: "Claude Code's user settings changed",
+    });
+  });
+
+  it("names a built-in tool, and anything else only by category", () => {
+    const denied = (tool_name: unknown) =>
       claudeSdkAuditNotice({
         ...base,
         hook_event_name: "PermissionDenied",
-        tool_name: "Bash",
+        tool_name,
         tool_input: {},
         tool_use_id: "d",
-        reason: long,
-      }),
-    ).toMatchObject({
-      severity: "warning",
-      title: "Claude Code denied Bash",
-      description: `${"r".repeat(CLAUDE_SDK_NOTICE_REASON)}…`,
-    });
-    expect(claudeSdkAuditNotice({ ...base, hook_event_name: "ConfigChange", source: "policy_settings" })).toMatchObject(
-      {
-        title: "Claude Code's managed policy settings changed",
-      },
-    );
+        reason: "r",
+      } as never);
+    expect(denied("Write")).toMatchObject({ title: "Claude Code denied a call to Write" });
+    expect(denied("mcp__srv__tool")).toMatchObject({ title: "Claude Code denied a call to an MCP tool" });
+    expect(denied("SomethingNew")).toMatchObject({ title: "Claude Code denied a call to a tool" });
     expect(
-      claudeSdkAuditNotice({ ...base, hook_event_name: "PostCompact", trigger: "auto", compact_summary: "s" }),
+      claudeSdkAuditNotice({ ...base, hook_event_name: "ConfigChange", source: "elsewhere" } as never),
     ).toMatchObject({
-      description: "It ran out of room and compacted on its own.",
+      title: "Claude Code's settings changed",
     });
-    // The summary is never shown, and the other events give no notice.
-    expect(
-      JSON.stringify(
-        claudeSdkAuditNotice({ ...base, hook_event_name: "PostCompact", trigger: "auto", compact_summary: SECRET }),
-      ),
-    ).not.toContain(SECRET);
     for (const event of ["PostToolUse", "PreCompact", "UserPromptSubmit", "SubagentStart"] as const)
       expect(claudeSdkAuditNotice({ ...base, hook_event_name: event } as never)).toBeUndefined();
   });
 
   it("registers no hook at all with neither reports nor notices wanted", () => {
     expect(claudeSdkAuditHooks({ turnId: () => undefined }).hooks).toEqual({});
-    expect(Object.keys(claudeSdkAuditHooks({ notice: () => undefined, turnId: () => undefined }).hooks).sort()).toEqual(
-      [...CLAUDE_SDK_NOTICE_EVENTS].sort(),
-    );
   });
 });
 
