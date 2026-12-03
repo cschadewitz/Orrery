@@ -344,6 +344,44 @@ describe("the memory-consolidate workflow", () => {
     expect(state.consolidated).toEqual({});
   });
 
+  it("catches up fairly across starts: requests that keep failing do not starve an older one", async () => {
+    // Every consolidation fails: the agent writes no answer.
+    const answer: { current: Answer } = { current: () => undefined };
+    const f = await fixture(answer);
+    const ids = ["req_0", "req_1", "req_2", "req_3", "req_4", "req_5"];
+    for (const [i, id] of ids.entries()) {
+      const { request } = await endedRequest(f.stores, OWNER, id);
+      // req_0 ended first; req_5 last.
+      await f.stores.requests.put({
+        ...request,
+        updatedAt: new Date(Date.now() - (ids.length - i) * 60_000).toISOString(),
+      });
+    }
+    const requestOf = async (runId: string) => {
+      const [created] = await f.stores.events.readRange(runId, { limit: 1 });
+      return (created!.payload as { vars: { consolidation: { requestId: string } } }).vars.consolidation.requestId;
+    };
+    const start = async () => {
+      const before = f.launched.length;
+      await f.consolidator.catchUp();
+      await f.consolidator.idle();
+      return Promise.all(f.launched.slice(before).map(requestOf));
+    };
+    // The first start tries the newest five, and says the oldest waits for a later one.
+    expect(await start()).toEqual(["req_5", "req_4", "req_3", "req_2", "req_1"]);
+    expect(f.warnings).toContainEqual({
+      message: "memory consolidation deferred requests to a later start",
+      info: { started: 5, deferred: 1 },
+    });
+    // The next start tries the one never tried first, then the ones tried longest ago.
+    const second = await start();
+    expect(second[0]).toBe("req_0");
+    expect(second).toHaveLength(5);
+    // And every request gets its turn again: the one left out last time comes first now.
+    const left = ids.find((id) => !second.includes(id))!;
+    expect((await start())[0]).toBe(left);
+  });
+
   it("starts nothing while consolidation is off, nor for a request that works for nobody", async () => {
     const answer: { current: Answer } = { current: () => [] };
     const off = await fixture(answer, null);

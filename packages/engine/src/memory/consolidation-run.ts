@@ -356,21 +356,54 @@ export class MemoryConsolidator {
     if (TERMINAL.has(request.status)) this.enqueue(request.id);
   }
 
-  /** At start: requests that ended while ORCA was down, or whose consolidation did not finish. */
+  /**
+   * At start: requests that ended while ORCA was down, or whose consolidation did not finish. At
+   * most `catchUpLimit` start, fairly across starts: requests never tried come first (newest
+   * first), then those tried longest ago, so requests that keep failing cannot keep an older one
+   * from its turn. The ones left for a later start are reported, by count.
+   */
   async catchUp(): Promise<void> {
-    if (!this.options.settings()) return;
+    const settings = this.options.settings();
+    if (!settings) return;
     const now = (this.options.now ?? Date.now)();
     const window = this.options.catchUpWindowMs ?? 14 * 24 * 3600_000;
+    const limit = this.options.catchUpLimit ?? 5;
+    const tried = await this.lastAttempts(settings.workflow);
+    const newest = (a: Request, b: Request) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
     const ended = (await this.options.stores.requests.list((request) => TERMINAL.has(request.status)))
       .filter((request) => request.programRunId && now - Date.parse(request.updatedAt) <= window)
-      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
-    let started = 0;
+      .sort((a, b) => {
+        const at = tried.get(a.id),
+          bt = tried.get(b.id);
+        if (at === undefined || bt === undefined) return at === bt ? newest(a, b) : at === undefined ? -1 : 1;
+        return at < bt ? -1 : at > bt ? 1 : newest(a, b);
+      });
+    let started = 0,
+      deferred = 0;
     for (const request of ended) {
-      if (started >= (this.options.catchUpLimit ?? 5)) break;
       if (await this.done(request)) continue;
-      this.enqueue(request.id);
-      started++;
+      if (started < limit) {
+        this.enqueue(request.id);
+        started++;
+      } else deferred++;
     }
+    if (deferred)
+      this.options.logger.warn("memory consolidation deferred requests to a later start", { started, deferred });
+  }
+
+  /** When each request's consolidation was last started, from the consolidation runs ORCA started. */
+  private async lastAttempts(workflowId: string): Promise<Map<string, string>> {
+    const tried = new Map<string, string>();
+    for (const runId of await this.options.stores.events.listRuns()) {
+      const [created] = await this.options.stores.events.readRange(runId, { limit: 1 });
+      if (created?.type !== "run.created" || created.payload.workflowId !== workflowId) continue;
+      if (created.payload.parentRunId !== undefined || created.payload.actor !== undefined) continue;
+      const launch = created.payload.vars?.[MEMORY_CONSOLIDATION_VAR] as { requestId?: unknown } | undefined;
+      if (typeof launch?.requestId !== "string") continue;
+      const before = tried.get(launch.requestId);
+      if (before === undefined || created.at > before) tried.set(launch.requestId, created.at);
+    }
+    return tried;
   }
 
   /** Wait for every queued consolidation to finish. */

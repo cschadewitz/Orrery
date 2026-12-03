@@ -249,7 +249,10 @@ export const OrcaConfigSchema = z
             agent: z.string().min(1).optional(),
             /** The model it runs, for that agent. */
             model: z.string().min(1).optional(),
-            /** The most of a request's record it is shown, in characters: the spend bound per request. */
+            /**
+             * An evidence-size limit: the most of a request's record the agent is shown, in
+             * characters. It bounds the input, not what the agent turn costs; there is no spend cap.
+             */
             evidenceChars: z.number().int().positive().max(100_000).default(24_000),
           })
           .default({ enabled: false, workflow: "memory-consolidate", evidenceChars: 24_000 }),

@@ -147,9 +147,14 @@ proposes notes (#1402). It is off by default (`memory.consolidate.enabled`).
 ### When it runs
 
 With `memory.consolidate.enabled`, the daemon runs the shipped `memory-consolidate` workflow after
-each request ends, one at a time. At daemon start it catches up on up to five requests that ended in
-the last 14 days and were not consolidated (the daemon was down, or a run failed). A request whose
-run works for nobody, or one already consolidated, starts nothing.
+each request ends, one at a time. At daemon start it catches up on requests that ended in the last
+14 days and were not consolidated (the daemon was down, or a run failed), at most five per start.
+Requests never tried go first, newest first, then those tried longest ago, so requests that keep
+failing cannot keep an older one from its turn; the daemon log says how many were left for a later
+start. A request whose run works for nobody, or one already consolidated, starts nothing.
+
+Each consolidation is one agent turn. `evidenceChars` limits how much of the record that turn is
+shown; it is not a spend cap, and nothing yet enforces one per request.
 
 - **The workflow.** Three nodes: one reads the request's record and the notes the agent may be
   shown, one agent (the `reviewer` role, or `memory.consolidate.agent` for this run only) answers
@@ -187,7 +192,7 @@ memory:
     workflow: memory-consolidate          # the workflow that does it
     agent: claude                         # optional: the agent for its reviewer role
     model: sonnet                         # optional: that agent's model
-    evidenceChars: 24000                  # the record's bound (100,000 at most)
+    evidenceChars: 24000                  # evidence-size limit (100,000 at most); not a spend cap
 ```
 
 ## Protocol
