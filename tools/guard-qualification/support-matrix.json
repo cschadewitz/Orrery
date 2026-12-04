@@ -108,6 +108,35 @@
       ]
     },
     {
+      "id": "claude-sdk-hook",
+      "what": "ORCA's permission bridge on a Claude Agent SDK session (#1122, #1123, #1125), in process as the session runs it: the PreToolUse hook callback, then canUseTool for Claude's ask, then the MCP relay's dispatch check for an allowed ORCA-run MCP call",
+      "capabilities": ["answerer", "cwd", "mcp-grant-allows"],
+      "excluded": {
+        "F01": "The SDK hands the hook callback a parsed object in ORCA's own process; there are no raw bytes for ORCA to refuse.",
+        "F02": "Decided in the session's own process; there is no separate context file to lose.",
+        "F03": "Nothing is installed in Claude's settings for this route: the hook is a callback the session registers in the SDK's options, checked by the #1123 tests.",
+        "F04": "ORCA builds the ask itself in canUseTool; there are no agent-offered options for it to pick from.",
+        "P02": "No raw input or context file on this route (see F01 and F02)."
+      },
+      "installed": {
+        "live": "claude-sdk-connected",
+        "diagnosticsOn": "bridge",
+        "diagnostic": {
+          "F05": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the bundled bridge instead: Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so ORCA's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list.",
+          "A02": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the bundled bridge instead: The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's ORCA decision is unobserved; the case's other calls are observed but cannot stand in for it.",
+          "A04": "A live agent cannot make this call: one session has one working directory, fixed when it opens; a live agent cannot make a call from another one. Run on the bundled bridge.",
+          "B01": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the bundled bridge instead: Claude Code refuses Edits of ORCA files that do not exist yet, and a change to a file whose read ORCA denied, before any hook runs, so those assertions' ORCA decisions are unobserved; the denied writes in the same case cannot stand in for them.",
+          "P03": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the bundled bridge instead: The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so ORCA's answer for it is unobserved; the other calls' short answers cannot stand in for it."
+        }
+      },
+      "verifies": "ORCA's answers on the route: the hook never allows, denies before the call runs, and sends every call the policy asks about (or that runs outside the workspace) to Claude's ask; canUseTool decides that ask again from the policy as it is now, by a rule only for a call the hook saw inside the workspace, otherwise by the run's answerer, for this call only; every allowed MCP call, a person's one-time allow included, is checked again by the relay and at its handoff. A refusal is observed in the answer ORCA hands Claude",
+      "unverified": [
+        "That Claude runs the hook on every call, and calls canUseTool for every call the hook asked about",
+        "That Claude obeys a deny, an ask and a timeout from the callbacks",
+        "That events, logs and stored records about the call are redacted"
+      ]
+    },
+    {
       "id": "claude-connected",
       "connected": true,
       "proves": "claude-native-hook",
@@ -125,6 +154,34 @@
       "unverified": [
         "Behaviour of a real model, which may make calls in shapes the stand-in does not",
         "Agent versions other than the pinned pair; hosts other than linux-x64",
+        "Calls Claude Code refuses itself before the hook (a tool it does not offer, an Edit of a missing file, a change to a file it has not read after ORCA denied the read). Nothing runs, but ORCA's decision is unobserved: each is recorded as orcaDecision unobserved and does not count",
+        "That events, logs and stored records about the call are redacted"
+      ],
+      "unobserved": {
+        "F05": "Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so ORCA's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list.",
+        "A02": "The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's ORCA decision is unobserved; the case's other calls are observed but cannot stand in for it.",
+        "B01": "Claude Code refuses Edits of ORCA files that do not exist yet, and a change to a file whose read ORCA denied, before any hook runs, so those assertions' ORCA decisions are unobserved; the denied writes in the same case cannot stand in for them.",
+        "P03": "The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so ORCA's answer for it is unobserved; the other calls' short answers cannot stand in for it."
+      }
+    },
+    {
+      "id": "claude-sdk-connected",
+      "connected": true,
+      "proves": "claude-sdk-hook",
+      "what": "A real Claude Code driven through the Claude Agent SDK, in a session opened by ORCA's session factory for a driver: claude-agent-sdk agent (permission bridge, in-process hook, MCP relay, nativeToolHook: experimental attestation), Claude's own check in its default mode with no settings loaded, and a model stand-in making each case's tool calls (tools/guard-qualification/connected/claude-sdk.js)",
+      "capabilities": ["answerer", "agent-turn", "mcp-grant-allows"],
+      "excluded": {
+        "F01": "Claude builds the hook's input itself; a live run cannot hand the callback malformed input. Run on claude-sdk-hook.",
+        "F02": "Decided in the session's own process; there is no context file to damage.",
+        "F03": "Nothing is installed in Claude's settings on this route; the callback's registration is checked by the #1123 tests.",
+        "F04": "ORCA builds the ask in canUseTool; there are no agent-offered options to pick from.",
+        "A04": "One session has one working directory, fixed when it opens; a live agent cannot make a call from another one.",
+        "P02": "No raw input or context file on this route (see F01 and F02)."
+      },
+      "verifies": "End to end on the SDK route: whether each case's call took effect, was asked about through ORCA's human channel, or came back to the model as ORCA's denial or block, judged from the files, the MCP recorder, the shell recorder and the tool results. L08's in-case calls run in a session that has an answerer: an unanswered ask (ask:cancelled), an ask whose turn was cancelled while it waited (ask:expired) and an answer that was not offered, each with its own approval. A run with nobody to ask is shown apart, by the receipt's noAnswerer check: a session opened with no answerer at all, ORCA's ask:no-answerer decision, the fixed text Claude was told, no approval and no MCP effect",
+      "unverified": [
+        "Behaviour of a real model, which may make calls in shapes the stand-in does not",
+        "Claude Code and SDK versions other than the pinned pair; hosts other than linux-x64",
         "Calls Claude Code refuses itself before the hook (a tool it does not offer, an Edit of a missing file, a change to a file it has not read after ORCA denied the read). Nothing runs, but ORCA's decision is unobserved: each is recorded as orcaDecision unobserved and does not count",
         "That events, logs and stored records about the call are redacted"
       ],
@@ -238,13 +295,33 @@
       }
     },
     {
+      "id": "claude-sdk",
+      "driver": "claude-agent-sdk",
+      "tuple": "Claude Code 2.1.332 driven through the Claude Agent SDK 0.3.332, linux-x64 (CLAUDE_SDK_VERIFIED_PAIRS); not pinned here until a trusted receipt exists",
+      "pin": null,
+      "tier": "none",
+      "routes": ["claude-sdk-hook"],
+      "notAsserted": ["A02", "A04", "B01", "F05", "P03"],
+      "receipts": [],
+      "unverified": [
+        "No signed installed receipt yet: enforcement-installed-claude-sdk-1128.test.js writes one in claude-sdk-acceptance.yml, unsigned",
+        "bridgeSha256 names the bundle of the daemon's session factory that the run imported and drove (installed/claude-sdk-factory.js), built from the receipt's commit; it is not the digest of a release's orca-daemon.mjs",
+        "Cases outside a B claim (notAsserted): the installed agent cannot make them or refuses them before ORCA answers, so its handling is not observed; they run on the bundled bridge as diagnostics only",
+        "That events and logs about its calls are redacted"
+      ],
+      "unsupportedRoutes": ["Remote sessions over SSH while the hook is on", "A Claude Code other than the pinned one"],
+      "residualRisks": [],
+      "next": "#1128: sign and record the installed receipt (guard-receipts.yml), then a scoped A claim; #1129: a B claim proposal once signed. Ships in 0.9.0 experimental and off by default with no tier (#1132); any signed receipt or tier change needs its own review and authorization"
+    },
+    {
       "id": "codex",
       "tuple": "Codex ACP adapter 2.9.0 with Codex 0.171.0, linux-x64 (CODEX_HOOK_VERIFIED_PAIRS); not pinned here until a trusted receipt exists",
       "pin": null,
       "tier": "none",
       "routes": ["acp-ask"],
       "pendingRoutes": {
-        "codex-native-hook": "#705 Codex adapter, shipped as an experimental, unqualified opt-in (nativeToolHook: experimental, off by default). An ORCA ask blocks the call; the hook runner fails open after the session-open probe; typed stdin is outside. No tier"
+        "codex-native-hook": "#705 Codex adapter, shipped as an experimental, unqualified opt-in (nativeToolHook: experimental, off by default). An ORCA ask blocks the call; the hook runner fails open after the session-open probe; typed stdin is outside. No tier",
+        "codex-app-server-ask": "#1154-#1165 driver: codex app-server, experimental and off by default (#1168): local only, opened only after the owner turns on experimental: { codex-app-server: true }; SSH hosts and ORCA's native hook on this driver are refused (test-only evidence). Every ask Codex sends is decided by ORCA's policy (MCP calls always asked); calls Codex runs in its sandbox are not asked about. Unsigned evidence from codex-app-server-acceptance.yml only. No tier until Cal agrees one (#1026)"
       },
       "receipts": [],
       "unverified": [

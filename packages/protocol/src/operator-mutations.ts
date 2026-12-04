@@ -40,20 +40,25 @@ const retried = <T extends z.ZodType>(result: T) =>
     z.object({ state: z.literal("resolved"), operationId: id, replayed: z.boolean(), result }),
     z.object({ state: z.literal("in-progress"), operationId: id, recovery: z.literal("inspect-or-retry") }),
   ]);
+/**
+ * Characters in an operator answer. An agent question's encoded answer may be longer
+ * (`ELICITATION_LIMITS.answer`); such an answer is given in the app (#1133).
+ */
+export const OPERATOR_ANSWER_CHARS = 16384;
 const decision = z.discriminatedUnion("lifetime", [
   z.strictObject({
     lifetime: z.literal("durable"),
     runId: id,
     stepRunId: id,
     requestId: id,
-    optionId: z.string().min(1).max(16384),
+    optionId: z.string().min(1).max(OPERATOR_ANSWER_CHARS),
     note: z.string().max(16384).optional(),
     resume: z.literal(false),
   }),
   z.strictObject({
     lifetime: z.literal("live"),
     live: LiveDecisionTargetSchema.strict(),
-    optionId: z.string().min(1).max(16384),
+    optionId: z.string().min(1).max(OPERATOR_ANSWER_CHARS),
     note: z.string().max(16384).optional(),
   }),
 ]);

@@ -155,8 +155,7 @@ A CLI-owned workspace (one you run with `orca-cli serve`) enrolls with the comma
 workspace the desktop app set up in first-run enrolls from the app instead: only the daemon the
 app launched may write that workspace, so its first-run fence refuses `orca-cli remote enroll`
 ("First-run mutation requires owned daemon admission"). Add the `remotes:` entry and the
-`type: orca-daemon` agent in Config > Raw, then Validate and review, Save reviewed changes and
-Apply saved configuration. A new remote takes effect when the app's daemon next starts, so quit
+`type: orca-daemon` agent in Config > Raw, then Validate and review and Save and apply. A new remote takes effect when the app's daemon next starts, so quit
 and reopen the app. The remote is then listed under **Remote daemons** on the Config surface.
 Choose **Enroll**, enter the fingerprint (and the jump host's, if the route has one), and choose
 **Enroll remote**. The app's daemon pins the key and has the worker issue the credential exactly

@@ -1,0 +1,1 @@
+- **app:** a running step on a Claude Agent SDK session shows a Live session section: context usage, MCP server status, background tasks, models and commands, with controls to switch the model, set `default` or `plan` mode, stop a background task and reconnect or turn off an MCP server (#1144).

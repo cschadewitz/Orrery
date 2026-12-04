@@ -146,7 +146,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `claims.release`     | Release a work-item claim.                                                 |
 | `plan.read`          | The plan reads; `plan.changed`. Per plan for a plan-scoped principal.      |
 | `plan.write`         | Waive dependencies, decide and reopen decisions, update risks. Per plan for a plan-scoped principal. |
-| `agents.read`        | Agent health; `agent.changed`.                                             |
+| `agents.read`        | Agent health; `agent.changed`; `agents.detect`, which looks for a preset's or a configured agent's command on the daemon's machine without running one or returning its path (#1370). |
 | `agents.ping`        | Spawn an agent to perform a handshake.                                     |
 | `config.read`        | `config.get`, which returns the configuration **unredacted**; `config.changed`; `judge.status`; `remotes.list`; `remotes.binding`; `remotes.tailnetBinding`. |
 | `config.write`       | `config.set` (also requires `config.read`), `config.apply`, `remotes.enroll` (#1206).                               |
@@ -295,6 +295,9 @@ that the two match. A method that is missing from the table is refused with
 | `continuations.reconcile` | `runs.control` | original principal and run; original decision also requires `inputs.answer`, execution authority is rechecked separately | mutation |
 | `runs.cancel` | `runs.control` | the run | mutation |
 | `runs.reviewEffect` | `runs.control` | the run; one review of an uncertain step attempt | mutation |
+| `runs.restoreFiles` | `runs.control` | the run; one restore of an uncertain step attempt's files, at most once | mutation |
+| `runs.liveSession` | `runs.read` | the run; a running step's live agent session and its diagnostics (#1144, #1181) | — |
+| `runs.controlSession` | `runs.control` | the run; one live control of a running step's agent session (#1144, #1181) | mutation |
 | `runs.recover` | `runs.start` | the source run, plus its workflow and authorized associations as `runs.admit`; only the principal that started it; prompt durable receipt | mutation |
 | `inputs.answer` | `inputs.answer` | the exact open gate and its run; `always` also needs `permissions.grant` | decision |
 | `claims.release` | `claims.release` | the claim's owning run | mutation |
@@ -302,11 +305,16 @@ that the two match. A method that is missing from the table is refused with
 | `templates.history` | `config.read` | acknowledged local revision digests and activation IDs; no historical source | — |
 | `templates.validate` | `config.read` | canonical candidate catalog; no writes | — |
 | `templates.preview` | `config.read` | explicit fixture bodies only; no agents or secret resolution | — |
+| `templates.create` | `config.write` | additionally config.read; derive a new template's source only, refused when the id or a file at its path exists or no `templates` pattern covers it (#1379) | — |
 | `templates.variant` | `config.write` | additionally config.read; derive source only | — |
 | `templates.save` | `config.write` | additionally config.read; one reviewed source under config lock | mutation |
 | `templates.assign` | `config.write` | additionally config.read; reviewed YAML node assignment and new workflow version | mutation |
 | `templates.publish` | `config.write` | additionally config.read; guarded catalog and generation Apply | mutation |
+| `templates.delete` | `config.write` | additionally config.read; removes one reviewed template file inside the configuration directory, refused while any step or template uses it, and never rewrites a reference (#1378) | mutation |
+| `templates.rename` | `config.write` | additionally config.read; rewrites one reviewed template's id and every use of it (workflow steps, partial includes in templates and workflow text) inside the configuration directory under the review token, refused while a configured source cannot be checked or a use cannot be rewritten exactly; activates one generation and restores every file on refusal (#1606) | mutation |
 | `workflowDrafts.get` | `config.read` | the caller's draft, or another principal's read-only; published layout | — |
+| `workflowDrafts.listNew` | `config.read` | where a new workflow's file would go, and every never-published draft's id, name, path and owner (#1373) | — |
+| `workflowDrafts.create` | `config.write` | additionally config.read; a draft of a workflow that does not exist yet, in `.drafts/new/` under the configuration directory, refused when the id is registered, drafted or a file is at the target; publish creates the file exclusively and never overwrites (#1373); a starter (#1377) also brings prompt templates, each written the same way and never over a template already in the workspace | mutation |
 | `workflowDrafts.open` | `config.write` | additionally config.read; creates the caller's draft file beside the workflow, never the workflow | mutation |
 | `workflowDrafts.apply` | `config.write` | additionally config.read; owner-only, revision-checked semantic edits to the draft's YAML and layout | mutation |
 | `workflowDrafts.undo` | `config.write` | additionally config.read; owner-only, revision-checked | mutation |
@@ -314,6 +322,8 @@ that the two match. A method that is missing from the table is refused with
 | `workflowDrafts.review` | `config.write` | additionally config.read; owner-only; the exact bytes publish would write; no writes | — |
 | `workflowDrafts.publish` | `config.write` | additionally config.read; owner-only, reviewed bytes under the config lock, base re-checked, generation Apply, file restored on refusal | mutation |
 | `workflowDrafts.discard` | `config.write` | additionally config.read; owner-only, revision-checked; deletes the draft file only | mutation |
+| `workflowDrafts.deleteWorkflow` | `config.write` | additionally config.read; removes one reviewed workflow file and its layout inside the configuration directory, refused while a setting or step refers to it, a reference cannot be checked, or a draft of it exists; never rewrites a reference (#1378) | mutation |
+| `workflowDrafts.renameWorkflow` | `config.write` | additionally config.read; rewrites one reviewed workflow's id and every reference to it (program settings, other workflows' steps) inside the configuration directory under the review token, refused while a reference cannot be checked or a draft of it exists; restores every file on refusal (#1378) | mutation |
 | `workflowDrafts.dryRun` | `config.write` | additionally config.read and runs.start; the workflow (`workflowId`), checked as a launch of it, and the caller's current authority and workflow scope rechecked immediately before the simulation is created; owner-only, revision-checked, refused while validation finds an error; the root is owned by the caller, durably, before anything drives it, as `runs.start`; simulates the draft with fixtures (no agent, workspace, secret, Request, work item or plugin node) and leaves a dry-run tree; writes no workflow file (#183) | mutation |
 | `config.get` | `config.read` | workspace-wide | — |
 | `config.set` | `config.write` | additionally config.read; workspace-wide unredacted Save/validation receipt | mutation |
@@ -334,6 +344,7 @@ that the two match. A method that is missing from the table is refused with
 | `risks.update` | `plan.write` | the plan (`planId`, id or key) in the plan scope | decision |
 | `agents.list` | `agents.read` | workspace-wide; with the `tailnet-hosts` flag on and only for a caller that also holds `config.read` (rechecked against its current credential), also each remote pool's member ids and names, whether each is draining, the session cap learned from it and the slots held on each remote (`pools`, `sessionSlots.inUse.remotes`, #1237), never a destination or credential; without `config.read` the result has neither field | — |
 | `agents.ping` | `agents.ping` | workspace-wide | mutation |
+| `agents.detect` | `agents.read` | workspace-wide; takes preset ids or configured agent ids only (an unknown id is refused before any file is looked at), resolves and stats the command the daemon already knows, reads at most an 8-byte header, runs nothing and returns no path (#1370) | — |
 | `secrets.list` | `secrets.read` | workspace-wide; filtered to the caller's grant | — |
 | `secrets.check` | `secrets.read` | workspace-wide; filtered to the caller's grant | — |
 | `judge.status` | `config.read` | workspace-wide; the caller's own grants; never a key or value | — |

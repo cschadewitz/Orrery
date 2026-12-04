@@ -104,6 +104,10 @@ import {
   RUNS_RECOVER_METHOD,
   RUNS_RECOVERY_METHOD,
   RUNS_REVIEW_EFFECT_METHOD,
+  RUNS_LIVE_SESSION_METHOD,
+  RUNS_CONTROL_SESSION_METHOD,
+  RunsLiveSessionParamsSchema,
+  RunsControlSessionParamsSchema,
   RunsRecoverParamsSchema,
   RunsRecoveryParamsSchema,
   RunsReviewEffectParamsSchema,
@@ -1028,7 +1032,7 @@ describe("the workflow, config and start methods", () => {
     // Two documents, each with its own revision: the YAML and the ADR 0009 sidecar beside it.
     const config = await client.configGet();
     expect([config.config.document, config.permissions.document]).toEqual(["config", "permissions"]);
-    expect(config.schema.length).toBeGreaterThan(0);
+    expect(config.schema?.length).toBeGreaterThan(0);
     expect(config.effective.agents.claude?.rules.map((r) => r.source)).toContain("permissions");
 
     // A field edit goes as a `patch`, which is what keeps the file's comments; the revision
@@ -1058,5 +1062,76 @@ describe("the workflow, config and start methods", () => {
     // `vars` is the schema's default: the palette's picker sends none, so a run started
     // from the app runs on the workflow's own.
     expect(seen[0]).toEqual({ method: RUNS_START_METHOD, params: { workflowId: "ai-sdlc", vars: {} } });
+  });
+});
+
+/** The live session methods (#1144, #1181): a read of a running step's session, and one control. */
+describe("the live session methods", () => {
+  const asOf = "2026-03-01T09:00:00.000Z";
+  const seen: { method: string; params: unknown }[] = [];
+  const session = {
+    stepRunId: "s-1",
+    sessionId: "sess_codex",
+    agentId: "codex",
+    kinds: ["model", "effort"],
+    diagnostics: {
+      model: "gpt-5.5",
+      effort: "low",
+      permissionModes: [],
+      turnRunning: true,
+      models: [{ value: "gpt-5.5", name: "GPT-5.5" }],
+      commands: [],
+      mcpServers: [],
+      tasks: [],
+      efforts: ["low", "high"],
+      settingsApply: "next-turn",
+      unavailable: [],
+    },
+  };
+  const table: MethodTable = {
+    [HELLO_METHOD]: hello,
+    [RUNS_LIVE_SESSION_METHOD]: {
+      params: RunsLiveSessionParamsSchema,
+      handle: (p: unknown) => {
+        seen.push({ method: RUNS_LIVE_SESSION_METHOD, params: p });
+        return { session, asOf };
+      },
+    },
+    [RUNS_CONTROL_SESSION_METHOD]: {
+      params: RunsControlSessionParamsSchema,
+      handle: (p: unknown) => {
+        seen.push({ method: RUNS_CONTROL_SESSION_METHOD, params: p });
+        return { record: "reasoning effort switched to high from the next turn", asOf };
+      },
+    },
+  };
+
+  let d: DaemonHandle;
+  beforeAll(async () => {
+    d = await startDaemon({
+      orcaVersion: "0.1.0-test",
+      capabilities: ["runs.read", "runs.control"],
+      auth: { mode: "loopback-unauthenticated" },
+      methods: table,
+    });
+  });
+  afterAll(async () => {
+    await d.close();
+  });
+
+  it("reads a step's live session and applies a control by name", async () => {
+    const client = new DaemonClient(d.url);
+    expect((await client.runsLiveSession({ runId: "run-1", stepRunId: "s-1" })).session).toEqual(session);
+    const control = { kind: "effort" as const, effort: "high" };
+    expect(
+      (await client.runsControlSession({ runId: "run-1", stepRunId: "s-1", sessionId: "sess_codex", control })).record,
+    ).toBe("reasoning effort switched to high from the next turn");
+    expect(seen).toEqual([
+      { method: RUNS_LIVE_SESSION_METHOD, params: { runId: "run-1", stepRunId: "s-1" } },
+      {
+        method: RUNS_CONTROL_SESSION_METHOD,
+        params: { runId: "run-1", stepRunId: "s-1", sessionId: "sess_codex", control },
+      },
+    ]);
   });
 });

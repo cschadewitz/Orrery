@@ -31,6 +31,7 @@ import {
   disposableWorkspace,
   firstRunSetup,
   launchSample,
+  openConfig,
   openLaunchWork,
   runs,
   type Workspace,
@@ -189,10 +190,9 @@ test("locked again, the prompt held open: ORCA keeps answering, then Unlock read
     .info()
     .attach("main-process-answers-ms", { body: JSON.stringify(answers), contentType: "application/json" });
   expect(Math.max(...answers)).toBeLessThan(1_000);
-  // The window takes input and repaints: Launch work opened, then back to the configuration
-  // form, then Launch work again.
+  // The window takes input and repaints: Launch work opened, then Settings, then Launch work again.
   await opening;
-  await page.getByRole("group", { name: "View" }).getByRole("button", { name: "Form" }).click();
+  await openConfig(page);
   await expect(page.getByRole("region", { name: "Guided launch" })).toHaveCount(0);
   await openLaunchWork(page);
   await test.info().attach("window-while-prompt-open", { body: await page.screenshot(), contentType: "image/png" });

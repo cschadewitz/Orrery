@@ -67,7 +67,7 @@ describe("Test connection on an agent card", () => {
     await waitFor(() => expect(card("codex").getAttribute("aria-label")).toMatch(/^ok, codex/i));
     const after = card("codex");
     expect(after.textContent).not.toContain("Not contacted since the daemon started.");
-    expect(after.textContent).toContain("Handshake");
+    expect(after.textContent).toContain("Last connected");
     expect(after.textContent).toContain("Connected in 90 ms.");
     expect(testButton("codex").textContent).toBe("Test connection");
 
@@ -95,7 +95,9 @@ describe("Test connection on an agent card", () => {
     fireEvent.click(testButton("codex"));
     await waitFor(() => expect(card("codex").textContent).toContain("spawn codex-acp ENOENT"));
     const after = card("codex");
-    expect(after.textContent).toContain("Command not found on this host. Check the agent's command in Config.");
+    expect(after.textContent).toContain("Command not found on this host.");
+    // With nowhere to open Config (no route table here), the hint stays words (#1369).
+    expect(after.textContent).toContain("Check the agent's command in Settings.");
     expect(after.textContent).toContain("AGENT_SPAWN");
     // The test's failure is the one the daemon recorded, so it is said once.
     expect(after.querySelectorAll(".orca-agents__error")).toHaveLength(1);

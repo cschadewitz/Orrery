@@ -63,6 +63,14 @@ export function templateMethods(writable: boolean): MethodTable {
           return s.model.variant(params, s.write);
         },
       },
+      "templates.create": {
+        params: contracts["templates.create"].params,
+        handle: (params, ctx) => {
+          const s = service(ctx);
+          checkTarget(params.target, s.target);
+          return s.model.create(params, s.write);
+        },
+      },
       "templates.save": {
         params: contracts["templates.save"].params,
         handle: (params, ctx) => {
@@ -77,6 +85,22 @@ export function templateMethods(writable: boolean): MethodTable {
           const s = service(ctx);
           checkTarget(params.target, s.target);
           return s.model.assign(params, s.write);
+        },
+      },
+      "templates.delete": {
+        params: contracts["templates.delete"].params,
+        handle: (params, ctx) => {
+          const s = service(ctx);
+          checkTarget(params.target, s.target);
+          return s.model.remove(params, s.write);
+        },
+      },
+      "templates.rename": {
+        params: contracts["templates.rename"].params,
+        handle: (params, ctx) => {
+          const s = service(ctx);
+          checkTarget(params.target, s.target);
+          return s.model.rename(params, s.write);
         },
       },
       "templates.publish": {

@@ -654,7 +654,7 @@ testing rules, #863):
 ## Test memory
 
 The self-hosted runners run about twenty test files at once, so one memory-hungry file is
-multiplied. Twenty workers peak at about 7 GiB against a 12 GiB limit ([CI runners](ci-runners.md)).
+multiplied. Twenty workers peak at about 7 GiB against a 16 GiB limit ([CI runners](ci-runners.md)).
 
 - **A spy keeps every call.** `vi.spyOn` and `vi.fn` keep every call's arguments and results until
   restored or cleared. Spying on `fs.readSync` in a loop held up to 1.8 GiB per file. Use

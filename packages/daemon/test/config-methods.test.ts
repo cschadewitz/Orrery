@@ -97,6 +97,21 @@ describe("config.get", () => {
     expect(result.config.revision).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it("sends the form schema with each field's presentation, and the flat schema only to a client that wants it (#1367)", async () => {
+    const { model } = await workspace();
+
+    const full = ConfigGetResultSchema.parse(await model.get());
+    expect(full.schema).toBeDefined();
+    const root = full.formSchema?.root;
+    if (root?.kind !== "object") throw new Error("Expected an object root.");
+    expect(root.fields.agents?.presentation).toMatchObject({ label: "Agents", tier: "default" });
+
+    // Today's app reads the form schema alone and says so; the flat description is left out.
+    const lean = ConfigGetResultSchema.parse(await model.get(undefined, false));
+    expect(lean.schema).toBeUndefined();
+    expect(lean.formSchema).toEqual(full.formSchema);
+  });
+
   it("reports a missing sidecar as absent rather than as an error", async () => {
     const { dir, model } = await workspace();
     const result = await model.get();

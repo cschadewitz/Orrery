@@ -107,6 +107,8 @@ export interface ConfigGenerationProvider {
   ): () => void;
   /** The active generation's references, for validating a workflow draft (#180). */
   validationContext?(): ValidationContext;
+  /** The `custom:*` node types the active generation has an executor for (#1376). */
+  customNodeTypes?(): readonly string[];
 }
 
 export interface ConfigModelOptions {
@@ -189,6 +191,13 @@ export class ConfigModel {
           return undefined;
         }
       },
+      customNodeTypes: () => {
+        try {
+          return this.generations?.customNodeTypes?.();
+        } catch {
+          return undefined;
+        }
+      },
       clock: this.clock,
     });
     this.generations?.onChange((generation, workflows) => {
@@ -251,7 +260,7 @@ export class ConfigModel {
     return this.generations.status(configurationValue(config), config.revision);
   }
 
-  async get(authorize?: () => Promise<void>): Promise<ConfigGetResult> {
+  async get(authorize?: () => Promise<void>, flatSchema = true): Promise<ConfigGetResult> {
     await authorize?.();
     const config = await this.read("config");
     const permissions = await this.read("permissions");
@@ -262,7 +271,8 @@ export class ConfigModel {
     return {
       config,
       permissions,
-      schema: describeConfigSchema(),
+      // Only a client older than the form schema reads the flat one (#1367); it never asks to skip it.
+      ...(flatSchema ? { schema: describeConfigSchema() } : {}),
       formSchema: describeConfigFormSchema(),
       effective: this.effective(
         this.generations ? { ...config, parsed: this.generations.effectiveConfig() } : config,
@@ -662,6 +672,8 @@ export class ConfigModel {
             match: definedOnly(rule.match),
             criterion: rule.judge.criterion,
             ...(rule.mcp ? { mcp: rule.mcp } : {}),
+            ...(rule.network ? { network: rule.network } : {}),
+            ...(rule.advice ? { advice: rule.advice } : {}),
           });
       });
       (doc.agents[agent.id]?.rules ?? []).forEach((rule, index) => {

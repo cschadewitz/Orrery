@@ -6,7 +6,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MAINTENANCE_RUNTIME_METHOD, PROTOCOL_VERSION, type HelloResult } from "@orca/protocol";
+import {
+  MAINTENANCE_RUNTIME_METHOD,
+  OperatorDiscoverySchema,
+  PROTOCOL_VERSION,
+  discoveredOperations,
+  type HelloResult,
+} from "@orca/protocol";
+import { z } from "zod";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import { LocalDaemonToken } from "../src/client/auth.js";
 import type { DaemonSubscription } from "../src/client/subscription.js";
@@ -16,6 +23,7 @@ import { Workspace, type WorkspaceDeps } from "../src/main/workspace.js";
 import { FirstRunSetup } from "../src/main/first-run/setup.js";
 import { refusalMessage, startFirstRunWorkspace } from "../src/main/first-run/ipc.js";
 import { Updates, UpdatePreflightRefusal } from "../src/main/updates.js";
+import { DaemonRestart, readRestartWork } from "../src/main/daemon-restart.js";
 import { compiledSourceFixture } from "./compiled-source-fixture.js";
 
 const selectedPath = resolve("/selected");
@@ -306,6 +314,17 @@ it.skipIf(typeof process.getuid !== "function")(
       assertCurrent: () => owner.assertEpoch(0),
     });
     expect(owner.currentFirstRun(selected)).toBe(true);
+    // #1378: the full grant's discovery still parses under the schema a client before 2.37
+    // shipped (no `allOperations`, at most 100 `operations`), and a current client sees the
+    // methods added since through `allOperations`.
+    const raw = await owner.client.call("operator.discover", {}, z.unknown(), false);
+    const previous = OperatorDiscoverySchema.out.omit({ allOperations: true }).parse(raw);
+    expect(previous.operations.length).toBeLessThanOrEqual(100);
+    expect(previous.operations).toContain("operator.admitRun");
+    expect(previous.operations).not.toContain("templates.delete");
+    const current = OperatorDiscoverySchema.parse(raw);
+    expect(discoveredOperations(current)).toContain("templates.delete");
+    expect(current.allOperations).toEqual(expect.arrayContaining(current.operations));
     expect(await owner.client.hello("first-run-evidence", false)).toMatchObject({
       processId: (await start.mock.results[0]!.value).pid,
       storeDir: join(selected, ".orca"),
@@ -362,15 +381,45 @@ it.skipIf(typeof process.getuid !== "function")(
       "direct-child-terminal",
     );
     expect(await readdir(join(selected, ".orca-first-run-ownership", "000002"))).not.toContain("terminal.json");
+    // "Restart daemon now" (#1368) takes the same path on the real child: it reads the running
+    // work, stops the exact daemon and starts a fresh owned one from the saved receipt.
+    expect(owner.restartTarget).toBe("owned");
+    const states: string[] = [];
+    const restart = new DaemonRestart({
+      guards: {
+        prepareDrafts: async () => {},
+        prepareDaemon: (token) => owner.prepareUpdate(token),
+        stopDaemon: (token) => owner.stopForUpdate(token),
+        resume: (token) => owner.cancelUpdate(token),
+        releaseDrafts,
+      },
+      target: () =>
+        owner.restartTarget === "owned"
+          ? { kind: "owned", key: `${owner.connectionTarget.epoch}:${owner.connectionTarget.identity?.instanceId}` }
+          : undefined,
+      connected: () => `${owner.connectionTarget.epoch}:${owner.connectionTarget.identity?.instanceId}`,
+      activity: () => readRestartWork(owner.client),
+      changed: (state) => states.push(state.phase),
+    });
+    restart.refresh();
+    const before = (await owner.client.hello("before-restart", false)).processId;
+    expect(await restart.restart()).toMatchObject({ phase: "restarted" });
+    expect(states.filter((phase, i) => phase !== states[i - 1])).toEqual(["ready", "restarting", "restarted"]);
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(releaseDrafts).toHaveBeenCalledTimes(2);
+    expect(owner.currentFirstRun(selected)).toBe(true);
+    expect(owner.restartTarget).toBe("owned");
+    expect((await owner.client.hello("after-restart", false)).processId).not.toBe(before);
+    expect(await readFile(deps.receiptPath, "utf8")).toBe(receiptBefore);
     await expect(owner.cancelUpdate("stale")).rejects.toThrow("stale");
     await expect(owner.connect()).rejects.toThrow("reconciliation");
-    expect(start).toHaveBeenCalledTimes(2);
+    expect(start).toHaveBeenCalledTimes(3);
     // Ordinary, positively observed direct-child termination records a terminal marker.
     await owner.close();
     owner = new Workspace(workspaceDeps);
     ownerState.workspace = owner;
     await new FirstRunSetup(deps).connect(() => owner.assertEpoch(0));
-    expect(start).toHaveBeenCalledTimes(3);
+    expect(start).toHaveBeenCalledTimes(4);
     expect(owner.currentFirstRun(selected)).toBe(true);
     expect((await owner.client.hello("first-run-recreated", false)).processId).not.toBe(
       (await start.mock.results[0]!.value).pid,
@@ -663,6 +712,27 @@ it("reports the app's own store, and settles the stopped daemon for a store swit
   await expect(f.workspace.settleForStoreSwitch("other")).rejects.toThrow("not prepared");
   expect(await f.workspace.settleForStoreSwitch("owner")).toEqual({ path: selectedPath, claimHash: STOPPED.claimHash });
   await f.workspace.close();
+});
+
+it("offers Restart daemon now only for the app's own first-run daemon, and not while it is held (#1368)", async () => {
+  const f = rig();
+  expect(f.workspace.restartTarget).toBeUndefined();
+  (await f.workspace.prepareFirstRunConnection(selectedPath)).activate(hello());
+  expect(f.workspace.restartTarget).toBe("owned");
+  vi.spyOn(f.workspace.client, "maintenance")
+    .mockResolvedValueOnce({ ready: true, active: [] })
+    .mockResolvedValueOnce({ ready: false, active: [] });
+  await f.workspace.prepareUpdate("owner");
+  expect(f.workspace.restartTarget).toBeUndefined();
+  await f.workspace.cancelUpdate("owner");
+  expect(f.workspace.restartTarget).toBe("owned");
+  await f.workspace.close();
+  expect(f.workspace.restartTarget).toBeUndefined();
+  // A saved daemon URL is not the app's to restart: it says where instead.
+  const saved = rig({ savedUrl: "http://remote:6722" });
+  await saved.workspace.connect();
+  expect(saved.workspace.restartTarget).toBe("external");
+  await saved.workspace.close();
 });
 
 describe("automatic installs need the runtime idle proof (#566)", () => {

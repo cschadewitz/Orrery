@@ -1,0 +1,231 @@
+// @vitest-environment happy-dom
+/**
+ * The live session section of a running step (#1144) against the fake preload bridge: when it
+ * is offered at all, the diagnostics panel as `runs.liveSession` answers it, and the controls,
+ * each a `runs.controlSession` call whose answer is shown and announced. Only `default` and
+ * `plan` are ever offered as permission modes, and stopping a task arms first.
+ */
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { LiveSessionView, RunsGetResult, StepView } from "@orca/protocol";
+import { StepDetail } from "../src/step/step-detail.js";
+import { AS_OF, HELLO, RUN_DETAILS } from "./fixtures.js";
+import { harness } from "./harness.js";
+import { fakeBridge, type FakeBridge } from "./fake-bridge.js";
+
+const LIVE_METHODS = ["runs.liveSession", "runs.controlSession"];
+const PARENT = RUN_DETAILS["run-parent"]!;
+const fan = PARENT.steps.find((s) => s.id === "s-fan")!;
+const LIVE_STEP: StepView = {
+  ...fan,
+  id: "s-live",
+  nodeId: "implement",
+  nodeType: "agent",
+  status: "running",
+  agentId: "claude",
+  children: [],
+  finishedAt: undefined,
+};
+const DETAIL: RunsGetResult = { ...PARENT, steps: [...PARENT.steps, LIVE_STEP] };
+
+const SESSION: LiveSessionView = {
+  stepRunId: "s-live",
+  sessionId: "sess_live",
+  agentId: "claude",
+  kinds: ["model", "permission-mode", "stop-task", "mcp-reconnect", "mcp-enabled"],
+  diagnostics: {
+    model: "default",
+    effort: "high",
+    permissionMode: "default",
+    permissionModes: ["default", "plan"],
+    turnRunning: true,
+    models: [
+      { value: "default", name: "Default (recommended)" },
+      { value: "sonnet", name: "Sonnet" },
+    ],
+    commands: [{ name: "review", description: "Review a change", argumentHint: "<pr>" }],
+    context: {
+      totalTokens: 1200,
+      maxTokens: 200000,
+      percentage: 0.6,
+      categories: [{ id: "system_prompt", name: "System prompt", tokens: 800, kind: "used" }],
+    },
+    mcpServers: [{ name: "tools", status: "connected", tools: 2 }],
+    tasks: [{ taskId: "task-1", type: "local_bash", description: "npm test" }],
+    unavailable: [],
+  },
+};
+
+let fake: FakeBridge;
+const teardown: (() => void)[] = [];
+afterEach(() => {
+  cleanup();
+  for (const undo of teardown.splice(0)) undo();
+});
+
+function mount(options: { methods?: readonly string[]; detail?: RunsGetResult; stepRunId?: string } = {}) {
+  fake = fakeBridge({
+    connection: {
+      state: "live",
+      since: AS_OF,
+      orcaVersion: HELLO.orcaVersion,
+      capabilities: HELLO.capabilities,
+      methods: [...(HELLO.methods ?? []), ...(options.methods ?? LIVE_METHODS)],
+    },
+  });
+  teardown.push(fake.install());
+  const h = harness();
+  teardown.push(h.dispose);
+  const { Providers } = h;
+  render(
+    <Providers>
+      <StepDetail detail={options.detail ?? DETAIL} stepRunId={options.stepRunId ?? "s-live"} connection="live" />
+    </Providers>,
+  );
+}
+
+const section = (): HTMLElement => screen.getByRole("region", { name: "Live session" });
+const calls = (method: string) => fake.calls.filter((c) => c.method === method);
+const answering = (session: LiveSessionView | null = SESSION) => ({
+  "runs.liveSession": () => ({ ok: true as const, result: { session, asOf: AS_OF } }),
+});
+
+describe("the live session section (#1144)", () => {
+  it("is not offered by a daemon that does not list runs.liveSession", () => {
+    mount({ methods: [] });
+    expect(screen.queryByRole("region", { name: "Live session" })).toBeNull();
+    expect(calls("runs.liveSession")).toHaveLength(0);
+  });
+
+  it("is not offered for a step that is not running", () => {
+    mount({ stepRunId: PARENT.steps[0]!.id });
+    expect(screen.queryByRole("region", { name: "Live session" })).toBeNull();
+  });
+
+  it("is absent when the daemon holds no live session for the step", async () => {
+    mount();
+    fake.script(answering(null));
+    await waitFor(() => expect(calls("runs.liveSession").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Live session" })).toBeNull());
+  });
+
+  it("shows the diagnostics panel as the daemon answers it", async () => {
+    mount();
+    fake.script(answering());
+    await screen.findByText("1,200 of 200,000 tokens (0.6%)");
+    const panel = section();
+    expect(calls("runs.liveSession")[0]!.params).toEqual({ runId: "run-parent", stepRunId: "s-live" });
+    expect(within(panel).getByText("high")).toBeTruthy();
+    expect(within(panel).getByText("running")).toBeTruthy();
+    expect(within(panel).getByText(/connected, 2.tools/)).toBeTruthy();
+    expect(within(panel).getByText("local_bash · task-1")).toBeTruthy();
+    expect(within(panel).getByText("/review <pr>")).toBeTruthy();
+    expect(within(panel).getByText("800 tokens")).toBeTruthy();
+    // Only the two modes ORCA offers.
+    const modes = within(panel).getByRole("combobox", { name: "Permission mode" });
+    expect([...modes.querySelectorAll("option")].map((o) => o.getAttribute("value"))).toEqual(["default", "plan"]);
+  });
+
+  it("names a part the agent did not report", async () => {
+    mount();
+    fake.script(
+      answering({
+        ...SESSION,
+        diagnostics: { ...SESSION.diagnostics, context: undefined, unavailable: ["context", "commands"] },
+      }),
+    );
+    await screen.findByText("Not reported in time: context usage, commands.");
+  });
+
+  it("switches the model and shows the daemon's record", async () => {
+    mount();
+    fake.script({
+      ...answering(),
+      "runs.controlSession": () => ({
+        ok: true,
+        result: { record: "model switched to sonnet (was default)", asOf: AS_OF },
+      }),
+    });
+    const select = await screen.findByRole("combobox", { name: "Model" });
+    fireEvent.change(select, { target: { value: "sonnet" } });
+    fireEvent.click(within(section()).getByRole("button", { name: "Switch model" }));
+    await within(section()).findByText("Model switched to sonnet (was default).");
+    expect(calls("runs.controlSession")[0]!.params).toEqual({
+      runId: "run-parent",
+      stepRunId: "s-live",
+      sessionId: "sess_live",
+      control: { kind: "model", model: "sonnet" },
+    });
+  });
+
+  it("sets plan mode, and shows a refusal with the daemon's code", async () => {
+    mount();
+    fake.script({
+      ...answering(),
+      "runs.controlSession": () => ({
+        ok: false,
+        error: { code: "RUN_STATE", message: "the offer is open" },
+      }),
+    });
+    const select = await screen.findByRole("combobox", { name: "Permission mode" });
+    fireEvent.change(select, { target: { value: "plan" } });
+    fireEvent.click(within(section()).getByRole("button", { name: "Set mode" }));
+    await within(section()).findByText("RUN_STATE: the offer is open");
+    expect(calls("runs.controlSession")[0]!.params).toMatchObject({
+      control: { kind: "permission-mode", mode: "plan" },
+    });
+  });
+
+  it("arms before it stops a background task", async () => {
+    mount();
+    fake.script({
+      ...answering(),
+      "runs.controlSession": () => ({ ok: true, result: { record: "background task task-1 stopped", asOf: AS_OF } }),
+    });
+    fireEvent.click(
+      await within(await screen.findByRole("region", { name: "Live session" })).findByRole("button", {
+        name: "Stop task",
+      }),
+    );
+    expect(calls("runs.controlSession")).toHaveLength(0);
+    fireEvent.click(within(section()).getByRole("button", { name: "Keep" }));
+    expect(within(section()).queryByRole("button", { name: "✕ Confirm stop" })).toBeNull();
+    fireEvent.click(within(section()).getByRole("button", { name: "Stop task" }));
+    fireEvent.click(within(section()).getByRole("button", { name: "✕ Confirm stop" }));
+    await within(section()).findByText("Background task task-1 stopped.");
+    expect(calls("runs.controlSession")[0]!.params).toMatchObject({
+      control: { kind: "stop-task", taskId: "task-1" },
+    });
+  });
+
+  it("reconnects and turns off an MCP server", async () => {
+    mount();
+    fake.script({
+      ...answering(),
+      "runs.controlSession": (params) => ({
+        ok: true,
+        result: { record: `did ${params.control.kind}`, asOf: AS_OF },
+      }),
+    });
+    fireEvent.click(
+      await within(await screen.findByRole("region", { name: "Live session" })).findByRole("button", {
+        name: "Reconnect",
+      }),
+    );
+    await within(section()).findByText("Did mcp-reconnect.");
+    fireEvent.click(within(section()).getByRole("button", { name: "Turn off" }));
+    await within(section()).findByText("Did mcp-enabled.");
+    expect(calls("runs.controlSession").map((c) => c.params)).toMatchObject([
+      { control: { kind: "mcp-reconnect", server: "tools" } },
+      { control: { kind: "mcp-enabled", server: "tools", enabled: false } },
+    ]);
+  });
+
+  it("offers no control without runs.controlSession, and still shows the diagnostics", async () => {
+    mount({ methods: ["runs.liveSession"] });
+    fake.script(answering());
+    await screen.findByText("1,200 of 200,000 tokens (0.6%)");
+    expect(within(section()).queryByRole("button", { name: "Switch model" })).toBeNull();
+    expect(within(section()).queryByRole("button", { name: "Stop task" })).toBeNull();
+  });
+});

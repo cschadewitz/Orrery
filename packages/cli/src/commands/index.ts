@@ -638,9 +638,9 @@ export const commands: Record<string, Command> = {
   },
 
   recovery: {
-    help: "recovery <runId> | review <runId> <stepRunId> | start <runId> | retire <runId> <attemptRunId>  See how a stopped or failed run can be recovered, then recover it.",
+    help: "recovery <runId> | review <runId> <stepRunId> | start <runId> | restore-files <runId> <stepRunId> | retire <runId> <attemptRunId>  See how a stopped or failed run can be recovered, then recover it.",
     usage:
-      "recovery <runId> [--checkpoint <stepRunId|nodeId>] [--json]\n  Show the ways to recover the run and which steps may have had effects. Changes nothing.\nreview <runId> <stepRunId> --run-again|--abandon [--note text]\n  Decide what happens to a step that may have acted but never finished.\nstart <runId> [--checkpoint <stepRunId|nodeId>] [--idempotency-key k] [--quiet]\n  Rerun a failed run from a checkpoint and follow it.\nretire <runId> <attemptRunId>\n  Drop a recovery attempt that was interrupted before it started.\n",
+      "recovery <runId> [--checkpoint <stepRunId|nodeId>] [--json]\n  Show the ways to recover the run and which steps may have had effects. Changes nothing.\nreview <runId> <stepRunId> --run-again|--abandon [--note text]\n  Decide what happens to a step that may have acted but never finished.\nstart <runId> [--checkpoint <stepRunId|nodeId>] [--idempotency-key k] [--quiet]\n  Rerun a failed run from a checkpoint and follow it.\nrestore-files <runId> <stepRunId> --exclusive [--json]\n  Restore the files Claude's edits changed in an interrupted step.\nretire <runId> <attemptRunId>\n  Drop a recovery attempt that was interrupted before it started.\n",
     run: recoveryCommand,
   },
 

@@ -311,7 +311,7 @@ const RULES: Rule[] = [
     severity: "error",
     breaks: (d) => (d.nodes.again!.maxIterations = 0),
     at: { node: "again" },
-    message: /^nodes\.again: /,
+    message: /^nodes\.again\.maxIterations: Too small/,
   },
   {
     rule: "an unreachable node (an error in the editor)",

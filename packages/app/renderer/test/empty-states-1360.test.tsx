@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 /**
- * The Agents and Workflows empty states (#1360): what a first-run workspace shows before
- * anything is configured. Each names the real file (`orca.config.yaml`), describes a step that
- * works today, and offers one action that opens Config, reachable by keyboard.
+ * The Workflows empty state (#1360): what a first-run workspace shows before anything is
+ * configured. It names the real file (`orca.config.yaml`), describes a step that works today,
+ * and offers one action that opens Config, reachable by keyboard. The Agents empty state's
+ * Open Config was replaced by Connect an agent (#1371), covered in connect-agent.test.tsx.
  */
 import type { JSX } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { AgentsSurface } from "../src/agents/agents-surface.js";
 import { WorkflowsSurface } from "../src/workflow/workflows-surface.js";
 import { AS_OF } from "./fixtures.js";
 import { installBridge, harness } from "./harness.js";
@@ -27,7 +27,7 @@ function mount(element: (onOpen: (url: string) => void) => JSX.Element): ReturnT
 
 /** The action is a real button: focusable, and pressed with Enter as a click. */
 function openConfig(): HTMLElement {
-  const action = screen.getByRole("button", { name: "Open Config" });
+  const action = screen.getByRole("button", { name: "Open Settings" });
   action.focus();
   expect(document.activeElement).toBe(action);
   fireEvent.click(action);
@@ -41,26 +41,6 @@ describe("empty states (#1360)", () => {
   afterEach(() => {
     cleanup();
     while (teardown.length) teardown.pop()?.();
-  });
-
-  it("Agents names orca.config.yaml and opens Config", async () => {
-    fake.script({ "agents.list": () => ({ ok: true, result: { agents: [], claims: [], asOf: AS_OF } }) });
-    const onOpen = mount((open) => <AgentsSurface connection="live" onOpen={open} />);
-    await screen.findByText("No agents configured");
-
-    const body = screen.getByText(/under agents:/).textContent ?? "";
-    expect(body).toBe("Add one under agents: in orca.config.yaml, and it appears here with its host.");
-    expect(body).not.toMatch(/\borca\.yaml\b/);
-
-    openConfig();
-    expect(onOpen).toHaveBeenCalledWith("orca://config");
-  });
-
-  it("Agents draws no action where there is nowhere to open Config", async () => {
-    fake.script({ "agents.list": () => ({ ok: true, result: { agents: [], claims: [], asOf: AS_OF } }) });
-    mount(() => <AgentsSurface connection="live" />);
-    await screen.findByText("No agents configured");
-    expect(screen.queryByRole("button", { name: "Open Config" })).toBeNull();
   });
 
   it("Workflows describes a step that works today and opens Config", async () => {

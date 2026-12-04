@@ -11,8 +11,9 @@ import {
   type ReactNode,
 } from "react";
 import { CHROME_GLYPHS } from "@orca/design";
+import { featureWarning } from "@orca/protocol";
 import type { OrcaBridge, WorkspaceSnapshot } from "../../../src/bridge.js";
-import type { FirstRunBridge, FirstRunStatus } from "../../../src/first-run-contract.js";
+import type { FirstRunAgentChoice, FirstRunBridge, FirstRunStatus } from "../../../src/first-run-contract.js";
 import { AgentPreflightReview } from "./agent-preflight-review.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useTransientLayer } from "../layers-context.js";
@@ -63,6 +64,13 @@ export function FirstRunSection({
   const [state, setState] = useState<FirstRunStatus>();
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
+  /* The Claude agent the new configuration gets (#1131), picked for one directory review: a retry of the same review
+     keeps it, and every new review starts from its first choice (ACP), as does a pick the review does not offer. */
+  const [agentPick, setAgentPick] = useState<{ review: string; choice: FirstRunAgentChoice }>();
+  const agentFor = (review: { id: string; agentChoices: readonly FirstRunAgentChoice[] }): FirstRunAgentChoice =>
+    agentPick?.review === review.id && review.agentChoices.includes(agentPick.choice)
+      ? agentPick.choice
+      : review.agentChoices[0]!;
   const revision = useRef(0);
   const alive = useRef(true);
   const section = useRef<HTMLElement>(null);
@@ -228,6 +236,12 @@ export function FirstRunSection({
                 ],
               ]}
             />
+            <AgentChoice
+              choices={state.review.agentChoices}
+              value={agentFor(state.review)}
+              disabled={busy}
+              onChange={(choice) => setAgentPick({ review: state.review.id, choice })}
+            />
             <Text style="caption" as="p">
               {state.review.creation
                 ? "Create the displayed new private folder and sample files. Existing parent and project permissions stay unchanged."
@@ -239,7 +253,7 @@ export function FirstRunSection({
                 disabled={busy}
                 onClick={() =>
                   void perform(
-                    () => bridge.prepare(state.review.id),
+                    () => bridge.prepare(state.review.id, agentFor(state.review)),
                     "Sample files prepared. Connect the selected local workspace when ready.",
                   )
                 }
@@ -269,7 +283,7 @@ export function FirstRunSection({
                 onClick={() =>
                   void perform(
                     () => bridge.connect(),
-                    "Selected workspace connected. Open Launch work and choose the harmless sample; review permissions before launching.",
+                    "Selected workspace connected. Open Launch work from Runs and choose the harmless sample; review permissions before launching.",
                   )
                 }
               >
@@ -360,7 +374,7 @@ export function FirstRunSection({
                   void perform(
                     () => bridge.bindConfiguration!(state.review.id),
                     "Saved configuration bound for reopening. ACP and real-agent acceptance remain separate.",
-                    "Configuration binding could not be confirmed. Read setup again, then review the saved Config before retrying so any recorded binding can be reconciled. Keep the existing workspace and ownership evidence. No provider check was run.",
+                    "Configuration binding could not be confirmed. Read setup again, then review the saved configuration in Settings before retrying so any recorded binding can be reconciled. Keep the existing workspace and ownership evidence. No provider check was run.",
                   )
                 }
               >
@@ -392,7 +406,7 @@ export function FirstRunSection({
                   void perform(
                     () => bridge.reviewConfiguration!(),
                     "Review saved configuration and local executable checks before binding it.",
-                    "Configuration review could not complete. Check that Config is saved for the selected local workspace, then retry this review. Reconnect the selected daemon if disconnected, or use offline saved-config review. No provider check was run.",
+                    "Configuration review could not complete. Check that the configuration is saved in Settings for the selected local workspace, then retry this review. Reconnect the selected daemon if disconnected, or use offline saved-config review. No provider check was run.",
                   )
                 }
               >
@@ -443,7 +457,7 @@ export function FirstRunSection({
           <Text style="caption" as="p">
             The harmless sample has no agent or provider credentials. Its completion verifies local launch only. The
             beta-first-job-v1 coding task and a real local-agent run require separate tool, sign-in, cost, transmission,
-            permission and stop-limit review in Config. No real agent starts from setup.
+            permission and stop-limit review in Settings. No real agent starts from setup.
           </Text>
         </footer>
       </div>
@@ -461,6 +475,62 @@ function Step({ title, children }: { title: string; children: ReactNode }): JSX.
       </Text>
       {children}
     </section>
+  );
+}
+
+const AGENT_CHOICES: Record<FirstRunAgentChoice, { label: string; note: string }> = {
+  "claude-acp": {
+    label: "Claude through ACP",
+    note: "Runs the claude-agent-acp adapter. Install it yourself; the configuration review shows whether it is found.",
+  },
+  "claude-sdk": {
+    label: "Claude through the Claude Agent SDK (experimental)",
+    note: `${featureWarning("claude-agent-sdk")} Choosing it turns on the experimental claude-agent-sdk feature. Runs your own claude, found on PATH here, with your own sign-in: bring your own Claude subscription or API key, one subscription per person. ORCA never signs you in and does not check the sign-in now; a session refuses a claude that is not signed in. Work through the SDK draws from your plan's usage limits.`,
+  },
+  none: {
+    label: "No agent yet",
+    note: "Add an agent in Settings or on Agents later.",
+  },
+};
+
+/**
+ * Which Claude agent setup writes into the new configuration (#1131). Choosing runs nothing: the SDK driver is
+ * offered only when claude is found on PATH, and its sign-in is checked when a session opens.
+ */
+function AgentChoice({
+  choices,
+  value,
+  disabled,
+  onChange,
+}: {
+  choices: readonly FirstRunAgentChoice[];
+  value: FirstRunAgentChoice;
+  disabled: boolean;
+  onChange: (choice: FirstRunAgentChoice) => void;
+}): JSX.Element {
+  const name = useId();
+  return (
+    <fieldset className="orca-first-run__choice" disabled={disabled}>
+      <legend className={textClass("label-strong")}>Agent</legend>
+      {choices.map((choice) => (
+        <label key={choice} className="orca-first-run__option">
+          <input
+            type="radio"
+            name={name}
+            value={choice}
+            checked={value === choice}
+            onChange={() => onChange(choice)}
+            aria-describedby={`${name}-${choice}`}
+          />
+          <span className="orca-first-run__option-text">
+            <span className={textClass("body")}>{AGENT_CHOICES[choice].label}</span>
+            <span id={`${name}-${choice}`} className={textClass("caption")}>
+              {AGENT_CHOICES[choice].note}
+            </span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
   );
 }
 

@@ -44,6 +44,7 @@
 import type { AgentSession } from "@orca/agents";
 import {
   capabilityManifestKey,
+  composeAgentPrompt,
   extractStructuredData,
   evaluateVars,
   OrcaError,
@@ -60,6 +61,9 @@ import {
   type DryRunAgentFixture,
   type DryRunFixtures,
   type DryRunReport,
+  type DryRunSimulatedPrompts,
+  DRY_RUN_MAX_PROMPT_BYTES,
+  DRY_RUN_MAX_PROMPTS_BYTES,
   type GateNode,
   type MutationActor,
   type NodeDef,
@@ -73,7 +77,7 @@ import {
 } from "@orca/core";
 import { memoryStores } from "@orca/store";
 import { agentInstructions, resolveNodeCapabilities } from "./capabilities.js";
-import { validateArtifact } from "./executors/agent-step.js";
+import { planDeliverables, validateArtifact } from "./executors/agent-step.js";
 import { decisionExecutor, endExecutor, setExecutor, startExecutor } from "./executors/basic.js";
 import { loopExecutor, parallelExecutor, subworkflowExecutor } from "./executors/containers.js";
 import {
@@ -127,6 +131,11 @@ export interface DryRunHandle {
   /** Settles with the root run's final state once the whole tree has stopped. */
   done: Promise<RunState>;
   cancel(reason?: string): Promise<void>;
+  /**
+   * The prompts its agent visits would have sent so far (#1380): held in memory for the caller
+   * that started it, never persisted. Complete once `done` settles.
+   */
+  simulatedPrompts(): DryRunSimulatedPrompts;
 }
 
 /** The refusal for anything a dry run cannot simulate safely. */
@@ -230,6 +239,66 @@ function isJson(spec: ArtifactSpec): boolean {
   return spec.mediaType === "application/json" || spec.path.endsWith(".json");
 }
 
+const utf8 = new TextEncoder();
+
+/** The UTF-8 bytes `value` takes on the wire, as JSON: escapes and multibyte characters counted. */
+export function jsonBytes(value: unknown): number {
+  return utf8.encode(JSON.stringify(value)).length;
+}
+
+/**
+ * The longest prefix of `text` whose JSON encoding fits in `max` UTF-8 bytes, never ending in
+ * the first half of a surrogate pair. `text` itself when it fits.
+ */
+export function cutToJsonBytes(text: string, max: number): string {
+  if (jsonBytes(text) <= max) return text;
+  const prefix = (n: number): string => {
+    const code = n > 0 ? text.charCodeAt(n - 1) : 0;
+    return text.slice(0, code >= 0xd800 && code <= 0xdbff ? n - 1 : n);
+  };
+  // The encoded size of a prefix never shrinks as it grows, so the longest one that fits is found
+  // by bisection.
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (jsonBytes(prefix(mid)) <= max) lo = mid;
+    else hi = mid - 1;
+  }
+  return prefix(lo);
+}
+
+/**
+ * The prompts a dry run's agent visits would have sent (#1380), held in memory for the caller
+ * that started it. Bounded on the wire, not in characters: each text's JSON encoding takes at most
+ * `DRY_RUN_MAX_PROMPT_BYTES` UTF-8 bytes (cut at a character boundary, `truncated`), and the
+ * whole `DryRunSimulatedPrompts` value at most `DRY_RUN_MAX_PROMPTS_BYTES`; a visit that would
+ * pass that is counted in `omitted` instead.
+ */
+export class SimulatedPromptCollector {
+  private readonly prompts: DryRunSimulatedPrompts["prompts"] = [];
+  private omitted = 0;
+  /** The encoded size of the value so far, with room for the largest `omitted` count. */
+  private bytes = jsonBytes({ prompts: [], omitted: Number.MAX_SAFE_INTEGER });
+
+  record(runId: string, nodeId: string, prompt: string): void {
+    const text = cutToJsonBytes(prompt, DRY_RUN_MAX_PROMPT_BYTES);
+    const entry = { runId, nodeId, text, ...(text.length < prompt.length ? { truncated: true as const } : {}) };
+    // An entry after the first is preceded by a comma.
+    const cost = jsonBytes(entry) + (this.prompts.length > 0 ? 1 : 0);
+    if (this.bytes + cost > DRY_RUN_MAX_PROMPTS_BYTES) {
+      this.omitted++;
+      return;
+    }
+    this.bytes += cost;
+    this.prompts.push(entry);
+  }
+
+  value(): DryRunSimulatedPrompts {
+    return { prompts: this.prompts.map((p) => ({ ...p })), omitted: this.omitted };
+  }
+}
+
 /** What a dry run's executors share across its tree. */
 class Simulation {
   private steps = 0;
@@ -238,6 +307,9 @@ class Simulation {
     readonly fixtures: DryRunFixtures,
     readonly maxSteps: number,
   ) {}
+
+  /** What each agent visit would have sent: request-scoped and bounded. */
+  readonly prompts = new SimulatedPromptCollector();
 
   /** Count a step against the budget; false once it is spent. */
   step(): boolean {
@@ -305,11 +377,15 @@ async function simulateAgent(ctx: StepContext & { node: AgentNode }, sim: Simula
     if (a) views[ref.as ?? a.name] = a;
   });
   const vars = await evaluateVars(n.vars, (expr) => ctx.evaluate(expr));
+  const extra = { inputs: views, vars: { ...ctx.run.state.run.vars, ...vars } };
+  // The deliverables as live plans them - under the placeholder workspace - and the prompt as
+  // live composes it (#1380): the task, the fencing paragraph and the deliverables block.
+  const deliverables = await planDeliverables(ctx, n.agent, n.produces, extra);
   const pack = ctx.run.state.run.overrides?.templatePack;
   const body = n.template ? ctx.templates.get(n.template, pack ? { pack } : {}).body : (n.prompt ?? "");
-  const prompt = (
-    await ctx.render(body, { inputs: views, vars: { ...ctx.run.state.run.vars, ...vars }, deliverables: [] })
-  ).trim();
+  const prompt = composeAgentPrompt((await ctx.render(body, { ...extra, deliverables })).trim(), deliverables);
+  // Kept for the caller that started the dry run only (#1380 review): the durable step keeps the hash.
+  sim.prompts.record(ctx.run.id, ctx.nodeId, prompt);
   if (fixture?.fail)
     return failed("DRY_RUN_AGENT_FAILED", `simulated failure of '${ctx.nodeId}': ${fixture.fail}`, {}, false, "none");
   const artifactIds: string[] = [];
@@ -562,6 +638,7 @@ export async function startDryRun(base: Orchestrator, request: DryRunRequest): P
     dryRun,
     done,
     cancel: (reason = "dry run cancelled") => orchestrator.cancel(runId, reason, request.actor),
+    simulatedPrompts: () => sim.prompts.value(),
   };
 }
 

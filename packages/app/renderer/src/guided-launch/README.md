@@ -5,7 +5,9 @@ including #548 (`d014461b0d0b477fe828586a0f0c3dbff3de78be`), #553 and #470.
 It consumes the accepted #440 packet and #542 declarations
 (`703c422aef6df7b0af008ec53349cab3e711f2f5`), without changing their runtime architecture.
 
-`orca://launch`, the Config header and the palette open the merged `GuidedLaunch` UI.
+`orca://launch`, the Launch work button in the Runs filter bar and the palette open the merged
+`GuidedLaunch` UI (#1366). It stands in the Runs list's place, and Close returns to the surface
+it was opened from.
 Existing palette admission/recovery commands remain available for their legacy protected
 intents; the shared journal keeps them distinct from guided commands.
 `launch-context.tsx` holds its draft/controller above surface navigation and registers
@@ -15,8 +17,8 @@ Escape retain this session; accepted receipts navigate through the existing run 
 Typed editor text, including invalid JSON, stays in that session controller so navigation
 cannot replace the displayed text with an older parsed value. It is absent from commands,
 ordinary preferences and URLs.
-The local diagnostics section keeps its component identity when Config switches into
-launch. Leaving Config follows its existing diagnostics cleanup lifecycle. No production
+Launch work is not on Settings since #1366, so opening it leaves Settings and its local
+diagnostics section follows its existing cleanup lifecycle. No production
 capture, provider invocation, publication or permission grant is activated by opening it.
 
 `main/guided-launch-adapter.ts` composes the existing main controller with target-guarded

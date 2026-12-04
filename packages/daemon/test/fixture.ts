@@ -240,7 +240,15 @@ export async function fixture(): Promise<Fixture> {
   await append({
     type: "agent.session.opened",
     runId: "run-parent",
-    payload: { stepRunId: "s-build-2", sessionId: "sess-2", agentId: "claude", hostId: "local", cwd: workspace.cwd },
+    payload: {
+      stepRunId: "s-build-2",
+      sessionId: "sess-2",
+      agentId: "claude",
+      hostId: "local",
+      cwd: workspace.cwd,
+      // A fork of the first attempt's session (#1140), as a `fork` step's session records it.
+      fork: { fromStepRunId: "s-build-1", fromSessionId: "sess-1", at: "entry-1", point: "end" },
+    },
   });
   // Into the artifact index as well as the log, the way `Orchestrator.recordArtifact` does
   // it: `artifacts.list` and `artifacts.get` read the index, `runs.get` reads the log.

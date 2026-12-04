@@ -157,6 +157,11 @@ export class ConfigurationGenerations {
       loadAssets(config: OrcaConfig): Promise<GenerationAssets>;
       admission: GenerationAdmission;
       validateCustomNode?: NonNullable<Parameters<typeof validateWorkflow>[1]>["validateCustomNode"];
+      /**
+       * The node types the runtime has executors for when a generation carries none of its own
+       * (no plugins), as `validateCustomNode` stands in for its checks (#1376).
+       */
+      nodeTypes?: () => readonly string[];
       /** Trusted loader: isolated candidate, only recorded non-secret inputs, never current registrations. */
       restorePluginExecutors?: (snapshot: GenerationSnapshot) => Promise<NodeExecutorRegistry>;
     },
@@ -203,6 +208,15 @@ export class ConfigurationGenerations {
           ? { validateCustomNode: (node) => executors.validateNode(node) }
           : {}),
     };
+  }
+  /**
+   * The `custom:*` node types the active generation can run (#1376): what the workflow editor
+   * offers beside the built-in nine. A generation's own executors (its plugins') when it has
+   * them, else the runtime's, the same fallback a step's executor takes.
+   */
+  customNodeTypes(): string[] {
+    const types = this.current.executors?.types() ?? this.options.nodeTypes?.() ?? [];
+    return types.filter((type) => type.startsWith("custom:")).sort();
   }
   onChange(listener: (status: GenerationStatus, workflows: WorkflowChange[]) => void): () => void {
     this.listeners.add(listener);

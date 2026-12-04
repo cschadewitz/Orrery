@@ -117,7 +117,37 @@ describe("the Agents surface", () => {
     expect(codex.textContent).toContain("Not contacted since the daemon started.");
     // Health is not persisted (#222), so there is nothing older to show and none is shown.
     expect(codex.querySelector("time")).toBeNull();
-    expect(codex.textContent).not.toContain("Round trip");
+    expect(codex.textContent).not.toContain("Time to connect");
+  });
+
+  it("shows the usage limits an agent's session reported, and none for an agent without them (#1179)", async () => {
+    const withLimits = {
+      ...AGENTS_LIST,
+      agents: AGENTS.map((a) =>
+        a.id === "codex"
+          ? {
+              ...a,
+              usageLimits: {
+                observedAt: AS_OF,
+                plan: "pro",
+                windows: [
+                  { name: "5-hour window", usedPercent: 88, windowDurationMins: 300, resetsAt: AS_OF },
+                  { name: "weekly window", usedPercent: 30, windowDurationMins: 10_080, resetsAt: null },
+                ],
+              },
+            }
+          : a,
+      ),
+    };
+    fake.script({ "agents.list": () => ({ ok: true, result: withLimits }) });
+    renderAgents();
+    await screen.findByText("4 agents on 2 hosts");
+    const codex = card("codex");
+    expect(codex.textContent).toContain("Usage (pro plan)");
+    expect(codex.textContent).toContain("5-hour window");
+    expect(codex.textContent).toContain("88% used, resets");
+    expect(codex.textContent).toContain("30% used");
+    expect(card("claude").querySelector("[data-usage-limits]")).toBeNull();
   });
 
   it("shows both timestamps, and the round trip and failure count that explain a down card", async () => {
@@ -126,13 +156,13 @@ describe("the Agents surface", () => {
 
     // Two timestamps, because they answer different questions (#227).
     const claude = card("claude");
-    expect(claude.textContent).toContain("Handshake");
+    expect(claude.textContent).toContain("Last connected");
     expect(claude.textContent).toContain("Last seen");
     expect(claude.querySelectorAll("time")).toHaveLength(2);
     expect(claude.textContent).toContain("240 ms");
 
     const sandbox = card("sandbox");
-    expect(sandbox.textContent).toContain("Failed handshakes");
+    expect(sandbox.textContent).toContain("Failed connections");
     expect(sandbox.textContent).toContain("3");
     // The error is why the card is red, so it is on the card.
     expect(sandbox.textContent).toContain("AGENT_SPAWN");

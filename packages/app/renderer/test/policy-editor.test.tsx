@@ -556,7 +556,7 @@ describe("the policy editor", () => {
     expect(held.textContent).not.toContain("Ignored by ORCA");
   });
 
-  it("shows the configured rules read-only and the written ones editable, in evaluation order", async () => {
+  it("shows the configured rules read-only without a settings draft, and the written ones editable, in evaluation order", async () => {
     renderPanel();
     await panel();
 
@@ -564,9 +564,9 @@ describe("the policy editor", () => {
     expect(configured).toHaveLength(1);
     expect(configured[0]!.textContent).toContain("allow execute matching ^npm test$");
     expect(configured[0]!.textContent).toContain("config");
-    // Read-only here: no control on a configured rule, and a link to where it is edited.
+    /* Read-only without a connected settings draft to edit (#1365): no control on a configured
+       rule. With one, they are edited here (configuration-studio-route.test.tsx). */
     expect(within(configured[0]!).queryByRole("button")).toBeNull();
-    expect(screen.getByRole("button", { name: "Edit in the configuration" })).toBeTruthy();
 
     const written = await grants();
     expect(written).toHaveLength(2);
@@ -576,8 +576,8 @@ describe("the policy editor", () => {
     expect(written[0]!.textContent).toContain("granted for Edit src/index.ts");
     expect(within(written[0]!).getByRole("button", { name: "Remove grant 2" })).toBeTruthy();
 
-    // The fallthrough is configuration's, and the editor says so.
-    expect((await panel()).textContent).toContain("Anything no rule matches: allow — from the config");
+    // The fallthrough is configuration's, and the editor says what it is.
+    expect((await panel()).textContent).toContain("Anything no rule matches: allow.");
   });
 
   it("shows ORCA's defaults as their own group, read-only and with nowhere to edit them", async () => {

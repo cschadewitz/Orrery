@@ -8,6 +8,7 @@ import {
   type IntentScope,
 } from "./admission-intents.js";
 import { parseGuidedReview } from "./guided-intent-contract.js";
+import { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 
 export interface GuidedIntentConnection {
   readonly scope: IntentScope;
@@ -67,10 +68,19 @@ export class GuidedLaunchController {
   constructor(
     private readonly journal: AdmissionIntents,
     private readonly connect: () => Promise<GuidedIntentConnection>,
+    /** Shared with the palette's starts and with workflow rename and delete (#1378). */
+    private readonly fence: WorkflowLaunchFence = new WorkflowLaunchFence(),
   ) {}
   async submit(raw: LaunchReview): Promise<{ intent: RetainedLaunch; response: LaunchResponse }> {
     const generation = this.generation;
     const review = parseGuidedReview(raw);
+    // Counted before the first await, so a rename or delete of the workflow excludes it (#1378).
+    return this.fence.launch(review.workflowId, () => this.submitReviewed(generation, review));
+  }
+  private async submitReviewed(
+    generation: number,
+    review: LaunchReview,
+  ): Promise<{ intent: RetainedLaunch; response: LaunchResponse }> {
     const connection = await this.connect();
     connection.assertCurrent();
     if (!sameTarget(review.target, connection.target))

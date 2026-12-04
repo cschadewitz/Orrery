@@ -99,7 +99,7 @@ one line ending in `Trial project`. Keep this window open; you'll use it again i
 
 ## F2: open project setup
 
-In ORCA, choose **Config** in the navigation, and find the **Dedicated project setup**
+In ORCA, choose **Settings** in the navigation, and find the **Dedicated project setup**
 card. On a first run it offers **Choose project and empty workspace**. If it instead says
 "The last session ended without closing cleanly…", or offers **Mark previous session
 ended** or **Reconcile same-boot ownership**, stop: see
@@ -152,8 +152,8 @@ table above). The project is not touched.
 
 Choose **Connect selected local workspace**. Within 30 seconds:
 
-- the message reads **"Selected workspace connected. Open Launch work and choose the
-  harmless sample; review permissions before launching."**
+- the message reads **"Selected workspace connected. Open Launch work from Runs and choose
+  the harmless sample; review permissions before launching."**
 - the status bar reads **● connected** and shows `orca-daemon {{CANDIDATE_VERSION}}`
 
 If the version shown is different, stop and report it. If it isn't connected after 30
@@ -161,7 +161,7 @@ seconds, see [failed startup](when-something-goes-wrong.md#failed-startup).
 
 ## F7: launch the sample once
 
-1. In **Config**, choose **Launch work**.
+1. In **Runs**, choose **Launch work**.
 2. Choose **Choose harmless launch smoke check**.
 3. Choose **Preview launch**. A review appears: "Review the exact target, workflow and
    inputs before launching." Check that it names workflow `orca-beta-local-check` and the
@@ -213,7 +213,7 @@ Close the ORCA window, then check that nothing is left running:
 
 Start ORCA again (P8 on Windows, P5 on Linux). From the source, ORCA rechecks your
 reviewed folders at startup and reconnects to them by itself. Within 30 seconds, the
-status bar should read **● connected**. If it doesn't, open **Config** and choose
+status bar should read **● connected**. If it doesn't, open **Settings** and choose
 **Connect selected local workspace** once. **Runs** should show the same single run,
 still **✓ succeeded**, and no new run. Close ORCA again as in F9.
 
@@ -223,4 +223,4 @@ The `beta-first-job-v1` coding task ([fixture](../../../examples/beta-first-job/
 [acceptance](../beta-first-job/acceptance.md)) needs a real AI agent. That means a sign-in,
 possible cost, data sent to a provider, and explicit authorization. It is a **later
 prerequisite** that the coordinator would arrange separately, and it is not part of these
-instructions. Don't configure an agent in **Config** for this round.
+instructions. Don't configure an agent in **Settings** for this round.

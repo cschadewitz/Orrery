@@ -615,7 +615,10 @@ export async function copyWorkflowsCommand(
   deps: RemoteDeps,
 ): Promise<number> {
   if (!tailnetEnabled(deps.tailnet?.features))
-    throw new OrcaError("CONFIG_INVALID", "orca remote copy-workflows is not available in this build.");
+    throw new OrcaError(
+      "CONFIG_INVALID",
+      `orca remote copy-workflows needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`,
+    );
   const workflows = hostSetupPlan(ctx).workflows;
   if (!workflows.length)
     throw new OrcaError("CONFIG_INVALID", "usage: orca remote copy-workflows [user@]host [--tailnet] --workflow ID...");

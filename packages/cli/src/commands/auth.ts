@@ -122,12 +122,19 @@ function disclosureGrant(ctx: CommandContext, config: OrcaConfig): DisclosureGra
 /**
  * `--judge-disclosure-kind` (repeatable): an experimental class the judge may also be shown, each
  * its own grant entry and wire format (#701 per-kind switches). MCP calls are to servers ORCA
- * relays; edits (writes ORCA performs itself) and commands are advisory only.
+ * relays; network hosts are one host an agent asks to reach (host and protocol only); edits
+ * (writes ORCA performs itself) and commands are advisory only, as are outside paths, plans,
+ * elicitations and incoming prompts (#1151, #1152).
  */
 const JUDGE_DISCLOSURE_KINDS = {
   edits: "edit",
   "mcp-calls": "mcp",
   commands: "command",
+  "network-hosts": "network",
+  "outside-paths": "outsidePath",
+  plans: "plan",
+  elicitations: "elicitation",
+  "incoming-prompts": "prompt",
 } as const satisfies Record<string, PlainRuleActionClass>;
 
 /**

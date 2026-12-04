@@ -33,6 +33,7 @@ import {
   type OrcaConfig,
 } from "@orca/core";
 import type { Orchestrator } from "@orca/engine";
+import { agentKindOf } from "@orca/protocol";
 import type {
   AgentsListResult,
   AgentsPingParams,
@@ -41,6 +42,7 @@ import type {
   RemotePoolView,
   SessionSlotsSummary,
 } from "@orca/protocol";
+import type { DetectableAgent } from "./agent-detect.js";
 import type { ReadModel } from "./read-model.js";
 
 export interface AgentModelOptions {
@@ -147,6 +149,23 @@ export class AgentModel {
     });
   }
 
+  /**
+   * A configured agent as `agents.detect` may look for it (#1370): the command `agents.list`
+   * already shows, whether its host is this machine, and its literal `env.PATH` when it sets one.
+   * Undefined for an id that is not configured, which refuses the detection.
+   */
+  detectable(id: string): DetectableAgent | undefined {
+    const registry = this.registry;
+    const spec = registry.listAgents().find((a) => a.id === id);
+    if (!spec) return undefined;
+    const local = registry.hasHost(spec.hostId) && registry.host(spec.hostId).spec.type === "local";
+    return {
+      command: spec.type === "orca-daemon" ? "" : spec.command,
+      local,
+      ...(typeof spec.env.PATH === "string" ? { path: spec.env.PATH } : {}),
+    };
+  }
+
   /** The daemon-wide part of the session slots, for `hello` (#873). */
   sessionSlotsSummary(): SessionSlotsSummary {
     const view = this.orc.sessionSlots.view();
@@ -234,6 +253,12 @@ function agentView(health: AgentHealth, registry: AgentRegistry): AgentView {
   const hostType = spec && registry.hasHost(spec.hostId) ? registry.host(spec.hostId).spec.type : undefined;
   return {
     id: health.agentId,
+    // What the agent is (#1369): its display name, its kind, the executable and its default
+    // model. Never its arguments or environment, which may carry values a card has no use for.
+    ...(spec?.name ? { name: spec.name } : {}),
+    ...(spec ? { kind: agentKindOf(spec.type, spec.command, spec.args) } : {}),
+    ...(spec && spec.type !== "orca-daemon" && spec.command !== "" ? { command: spec.command } : {}),
+    ...(spec?.defaultModel ? { defaultModel: spec.defaultModel } : {}),
     hostId: spec?.hostId ?? "",
     ...(hostType === undefined ? {} : { hostType }),
     roles: [...(spec?.roles ?? [])],
@@ -248,6 +273,7 @@ function agentView(health: AgentHealth, registry: AgentRegistry): AgentView {
     ...(spec && hostType === "local" && commandMissing(spec.command, spec.env)
       ? { commandMissing: true as const }
       : {}),
+    ...(health.usageLimits ? { usageLimits: health.usageLimits } : {}),
   };
 }
 

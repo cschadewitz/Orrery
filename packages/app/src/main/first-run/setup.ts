@@ -25,9 +25,14 @@ import type { DaemonClient } from "../../client/daemon-client.js";
 import { appSpeaks } from "../../client/protocol-window.js";
 import { basename, dirname, join, isAbsolute } from "node:path";
 import { z } from "zod";
-import type { FirstRunReview, FirstRunStatus } from "../../first-run-contract.js";
+import type { FirstRunAgentChoice, FirstRunReview, FirstRunStatus } from "../../first-run-contract.js";
 import type { ConnectionCandidate } from "../connection-target.js";
-import { OperatorDiscoverySchema, ConfigGetResultSchema, FirstRunConfigSchema } from "@orca/protocol";
+import {
+  OperatorDiscoverySchema,
+  discoveredOperations,
+  ConfigGetResultSchema,
+  FirstRunConfigSchema,
+} from "@orca/protocol";
 import { FIRST_RUN_SAMPLE, FIRST_RUN_SAMPLE_FILES } from "../../first-run-sample.js";
 import {
   type DirectoryIdentity,
@@ -43,11 +48,20 @@ import {
   windowsWorkspaceParent,
 } from "./directories.js";
 
+/** The schema's default patterns (`@orca/core` config), which first-run keeps (#1375). */
+export const FIRST_RUN_WORKFLOW_PATTERNS = ["workflows/**/*.yaml", "workflows/**/*.yml"] as const;
+export const FIRST_RUN_TEMPLATE_PATTERNS = ["templates/**/*.md"] as const;
+const FIRST_RUN_DEFAULT_FOLDERS = ["workflows", "templates"] as const;
+const changedWhileWriting = () =>
+  selectionFailure(
+    "The app workspace folder changed while setup was writing to it. Choose a fresh empty app workspace.",
+  );
+
 const changedSetupFiles = () =>
   selectionFailure("Setup files in the app workspace were changed, moved or removed since setup wrote them.");
 /** Shown on the first screen and in setup when only orca.config.yaml changed since it was last bound (#1192). */
 export const UNBOUND_CONFIGURATION =
-  "The workspace's configuration was saved without being bound for reopening, so the app did not start its local daemon. In Config, under Project setup, choose Review saved configuration for reopening, then Bind reviewed saved configuration, then Connect selected local workspace. If Connect asks for reconciliation, choose Review same-boot recovery and reconcile first.";
+  "The workspace's configuration was saved without being bound for reopening, so the app did not start its local daemon. In Settings, under Project setup, choose Review saved configuration for reopening, then Bind reviewed saved configuration, then Connect selected local workspace. If Connect asks for reconciliation, choose Review same-boot recovery and reconcile first.";
 const staleReview = () => selectionFailure("This directory review is out of date. Choose the directories again.");
 const changedSinceReview = () =>
   selectionFailure(
@@ -110,6 +124,14 @@ const configNameOf = (receipt: Receipt) =>
   LEGACY_FIRST_RUN_CONFIG in receipt.files && !(FIRST_RUN_CONFIG in receipt.files)
     ? LEGACY_FIRST_RUN_CONFIG
     : FIRST_RUN_CONFIG;
+/** The agent each first-run choice writes (#1131); a person changes or adds agents in Settings. */
+const FIRST_RUN_AGENTS: Record<FirstRunAgentChoice, Record<string, string>[]> = {
+  "claude-acp": [{ id: "claude", command: "claude-agent-acp" }],
+  // No command: the daemon runs `claude` from PATH, as setup found it.
+  "claude-sdk": [{ id: "claude", driver: "claude-agent-sdk" }],
+  none: [],
+};
+
 export class FirstRunSetup {
   private selection: Selection | undefined;
   private busy = false;
@@ -224,7 +246,7 @@ export class FirstRunSetup {
     separateDirectories(project.path, workspace.path);
     await verifyRuntimeDirectories(workspace);
     const configName = configNameOf(receipt);
-    const expected = this.files(project.path, configName);
+    const expected = this.files(project.path, "none", configName);
     if (JSON.stringify(Object.keys(receipt.files).sort()) !== JSON.stringify(Object.keys(expected).sort()))
       throw changedSetupFiles();
     // Each parent directory was exclusively created by this slice; symlink redirection is refused.
@@ -266,8 +288,21 @@ export class FirstRunSetup {
     }
   }
 
+  /**
+   * The Claude agents first run can offer here (#1131): the ACP adapter always, the person's own
+   * `claude` through the Claude Agent SDK only when it is found on PATH (looked up, never run:
+   * no version, handshake or sign-in check) on a computer the driver runs on, and none.
+   */
+  private async agentChoices(): Promise<FirstRunAgentChoice[]> {
+    const claude = await inspectLocalTool({ id: "claude", command: "", driver: "claude-agent-sdk", env: {} });
+    return claude.state === "handshake-required" ? ["claude-acp", "claude-sdk", "none"] : ["claude-acp", "none"];
+  }
   /** What setup writes, under `configName`; a new setup always uses {@link FIRST_RUN_CONFIG}. */
-  private files(project: string, configName = FIRST_RUN_CONFIG): Record<string, string> {
+  private files(
+    project: string,
+    agent: FirstRunAgentChoice = "none",
+    configName = FIRST_RUN_CONFIG,
+  ): Record<string, string> {
     return {
       ...FIRST_RUN_SAMPLE_FILES,
       // Block YAML, as a person writes the file and as Config > Raw then shows it (#1200). It was
@@ -277,13 +312,20 @@ export class FirstRunSetup {
       [configName]: stringifyYaml({
         version: 1,
         storeDir: FIRST_RUN_STORE_DIR,
-        agents: [],
+        agents: FIRST_RUN_AGENTS[agent],
+        // The Claude Agent SDK route is experimental and off by default (#1132): choosing it here,
+        // after first run shows its warning, is the owner's opt-in.
+        ...(agent === "claude-sdk" ? { experimental: { "claude-agent-sdk": true } } : {}),
         roles: {},
         plugins: [],
         hosts: [{ id: "local", type: "local" }],
         workspace: { provider: "local", root: project, hostId: "local" },
-        workflows: ["first-run/workflow.yaml"],
-        templates: [],
+        // The sample, then the schema's own default folders (#1375): writing only the sample's
+        // path replaced those defaults, so a workflow or prompt saved in the usual folder was
+        // not loaded until someone edited the list. The folders are created empty beside
+        // `first-run/`; reopening verifies only the files listed here, never what a person adds.
+        workflows: ["first-run/workflow.yaml", ...FIRST_RUN_WORKFLOW_PATTERNS],
+        templates: [...FIRST_RUN_TEMPLATE_PATTERNS],
         humanInput: { mode: "pause" },
       }),
     };
@@ -317,16 +359,22 @@ export class FirstRunSetup {
           branch: project.branch,
           baseCommit: project.baseCommit,
           sample: FIRST_RUN_SAMPLE,
+          agentChoices: await this.agentChoices(),
           ...(parent ? { creation: { parent: parent.path, kind: "private-child" as const } } : {}),
         },
       };
       return this.status();
     });
   }
-  async prepare(id: string, assertCurrent: () => void): Promise<FirstRunStatus> {
+  async prepare(id: string, assertCurrent: () => void, agent: FirstRunAgentChoice = "none"): Promise<FirstRunStatus> {
     return this.exclusive(async () => {
       const selection = this.selection;
       if (!selection || selection.review.id !== id) throw staleReview();
+      // Only what was offered on screen, and the SDK driver only while `claude` is still found.
+      if (!selection.review.agentChoices.includes(agent) || !(await this.agentChoices()).includes(agent))
+        throw selectionFailure(
+          "The agent choice is not one setup offered here, or claude is no longer found on PATH. Read setup again and choose an agent.",
+        );
       assertCurrent();
       const project = await preparedProject(selection.project.path, this.deps.home);
       const parent = selection.parent ? windowsWorkspaceParent(selection.parent.path) : undefined;
@@ -350,17 +398,27 @@ export class FirstRunSetup {
       // Consume before the first write. Any incomplete preparation requires choosing a fresh empty directory.
       this.selection = undefined;
       if (parent) workspace = windowsPrivateChild(workspace.path, parent);
-      const files = this.files(project.path);
-      if (process.platform === "win32") windowsPrivateChild(join(workspace.path, "first-run"));
-      else await mkdir(join(workspace.path, "first-run"), { mode: 0o700 });
+      const files = this.files(project.path, agent);
+      const reviewed = workspace;
+      // Every directory setup creates goes into the reviewed workspace identity, checked just before
+      // the write; on Windows the native call also binds the child to that parent identity.
+      const createChild = async (name: string) => {
+        const current = await ownedDirectory(reviewed.path, this.deps.home);
+        if (!sameDirectory(reviewed, current)) throw changedWhileWriting();
+        assertCurrent();
+        if (process.platform === "win32") windowsPrivateChild(join(reviewed.path, name), reviewed);
+        else await mkdir(join(reviewed.path, name), { mode: 0o700 });
+      };
+      await createChild("first-run");
+      // The default workflow and prompt folders the configuration names (#1375), created in the
+      // same fresh workspace so New workflow and New prompt template have somewhere to save.
+      for (const folder of FIRST_RUN_DEFAULT_FOLDERS) await createChild(folder);
       const assetDirectory = await ownedDirectory(join(workspace.path, "first-run"), this.deps.home);
       for (const [name, text] of Object.entries(files)) {
         const current = await ownedDirectory(workspace.path, this.deps.home);
         const assetCurrent = await ownedDirectory(join(workspace.path, "first-run"), this.deps.home);
         if (!sameDirectory(workspace, current) || !sameDirectory(assetDirectory, assetCurrent))
-          throw selectionFailure(
-            "The app workspace folder changed while setup was writing to it. Choose a fresh empty app workspace.",
-          );
+          throw changedWhileWriting();
         assertCurrent();
         await this.writeExclusive(join(workspace.path, name), text);
       }
@@ -485,7 +543,7 @@ export class FirstRunSetup {
         config.agents.some((agent) => agent.hostId !== "local")
       )
         throw selectionFailure(
-          "The saved configuration is not the local first-run shape this review can bind: one local host, no plugins, the project as its workspace root and the first-run workflow. Save it in Config, then review again.",
+          "The saved configuration is not the local first-run shape this review can bind: one local host, no plugins, the project as its workspace root and the first-run workflow. Save it in Settings, then review again.",
         );
       const checks = [];
       if (config.agents.length > 32)
@@ -597,7 +655,7 @@ export class FirstRunSetup {
           found.authentication !== "credential" ||
           found.target.workspaceId !== hello.identity.workspaceId ||
           found.target.instanceId !== hello.identity.instanceId ||
-          !found.operations.includes("operator.admitRun")
+          !discoveredOperations(found).includes("operator.admitRun")
         )
           throw unexpectedDaemon();
         await this.verify(receipt);

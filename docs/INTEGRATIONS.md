@@ -168,6 +168,16 @@ The other direction is equally unavailable: T3 Code cannot drive ORCA either, be
 has no ACP client. If T3 ever adds ACP agents as a provider, `orca acp` plugs in unchanged
 — no work needed on ORCA's side.
 
+## Codex through its app-server (experimental, off by default)
+
+ORCA can also talk to Codex without the ACP adapter: with `driver: codex-app-server` it starts
+the user's installed Codex CLI as `codex app-server` and speaks Codex's own protocol, on the
+user's own `codex login` (#1154). The route is experimental and off by default: an agent on it is
+refused until the `codex-app-server` experimental feature is turned on, and even then ORCA opens it
+only on its own machine, on a pinned Codex build; an SSH host is still refused (#1165, #1168). It is
+neither the default, nor a support tier, nor a guard. What it needs and what it does not fix:
+[Codex through its app-server](agents/codex-app-server.md).
+
 ## Remote agents over SSH
 
 `hosts[]` entries of `type: ssh` run agents on another machine:
@@ -205,6 +215,12 @@ remote via `exec`. Measured numbers: [ssh-host-fs](performance/ssh-host-fs.md).
 Requirements: key‑based auth (no prompts), the agent binary on the remote login‑shell PATH,
 and the repository present on the remote (clone it there, or use a shared filesystem; ORCA
 does not sync code). Verify with `orca ping claude-remote`.
+
+An agent with `driver: claude-agent-sdk` (Claude through the Claude Agent SDK, experimental)
+runs on an SSH host too (#1130): only `claude` runs there, with that machine's own Claude Code
+and sign-in, while the SDK and ORCA's permission checks stay on ORCA's machine. Every call it
+makes there is a person's to allow, and secret references and `nativeToolHook: experimental`
+are refused; see [the driver's page](agents/claude-agent-sdk.md#on-an-ssh-host).
 
 For a machine that runs a daemon of its own, delegating steps to it is the alternative; see
 [running across machines](MULTI-MACHINE.md#ssh-host-or-delegation) for when to use which.

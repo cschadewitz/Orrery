@@ -442,6 +442,222 @@ to run the agent without it. Reasons, in order:
 
 The route claims no support tier.
 
+#### Codex through its app-server (`driver: codex-app-server`, experimental)
+
+A second way to talk to Codex (#1154, tracking #1189), off unless the owner sets
+`experimental: { codex-app-server: true }`, and then on ORCA's own machine only: instead of starting the `codex-acp`
+adapter, ORCA is to start the user's installed Codex CLI as `codex app-server` and speak its
+protocol directly. `command` then names the Codex native binary of a pinned version (an npm
+install's `codex` command is a Node script, which ORCA does not start; see below); ORCA appends
+the `app-server` subcommand after the agent's own `args`. Setup, the first-run review and what
+the driver does not fix are on [its own page](agents/codex-app-server.md):
+
+```yaml
+  - id: codex
+    command: /path/to/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex
+    driver: codex-app-server
+```
+
+Codex runs on the user's own `codex login`: ORCA passes the agent's environment through as
+configured, sets no Codex variable of its own (so Codex reads the usual `CODEX_HOME`), never
+signs in, never asks Codex to refresh a token and never reads Codex's credential files. A
+Codex that needs a login and reports none is to be refused with "run `codex login`".
+
+**It is experimental and not qualified as a guard (#1165).** The session factory opens it on
+ORCA's own machine, logging for every session that the driver is experimental and not
+qualified; on an SSH host (#1166) the factory still refuses it until the route is qualified, and
+config rejects it on an `orca-daemon` agent and together with `nativeToolHook`. Together with
+`codexExecGate: experimental` it is the exec gate route (#1171), where ORCA's gate is each
+thread's only executor; that route is refused at the gate's admission, with every reason, as on
+the ACP route, and runs only on ORCA's own machine. On every session of this driver, a `CODEX_EXEC_SERVER_*` variable
+(such as `CODEX_EXEC_SERVER_URL`) in Codex's environment, ORCA's own included, or as a secret
+reference refuses the session before anything starts, since Codex would take its executor from
+it. The factory's options for it: a session gets ORCA's permission files and protected
+paths, its answerer, judge advice on commands, resume and the run's secrets (each
+app-server's secret values reach the run's redaction before ORCA sends it anything), with
+`on-request` and a `workspace-write` sandbox, and is refused, rather than run without, when
+it is given additional directories, a judge for edits or MCP calls, or an ACP- or hook-route
+option. The agent's own `mcpServers` are carried (#1163): Codex runs them for the thread, given
+in `thread/start` (never on the command line, since their environment can carry secrets), and
+every call, one its server marks read-only included, is asked about and decided by ORCA's
+policy as `<server>: <tool>`, one time each. An MCP server in Codex's own config, or one the
+thread runs that ORCA did not configure (a plugin's), refuses the session; a server that fails
+to start is logged with Codex's reason and the session goes on, that server's calls failing. Nothing falls back to
+the ACP adapter: to run Codex through it, remove `driver` (or set `driver: acp`, the default)
+and set `command` back to the adapter (for example `codex-acp`), since `codex` itself is not an
+ACP agent.
+The driver claims no support tier and is not a guard.
+
+The driver is to run only with a Codex version whose app-server protocol ORCA has pinned
+(today 0.171.0): ORCA checks in the types that Codex generates
+(`packages/agents/src/codex-protocol/<version>/`, written by `tools/codex-protocol.mjs`) and
+refuses a session whose Codex reports another version, or whose protocol lacks a method the
+session needs. The **Codex app-server protocol** workflow regenerates the types from the pinned
+Codex and fails on any drift.
+
+ORCA checks the Codex it starts against the builds it verified (#1162). Each verified version
+has a SHA-256 per platform for Codex's native binary (today 0.171.0 on `linux-x64`; the ACP
+route's verified pairs read the same digests). Before every start, including a restart, ORCA
+resolves `command` to the file itself and hashes it through one open descriptor that must stay
+unchanged while it is read (bounded in time); a file that is not a verified build for this
+machine is not started, so the host reads no secret for it. A machine with no verified build is
+refused before anything starts, and a close or cancel during the check starts nothing. Then,
+before ORCA sends it anything, ORCA opens the image the kernel runs for its own child once
+(`/proc/<pid>/exe`, the child checked to be the same before and after) and requires the inode
+and digest of that descriptor to be those of the file it checked, or the process is stopped. The
+version `initialize` reports must be that build's. A restart onto another build ends the
+session. Nothing a process reports is executed or trusted for this.
+
+This holds under a trusted-install assumption: the file is still started by its path after the
+check, so a same-user process that rewrites or replaces it in between gets a start, with the
+session's environment and secrets, before the child check stops it ahead of any thread. Starting
+exactly the checked bytes is tracked in #1286.
+
+`command` must name the native `codex` binary: an npm install's `codex` command is a Node script
+that then starts the binary, and is refused (with npm, the binary is
+`node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex` under the
+`@openai/codex` install).
+
+ORCA sets the thread's approval policy (`on-request`: Codex 0.171.0 refuses `untrusted` at
+startup, so ORCA refuses a session asked for it before starting Codex), the reviewer `user` and
+the sandbox (`read-only` or `workspace-write`; never full access) as session flags
+(`codex -c approval_policy=… app-server`) and as thread parameters, then reads back what Codex
+will run with (`config/read`, `configRequirements/read`, `hooks/list`), before the thread starts
+and again on it. The session is refused, naming the setting and where it comes from, when:
+
+- a `config.toml` in force (user, project, system or managed) sets the approval policy,
+  reviewer or sandbox to anything else, or a managed layer overrides ORCA's value;
+- managed requirements do not allow ORCA's approval policy or sandbox;
+- Codex's config adds an MCP server, or Codex would run any hook (ORCA's own hook is not
+  offered on this driver);
+- the thread comes back with another sandbox, or one whose writable roots (the working
+  directory, extra roots, `/tmp` and `$TMPDIR` unless excluded) overlap a path ORCA protects.
+
+What ORCA verified (the three settings, the layer each came from, which layers were in force,
+and whether managed requirements were present) is logged with the session. No other config
+value reaches a log or an error: a setting is repeated only when it is one of Codex's known
+values, and anything else is summarized. A path ORCA cannot resolve (a link it cannot follow,
+a `..` segment) is refused rather than guessed. ORCA's `thread/start` names no working
+directory (the app-server already runs in it), because Codex records a named directory as a
+trusted project in the user's own `config.toml` when the sandbox can write it; ORCA leaves the
+user's Codex profile unchanged.
+
+ORCA reads the account and usage limits from Codex itself (`account/read`,
+`account/rateLimits/read` for a ChatGPT login, and Codex's `account/updated` and
+`account/rateLimits/updated`), and keeps the kind of login, the ChatGPT plan and each limit
+window's use and reset time, each limit bucket (`limitId`) apart; never the email, workspace
+name or credentials. A usage-limit read never overwrites an update Codex sent after the read
+began. A turn Codex ends on a usage or rate limit fails with the window and its reset time named
+only when what Codex reported during that turn shows exactly one window at its limit; otherwise
+the failure says no single window was reported, and a reset time no date can hold is left out.
+
+When Codex reports the account changed, new turns wait for ORCA to read it again (a prompt
+cancelled or past its deadline while it waits ends cancelled, without starting a turn), the
+usage limits reported so far are withdrawn (`onRateLimits(null)`), a usage-limit read begun
+before is dropped unread, no usage is reported until the account is confirmed and allowed, and
+turns are refused with what to do (`codex login`, or a new session) while the user is signed
+out, on another account than the session started on, or the account could not be read again. An
+update Codex sends while a session opens or its app-server restarts is read before the session
+takes turns on it; a restart onto another account stops the session. Codex reports a user id
+only for ChatGPT logins, so for an API-key (or other) login ORCA can confirm only the kind of
+login, not that it is the same account, and says so in its log rather than claiming it. A
+running app-server does not notice a `codex logout` run elsewhere (Codex keeps the login it
+started with), so this covers what Codex itself reports.
+
+ORCA's pre-tool hook (`nativeToolHook: experimental`, #705) has an app-server form (#1161): the
+same hook, installed through ORCA's own session flags, required by the config check as the only
+hook (trusted and enabled, with hosted web search off), and admitted with the same fail-closed
+line and probe against each app-server ORCA starts, before any thread. Config still refuses
+`nativeToolHook` on this driver, and the factory refuses the driver, until qualification. See
+[agent-hook-coverage.md](agent-hook-coverage.md) for what the hook does and does not cover.
+Codex's runner still lets a call through when the hook fails to run.
+
+Codex's command and file change asks (`item/commandExecution/requestApproval`,
+`item/fileChange/requestApproval`) are decided by ORCA's permission policy, as on the ACP
+route: the agent's rules and sidecars, ORCA's protected paths, the run's answerer and, when
+configured, a judge's command advice. An ask with several effects is decided effect by effect,
+and one refused effect declines the whole ask: a command and the network access it asks for,
+and each change of a patch with its own kind (an edit, an addition, a deletion, and a move
+checked as the move, as a write of its destination and as a deletion of its source). A person is asked once, shown
+every effect with Codex's reason, working directory and parsed command actions. A file change
+is decided by the files of the change Codex started for it in that turn. A permissions ask
+(`item/permissions/requestApproval`) is a grant for the rest of the turn that ORCA's one-call
+policy cannot decide, so it is declined without asking anybody and granted nothing. ORCA
+answers each other ask once, with `accept`, `decline` or `cancel`: never `acceptForSession`, an
+exec-policy or network-policy amendment, a session-scoped grant or `strictAutoReview`, so Codex
+stores nothing that would let a later call skip ORCA, and the same command asks again on its
+next call and in a new thread. ORCA's own "always" answers go to its sidecar as today. An ask
+that is not about the live turn, comes once Codex reported the turn complete or after it was
+cancelled, writes to a running terminal (whose input the ask does not show), asks for a write
+root for the rest of the session, or carries something ORCA cannot show is declined without
+asking anybody; an ask still open when a person stops the turn is answered `cancel`. Codex's
+legacy v1 approvals are declined, and questions and MCP elicitations are
+refused (#1170). ORCA's checks read this machine's filesystem, so a command ask that does not
+name Codex's `local` environment is declined without asking anybody, and when Codex connects
+any thread to another environment (or reports a connection ORCA cannot read), the session
+stops, or its open or restart is refused before the thread takes a prompt.
+
+Codex's `decline` carries no message, so when a person declines an ask and writes a note beside
+the answer, ORCA hands the note to the model itself (#1174): once the decline is answered it
+steers the running turn (`turn/steer`, bound to that turn's id) with "A person declined …
+and wrote this note: …". A turn that already ended, or that Codex will not steer (a review or
+a compaction: Codex answers the steer with an error), gets the note ahead of the next prompt
+instead, and keeps it until Codex accepts a turn that carries it: a prompt that is cancelled
+before it starts, or whose `turn/start` Codex refuses, does not use it up. A steer with no usable
+answer (it timed out, or the connection ended) may have reached the turn, so the note is not sent
+again; it stays in the run log beside the answer, and the session logs the miss. A note beside an
+allow is not sent. Only a live answer carries a note to the session.
+
+A person can also send guidance into a Codex turn while it runs (#1174; the session's
+`steer`): the words go in with `turn/steer`, bound to the running turn's id, as "A person sent
+you this guidance while you work: …". A steer sent before `turn/start` has answered waits for
+the turn's id. With no turn running, a cancelled or code review turn, or a steer Codex refuses,
+the words go ahead of the next prompt the same way a decline note does, and a steer with no
+usable answer is not sent again. Empty guidance, and guidance to a closed or stopped session, is
+refused.
+
+In the app, a running Codex step's Live session section has a Guidance box: its words are the
+`steer` live control (`runs.controlSession`, at most 16,384 bytes). The daemon answers where the
+words went (into the running turn, held for the next prompt, or sent without Codex confirming the
+turn took them), and the run's log keeps that line, never the words. Guidance to a step that has
+let go of its session is refused and nothing is sent. Guidance held for the next prompt is the
+step's own: if the step ends without another prompt, it is dropped unsent (the log says so), so
+another step handed the same pooled session never receives it.
+
+When the app-server exits under a session, the running turn fails, an ask it raised is never
+answered, and the next prompt starts a new app-server on the same thread (`thread/resume`, held
+to the same checks of the thread and of Codex's config as the open; a config that no longer
+holds stops the session). After three exits or
+failed restarts within five minutes, waiting 0, 1 and 2 seconds before the restarts, the
+session stops. A protocol error, a turn that outlives the cancel grace, or a `turn/start` whose
+outcome is unknown stops the session at once. A session can also resume a thread by id: its
+history is replayed as session updates, and a thread that cannot be resumed starts a new one
+unless recovery is required.
+
+A session can also branch a thread or take it back (#1175). Opened with `fork` (the source's
+thread id, the fixed turn the fork keeps history up to, the source's workspace and every root it
+could write, and the caller's check of authority for that history), it starts from `thread/fork`:
+the new thread keeps the source's turns up to and including that turn, whatever the source did
+since, and goes on independently; the source never sees the fork's turns. The caller's check is
+asked for that fixed boundary three times, against authority as it is each time: before the
+app-server starts, right before Codex copies the history, and before any of it is published. A
+fork is refused before Codex is asked to copy anything when it names no boundary, when its
+workspace is in or around any of the source's roots, when a root on either side cannot be
+resolved, when the source's roots are not given, or when the check refuses; and after, with none
+of the copied history published, when the roots Codex reports for the fork meet the source's, the
+fork does not end at the boundary, or the last check refuses. This keeps the two workspaces
+apart and nothing more: the machine's shared `/tmp` and `$TMPDIR`, which any thread may write,
+are left out of the comparison and are **not** isolated between a fork and its source. A fork is
+never turned into a fresh thread. A session's `workspaceRoots` are the roots
+it reported at the open, and its `forkPoint` is its thread's last turn that is not running, so
+read before a step's first turn it names the context the step began with. `rewindConversation`
+takes the session's thread back to such a point with `thread/revert`, dropping every later turn
+from what the model sees next, and counts only when Codex then answers for this thread and its
+history, read back, ends right before the dropped turn; anything else stops the session. **It does
+not restore files**: Codex 0.171.0 keeps whatever the dropped turns wrote (tested), so a rewind is
+a conversation rewind only. It is refused while a turn runs (Codex itself would accept it), no
+prompt starts while it runs, and words held for the next prompt are dropped with the turns.
+
 ### Unanswerable asks
 
 An `ask` goes to the `humanInput` channel, or upstream when ORCA runs as an ACP agent. **An ask
@@ -495,6 +711,26 @@ agents:
 Both go to Claude Code in `session/new`, so ORCA refuses the session if the agent turns out
 not to be the Claude adapter, rather than run it without them.
 
+#### Claude through the Claude Agent SDK (`driver: claude-agent-sdk`, experimental, off by default)
+
+A second way to run Claude (#1118, tracking #1153), behind the experimental `claude-agent-sdk`
+feature: turn it on with `experimental: { claude-agent-sdk: true }`. The integration is not
+officially approved by Anthropic and is used at your own risk (#1132). ORCA drives the Claude
+Agent SDK itself against your own installed, unmodified `claude`, signed in with your own
+`claude auth login`. ORCA offers no login and never reads Claude's credentials. Setup and
+limits: [docs/agents/claude-agent-sdk.md](agents/claude-agent-sdk.md).
+
+```yaml
+  - id: claude
+    driver: claude-agent-sdk
+    # command: /path/to/claude   # optional; `claude` on PATH when left out
+```
+
+ORCA checks the executable and the login, then runs the session through the SDK (#1120): one
+Claude Code process per session, with no settings files unless `claudeCode.settingSources`
+lists some (`claudeCode.sandbox` applies here too, see above). Linux and macOS only; Windows is
+refused. Leave `driver` out to run Claude over ACP as before.
+
 #### The agent's own memory (`ownMemory`, incubating)
 
 With project memory on (incubating flag `project-memory`, #1387), ORCA switches off the memory
@@ -521,6 +757,155 @@ agents:
 | `maxFollowUps` | "Your deliverable is missing or invalid" follow-ups in the same session before the attempt fails. |
 | `maxAttempts` | Whole-step retries with a fresh session. Any node can set it; on an agent node the node-level value wins over `completion.maxAttempts`. A step is retried only for a retryable failure that cannot have acted outside ORCA. An agent step that already sent a prompt is not retried; it waits for a [side-effect review](recovery.md#side-effect-review). So for agent nodes, `maxAttempts` covers failures before the first prompt. |
 | `timeoutMs` | Per-turn wall clock (default: the agent's `turnTimeoutMs`). ORCA then sends `session/cancel`. An agent that does not end the turn within `cancelGraceMs` (default 10 s) is killed and the step fails with `AGENT_TRANSPORT`. |
+
+An agent node can also set caps on the node, not under `completion`:
+`limits: { maxTurns: 2, maxBudgetUsd: 0.5 }` (#1138). Claude Code enforces them itself, so only
+an agent with `driver: claude-agent-sdk` takes them; a step with `limits` for any other agent is
+refused before it starts. A cap hit fails the step with `AGENT_CAP_REACHED` and the usage so far.
+See [Turn and budget caps](agents/claude-agent-sdk.md#turn-and-budget-caps).
+
+## Typed step results (`output`)
+
+An agent step can ask for its result as JSON of a given shape instead of a file (#1172). Give
+`output.schema` a JSON Schema whose root is `type: object`; the agent's final answer must match
+it. ORCA asks the agent for that shape, checks the answer, and records it as an artifact with
+media type `application/json`, of `output.kind` (default `generic`) and named `output.name`
+(default: the node id). Its fields are the artifact's data, so the next step reads them as
+`inputs.<name>.data.<field>`.
+
+```yaml
+verdict:
+  type: agent
+  agent: { role: reviewer }
+  prompt: "Review the change."
+  output:
+    kind: decision
+    schema:
+      type: object
+      properties: { approve: { type: boolean }, reason: { type: string } }
+      required: [approve, reason]
+      additionalProperties: false
+```
+
+- An answer that is not JSON, or JSON of another shape, fails the step with `ARTIFACT_INVALID`.
+  It is not asked for again: `maxFollowUps` covers `produces` files only.
+- Only the Claude Agent SDK driver (`driver: claude-agent-sdk`, experimental, #1137) and the Codex
+  app-server driver (`driver: codex-app-server`, experimental, #1189) can ask for a shape. On any
+  other agent the step fails with `NOT_SUPPORTED` before a prompt is sent.
+- Claude Code takes the schema only when it starts, so on the Claude Agent SDK driver a step with
+  `output` always gets a Claude session of its own, opened with that schema and closed with the
+  step, even when the agent has `sessionMode: per-run`. As for a step with `secretEnv`, the run's
+  idle shared session is closed first, so the next step starts a new one. Claude Code checks the
+  answer too and asks Claude again a few times; when it gives up, the step fails with
+  `ARTIFACT_INVALID`.
+- `output` needs `completion.mode: turn-end`: an `artifact-present` step is cancelled before its
+  final answer.
+- A secret value the run's sessions read is redacted before the answer is stored, as in any
+  artifact. If the redacted answer no longer matches the schema, the step fails and nothing is
+  recorded.
+- A step can declare both `output` and `produces`; the files are collected first.
+- Give every property in `required` and set `additionalProperties: false`, as above: Codex passes
+  the schema to the model as a strict response format, and the answer then has no fields the next
+  step does not expect.
+
+## Code review steps (`review`)
+
+An agent step can run the agent's own code review instead of a prompt (#1176). The step sends no
+prompt: the agent reviews `review.target` in a session of the step's own whose sandbox is
+read-only, and ORCA records the findings, as the agent wrote them up, as a `text/markdown`
+artifact of `review.kind` (default `review`) named `review.name` (default: the node id). The
+next step reads them as `inputs.<name>.content`.
+
+```yaml
+check:
+  type: agent
+  agent: { role: reviewer }
+  review: { target: uncommitted-changes }   # or base-branch + branch, or commit + sha (+ title)
+fix:
+  type: agent
+  agent: { role: coder }
+  prompt: "Address these findings:\n\n{{ inputs.check.content }}"
+  inputs: [{ name: check }]
+```
+
+- Targets: `uncommitted-changes` (staged, unstaged and untracked), `base-branch` with `branch`
+  (the changes since the merge base with that branch), and `commit` with `sha` and an optional
+  `title`.
+- A review step sets no `prompt` or `template`, `inputs`, `produces` or `output`, and needs
+  `completion.mode: turn-end`.
+- Only the Codex app-server driver (`driver: codex-app-server`, experimental, #1189) runs one. On any
+  other agent the step fails with `NOT_SUPPORTED` before anything runs.
+- Codex's sandbox for the review is read-only for the workspace: a command that writes there
+  fails, and any ask to go beyond the sandbox is declined without asking anyone, whatever the
+  agent's policy says. It does not limit what the review reads, or what it writes up.
+- The review session starts none of the agent's MCP servers, and reads none of the secrets only
+  they use. An ordinary step of the same agent still gets them.
+- A review that ends without findings fails the step with `ARTIFACT_MISSING`. A secret value the
+  run's sessions read is redacted before the findings are stored.
+
+## Command steps (`command`)
+
+An agent step can run one command in the agent's own sandbox, without a model turn (#1180):
+install, build, test or verify, under the same sandbox the agent's commands run in. ORCA's
+permission rules decide the command first, as they would the agent's own command (matched by
+`kind: execute` and its command line as the title). It runs only on an explicit allow: a rule
+you wrote in the config or recorded in the permission sidecar, or a person's one-time allow. A
+deny always wins. When the rules say ask, or the only allow is the policy's `default`, a
+built-in default rule or a judge's recommendation, a person is asked; with nobody to ask, the
+command does not run. ORCA records
+`{ exitCode, stdout, stderr }` as an `application/json` artifact of `command.kind` (default
+`command`) named `command.name` (default: the node id), which the next step reads as
+`inputs.<name>.data.exitCode` and so on.
+
+```yaml
+test:
+  type: agent
+  agent: { role: coder }
+  command: { run: [pnpm, test] }      # argv: no shell unless you name one, e.g. [sh, -c, "..."]
+```
+
+- `run` is an argv vector, taken literally: no templating, and no shell unless it names one.
+- A command that is not allowed fails the step with `COMMAND_DENIED`, before it runs. One that
+  exits non-zero fails the step with `COMMAND_FAILED`, after its output is recorded. Neither is
+  run again: the command may have changed the workspace.
+- A command step sets no `prompt` or `template`, `inputs`, `produces`, `output` or `review`, and
+  needs `completion.mode: turn-end`. `completion.timeoutMs` (or the agent's `turnTimeoutMs`)
+  bounds it, and a cancelled step stops it. The stopped step's `agent.turn.completed` says
+  `cancelled` when the agent confirmed the command ended, or `cancelled:unconfirmed` when it may
+  still be running, in which case nothing more runs on that session.
+- Each stream keeps at most 1 MiB. A secret value the run's sessions read is redacted before the
+  output is stored.
+- Only the Codex app-server driver (`driver: codex-app-server`, held, #1189) runs one, with
+  Codex's `command/exec` in the sandbox ORCA checked when the thread started. On any other agent,
+  and on the exec gate route (`codexExecGate`, #1171), where `command/exec` would bypass ORCA's
+  gate, the step fails with `NOT_SUPPORTED` before anything runs.
+
+## Usage holds (`usageLimits`)
+
+A workflow can hold an agent step before it starts while its agent's login is low on usage
+(#1179). With `usageLimits.holdBelowPercentLeft`, each agent step (a code review step too) first
+checks the usage windows its agent last reported. When a window has less than that share left,
+the step is held and the person is asked, as at a gate:
+
+```yaml
+id: refactor
+name: Refactor
+usageLimits:
+  holdBelowPercentLeft: 20   # hold while any window of the agent's login has under 20% left
+```
+
+- The question names the window, how much is left and when it resets. **Start the step now**
+  (`start`) starts it; **Stop the step** (`stop`) fails it with `CANCELLED`, and it is not retried.
+  A run in pause mode parks on the question and asks once: the resumed attempt takes the answer,
+  before it looks at the usage again (a stop holds even when the window has reset meanwhile). The
+  answer serves only the next attempt of that step, for the same agent and threshold.
+  An unattended run (`humanInput: auto`) answers `start`, as it passes a gate.
+- The limits are the last ones the agent's sessions reported, kept for the agent (the Agents
+  surface shows them on its card). Only the Codex app-server driver reports them today, and only
+  for a ChatGPT login (an API key has no usage windows). An agent that has reported none, or a
+  window whose reset time has passed, holds nothing; the first step after the daemon starts is
+  never held, since no session has reported yet.
+- The hold reads; it never changes the account, buys credits or picks another agent.
 
 ## Agent session caps
 
@@ -961,9 +1346,132 @@ nodes:
 - **Not across daemons:** a delegating step cannot use `secretEnv` (`reason: unsupported`). A daemon
   with no use check refuses it with `reason: unauthorized`.
 
-## Templates
+### Forking an earlier step's session
 
-Templates are Markdown with front matter (`id`, `name`, `description`, `version`, `requires`,
+An agent step can branch the agent session of an earlier step of the same run instead of
+starting with no history (#1140, held branch `feature/claude-agent-sdk`). It is incubating:
+the step is refused with `NOT_SUPPORTED` unless the daemon runs with
+`ORCA_INCUBATING=session-fork`, until forks are verified against the real Claude Code. Use it to start a
+reviewer from the exact context a step began with, or to try a second approach from where a
+step finished:
+
+```yaml
+nodes:
+  implement: { type: agent, agent: { role: coder }, template: implement }
+  review:
+    type: agent
+    agent: { role: coder }
+    template: review
+    fork: { from: implement, at: start }   # or at: end
+```
+
+- **What it branches.** The session that ran the latest completed step of `from` in this run.
+  `at: start` (the default) keeps that session's history up to the moment that step's first
+  turn began; `at: end` keeps it up to where that step's last turn ended. Whatever came after
+  that point is not part of the fork, and the source session is not changed.
+- **A checkout of its own.** The fork works in its own git worktree,
+  `<worktreeRoot>/forks/<stepRunId>` on branch `<branchPrefix>forks/<stepRunId>`, made from the
+  commit the run's workspace has checked out when the step starts. Uncommitted changes are not
+  carried over. Its deliverables are written and read there. A workspace provider that gives a
+  fork no checkout of its own (the shared `local` one) refuses the step with `NOT_SUPPORTED`.
+- **A session of its own.** The fork step opens its own session, even for a `per-run` agent,
+  and does not take or leave a pooled one. It must run on the agent and host that ran the
+  source session, which keep its transcript.
+- **Which agents.** Only an agent whose sessions can be forked (`driver: claude-agent-sdk`). Any
+  other agent, or a source step whose session did not record where its turns began and ended,
+  refuses the step before anything starts. A fork that the agent cannot open is never
+  replaced by a fresh session. The one exception: if the source step began with no history
+  (`at: start` on the run's first turn), the fork starts fresh in its own checkout and the log
+  says `empty`.
+- **In the run log.** `agent.session.opened` of the fork has
+  `fork: { fromStepRunId, fromSessionId, at }`. A forkable session's `agent.session.opened`
+  has its `acpSessionId`, and its `agent.turn.started` and `agent.turn.completed` events have
+  the `forkPoint` they began and ended at.
+- **Only history the step may see.** A fork copies the source session's transcript up to the
+  fork point, which can hold turns of earlier steps too. The step is refused with
+  `NOT_SUPPORTED`, before anything starts, if any step whose turns would be copied had secret
+  inputs (`secretEnv`), ran with other MCP servers or skills than the fork step gets, or had a
+  protected prompt. Forking at the start of a step copies none of that step's own turns.
+  A source session that was itself a fork, or that loaded an earlier conversation, carries
+  history this run's log cannot attribute to steps, so forking it is refused the same way
+  (unless it began with no history).
+- **In the app.** The run tree draws a fork step right after the step it forked, at the same
+  level, marked "fork of implement, from its start" (or end, or "started fresh"), so two
+  approaches from one point read as sibling attempts. When the forked step was attempted more
+  than once, the mark names the attempt it came from ("fork of implement attempt 1 of 2, from
+  its end"). `runs.get` carries it as the step's `forkedFrom` (protocol 2.66).
+- **Checked when the workflow is validated.** `fork.from` must name another agent node of the
+  same graph.
+
+### Roles as subagents of a step's agent
+
+An agent step can hand its agent ORCA roles as subagents that run inside its own session (#1141,
+held branch `feature/claude-agent-sdk`), for lighter work that does not need a session of its own.
+It is incubating: the step is refused with `NOT_SUPPORTED` unless the daemon runs with
+`ORCA_INCUBATING=role-subagents`, until it is verified against the real Claude Code:
+
+```yaml
+nodes:
+  implement:
+    type: agent
+    agent: { role: coder }
+    template: implement
+    subagents:
+      - role: reviewer
+        description: Reviews a change before it is handed back
+        prompt: You review the change you are given and report problems.
+        tools: [Read, Grep, Glob]
+        model: sonnet
+      - { role: planner, description: Plans the next steps, prompt: You plan., background: true }
+```
+
+- **Each role's rules still apply.** A tool call a role's subagent makes is decided by the rules
+  of the agent that fills that role in this run (its configured `permissions` and sidecar
+  rules) and by the step's agent's rules, the stricter winning: a role can narrow what the
+  session may do, never widen it. A call from any other subagent the agent starts by itself is
+  decided by the step's agent's rules alone. A call whose caller ORCA cannot place (a subagent
+  id of no task Claude Code reported, an id and a type that disagree, or no id while a role
+  subagent is running) is held to the step agent's and every role's rules, the strictest
+  winning, and logged as `subagent: unattributed`. A role that no agent fills refuses the step
+  with `CONFIG_INVALID`.
+- **Not with ORCA's read.** An agent with `claudeCode.read: orca` refuses a step with
+  `subagents` (`NOT_SUPPORTED`): ORCA's read cannot hold a role's read to the role's rules yet.
+- **Attributed.** An ask for a role subagent's call names the role in its title
+  (`reviewer: Fetch …`) and in `_meta.claudeAgentSdk.subagentRole`, and each decision in the run
+  log (`agent.permission`) carries `subagent: <role>`.
+- **Its own prompt, tools and model.** `description` tells the agent when to use it; `tools`
+  (absent: the session's) and `model` (an alias or id; absent: Claude Code's default for
+  subagents) are the subagent's own. `background: true` lets the turn that starts it go on
+  without waiting.
+- **Stopping one.** The session lists the role subagents it started (`subagentTasks`) and stops
+  one with `stopSubagent(taskId)` (Claude Code's `stopTask`); the turn that started it keeps
+  running. There is no app or daemon control for it yet.
+- **A session of its own.** A step with `subagents` does not take or leave a pooled session, and
+  never starts on a prewarmed Claude Code: the roles are sent when Claude Code starts.
+- **Which agents.** Only `driver: claude-agent-sdk`. Any other agent refuses the step with
+  `NOT_SUPPORTED` before anything starts. Each role is defined once per step; names are letters,
+  digits, `-` and `_`.
+
+## Prompt templates
+
+A **prompt template** is the reusable prompt an agent step sends: its `template:` names one
+by id. The text written directly on a step, `prompt:`, is that step's **prompt**. The app
+uses the same two words: the Prompts tab of Workflows lists prompt templates, and a step's
+inspector has a Prompt template field and a Prompt field.
+
+Three words come with them:
+
+- A **partial** is a prompt template that other prompt templates include by exact id
+  (`{{> partials/… }}`). No step uses it directly.
+- A **pack** is a named set of variants a run can select (below).
+- A **variant** is a pack's version of one prompt template, with the id `<pack>/<id>`.
+
+Two kinds of input are easy to confuse. A step's **inputs** (`inputs:`, "Step inputs" in the
+app) are the artifacts it reads. A workflow's **launch inputs** (`inputSchema`, "Launch
+inputs" in Launch work) are the values asked for when it is launched. A prompt template's
+`requires` is neither: it lists the run context it reads.
+
+Prompt templates are Markdown with front matter (`id`, `name`, `description`, `version`, `requires`,
 `produces`; anything else goes to `meta`). They support `{{ expr }}`,
 `{{#if}}…{{else}}…{{/if}}`, `{{#each xs as x, i}}…{{/each}}`, `{{> partial-id}}` and
 `{{!-- comments --}}`. The expression language is in `packages/core/src/expr/README.md`; the
@@ -972,9 +1480,9 @@ context in [DATA-MODEL](DATA-MODEL.md).
 ORCA appends the **deliverables block** to every node that declares `produces`. Do not list the
 files by hand. Tell the agent what good looks like: sections and front-matter fields.
 
-### Template packs
+### Prompt template packs
 
-A pack lets a run swap some templates without editing the workflow (#191). It is a directory
+A pack lets a run swap some prompt templates without editing the workflow (#191). It is a directory
 `templates/<pack>/` whose files have front-matter ids `<pack>/<id>`; the default `templates` glob
 loads it.
 
