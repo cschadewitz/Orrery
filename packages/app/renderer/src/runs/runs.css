@@ -242,6 +242,7 @@
   white-space: nowrap;
 }
 .orca-runs__attempt,
+.orca-runs__fork,
 .orca-runs__loading {
   flex: none;
   color: var(--ink-tertiary);

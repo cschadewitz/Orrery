@@ -64,7 +64,7 @@ describe("guided launch workspace", () => {
         />
       </h.Providers>,
     );
-    for (const label of ["Agent for build", "Model for agent-1", "Item workflow", "Template pack"]) {
+    for (const label of ["Agent for build", "Model for agent-1", "Item workflow", "Prompt template pack"]) {
       fireEvent.click(screen.getByRole("button", { name: label }));
       press("ArrowDown");
       press("Enter");
@@ -212,13 +212,15 @@ describe("guided launch workspace", () => {
     expect(ports.submit).not.toHaveBeenCalled();
     expect(ports.retain).not.toHaveBeenCalled();
   });
-  it.each(["light", "dark"] as const)("declares a bounded scrolling root in %s theme", (theme) => {
+  /* Launch work's route is the one scroller (#1600, `guided-launch-route.test.tsx`): this
+     section scrolls with it, so it neither scrolls nor shrinks on its own. */
+  it.each(["light", "dark"] as const)("scrolls with the route around it, not on its own, in %s theme", (theme) => {
     installDesignSystem();
     installSurfaceStyles();
     setTheme(theme);
     mount();
     const root = screen.getByRole("region", { name: "Guided launch" });
-    expect(getComputedStyle(root).overflowY).toBe("auto");
-    expect(Number.parseFloat(getComputedStyle(root).minHeight)).toBe(0);
+    expect(["visible", ""]).toContain(getComputedStyle(root).overflowY);
+    expect(getComputedStyle(root).flexShrink).toBe("0");
   });
 });

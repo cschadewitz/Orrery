@@ -1233,6 +1233,28 @@ export class Workspace {
   }
 
   /**
+   * Whether "Restart daemon now" (#1368) can restart the connected daemon: only the app's own
+   * first-run workspace, whose bundled daemon this app started from its saved setup and can start
+   * again the same way (`cancelUpdate` after the exact stop). Anything else is not the app's to
+   * restart in place: `relaunch` for a bundled daemon started without a saved setup (quitting and
+   * reopening ORCA starts it again), `external` for a daemon it did not start, `undefined` for no
+   * daemon, a read-only store, or a restart or update already holding it.
+   */
+  get restartTarget(): "owned" | "relaunch" | "external" | undefined {
+    if (this.updating) return undefined;
+    if (this.closed || this.target.readOnly || this.source === "store") return undefined;
+    const daemon = this.daemon;
+    if (daemon && daemon.exited !== true && this.source === "bundled") {
+      const owner = this.firstRunOwners.get(daemon);
+      if (owner && this.durableFirstRunOwners.get(daemon) && this.target.path === owner.path) return "owned";
+      return "relaunch";
+    }
+    if (this.source === "env" || this.source === "saved" || this.source === "development")
+      return this.endpoint() ? "external" : undefined;
+    return undefined;
+  }
+
+  /**
    * After the exact stop, for a restart that switches the store (#339): settle the stopped
    * daemon's reservation, as the update handoff does, so the next start's claim follows it.
    * Only for the app-owned first-run workspace this attempt prepared, stopped and saw exit.
@@ -1480,7 +1502,7 @@ export class Workspace {
     if (this.closed || this.updating || this.macUpdateHold || this.firstRunHold || this.connectionPreparations.size)
       return Promise.reject(new Error("Workspace is busy"));
     if (!this.deps.explicitUrl && !this.hasSavedTarget() && !this.target.path) {
-      this.deps.onDaemonGone("Choose a project and empty app workspace in Config.");
+      this.deps.onDaemonGone("Choose a project and empty app workspace in Settings.");
       this.deps.onSnapshot(this.snapshot);
       return Promise.resolve();
     }

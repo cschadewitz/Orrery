@@ -10,10 +10,20 @@
  */
 import { randomBytes } from "node:crypto";
 import { isAbsolute } from "node:path";
-import type { AgentSession, CodeReviewTarget, HostFileSystem, SessionUpdateEvent, TurnContext } from "@orca/agents";
+import { randomUUID } from "node:crypto";
+import type {
+  AgentSession,
+  CodeReviewTarget,
+  HostFileSystem,
+  OpenSessionSubagent,
+  SessionUpdateEvent,
+  TurnContext,
+} from "@orca/agents";
+import type { StepFork } from "../orchestrator.js";
 import {
   checkStepOutput,
   coerceWorkflowString,
+  composeAgentPrompt,
   describeError,
   evaluateVars,
   OrcaError,
@@ -51,8 +61,12 @@ export interface AgentTurnSpec {
   completion: CompletionPolicy;
   /** Already-evaluated template vars: callers resolve "="-prefixed expressions with evaluateVars first. */
   vars: Record<string, unknown>;
+  /** The earlier session this step's session branches, and its own checkout (#1140). */
+  fork?: StepFork | undefined;
   /** A typed result (#1172): the final answer must match this schema and is recorded as an artifact. */
   output?: StepOutput;
+  /** ORCA roles the step's agent may hand work to as its subagents (#1141). */
+  subagents?: readonly OpenSessionSubagent[] | undefined;
 }
 
 export type AgentTurnOutcome =
@@ -64,7 +78,7 @@ export type AgentTurnOutcome =
       retryable?: boolean;
     };
 
-interface PlannedDeliverable extends Deliverable {
+export interface PlannedDeliverable extends Deliverable {
   spec: ArtifactSpec;
 }
 
@@ -72,7 +86,8 @@ export function absolutize(cwd: string, path: string, join: (...p: string[]) => 
   return isAbsolute(path) || /^[A-Za-z]:[\\/]/.test(path) ? path : join(cwd, path);
 }
 
-async function planDeliverables(
+/** Where each deliverable of this visit goes, joined as the turn's host joins paths. */
+export async function planDeliverables(
   ctx: StepContext,
   agent: AgentSelector,
   produces: ArtifactSpec[],
@@ -360,21 +375,37 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
     place(await renderRaw(revision)).text;
   const renderPrompt = async (revision?: import("../revision-delivery.js").RevisionSlot) => {
     const task = place(await renderRaw(revision));
-    return (
-      (task.placed || !brief ? task.text : `${task.text}\n\n${brief.text}`) +
-      "\n\nUse only the explicitly supplied input artifacts as prior workflow context. Files in .orca/work, " +
-      ".orca/program or .orca-attempts from other runs or attempts are not inputs; do not explore or copy them. " +
-      "Write this attempt's outputs only to the exact deliverable paths below.\n\n" +
-      renderDeliverablesBlock(deliverables)
-    );
+    return composeAgentPrompt(task.placed || !brief ? task.text : `${task.text}\n\n${brief.text}`, deliverables);
   };
   const revisionHandoff = await ctx.revisionInput?.claim(renderPrompt);
   const basePrompt = revisionHandoff?.prompt ?? (await renderPrompt());
 
   await ctx.emit({ type: "step.waiting", payload: { stepRunId: ctx.step.id, on: "agent-turn" } });
-  const { session, release } = await ctx.openSession(spec.agent);
+  const { session, release } = await ctx.openSession(
+    spec.agent,
+    spec.fork || spec.subagents?.length
+      ? { ...(spec.fork ? { fork: spec.fork } : {}), ...(spec.subagents?.length ? { subagents: spec.subagents } : {}) }
+      : undefined,
+  );
+  // Only a session that can be forked reports where it stands (#1140).
+  const forkable = "forkPoint" in session;
   const recorder = new UpdateRecorder(ctx, session.id, session.agentId);
   const unsubscribe = session.onUpdate(recorder.handle);
+  // What each file Claude's edit tools change held before and after (#1139), recorded before
+  // the edit runs and before Claude sees its result: what a file restore checks against.
+  const unobserve = session.fileCheckpoints?.observe((o) =>
+    ctx.emit({
+      type: "agent.file.observed",
+      payload: {
+        stepRunId: ctx.step.id,
+        sessionId: session.id,
+        toolCallId: o.toolUseId,
+        phase: o.phase,
+        path: o.path,
+        digest: o.digest,
+      },
+    }),
+  );
   const { agent } = ctx.agents.resolve(spec.agent);
   const timeoutMs = spec.completion.timeoutMs ?? agent.turnTimeoutMs;
 
@@ -387,13 +418,18 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           code: "NOT_SUPPORTED",
           message:
             `step ${ctx.nodeId} asks for a typed result (output), but agent ${agent.id}'s session cannot ` +
-            `ask for one; only the codex-app-server driver can`,
+            `ask for one; only the claude-agent-sdk and codex-app-server drivers can`,
           details: { nodeId: ctx.nodeId, agentId: agent.id },
         },
       };
     let prompt = basePrompt;
     for (let followUp = 0; followUp <= spec.completion.maxFollowUps; followUp++) {
       if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+      // Claude Code's file checkpoint for this turn (#1139): its message's id, recorded before
+      // the prompt is sent, so a review can wind the step's edits back even after a crash.
+      const fileCheckpoint = session.fileCheckpoints
+        ? { id: randomUUID(), session: session.fileCheckpoints.sessionId }
+        : undefined;
       await ctx.emit({
         type: "agent.turn.started",
         payload: {
@@ -404,6 +440,8 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           // template transformed, stays out of every public projection.
           promptPreview: revisionHandoff || brief ? "[REDACTED]" : prompt.slice(0, 400),
           followUp,
+          ...(forkable ? { forkPoint: session.forkPoint ?? null } : {}),
+          ...(fileCheckpoint ? { fileCheckpoint } : {}),
           // What this turn was actually sent: a receipt only when these bytes hold the brief
           // (a follow-up prompt does not), never the text.
           ...(brief && prompt.includes(brief.text)
@@ -455,6 +493,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             signal: ctx.signal,
             timeoutMs,
             turn: turnContext,
+            ...(fileCheckpoint ? { fileCheckpoint: fileCheckpoint.id } : {}),
             ...(spec.output ? { outputSchema: spec.output.schema } : {}),
           })
           .catch(async (error: unknown) => {
@@ -467,7 +506,13 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         await recorder.flush();
         await ctx.emit({
           type: "agent.turn.completed",
-          payload: { stepRunId: ctx.step.id, sessionId: session.id, stopReason, durationMs: turn.durationMs },
+          payload: {
+            stepRunId: ctx.step.id,
+            sessionId: session.id,
+            stopReason,
+            durationMs: turn.durationMs,
+            ...(forkable && turn.forkPoint !== undefined ? { forkPoint: turn.forkPoint } : {}),
+          },
         });
       } finally {
         stopWatching?.();
@@ -571,6 +616,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
     throw new OrcaError("INTERNAL", "unreachable");
   } finally {
     unsubscribe();
+    unobserve?.();
     await release();
   }
 }
@@ -860,7 +906,21 @@ export const agentExecutor: NodeExecutor<AgentNode> = {
         data: { stopReason: reviewed.stopReason },
       });
     }
-    const turn = await runAgentTurn(ctx, {
+    // A fork (#1140) works in its own checkout: its deliverables are planned and read there too.
+    let fork: StepFork | undefined;
+    if (n.fork) {
+      if (!ctx.prepareFork) return failed("NOT_SUPPORTED", `step ${ctx.nodeId} cannot fork a session here`, {}, false);
+      fork = await ctx.prepareFork(n.fork);
+    }
+    let subagents: OpenSessionSubagent[] | undefined;
+    if (n.subagents?.length) {
+      if (!ctx.resolveSubagents)
+        return failed("NOT_SUPPORTED", `step ${ctx.nodeId} cannot give its agent subagents here`, {}, false);
+      subagents = ctx.resolveSubagents(n.subagents);
+    }
+    const turn = await runAgentTurn(fork ? { ...ctx, workspace: fork.workspace } : ctx, {
+      ...(fork ? { fork } : {}),
+      ...(subagents ? { subagents } : {}),
       agent: n.agent,
       ...(n.template ? { template: n.template } : {}),
       ...(n.prompt ? { prompt: n.prompt } : {}),

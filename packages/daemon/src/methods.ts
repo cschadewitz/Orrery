@@ -95,6 +95,10 @@ import {
   type RunsRecoveryResult,
   type RunsReviewEffectParams,
   type RunsReviewEffectResult,
+  RUNS_RESTORE_FILES_METHOD,
+  RunsRestoreFilesParamsSchema,
+  type RunsRestoreFilesParams,
+  type RunsRestoreFilesResult,
 } from "@orca/protocol";
 import type { RequestSubmissionModel } from "./request-submission.js";
 import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orca/engine";
@@ -147,6 +151,10 @@ import {
   type SecretsListResult,
   AGENTS_LIST_METHOD,
   AGENTS_PING_METHOD,
+  AGENTS_DETECT_METHOD,
+  AgentsDetectParamsSchema,
+  type AgentsDetectParams,
+  type AgentsDetectResult,
   ARTIFACTS_GET_METHOD,
   ARTIFACTS_LIST_METHOD,
   AgentsListParamsSchema,
@@ -298,6 +306,7 @@ import type { PlanChangeSource, SubscriptionSource } from "./subscriptions.js";
 import type { LiveInputChangeSource } from "./live-input-notifications.js";
 import { templateMethods } from "./template-methods.js";
 import { workflowDraftMethods } from "./workflow-draft-methods.js";
+import { detectAgentCommands } from "./agent-detect.js";
 
 export interface MethodContext {
   /**
@@ -356,7 +365,7 @@ export interface MethodContext {
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
-    { runId: string; requestId: string; stepRunId: string; kind: "decision" | "permission" } | undefined;
+    { runId: string; requestId: string; stepRunId: string; kind: "decision" | "live" } | undefined;
   admissionExecution?:
     ((invocation: MethodContext, runId: string) => Promise<RunsGetResult["admissionExecution"]>) | undefined;
   continuationAdmissions?: ContinuationAdmissionModel | undefined;
@@ -727,7 +736,11 @@ export const workflowsGet: Method<Parameters<ReadModel["workflowsGet"]>[0], Work
  */
 export const configGet: Method<ConfigGetParams, ConfigGetResult> = {
   params: ConfigGetParamsSchema,
-  handle: (_params, ctx) => config(ctx).get(ctx.configurationAuthority && (() => ctx.configurationAuthority!(false))),
+  handle: (params, ctx) =>
+    config(ctx).get(
+      ctx.configurationAuthority && (() => ctx.configurationAuthority!(false)),
+      params.flatSchema !== false,
+    ),
 };
 
 // ------------------------------------------------------------- the plan reads
@@ -845,6 +858,12 @@ export const runsRecovery: Method<RunsRecoveryParams, RunsRecoveryResult> = {
 export const runsReviewEffect: Method<RunsReviewEffectParams, RunsReviewEffectResult> = {
   params: RunsReviewEffectParamsSchema,
   handle: (params, ctx) => control(ctx).reviewEffect(params, ctx.mutationActor),
+};
+
+/** `runs.restoreFiles` (#1139): restore the files Claude's edits changed in an interrupted step. */
+export const runsRestoreFiles: Method<RunsRestoreFilesParams, RunsRestoreFilesResult> = {
+  params: RunsRestoreFilesParamsSchema,
+  handle: (params, ctx) => control(ctx).restoreFiles(params, ctx.mutationActor),
 };
 
 /** `runs.start`: a workflow and its vars. No request, no work item, no documents - by decision. */
@@ -1069,6 +1088,7 @@ export const controlMethods: MethodTable = {
   [RUNS_CONTROL_SESSION_METHOD]: runsControlSession,
   [RUNS_START_METHOD]: runsStart,
   [RUNS_REVIEW_EFFECT_METHOD]: runsReviewEffect,
+  [RUNS_RESTORE_FILES_METHOD]: runsRestoreFiles,
   [CLAIMS_RELEASE_METHOD]: claimsRelease,
 };
 
@@ -1080,9 +1100,22 @@ export const planControlMethods: MethodTable = {
   [RISKS_UPDATE_METHOD]: risksUpdate,
 };
 
+/**
+ * `agents.detect` (#1370): whether a preset's or a configured agent's command resolves on this
+ * machine, looked at and never run. Only ids the daemon knows; no caller-chosen path.
+ */
+export const agentsDetect: Method<AgentsDetectParams, AgentsDetectResult> = {
+  params: AgentsDetectParamsSchema,
+  handle: (params, ctx) => {
+    const model = agents(ctx);
+    return detectAgentCommands(params, (id) => model.detectable(id));
+  },
+};
+
 export const agentMethods: MethodTable = {
   [AGENTS_LIST_METHOD]: agentsList,
   [AGENTS_PING_METHOD]: agentsPing,
+  [AGENTS_DETECT_METHOD]: agentsDetect,
 };
 
 /**

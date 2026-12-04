@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** Real shell routing, persistent drafts, permission review and exact protected recovery wiring. */
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { OrcaBridge } from "../../src/bridge.js";
 import type { GuidedLaunchSnapshot } from "../../src/guided-launch-bridge.js";
@@ -13,6 +13,7 @@ import { launchUrl, resolveRoute } from "../src/route-table.js";
 import { fakeBridge } from "./fake-bridge.js";
 import { CONFIG_GET } from "./fixtures-config.js";
 import { harness, renderChrome } from "./harness.js";
+import { installDesignSystem, installSurfaceStyles, resolved } from "./themes.js";
 
 /* These tests model a build that can collect diagnostics; Config draws none in one that cannot (#1356). */
 const build = vi.hoisted(() => ({ diagnostics: true }));
@@ -37,6 +38,7 @@ function setup({
   sample = false,
   choices = false,
   requestInput = false,
+  another = false,
 } = {}) {
   const workflowId = sample ? FIRST_RUN_SAMPLE.id : "safe-fixture";
   const workflowRevision = sample ? FIRST_RUN_SAMPLE.revision : "digest-1";
@@ -113,6 +115,17 @@ function setup({
               },
             },
           },
+          ...(another
+            ? [
+                {
+                  id: "other-flow",
+                  name: "Other flow",
+                  version: "1",
+                  revision: "digest-2",
+                  inputSchema: { fields: {} },
+                },
+              ]
+            : []),
         ],
   });
   let retainedReview: LaunchReview | undefined;
@@ -270,8 +283,22 @@ function setup({
     },
   };
 }
-async function enter() {
+const railButton = (name: string): HTMLElement =>
+  within(screen.getByRole("navigation", { name: "Surfaces" })).getByRole("button", { name });
+const paletteLaunch = (f: { h: { keyboard: { list(): readonly { label: string; action(): void }[] } } }) =>
+  act(() =>
+    f.h.keyboard
+      .list()
+      .find((command) => command.label === "Launch or recover work")!
+      .action(),
+  );
+/** Launch work's entry is on Runs (#1366): the rail to Runs, then the filter bar's button. */
+async function openLaunch() {
+  fireEvent.click(await screen.findByRole("button", { name: "Runs" }));
   fireEvent.click(await screen.findByRole("button", { name: "Launch work" }));
+}
+async function enter() {
+  await openLaunch();
   await screen.findByRole("heading", { name: "Launch work" });
   fireEvent.click(screen.getByRole("button", { name: "Workflow" }));
   fireEvent.click(screen.getByRole("menuitem", { name: /Safe fixture/ }));
@@ -282,6 +309,51 @@ async function preview() {
   await screen.findByRole("checkbox", { name: /I reviewed the configured permission policy/ });
 }
 describe("mounted guided launch route", () => {
+  it("scrolls Launch work in its own pane, bounded by the window, with one scroller (#1366)", async () => {
+    installDesignSystem();
+    installSurfaceStyles();
+    setup({ prepared: true });
+    await openLaunch();
+    await screen.findByRole("heading", { name: "Launch work" });
+    const route = screen.getByLabelText("Launch work workspace");
+    const pane = document.querySelector<HTMLElement>(".orca-main")!;
+    const scrolls = (el: Element) => ["auto", "scroll"].includes(resolved(el, "overflow-y"));
+    // The route is the scroller, and it takes the pane's height rather than growing past it.
+    expect(scrolls(route)).toBe(true);
+    expect(["0", "0px"]).toContain(resolved(route, "min-height"));
+    expect(resolved(route, "flex-grow")).toBe("1");
+    for (let box = route.parentElement; box && box !== pane; box = box.parentElement)
+      expect(resolved(box, "min-height"), box.className).not.toBe("auto");
+    // Nothing inside it scrolls on its own, so the wheel always moves the whole page.
+    expect([...route.querySelectorAll("*")].filter(scrolls).map((el) => el.className)).toEqual([]);
+  });
+
+  it("never replaces an unsent draft with work in it from a Launch link, and asks first (#1373)", async () => {
+    const f = setup({ prepared: true, another: true });
+    await enter();
+    act(() => f.fake.link(launchUrl("other-flow")));
+    const offer = await screen.findByRole("group", { name: "Launch link" });
+    expect(offer.textContent).toContain("Start a new launch of other-flow instead?");
+    expect(screen.getByLabelText<HTMLInputElement>(/^task/).value).toBe("Make a safe change");
+    fireEvent.click(screen.getByRole("button", { name: "Keep my draft" }));
+    expect(screen.queryByRole("group", { name: "Launch link" })).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>(/^task/).value).toBe("Make a safe change");
+
+    // Following the link again asks again, and this time it starts over with its workflow.
+    act(() => f.fake.link(launchUrl("other-flow")));
+    fireEvent.click(await screen.findByRole("button", { name: "Start a launch of other-flow" }));
+    await waitFor(() => expect(screen.queryByLabelText(/^task/)).toBeNull());
+    expect(screen.queryByRole("group", { name: "Launch link" })).toBeNull();
+  });
+
+  it("chooses a Launch link's workflow at once when the unsent draft is empty (#1373)", async () => {
+    const f = setup({ prepared: true, another: true });
+    await screen.findByRole("region", { name: "Local diagnostics" });
+    act(() => f.fake.link(launchUrl("safe-fixture")));
+    expect(await screen.findByLabelText(/^task/)).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Launch link" })).toBeNull();
+  });
+
   it("uses authorized Request selectors and reviews exact provenance without exposing a service-owned Request input", async () => {
     const f = setup({ choices: true, requestInput: true });
     await enter();
@@ -295,7 +367,7 @@ describe("mounted guided launch route", () => {
       ["Agent for build", "agent-1"],
       ["Model for agent-1", "model-1"],
       ["Item workflow", "item-1"],
-      ["Template pack", "pack-1"],
+      ["Prompt template pack", "pack-1"],
     ]) {
       fireEvent.click(screen.getByRole("button", { name: label! }));
       fireEvent.click(screen.getByRole("menuitem", { name: id! }));
@@ -325,7 +397,7 @@ describe("mounted guided launch route", () => {
   });
   it("selects the exact smoke-check task without launching and still requires explicit permission review", async () => {
     const f = setup({ sample: true, prepared: true });
-    fireEvent.click(await screen.findByRole("button", { name: "Launch work" }));
+    await openLaunch();
     await screen.findByRole("heading", { name: "Launch work" });
     const choose = screen.getByRole("button", { name: "Choose harmless launch smoke check" });
     await waitFor(() => expect(choose.getAttribute("aria-disabled")).toBeNull());
@@ -354,13 +426,12 @@ describe("mounted guided launch route", () => {
       screen.getByRole("button", { name: "Choose harmless launch smoke check" }).getAttribute("aria-disabled"),
     ).toBe("true");
   });
-  it("keeps diagnostics mounted and typed drafts protected across Config/launch navigation, with per-preview permission review", async () => {
+  it("keeps typed drafts protected across Settings/launch navigation, with per-preview permission review", async () => {
     const f = setup({ prepared: true });
-    const diagnostics = await screen.findByRole("region", { name: "Local diagnostics" });
+    await screen.findByRole("region", { name: "Local diagnostics" });
     await enter();
-    expect(screen.getByRole("region", { name: "Local diagnostics" })).toBe(diagnostics);
-    expect(f.diagnostics.status).toHaveBeenCalledTimes(1);
-    expect(f.diagnostics.subscribe).toHaveBeenCalledTimes(1);
+    // Launch work stands in Runs' place (#1366): Settings and its sections are not drawn under it.
+    expect(screen.queryByRole("region", { name: "Local diagnostics" })).toBeNull();
     fireEvent.change(screen.getByLabelText(/^count/), { target: { value: "0" } });
     fireEvent.change(screen.getByLabelText(/^enabled/), { target: { value: "false" } });
     expect(hasUpdateDrafts()).toBe(true);
@@ -373,7 +444,8 @@ describe("mounted guided launch route", () => {
     fireEvent.keyDown(document.activeElement ?? window, { key: "Escape", code: "Escape" });
     await screen.findByRole("button", { name: "Launch work" });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Launch work" })));
-    expect(screen.getByRole("region", { name: "Local diagnostics" })).toBe(diagnostics);
+    // Closed, it returns to where it was opened: Runs, whose list is back.
+    expect(screen.getByRole("searchbox", { name: "Filter runs" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Launch work" }));
     await screen.findByRole("heading", { name: "Launch work" });
     expect(screen.getByLabelText<HTMLInputElement>(/^task/).value).toBe("Make a safe change");
@@ -509,7 +581,7 @@ describe("mounted guided launch route", () => {
       checkout: source.checkout,
       command: { mode: "direct", params },
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Launch work" }));
+    await openLaunch();
     await screen.findByRole("heading", { name: "Launch work" });
     fireEvent.click(screen.getByRole("button", { name: "Protected launch to restore" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /safe-fixture/ }));
@@ -545,6 +617,50 @@ describe("mounted guided launch route", () => {
     expect(f.guided.submit).toHaveBeenCalledTimes(1);
     expect(hasUpdateDrafts()).toBe(true);
   });
+  it("opens from the palette anywhere and returns to that surface when closed (#1366)", async () => {
+    const f = setup({ prepared: true });
+    await screen.findByRole("region", { name: "Local diagnostics" });
+    act(() =>
+      f.h.keyboard
+        .list()
+        .find((command) => command.label === "Launch or recover work")!
+        .action(),
+    );
+    await screen.findByRole("heading", { name: "Launch work" });
+    expect(screen.queryByRole("region", { name: "Local diagnostics" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+    // Back on Settings, where it was opened from, not on Runs.
+    await screen.findByRole("region", { name: "Local diagnostics" });
+    expect(screen.queryByRole("heading", { name: "Launch work" })).toBeNull();
+    expect(screen.queryByRole("searchbox", { name: "Filter runs" })).toBeNull();
+    // Settings has no Launch work button, so focus lands on its rail button, not on the document.
+    await waitFor(() => expect(document.activeElement).toBe(railButton("Settings")));
+  });
+  it("dismissed with Escape after a palette open, focus returns to a control on the surface it came from (#1366)", async () => {
+    const f = setup({ prepared: true });
+    await screen.findByRole("region", { name: "Local diagnostics" });
+    paletteLaunch(f);
+    await screen.findByRole("heading", { name: "Launch work" });
+    fireEvent.keyDown(document.activeElement ?? window, { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Launch work" })).toBeNull());
+    await screen.findByRole("region", { name: "Local diagnostics" });
+    await waitFor(() => expect(document.activeElement).toBe(railButton("Settings")));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+  it("forgets a Launch work left by the rail: Runs, Launch, another surface, palette Launch, Close (#1366)", async () => {
+    const f = setup({ prepared: true });
+    await openLaunch();
+    await screen.findByRole("heading", { name: "Launch work" });
+    fireEvent.click(railButton("Agents"));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Launch work" })).toBeNull());
+    paletteLaunch(f);
+    await screen.findByRole("heading", { name: "Launch work" });
+    fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+    // Agents, where this Launch work was opened, not Runs, where the first one was.
+    await waitFor(() => expect(railButton("Agents").getAttribute("aria-current")).toBe("page"));
+    expect(screen.queryByRole("searchbox", { name: "Filter runs" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(railButton("Agents")));
+  });
   it("offers setup and palette navigation before handshake without enabling capture or launch", async () => {
     const f = setup({ disconnected: true });
     const row = f.h.keyboard.list().find((command) => command.label === "Launch or recover work")!;
@@ -555,7 +671,7 @@ describe("mounted guided launch route", () => {
     fireEvent.click(screen.getByRole("button", { name: "Connection settings" }));
     expect(f.bridge.daemonConnection?.show).toHaveBeenCalled();
     expect(f.diagnostics.setEnabled).not.toHaveBeenCalled();
-    expect(resolveRoute(launchUrl())).toEqual({ kind: "launch", surface: "config" });
+    expect(resolveRoute(launchUrl())).toEqual({ kind: "launch", surface: "runs" });
     expect(resolveRoute("orca://launch/arbitrary")).toBeUndefined();
   });
 });
@@ -600,7 +716,7 @@ describe("a refused keyring across overlapping reads (#1177)", () => {
           ),
         ),
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Launch work" }));
+    await openLaunch();
     for (const step of steps) {
       if (step === "read") {
         fireEvent.click(screen.getAllByRole("button", { name: "Read current launch context" })[0]!);

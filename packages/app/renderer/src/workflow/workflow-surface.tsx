@@ -45,6 +45,7 @@ import { WorkflowCanvas } from "./workflow-canvas.js";
 import { counted } from "../ui/count.js";
 import { indexTraversal, useWorkflow } from "./use-workflow.js";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
+import { launchUrl, workflowUrl, workflowsUrl } from "../route-table.js";
 import "./workflow.css";
 
 export interface WorkflowSurfaceProps {
@@ -74,6 +75,11 @@ export function WorkflowSurface({
   useEffect(() => setPicked(runId), [runId]);
 
   const { state, overlay, overlayError, reload } = useWorkflow(workflowId, picked);
+  const notFound = state.phase === "error" && state.error.code === "WORKFLOW_NOT_FOUND";
+  /* Set during render, not in an effect, so the frame that first finds the definition still
+     renders the new-workflow branch (#1373). */
+  const [isNew, setIsNew] = useState(false);
+  if (notFound && !isNew && edit) setIsNew(true);
   const [editing, setEditing] = useState(edit);
   useEffect(() => {
     if (edit) setEditing(true);
@@ -125,6 +131,12 @@ export function WorkflowSurface({
               </Button>
             )
           )}
+          {/* After a publish, and any time after (#1373): Launch work with this workflow chosen. */}
+          {!editing && onOpen && window.orca.guidedLaunch && (
+            <Button size="sm" tone="ghost" onClick={() => onOpen(launchUrl(workflow.id))}>
+              Launch this workflow
+            </Button>
+          )}
           {!editing && (
             <Menu
               label="Overlay a run"
@@ -137,7 +149,7 @@ export function WorkflowSurface({
           )}
         </div>
       ) : null,
-    [workflow, pinned, runs, picked, editing, editable, hasDraft],
+    [workflow, pinned, runs, picked, editing, editable, hasDraft, onOpen],
   );
 
   /* Handed up rather than drawn here: the object header is the chrome's, on every screen
@@ -147,6 +159,29 @@ export function WorkflowSurface({
   report.current = onHeader;
   useEffect(() => report.current?.({ crumbs, actions }), [crumbs, actions]);
 
+  /* A workflow created and never published (#1373) is not registered, so the definition
+     read finds nothing: its editor opens on the draft alone, and Close goes back to the list
+     rather than to a viewer with nothing to view. The branch is held once taken, through the
+     publish and the re-read it causes, so the editor is not remounted (and its publish answer
+     dropped) when the definition appears; publishing then opens the viewer's own URL. */
+  if (editing && (isNew || notFound))
+    return (
+      <div className="orca-wf">
+        {false}
+        <WorkflowEditor
+          workflowId={workflowId}
+          onClose={() => onOpen?.(workflowsUrl())}
+          onPublished={() => {
+            setIsNew(false);
+            setEditing(false);
+            refreshDraft();
+            if (onOpen) onOpen(workflowUrl(workflowId));
+            else reload();
+          }}
+          onOpen={onOpen}
+        />
+      </div>
+    );
   if (state.phase === "loading") return <StateView kind="loading" title="Loading the workflow" />;
   if (state.phase === "error" || workflow === undefined) {
     const error = state.phase === "error" ? state.error : undefined;

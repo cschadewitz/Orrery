@@ -33,6 +33,7 @@ import { FIVE_GATES, INPUTS_AS_OF, PERMISSION_ASK } from "./fixtures-inputs.js";
 import { harness, installBridge, renderChrome, stubMatchMedia, type Harness } from "./harness.js";
 import { installDesignSystem, resolved } from "./themes.js";
 import type { FakeBridge } from "./fake-bridge.js";
+import { editableConfig } from "./fixtures-config-form.js";
 
 let fake: FakeBridge;
 let h: Harness;
@@ -552,19 +553,23 @@ describe("Workflow: a graph read as a list, with the status first", () => {
 });
 
 describe("Config: a form of named fields, and one region that speaks", () => {
+  beforeEach(() => {
+    editableConfig(fake);
+  });
+
   it("names every field and its error without adding a live region of its own", async () => {
     renderChrome(h);
-    await goTo("Config");
-    await screen.findByRole("region", { name: "Agents" });
+    await goTo("Settings");
+    await screen.findByRole("group", { name: "Configuration" });
 
-    /* Every control is reachable by its label, which is what `ConfigField` wiring the ids
-       is for: a form whose inputs are labelled by position is a form a screen reader reads
+    /* Every control is reachable by its label, which is what the structured form wiring the
+       ids is for: a form whose inputs are labelled by position is a form a screen reader reads
        as a list of empty boxes. */
     expect(screen.getByLabelText(/^Command/)).toBeTruthy();
-    expect(screen.getByLabelText(/^Store dir/)).toBeTruthy();
-    // Both documents are named regions, told apart by the file they are.
-    expect(screen.getByRole("textbox", { name: "orca.permissions.json" })).toBeTruthy();
+    expect(screen.getByLabelText(/^Agent id/)).toBeTruthy();
+    // The permissions sit in their own named regions beside the form.
     expect(screen.getByRole("region", { name: "Permissions" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Permissions file" })).toBeTruthy();
 
     /* Nothing on this surface speaks at all. A field's error is described, not announced —
        it is on the control the person is editing, and rule 11 keeps interruption for the
@@ -578,15 +583,18 @@ describe("Config: a form of named fields, and one region that speaks", () => {
 
   it("says a save happened in the app's one region, from the surface that did it", async () => {
     renderChrome(h);
-    await goTo("Config");
+    await goTo("Settings");
     const command = await screen.findByLabelText(/^Command/);
     const announcer = announcers()[0]!;
 
     fireEvent.change(command, { target: { value: "claude-code-next" } });
-    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Validate and review" }));
+    await screen.findByText("Review configuration changes");
+    fireEvent.click(screen.getByRole("button", { name: "Save and apply" }));
 
     // The same element the run transitions come out of: one region, two kinds of sentence.
-    await waitFor(() => expect(announcer.textContent).toBe("Config saved"));
+    // This fixture daemon reports no generation, so Save and apply says what it could not do.
+    await waitFor(() => expect(announcer.textContent).toMatch(/^Saved, but not active yet/));
     expect(announcers()).toHaveLength(1);
   });
 });

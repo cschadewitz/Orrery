@@ -1216,6 +1216,7 @@ export class ReadModel {
         ...(b.workItemId ? { workItemId: b.workItemId } : {}),
       })),
       ...(step.reusedFrom ? { reusedFrom: { ...step.reusedFrom } } : {}),
+      ...(step.forkedFrom ? { forkedFrom: { ...step.forkedFrom } } : {}),
       ...(reusedChildren?.length ? { reusedChildren } : {}),
       ...(step.effectReview
         ? {

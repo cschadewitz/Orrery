@@ -1,0 +1,1 @@
+- **app:** The prompt template editor has an **Insert variable** menu. It puts what a template can read at the cursor: the artifacts the template requires, the work item, request, workspace and run context, and the partials it can include. You no longer need to look these up in the docs.

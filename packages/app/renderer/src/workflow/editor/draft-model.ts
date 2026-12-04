@@ -204,6 +204,23 @@ export const PALETTE: readonly PaletteEntry[] = [
   { type: "end", label: "End", detail: "Finish the run with an outcome" },
 ];
 
+/**
+ * The palette with the `custom:*` node types the configuration can run (#1376) after the
+ * built-in ones: a plugin's, and the planning and program nodes ORCA ships. A custom node is
+ * added as its type alone; validation names the fields its executor wants.
+ */
+export function paletteWith(customNodeTypes: readonly string[] | undefined): readonly PaletteEntry[] {
+  if (!customNodeTypes?.length) return PALETTE;
+  return [
+    ...PALETTE,
+    ...customNodeTypes.map((type) => ({
+      type,
+      label: type.replace(/^custom:/, ""),
+      detail: `A registered node type, ${type}`,
+    })),
+  ];
+}
+
 /** The smallest inline graph a container is born with: a start that runs straight to an end. */
 const innerGraph = () => ({
   graph: {
@@ -217,10 +234,22 @@ const innerGraph = () => ({
  * A new node of `type`, filled in enough to be recognisably that node. The placeholders are
  * deliberately plain - validation names whatever still needs a real value.
  */
-export function newNode(type: string, context: { workflows?: readonly string[] } = {}): RawNode {
+export function newNode(
+  type: string,
+  context: { workflows?: readonly string[]; agent?: { selector: unknown } } = {},
+): RawNode {
   switch (type) {
-    case "agent":
-      return { type, agent: { role: "builder" }, prompt: "Describe what this step should do." };
+    case "agent": {
+      // The selector comes from the configuration (#1374): its first role, else its first agent.
+      // With none configured the step has no agent, and validation says so, rather than naming
+      // a role nothing fills. Without the configuration it keeps the old placeholder.
+      const selector = context.agent ? context.agent.selector : { role: "builder" };
+      return {
+        type,
+        ...(selector === undefined ? {} : { agent: selector }),
+        prompt: "Describe what this step should do.",
+      };
+    }
     case "decision":
       return { type, source: { kind: "expression", expr: "true" }, options: ["yes", "no"] };
     case "gate":

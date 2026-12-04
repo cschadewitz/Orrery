@@ -1,6 +1,6 @@
 /**
  * A disposable Linux desktop for the layout spec: Xvfb, a private session bus and an unlocked
- * GNOME keyring, so Config > Launch work can keep a run intent and render its form. On Windows
+ * GNOME keyring, so Runs > Launch work can keep a run intent and render its form. On Windows
  * (#1112's scaling audit on a GitHub-hosted Windows runner) the runner's own session is the
  * desktop and DPAPI is the key store, so there is nothing to start: only a temp root and an
  * environment without a daemon named in it.

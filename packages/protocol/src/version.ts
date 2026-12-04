@@ -304,6 +304,133 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * reads `remotes.binding` (such a daemon has no bound remotes).
  */
 /**
+ * Numbering between main and the held config UI branch (Casey, 2026-12-02): main's additions
+ * take 2.15 to 2.29 in merge order, and the config branch's own additions take a block from 2.30
+ * until that branch lands on main for 0.9.0. A minor still says everything below it is present
+ * once the branch has merged; before then only the branch's own builds carry 2.30 and up.
+ */
+/**
+ * 2.30 (#1373) adds `workflowDrafts.create` (a `config.write` mutation: a draft of a workflow
+ * that does not exist yet, which publish creates) and `workflowDrafts.listNew` (a read: where a
+ * new workflow goes and the drafts never published), and an optional `created` on
+ * `WorkflowDraftView`. New method names in `hello.methods`: a client before 2.30 never calls them, and
+ * the app offers New workflow only to a daemon that lists them; a client before 2.30 strips `created`.
+ */
+/**
+ * 2.31 (#1377) adds `{ kind: "starter", starterId, text, templates }` to `workflowDrafts.create`'s
+ * `from`: one of the app's standard workflows, sent with the prompt templates it uses, which
+ * publish writes beside it without overwriting any already there; and optional `templates` and
+ * `templatePattern` on `WorkflowDraftView.created`. A 2.30 daemon refuses the new `from`, so
+ * the app offers starters only to a 2.31 daemon; a 2.30 client strips the fields.
+ */
+/**
+ * 2.32 (#1380) adds an optional `simulatedPrompts` on the `workflowDrafts.dryRun` result: the
+ * prompt each agent step visit would have sent, as the live turn composes it, bounded, and
+ * returned to that caller only (never persisted, so `runs.dryRunReport` has no such field). An
+ * optional field joining an existing result: a 2.31 client strips it.
+ */
+/**
+ * 2.33 (#1379) adds `templates.create` (a `config.write` command: a new prompt template, held
+ * pending until `templates.save` creates its file exclusively) and optional `createTarget` and
+ * `createRefused` on the template catalog. A new method name in `hello.methods`: a 2.32 client
+ * never calls it, and the app offers New template only to a daemon that lists it; a 2.32 client
+ * strips the fields.
+ */
+/**
+ * 2.34 (#1369) adds optional `name`, `kind`, `command` and `defaultModel` to `AgentView`, so an
+ * agent card can say what the agent is. `command` is the configured executable only; no
+ * argument or environment value joins the view. Optional fields joining an existing view: a
+ * 2.33 client strips them, and a 2.34 client shows the id alone when an older daemon sends none.
+ */
+/**
+ * 2.35 (#1367) adds an optional `presentation` on each node of `config.get`'s `formSchema`: a
+ * key's label, tier, group and help (`CONFIG_PRESENTATION`), so no client keeps its own table.
+ * And `flatSchema` on `ConfigGetParams`: `false` leaves the flat `schema` out of the result,
+ * which only a client older than the form schema reads. Additions by this file's rule: a 2.34
+ * client strips `presentation` and never sends `flatSchema`, so it gets `schema` as before; a
+ * 2.34 daemon ignores `flatSchema` and sends both. `schema` becomes optional in the result type
+ * for that reason, and the flat describer stays in the daemon until the next major.
+ */
+/**
+ * 2.36 (#1370) adds `agents.detect` (a read under `agents.read`): which agent commands resolve
+ * on the daemon's own machine, by looking, never by running one. A new method name in
+ * `hello.methods`: a 2.35 client never calls it, and the app asks it only of a daemon that
+ * lists it, falling back to its own computer's look-up otherwise.
+ */
+/**
+ * 2.37 (#1378) adds `templates.delete` (a `config.write` command): delete a saved prompt
+ * template that no step or template uses, refused with the uses named otherwise. It follows
+ * 2.36 (#1370, `agents.detect`). A new method name in `hello.methods`: an older client never
+ * calls it, and the app offers Delete only to a daemon that lists it.
+ */
+/**
+ * 2.38 (#1376) widens the draft operation `setWorkflow` with `vars`, `inputs` and
+ * `inputSchema`, so the workflow editor can build what Launch work asks for, and adds an
+ * optional `customNodeTypes` to `WorkflowDraftView`: the `custom:*` types the active
+ * configuration has an executor for. It follows 2.37 (#1378, `templates.delete`) in the
+ * config branch's 2.30+ series. Additions by this file's rule: an older daemon refuses the
+ * new keys (the operation is strict), so the app sends them only to a 2.38 daemon, and an
+ * older client strips the new view field.
+ */
+/**
+ * 2.39 (#1378) adds `workflowDrafts.deleteWorkflow` (a `config.write` command): delete a
+ * published workflow that no setting or other workflow refers to and nobody has a draft of,
+ * then activate a generation without it. It follows 2.38 (#1376, launch inputs). A new method
+ * name in `hello.methods`: an older client never calls it.
+ */
+/**
+ * 2.40 (#1378) adds `workflowDrafts.renameWorkflow` (a `config.write` command): rename a
+ * published workflow's id and rewrite every reference to it, the program settings and other
+ * workflows' steps, in one reviewed change and one generation. A new method name in
+ * `hello.methods`: an older client never calls it.
+ */
+/**
+ * 2.41 (#1606) adds `templates.rename` (a `config.write` command): rename a saved prompt
+ * template's id and rewrite every use of it, the steps that select it and the partial includes
+ * of it, in one reviewed change and one generation. A new method name in `hello.methods`: an
+ * older client never calls it.
+ */
+/**
+ * 2.61 (#1146, #1184, held feature/claude-agent-sdk, protocol block 2.60+) adds the judge's
+ * `networkHosts` class: `networkHosts` joins `JUDGE_KINDS` in `judge.status`'s grant rows, and
+ * `network` joins the kinds a judge's ask note and a permission event's judge record may carry.
+ * New values in existing fields, sent only when the owner turns the class on; nothing sent before
+ * is sent differently, and the app that reads them ships with the daemon (ADR 0008).
+ */
+/**
+ * 2.63 (#1139, held branch feature/claude-agent-sdk, whose block starts at 2.60) adds
+ * `runs.restoreFiles`, a control method that restores the files Claude's edit tools changed in
+ * an interrupted step to its file checkpoint, and three events: `agent.file.observed`,
+ * `step.files.restore.started` and `step.files.restored`, which a 2.62 or older reader is not
+ * sent (`EVENT_TYPES_SINCE`). It also adds an optional `fileCheckpoint` on `agent.turn.started`
+ * and optional `fileCheckpoint` and `filesRestore` on a recovery step, which an older client
+ * strips. A new method name in `hello.methods`: the app offers the restore only to a daemon
+ * that lists it.
+ */
+/**
+ * 2.64 (#1151, #1152, held feature/claude-agent-sdk, protocol block 2.60+; 2.62 and 2.63 are
+ * other threads') adds the judge's advice kinds: `outsidePaths`, `plans`, `elicitations` and
+ * `incomingPrompts` join `JUDGE_KINDS` in `judge.status`'s grant rows; `outsidePath`, `plan`,
+ * `elicitation` and `prompt` join the kinds a judge's ask note and a permission event's judge
+ * record may carry; an effective judged rule may carry `advice`; and a question's `context` may
+ * carry the judge's note (`context.judge`) on an MCP server's form. New values and optional
+ * fields, sent only when the owner turns a kind on; the app that reads them ships with the
+ * daemon (ADR 0008).
+ */
+/**
+ * 2.66 (#1140, held feature/claude-agent-sdk, protocol block 2.60+; 2.65 is another thread's)
+ * adds an optional `forkedFrom` on a step view (`runs.get`): the earlier step run whose agent
+ * session this attempt's session forked, and which end of it. An optional field an older client
+ * strips; the app that reads it ships with the daemon (ADR 0008).
+ */
+/**
+ * 2.67 (#1144, the Claude SDK branch's block) gave Claude Agent SDK sessions the live session
+ * methods `runs.liveSession` and `runs.controlSession`, with the Claude control kinds
+ * `permission-mode` and `mcp-enabled`. On main the methods and `agent.session.controlled` arrived
+ * at 2.70 (below), so a client of 2.70 or later reads them; the Claude kinds are new values an
+ * older app shows as data it does not act on.
+ */
+/**
  * 2.70 (#1181, held branch `feature/codex-app-server`, which numbers its changes from 2.70 so
  * they never collide with main's, the config branch's or the Claude SDK branch's; they move
  * above main's when the branch merges) adds `runs.liveSession` (a read) and
@@ -331,7 +458,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * note's and permission event's `kind`, and an optional `advice` on an effective judged rule in `config.get`. A
  * 2.14 client strips the rule field and reads an unknown grant row or note kind as data it does not show.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 74 };
+/**
+ * 2.75 (#1382) marks the 0.9 configuration branch landing on main. Its block (2.30-2.41 above:
+ * workflow and prompt template create, rename and delete, starters, launch inputs and variables
+ * on `setWorkflow`, settings presentation, agent card fields, dry-run prompts, `allOperations`)
+ * was numbered on a held branch, while main went on to 2.74 without it. So a daemon at 2.42-2.74
+ * is main from before the landing and has none of the block, and a client gating a block feature
+ * on its version asks for 2.75: the starters and launch-input gates do (Cal on #1711). Features
+ * the block marks by a field's presence (`allOperations`, `presentation`, agent card fields, the
+ * dry-run prompt) need no gate. No message changes in 2.75 itself.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 75 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

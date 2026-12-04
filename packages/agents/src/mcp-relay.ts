@@ -10,8 +10,12 @@
  * The agent speaks MCP 2026-07-28 over `mcp/message` (`server/discover`, then requests that
  * each carry their own protocol metadata). The real server is a stdio server of any recent
  * version: ORCA opens it with `initialize` and answers `server/discover` from what it said.
- * Requests the server makes of its client (sampling, roots, elicitation) are refused; ORCA
- * has no model or person to put them to on the agent's behalf.
+ * Requests the server makes of its client (sampling, roots) are refused; ORCA has no model to
+ * put them to on the agent's behalf. A form the server asks a person to fill in during a tool
+ * call (`elicitation/create`) is refused too, unless the session gives the relay `elicit`
+ * (#1135): then ORCA offers form elicitation at `initialize`, and a form asked while exactly
+ * one of that server's tool calls is in flight is put to `elicit`, tied to that call (its tool
+ * use, its turn, its cancellation). Any other is answered `cancel`, nobody asked.
  *
  * Admission is only the first gate. Every request is checked again when it is dispatched
  * (`authorize`, which the session supplies): the session must still be live, and a request
@@ -136,12 +140,49 @@ export interface McpRelayOptions {
    * the check to run in the same step the request is written to the server, plus the signal
    * that ends the request with the turn or session it belongs to.
    */
-  authorize: (call: McpRelayCall, request: AbortSignal) => Promise<McpRelayDispatch>;
+  authorize: (call: McpRelayCall, request: AbortSignal, context?: McpRelayContext) => Promise<McpRelayDispatch>;
+  /**
+   * Puts a form a server asks for during a tool call to a person (#1135); absent, such a request
+   * is refused as before. `signal` aborts with the tool call the form belongs to.
+   */
+  elicit?:
+    | ((
+        request: McpRelayElicitation,
+        signal: AbortSignal,
+        context?: McpRelayContext,
+      ) => Promise<McpRelayElicitationResult>)
+    | undefined;
   /** How long a server has to answer `initialize` before it is stopped. */
   startTimeoutMs?: number | undefined;
   /** How long one relayed request may take. */
   requestTimeoutMs?: number | undefined;
   exitGraceMs?: number | undefined;
+}
+
+/**
+ * What a transport other than ACP knows about a request and passes on to `authorize` (`serve`):
+ * on the Claude Agent SDK route (#1125), the tool use Claude says the call belongs to.
+ */
+export interface McpRelayContext {
+  toolUseId?: string | undefined;
+}
+
+/** A form a relayed server asks for (`elicitation/create`), as the server sent it. */
+export interface McpRelayElicitation {
+  server: string;
+  message: string;
+  requestedSchema: unknown;
+}
+
+/** The answer a relayed server gets: only these three shapes ever reach it. */
+export type McpRelayElicitationResult =
+  { action: "accept"; content: Record<string, unknown> } | { action: "decline" } | { action: "cancel" };
+
+/** One relayed request as a transport hands it over: the method, its params, and its cancellation. */
+export interface McpRelayOperation {
+  method: string;
+  params: Record<string, unknown> | undefined;
+  signal: AbortSignal;
 }
 
 /** One request the agent sent a relayed server, as `authorize` sees it. */
@@ -243,6 +284,7 @@ interface Upstream {
     params: Record<string, unknown> | undefined,
     signal: AbortSignal,
     authority?: Pick<McpRelayDispatch, "recheck" | "dispatch">,
+    context?: McpRelayContext,
   ): Promise<unknown>;
   close(): Promise<void>;
   /** False once the server exited, broke the protocol or was stopped. */
@@ -254,6 +296,12 @@ export interface McpRelay {
   readonly handleRequest: acpUnstable.McpOverAcpProvider["handleRequest"];
   /** Registers every server on the connection; pass the declarations in `session/new`. */
   declare(connection: acpUnstable.HasConnectionContext): acp.McpServer[];
+  /**
+   * The same handling for a transport that is not ACP (#1125): one request to the server named
+   * `server`, with every check a request over ACP gets. Resolves to `{ result }`; refuses or fails
+   * with an `McpProtocolError` whose code and message are what the agent may be told.
+   */
+  serve(server: string, op: McpRelayOperation, context?: McpRelayContext): Promise<{ result: Record<string, unknown> }>;
   /** Stops every server ORCA started. */
   close(): Promise<void>;
 }
@@ -291,9 +339,10 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
    */
   const admit = async (
     name: string,
-    op: Parameters<acpUnstable.McpRequestHandler>[0],
+    op: McpRelayOperation,
     deadline: AbortSignal,
     local: LocalMcpServer | undefined,
+    context?: McpRelayContext,
   ): Promise<{ call: McpRelayCall; gate: McpRelayDispatch }> => {
     const early = AbortSignal.any([op.signal, stopping.signal, deadline]);
     let admitted: boolean;
@@ -318,7 +367,7 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
     // A request that has already ended is not decided at all: no ask is started for it.
     if (early.aborted) throw failure(new RelayFailure(abortFailure(early)));
     try {
-      return { call, gate: await untilAborted(opts.authorize(call, early), early) };
+      return { call, gate: await untilAborted(opts.authorize(call, early, context), early) };
     } catch (error) {
       if (error instanceof RelayFailure && early.aborted) throw failure(error);
       opts.logger.warn("MCP request refused", {
@@ -403,13 +452,13 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
     };
 
   const handlerFor =
-    (server: RelayedMcpServer): acpUnstable.McpRequestHandler =>
-    async (op) => {
+    (server: RelayedMcpServer, context?: McpRelayContext) =>
+    async (op: McpRelayOperation): Promise<{ result: Record<string, unknown> }> => {
       // The request's deadline runs from its arrival, and with cancellation it bounds every wait
       // the request makes: admission, deciding it (and retiring any ask), starting its server
       // and the server's answer.
       const deadline = AbortSignal.timeout(opts.requestTimeoutMs ?? MCP_RELAY_REQUEST_TIMEOUT_MS);
-      const { gate } = await admit(server.name, op, deadline, undefined);
+      const { gate } = await admit(server.name, op, deadline, undefined, context);
       const signal = AbortSignal.any([op.signal, gate.signal, stopping.signal, deadline]);
       // Nothing is started for a request that has already ended.
       if (closing) throw failure(new RelayFailure("session-closed"));
@@ -441,7 +490,10 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
       }
       try {
         return {
-          result: (await up.request(op.method, withoutRequestMeta(op.params), signal, gate)) as Record<string, unknown>,
+          result: (await up.request(op.method, withoutRequestMeta(op.params), signal, gate, context)) as Record<
+            string,
+            unknown
+          >,
         };
       } catch (error) {
         // An error the server answered was made bounded and redacted when it was read.
@@ -471,6 +523,14 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
           .filter((server) => !configured.has(server.name))
           .map((server) => register(server.name, localHandlerFor(server))),
       ];
+    },
+    serve(name, op, context) {
+      const server = opts.servers.find((s) => s.name === name);
+      if (!server)
+        return Promise.reject(
+          new acpUnstable.McpProtocolError(METHOD_NOT_FOUND, `no MCP server "${name}" in this session`),
+        );
+      return handlerFor(server, context)(op);
     },
     async close() {
       closing = true;
@@ -622,6 +682,45 @@ async function startUpstream(
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   /** Requests that were written and then cancelled: a late answer to one is expected, and dropped. */
   const cancelled = new Set<number>();
+  /** Tool calls written to the server and not yet settled: what a form it asks for belongs to. */
+  const toolCalls = new Map<
+    number,
+    { signal: AbortSignal; retired: AbortController; context?: McpRelayContext | undefined }
+  >();
+  /** A form the server asks for (#1135): put to `elicit` when it belongs to one tool call, else `cancel`. */
+  const answerElicitation = async (id: string | number, params: unknown) => {
+    const respond = (result: McpRelayElicitationResult | (() => McpRelayElicitationResult)) =>
+      enqueue(typeof result === "function" ? () => ({ id, result: result() }) : { id, result }).catch(() => undefined);
+    const calls = [...toolCalls.values()];
+    // Only one call in flight says which call, turn and tool use the form is part of.
+    if (calls.length !== 1 || !isPlainObject(params)) return respond({ action: "cancel" });
+    // Only forms are offered: a page the server would send a person to is not shown.
+    if (params.mode !== undefined && params.mode !== "form") return respond({ action: "decline" });
+    const [call] = calls as [(typeof calls)[number]];
+    // The form lives only as long as its call: once the call settles in any way (a reply, an
+    // error, a cancel, the server gone), the person's prompt is retired and nothing is forwarded.
+    const live = AbortSignal.any([call.signal, call.retired.signal]);
+    let result: McpRelayElicitationResult;
+    try {
+      result = await opts.elicit!(
+        {
+          server: server.name,
+          message: typeof params.message === "string" ? params.message : "",
+          requestedSchema: params.requestedSchema,
+        },
+        live,
+        call.context,
+      );
+    } catch (error) {
+      opts.logger.debug("relayed MCP form not answered", { server: server.name, error: describeError(error) });
+      result = { action: "cancel" };
+    }
+    const answer: McpRelayElicitationResult =
+      result.action === "accept" ? { action: "accept", content: result.content } : { action: result.action };
+    // Decided at the handoff, not when the answer joined the line: the writer may still be busy
+    // with earlier messages, and a call that ends meanwhile takes the person's answer with it.
+    await respond(() => (live.aborted || ![...toolCalls.values()].includes(call) ? { action: "cancel" } : answer));
+  };
   let nextId = 0;
   let ended: Error | undefined;
   const end = (error: Error) => {
@@ -646,15 +745,18 @@ async function startUpstream(
    */
   let tail: Promise<unknown> = Promise.resolve();
   const enqueue = (
-    message: Message,
+    /** The message, or how to build it at the handoff from what holds then. */
+    message: Message | (() => Message),
     admit: { prepare?: () => Promise<boolean>; check?: () => boolean } = {},
   ): Promise<boolean> => {
     const handoff = tail.then(async () => {
       // Its turn in line: anything asynchronous is decided first, while no other message can
-      // go ahead of it, and then the last check and the write happen in one synchronous step.
+      // go ahead of it, and then the last check, the message and the write happen in one
+      // synchronous step.
       if (ended || (admit.prepare && !(await admit.prepare()))) return false;
       if (ended || (admit.check && !admit.check())) return false;
-      await writer.write({ jsonrpc: "2.0", ...message } as acp.AnyMessage);
+      const built = typeof message === "function" ? message() : message;
+      await writer.write({ jsonrpc: "2.0", ...built } as acp.AnyMessage);
       return true;
     });
     tail = handoff.catch(() => undefined);
@@ -678,7 +780,9 @@ async function startUpstream(
           else if (m.id === undefined)
             continue; // Notifications belong to no request ORCA relays.
           else if (typeof m.id !== "number" && typeof m.id !== "string") violation("a request id of the wrong type");
-          // A request the server makes of its client: ORCA has nobody to put it to.
+          // A form asked during a tool call goes to a person when the session offers one (#1135).
+          else if (m.method === "elicitation/create" && opts.elicit) void answerElicitation(m.id, m.params);
+          // Any other request the server makes of its client: ORCA has nobody to put it to.
           else
             void enqueue({ id: m.id, error: { code: METHOD_NOT_FOUND, message: "not offered" } }).catch(
               () => undefined,
@@ -729,6 +833,7 @@ async function startUpstream(
     params: Record<string, unknown> | undefined,
     signal: AbortSignal,
     authority?: Pick<McpRelayDispatch, "recheck" | "dispatch">,
+    context?: McpRelayContext,
   ): Promise<unknown> => {
     if (ended) return Promise.reject(ended);
     if (signal.aborted) return Promise.reject(new RelayFailure(abortFailure(signal)));
@@ -741,6 +846,8 @@ async function startUpstream(
         if (settled) return;
         settled = true;
         pending.delete(id);
+        toolCalls.get(id)?.retired.abort();
+        toolCalls.delete(id);
         signal.removeEventListener("abort", onAbort);
         outcome();
       };
@@ -784,6 +891,7 @@ async function startUpstream(
             // Only now can an answer to it be taken: a reply to anything not yet sent is a reply
             // to nothing.
             written = true;
+            if (method === "tools/call") toolCalls.set(id, { signal, retired: new AbortController(), context });
             pending.set(id, {
               resolve: (v) => settle(() => resolve(v)),
               reject: (e) => settle(() => reject(e)),
@@ -807,7 +915,12 @@ async function startUpstream(
     const startTimeoutMs = opts.startTimeoutMs ?? MCP_RELAY_START_TIMEOUT_MS;
     const init = (await request(
       "initialize",
-      { protocolVersion: RELAY_UPSTREAM_PROTOCOL_VERSION, capabilities: {}, clientInfo: opts.clientInfo },
+      {
+        protocolVersion: RELAY_UPSTREAM_PROTOCOL_VERSION,
+        // Form elicitation only, and only where the session puts forms to a person (#1135).
+        capabilities: opts.elicit ? { elicitation: {} } : {},
+        clientInfo: opts.clientInfo,
+      },
       AbortSignal.any([stopping, AbortSignal.timeout(startTimeoutMs)]),
     ).catch((error: unknown) => {
       if (stopping.aborted) throw new RelayFailure("session-closed");

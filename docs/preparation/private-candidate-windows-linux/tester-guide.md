@@ -58,7 +58,7 @@ at all.
   Copilot CLI, OpenCode), the review judges and ORCA's own tool-guard rules are
   inactive preparation work in this candidate. They are not supported features. Do not
   configure an agent.
-- **Local diagnostics:** Config has a Local diagnostics section. In this build it says
+- **Local diagnostics:** Settings has a Local diagnostics section. In this build it says
   production capture is unavailable. Leave it off. ORCA never shows you the contents of a
   diagnostics report inside the app; the only design is a separate Save to a file you
   choose. That is not part of this round. Your report is text you write yourself.

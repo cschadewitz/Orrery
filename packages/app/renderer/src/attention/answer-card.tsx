@@ -66,8 +66,17 @@ export interface AnswerCardProps {
   subtitle: ReactNode;
   /** The exact command or path, verbatim and in mono. Permission asks only. */
   command?: string | undefined;
+  /** Text the agent shows with the ask, verbatim, such as a plan (#1135). Permission asks only. */
+  detail?: string | undefined;
+  /** Said under `detail`: why the card offers less than the agent asked (a cut plan, #1135). */
+  detailNote?: string | undefined;
   /** A note under the command: what a plain-language rule's judge said (#701). Permission asks only. */
   judgeNote?: ReactNode;
+  /**
+   * Where else the note may go, said beside the field before it is sent. A permission ask's
+   * note can reach the agent with a decline (#1122); a workflow gate's never leaves the log.
+   */
+  noteReach?: string | undefined;
   options: readonly GateOption[];
   /** A separate revision form owns this option; it is never an ordinary answer. */
   excludedOptionId?: string | undefined;
@@ -111,7 +120,10 @@ export function AnswerCard({
   question,
   subtitle,
   command,
+  detail,
+  detailNote,
   judgeNote,
+  noteReach,
   options: offeredOptions,
   excludedOptionId,
   refs,
@@ -279,6 +291,19 @@ export function AnswerCard({
         <p className={`orca-card__q ${textClass("body-strong")}`}>{question}</p>
         <div className={`orca-card__sub ${textClass("caption")}`}>{subtitle}</div>
         {command !== undefined && <div className={`orca-card__cmd ${textClass("mono-log")}`}>{command}</div>}
+        {/* Scrolls inside its own box, so a long plan never pushes the answer off the card;
+            focusable, so it scrolls from the keyboard too. */}
+        {detail !== undefined && (
+          <div
+            className={`orca-well orca-card__detail ${textClass("mono-log")}`}
+            tabIndex={0}
+            role="region"
+            aria-label="What the agent sent with this ask"
+          >
+            {detail}
+          </div>
+        )}
+        {detailNote !== undefined && <p className={`orca-card__detail-note ${textClass("caption")}`}>{detailNote}</p>}
         {judgeNote}
         {refs}
 
@@ -397,6 +422,7 @@ export function AnswerCard({
                 <Text style="caption">
                   Note — recorded with the answer in the run&rsquo;s log. The run branches on the answer alone.
                 </Text>
+                {noteReach ? <Text style="caption">{noteReach}</Text> : null}
                 <input
                   ref={noteField}
                   className={`orca-input ${textClass("body")}`}

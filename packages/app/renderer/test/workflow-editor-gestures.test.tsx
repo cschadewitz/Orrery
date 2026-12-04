@@ -549,6 +549,17 @@ describe("opening the editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(drafts.calls.map((c) => c.method)).toContain("workflowDrafts.undo"));
   });
+
+  it("draws the draft again once it parses, and back, with the same hooks (#1516 review)", async () => {
+    const { drafts } = await openEditor((fake) => scripted(fake, { document: null }));
+    expect(await screen.findByText("The draft does not parse")).toBeTruthy();
+    drafts.setDocument(NESTED);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await screen.findByRole("listbox", { name: /graph$/ });
+    drafts.setDocument(null);
+    fireEvent.click(screen.getByRole("button", { name: "Tidy layout" }));
+    expect(await screen.findByText("The draft does not parse")).toBeTruthy();
+  });
 });
 
 describe("nested graphs", () => {

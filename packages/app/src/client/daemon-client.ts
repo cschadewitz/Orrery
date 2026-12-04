@@ -63,6 +63,10 @@ import type { PreflightParams, PreflightResult } from "../configuration-launch-c
 import {
   AGENTS_LIST_METHOD,
   AGENTS_PING_METHOD,
+  AGENTS_DETECT_METHOD,
+  AgentsDetectResultSchema,
+  type AgentsDetectParams,
+  type AgentsDetectResult,
   ARTIFACTS_GET_METHOD,
   ARTIFACTS_LIST_METHOD,
   AgentsListResultSchema,
@@ -124,6 +128,7 @@ import {
   RUNS_RECOVER_METHOD,
   RUNS_RECOVERY_METHOD,
   RUNS_RESUME_METHOD,
+  RUNS_RESTORE_FILES_METHOD,
   RUNS_REVIEW_EFFECT_METHOD,
   RUNS_LIVE_SESSION_METHOD,
   RUNS_CONTROL_SESSION_METHOD,
@@ -136,6 +141,7 @@ import {
   RunsRecoverResultSchema,
   RunsRecoveryResultSchema,
   RunsResumeResultSchema,
+  RunsRestoreFilesResultSchema,
   RunsReviewEffectResultSchema,
   RunsLiveSessionResultSchema,
   RunsControlSessionResultSchema,
@@ -207,6 +213,8 @@ import {
   type RunsRecoverResult,
   type RunsRecoveryParams,
   type RunsRecoveryResult,
+  type RunsRestoreFilesParams,
+  type RunsRestoreFilesResult,
   type RunsResumeParams,
   type RunsResumeResult,
   type RunsReviewEffectParams,
@@ -673,6 +681,11 @@ export class DaemonClient {
     return this.call(RUNS_REVIEW_EFFECT_METHOD, params, RunsReviewEffectResultSchema);
   }
 
+  /** Restore an interrupted step's files to its Claude Code file checkpoint (#1139). */
+  runsRestoreFiles(params: RunsRestoreFilesParams): Promise<RunsRestoreFilesResult> {
+    return this.call(RUNS_RESTORE_FILES_METHOD, params, RunsRestoreFilesResultSchema);
+  }
+
   /** A running step's live agent session and what it reports (#1144). A read that asks the agent. */
   runsLiveSession(params: RunsLiveSessionParams): Promise<RunsLiveSessionResult> {
     return this.call(RUNS_LIVE_SESSION_METHOD, params, RunsLiveSessionResultSchema);
@@ -808,6 +821,11 @@ export class DaemonClient {
    */
   agentsPing(params: AgentsPingParams): Promise<AgentsPingResult> {
     return this.call(AGENTS_PING_METHOD, params, AgentsPingResultSchema);
+  }
+
+  /** Whether presets' or configured agents' commands resolve on the daemon's machine (#1370); nothing runs. */
+  agentsDetect(params: AgentsDetectParams = {}): Promise<AgentsDetectResult> {
+    return this.call(AGENTS_DETECT_METHOD, params, AgentsDetectResultSchema);
   }
 
   /**

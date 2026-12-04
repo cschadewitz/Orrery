@@ -18,7 +18,7 @@
 import { forwardRef, useImperativeHandle, useRef, useState, type DragEvent, type JSX } from "react";
 import { draftGraphKey, type DraftGraphPath, type DraftIssue } from "@orca/protocol";
 import { Text, WorkflowNodeIcon, asNodeType, counted, textClass } from "../../ui/index.js";
-import { PALETTE, type EditorGraph } from "./draft-model.js";
+import { paletteWith, type EditorGraph } from "./draft-model.js";
 import { NODE_TYPE_MIME, type EditorSelection } from "./editor-canvas.js";
 import { SEVERITY_GLYPH, SEVERITY_WORD } from "./editor-inspector.js";
 
@@ -34,10 +34,12 @@ export interface EditorSidebarProps {
   onAdd: (type: string) => void;
   onSelect: (selection: EditorSelection) => void;
   onMove: (id: string, before: string | undefined) => void;
+  /** The `custom:*` node types the configuration can run, offered after the built-in ones (#1376). */
+  customNodeTypes?: readonly string[] | undefined;
 }
 
 export const EditorSidebar = forwardRef<PaletteHandle, EditorSidebarProps>(function EditorSidebar(
-  { graph, selection, readOnly, issues, onAdd, onSelect, onMove },
+  { graph, selection, readOnly, issues, onAdd, onSelect, onMove, customNodeTypes },
   ref,
 ): JSX.Element {
   const first = useRef<HTMLButtonElement>(null);
@@ -61,7 +63,7 @@ export const EditorSidebar = forwardRef<PaletteHandle, EditorSidebarProps>(funct
             Add a node
           </h2>
           <ul className="orca-wfedit__palette">
-            {PALETTE.map((entry, index) => (
+            {paletteWith(customNodeTypes).map((entry, index) => (
               <li key={entry.type}>
                 <button
                   ref={index === 0 ? first : undefined}

@@ -248,12 +248,27 @@ function validateNode(
         const m = checkTemplate(s.path);
         if (m) err(m, `.produces[${i}].path`);
       });
+      // A fork (#1140) branches the session of an agent step of the same graph.
+      if (n.fork) {
+        const source = graph.nodes[n.fork.from];
+        if (!source) err(`fork references unknown node '${n.fork.from}'`, ".fork.from");
+        else if (n.fork.from === id) err("a step cannot fork its own session", ".fork.from");
+        else if (source.type !== "agent") err(`fork.from '${n.fork.from}' is not an agent node`, ".fork.from");
+      }
       if (n.output) {
         const m = stepOutputSchemaProblem(n.output.schema);
         if (m) err(m, ".output.schema");
         // An artifact-present step is cancelled once its files exist, before any final answer.
         if (n.completion.mode === "artifact-present")
           err("a step with a typed result (output) needs completion.mode 'turn-end'", ".output");
+      }
+      // Role subagents (#1141): one definition per role.
+      if (n.subagents) {
+        const roles = new Set<string>();
+        n.subagents.forEach((s, i) => {
+          if (roles.has(s.role)) err(`role '${s.role}' is defined as a subagent twice`, `.subagents[${i}].role`);
+          roles.add(s.role);
+        });
       }
       if (n.review) {
         // The review is the whole turn, read-only: nothing to render into a prompt, no files written.

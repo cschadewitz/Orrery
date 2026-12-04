@@ -36,7 +36,7 @@ export function launchSelectionLines(provenance: LaunchSelectionProvenance): str
       ? [`Item workflow ${provenance.itemWorkflow.value} (${provenance.itemWorkflow.source}).`]
       : []),
     ...(provenance.templatePack
-      ? [`Template pack ${provenance.templatePack.value} (${provenance.templatePack.source}).`]
+      ? [`Prompt template pack ${provenance.templatePack.value} (${provenance.templatePack.source}).`]
       : []),
   ];
 }
