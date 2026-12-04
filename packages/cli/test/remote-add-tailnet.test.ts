@@ -73,7 +73,7 @@ const INSPECTED: RemoteResult = {
   stdout: line({ inspected: true, account: "dev", root: "/home/dev/.local/share/orca-server", current: null }),
 };
 
-function tailnet(peer: Record<string, unknown>, env: Record<string, string> = { ORCA_INCUBATING: "tailnet-hosts" }) {
+function tailnet(peer: Record<string, unknown>, env: Record<string, string> = { ORCA_EXPERIMENTAL: "tailnet-hosts" }) {
   const options: ReadTailnetOptions = {
     features: { env },
     cliPath: "/fake/tailscale",
@@ -135,7 +135,7 @@ describe("orca remote add --tailnet", () => {
     const { context } = ctx(["add", "build-1"], { tailnet: true });
     await expect(
       remoteCommand(context, { tunnel: make, scripts: scripts(), version: "0.9.0", tailnet: tailnet({}, {}) }),
-    ).rejects.toThrow(/not available in this build/);
+    ).rejects.toThrow(/needs? the tailnet-hosts feature/);
   });
 
   it("binds the profile to the node and checks the server against the advertised keys", async () => {

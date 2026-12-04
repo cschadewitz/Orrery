@@ -99,6 +99,22 @@ describe("an agent's question", () => {
     expect(within(card).queryByText("Always allow")).toBeNull();
   });
 
+  it("shows the judge's advice on an MCP server's form, and leaves the answer to the person (#1152)", async () => {
+    const advised = {
+      ...QUESTION,
+      context: {
+        ...QUESTION.context,
+        judge: { verdict: "covered", kind: "elicitation", advisory: true, reasonCode: "matches-criterion" },
+      },
+    };
+    mount([advised]);
+    const card = await screen.findByRole("region", { name: cardName("permission", QUESTION.question) });
+    const note = within(card).getByRole("note", { name: "Plain-language rule judge" });
+    expect(note.textContent).toContain("The judge says your rule covers this form. It's advice only: you answer.");
+    expect(fake.calls.find((c) => c.method === "inputs.answer")).toBeUndefined();
+    expect(within(card).getByRole("button", { name: "Answer" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
   it("answers with the form's content to the live callback", async () => {
     mount([QUESTION]);
     const card = await screen.findByRole("region", { name: cardName("permission", QUESTION.question) });

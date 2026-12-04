@@ -243,6 +243,25 @@ export function AgentCard({
             )}
           </>
         )}
+        {agent.usageLimits !== undefined && agent.usageLimits.windows.length > 0 && (
+          /* The login's usage windows, as the agent's last session reported them (#1179): a
+             snapshot, so it says when. A workflow's usage hold reads the same numbers. */
+          <div className="orca-agents__usage" data-usage-limits="">
+            <Metric label={agent.usageLimits.plan ? `Usage (${agent.usageLimits.plan} plan)` : "Usage"}>
+              <Time at={new Date(agent.usageLimits.observedAt)} show={show} />
+            </Metric>
+            {agent.usageLimits.windows.map((w) => (
+              <Metric key={w.name} label={w.name}>
+                <>
+                  <span className={`orca-agent__metric ${textClass("mono-id")}`}>
+                    {`${Math.round(w.usedPercent)}% used${w.resetsAt ? ", resets " : ""}`}
+                  </span>
+                  {w.resetsAt ? <Time at={new Date(w.resetsAt)} show="absolute" /> : <></>}
+                </>
+              </Metric>
+            ))}
+          </div>
+        )}
         {test?.outcome === "ok" && test.roundTripMs !== undefined && (
           <Text style="caption" className="orca-agents__unknown">
             {`Connected in ${test.roundTripMs} ms.`}

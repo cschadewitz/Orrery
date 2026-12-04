@@ -20,15 +20,31 @@ export interface ModelStandIn {
   tools: Set<string>;
   /** Every tool output Codex sent back, as it sent it. */
   outputs: string[];
+  /**
+   * While set, every model request is answered as OpenAI answers a login whose usage limit is
+   * reached: 429 `usage_limit_reached` with the `x-codex-primary-*` headers (#1164).
+   */
+  usageLimit?: { usedPercent: number; windowMinutes: number; resetsAt: number };
   /** The body of every Responses request, as Codex sent it. */
   requests: string[];
+  /** The text of the model's last message once a script is played; "done" when unset (#1172). */
+  finalText?: string;
+  /**
+   * Played when the latest prompt is no script: a prompt Codex writes itself, such as its code
+   * review's (#1176). Its outputs count from the last user message.
+   */
+  unscripted?: Step[];
 }
 
 /** The script a user message is, when its text starts with `SCRIPT:`. */
 function scriptOf(item: { type?: string; role?: string; content?: unknown }): Step[] | undefined {
-  if (item.type !== "message" || item.role !== "user" || !Array.isArray(item.content)) return undefined;
-  for (const part of item.content as { text?: unknown }[]) {
-    const found = typeof part.text === "string" ? /^SCRIPT: ([A-Za-z0-9+/=]+)$/.exec(part.text.trim()) : null;
+  // A subagent's task arrives as an `agent_message` from its parent, the task text in its
+  // `encrypted_content` part (#1183); the stand-in plays it like a user message.
+  const fromUser = item.type === "message" && item.role === "user";
+  if ((!fromUser && item.type !== "agent_message") || !Array.isArray(item.content)) return undefined;
+  for (const part of item.content as { text?: unknown; encrypted_content?: unknown }[]) {
+    const text = typeof part.text === "string" ? part.text : part.encrypted_content;
+    const found = typeof text === "string" ? /^SCRIPT: ([A-Za-z0-9+/=]+)$/.exec(text.trim()) : null;
     if (found) return JSON.parse(Buffer.from(found[1]!, "base64").toString("utf8")) as Step[];
   }
   return undefined;
@@ -51,6 +67,26 @@ export function modelStandIn(): Promise<ModelStandIn> {
         return;
       }
       requests.push(body);
+      if (standIn.usageLimit) {
+        const { usedPercent, windowMinutes, resetsAt } = standIn.usageLimit;
+        res.writeHead(429, {
+          "content-type": "application/json",
+          "x-codex-primary-used-percent": String(usedPercent),
+          "x-codex-primary-window-minutes": String(windowMinutes),
+          "x-codex-primary-reset-at": String(resetsAt),
+        });
+        res.end(
+          JSON.stringify({
+            error: {
+              type: "usage_limit_reached",
+              message: "The usage limit has been reached",
+              resets_at: resetsAt,
+              limit_window_minutes: windowMinutes,
+            },
+          }),
+        );
+        return;
+      }
       const request = JSON.parse(body) as {
         input?: { type?: string; role?: string; content?: unknown; output?: unknown }[];
         tools?: { type: string; name?: string }[];
@@ -62,10 +98,15 @@ export function modelStandIn(): Promise<ModelStandIn> {
       // Codex asks a second model for a conversation title and quotes the first prompt to it.
       let script: Step[] = [];
       let from = input.length;
+      let scripted = false;
       input.forEach((item, i) => {
         const found = scriptOf(item);
-        if (found) [script, from] = [found, i + 1];
+        if (found) [script, from, scripted] = [found, i + 1, true];
       });
+      if (!scripted && standIn.unscripted) {
+        const lastUser = input.findLastIndex((item) => item.type === "message" && item.role === "user");
+        [script, from] = [standIn.unscripted, lastUser + 1];
+      }
       const outputs = input
         .slice(from)
         .filter((i) => i.type === "function_call_output" || i.type === "custom_tool_call_output");
@@ -88,7 +129,12 @@ export function modelStandIn(): Promise<ModelStandIn> {
               arguments: JSON.stringify(step.args ?? {}).replaceAll('"$SID"', sid),
             };
       } else
-        item = { type: "message", id: `msg_${n}`, role: "assistant", content: [{ type: "output_text", text: "done" }] };
+        item = {
+          type: "message",
+          id: `msg_${n}`,
+          role: "assistant",
+          content: [{ type: "output_text", text: standIn.finalText ?? "done" }],
+        };
       const usage = {
         input_tokens: 1,
         output_tokens: 1,
@@ -106,16 +152,12 @@ export function modelStandIn(): Promise<ModelStandIn> {
       res.end();
     });
   });
+  const standIn: ModelStandIn = { server, url: "", tools, outputs: seen, requests };
   return new Promise((resolve) =>
-    server.listen(0, "127.0.0.1", () =>
-      resolve({
-        server,
-        url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
-        tools,
-        outputs: seen,
-        requests,
-      }),
-    ),
+    server.listen(0, "127.0.0.1", () => {
+      standIn.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+      resolve(standIn);
+    }),
   );
 }
 

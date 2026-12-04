@@ -111,7 +111,25 @@ export interface StepContext {
   recordArtifact(
     spec: ArtifactSpec,
     content: string,
-    extra?: { path?: string; parents?: string[]; agentSessionId?: string; agentId?: string },
+    extra?: {
+      path?: string;
+      parents?: string[];
+      agentSessionId?: string;
+      agentId?: string;
+      /**
+       * Checks the exact content that will be stored, after the run's redaction and before
+       * anything is published or planned from it: a reason refuses the artifact, and the call
+       * throws `ARTIFACT_INVALID` with it (#1172).
+       */
+      check?: (stored: string) => string | undefined;
+      /**
+       * Structured data the artifact is (#1137): when set, what is stored is this value with the
+       * run's secret values redacted in it, keys included, then serialized as JSON, never
+       * `content`. Redacting the value rather than its JSON text catches a secret whose JSON
+       * form differs from the value (an escaped quote or backslash).
+       */
+      json?: unknown;
+    },
   ): Promise<Artifact>;
   /**
    * Spawn a child run for a nested graph or registered workflow and wait for it. `branch` is
@@ -135,10 +153,29 @@ export interface StepContext {
       overrides?: import("@orca/core").RunOverrides;
     },
   ): Promise<import("@orca/core").RunState>;
-  /** Obtain an ACP session for an agent (honours sessionMode). */
+  /**
+   * Obtain an ACP session for an agent (honours sessionMode). With `fork` (#1140), a session of
+   * the step's own that branches the earlier step's session, in the fork's own checkout.
+   * `readOnly` (#1176): a session of the step's own that cannot write, for a code review step;
+   * refused by a factory that has none.
+   */
   openSession(
     selector: import("@orca/core").AgentSelector,
+    options?: {
+      fork?: import("../orchestrator.js").StepFork;
+      subagents?: readonly import("@orca/agents").OpenSessionSubagent[];
+      readOnly?: boolean;
+    },
   ): Promise<{ session: AgentSession; release: () => Promise<void> }>;
+  /**
+   * Resolve an agent node's `fork` (#1140): the earlier step's session and the point to branch
+   * at, and the fork's own checkout. Absent in a context that cannot fork (refused there).
+   */
+  prepareFork?(fork: { from: string; at: "start" | "end" }): Promise<import("../orchestrator.js").StepFork>;
+  /** An agent node's `subagents` (#1141), each with the rules of the agent filling its role. */
+  resolveSubagents?(
+    defs: NonNullable<import("@orca/core").AgentNode["subagents"]>,
+  ): import("@orca/agents").OpenSessionSubagent[];
 }
 
 export interface NodeExecutor<N extends NodeDef = NodeDef> {

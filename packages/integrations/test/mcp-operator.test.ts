@@ -1,5 +1,6 @@
 /** Reference MCP transport clients and frozen lifecycle consumer fixtures. */
-import { PROTOCOL_VERSION } from "@orca/protocol";
+import { OPERATOR_ANSWER_CHARS, PROTOCOL_VERSION } from "@orca/protocol";
+import { ELICITATION_LIMITS } from "@orca/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
@@ -182,6 +183,44 @@ describe("MCP operator adapter", () => {
       },
     });
     expect(f.calls.filter((c) => c.operation === "answer")).toHaveLength(2);
+  });
+  it("sends an agent question's answer over the operator limit to the app, not to the agent (#1133)", async () => {
+    const f = fixture();
+    const client = await connect(f.backend);
+    const live = {
+      runId: "run",
+      stepRunId: "step",
+      requestId: "asked",
+      instanceId: target.instanceId,
+      sessionId: "session",
+      turnId: "turn",
+      invocationId: "invocation",
+    };
+    // Within ELICITATION_LIMITS.answer, over the operator's OPERATOR_ANSWER_CHARS.
+    const optionId = JSON.stringify({ action: "accept", content: { notes: "x".repeat(OPERATOR_ANSWER_CHARS) } });
+    expect(optionId.length).toBeLessThan(ELICITATION_LIMITS.answer);
+    const response = await client.callTool({
+      name: "respond_to_approval",
+      arguments: { target, decision: { lifetime: "live", live, optionId } },
+    });
+    expect(response.isError).toBe(true);
+    expect(output(response)).toContain("NOT_SUPPORTED");
+    expect(output(response)).toContain("If this is an agent question, answer it in the ORCA app");
+    expect(f.calls.some((c) => c.operation === "answer")).toBe(false);
+    // An answer at the limit still goes through.
+    const fits = JSON.stringify({ action: "accept", content: { notes: "" } });
+    await client.callTool({
+      name: "respond_to_approval",
+      arguments: {
+        target,
+        decision: {
+          lifetime: "live",
+          live,
+          optionId: fits.replace('""', `"${"x".repeat(OPERATOR_ANSWER_CHARS - fits.length)}"`),
+        },
+      },
+    });
+    expect(f.calls.filter((c) => c.operation === "answer")).toHaveLength(1);
   });
   it("treats prompt-like event content as data without issuing mutations", async () => {
     const f = fixture();

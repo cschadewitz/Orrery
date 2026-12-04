@@ -22,7 +22,9 @@ import {
   TemplateRegistry,
   TOOL_TELEMETRY_LIMITS,
   WorkflowRegistry,
+  type DiagnosticsRecord,
   type HookTelemetryLine,
+  type ToolCallTelemetry,
   type Logger,
 } from "@orca/core";
 import { LocalWorkspaceProvider, Orchestrator, toolTelemetryRecords } from "@orca/engine";
@@ -32,6 +34,8 @@ const dirs: string[] = [];
 afterEach(async () => {
   await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
 });
+
+const isToolCall = (r: DiagnosticsRecord): r is ToolCallTelemetry => r.source === "hook-reported";
 
 const VALUE = "ghp_telemetry-value-that-must-not-be-kept-42";
 
@@ -150,7 +154,7 @@ describe.runIf(process.platform !== "win32")("hook telemetry through a run", () 
     const { run } = await orchestrator.startAndRun({ workflowId: "single" });
     expect(run.status).toBe("completed");
     await vi.waitFor(async () => expect(await readdir(dir)).toEqual([]));
-    const records = await stores.toolTelemetry!.list({ runId: run.id }, AT);
+    const records = (await stores.toolTelemetry!.list({ runId: run.id }, AT)).filter(isToolCall);
     expect(records.map((r) => [r.seq, r.tool.text, r.decision])).toEqual([
       [0, "Bash", "ask"],
       [1, "Read", "allow"],
@@ -313,7 +317,7 @@ describe.runIf(process.platform !== "win32")("redaction matches the session logg
     const { run } = await orchestrator.startAndRun({ workflowId: "single" });
     expect(run.status).toBe("completed");
     await vi.waitFor(async () => expect(await readdir(dir)).toEqual([]));
-    const [record] = await stores.toolTelemetry!.list({ runId: run.id }, AT);
+    const [record] = (await stores.toolTelemetry!.list({ runId: run.id }, AT)).filter(isToolCall);
     const logged = lines.find((l) => l.includes('"msg":"tool call"'))!;
     for (const secret of [AGENT_SECRET, MCP_SECRET]) {
       expect(JSON.stringify(record)).not.toContain(secret);

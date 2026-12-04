@@ -19,14 +19,22 @@
 # claude-connected path can run, through this Claude Code with Claude's own settings allowing
 # every tool, and keeps the connected receipt it writes as an artifact for review. The support
 # matrix promotes nothing on that receipt while promotion is disabled.
+#
+# Last, Claude's AskUserQuestion through the same adapter (#1133): the question reaches ORCA as a
+# live input with its form, and an answer handed to ORCA's live answer path is delivered through
+# the real adapter to the model. Delivery only: authorization is injected, and the operator
+# transport and its grant checks are covered by their own tests. The job also runs when that
+# live answer path (the daemon's control model, the engine's live input) changes.
+# It also runs on pull requests to the held feature/claude-agent-sdk branch.
 name: Claude hook acceptance
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "feature/**"]
     paths:
       - packages/agents/src/claude-pre-tool-hook.ts
       - packages/agents/src/native-tool-hook-session.ts
+      - packages/agents/src/codex-image.ts
       - packages/agents/src/bin/claude-pre-tool-hook.ts
       - packages/agents/src/bin/hook-output-guard.ts
       - packages/agents/test/fixtures/hook-output-guard/**
@@ -34,12 +42,18 @@ on:
       - packages/agents/src/claude-mode.ts
       - packages/agents/src/claude-code-options.ts
       - packages/agents/src/permissions.ts
+      - packages/agents/src/policy-call.ts
       - packages/cli/src/bootstrap.ts
       - packages/cli/test/claude-hook-acceptance-704.test.ts
       - packages/agents/src/agent-profiles/own-memory.ts
       - packages/cli/test/claude-own-memory-acceptance-1399.test.ts
       - tools/guard-qualification/**
       - tools/test/enforcement-connected-706.test.js
+      - tools/test/claude-acp-question-1133.test.js
+      - packages/core/src/model/elicitation.ts
+      - packages/daemon/src/control.ts
+      - packages/engine/src/live-input.ts
+      - packages/engine/src/human-input.ts
       - .github/workflows/claude-hook-acceptance.yml
   schedule:
     - cron: "17 6 * * 1"
@@ -151,6 +165,21 @@ jobs:
             if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
               throw new Error(`expected every connected case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/connected.json"
+
+      # Claude's AskUserQuestion through the same pinned adapter (#1133): the question reaches ORCA
+      # as a live input with its form, and an answer handed to ORCA's live answer path is
+      # delivered through the real adapter to the model. Required here, so a skipped case fails.
+      - name: Run an agent question through the live agent (#1133)
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run tools/test/claude-acp-question-1133.test.js \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/question.json"
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
+              throw new Error(`expected every question case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/question.json"
 
       - name: Keep the connected receipt
         if: always()

@@ -27,6 +27,7 @@ import type { AgentUpdateParams, RunsEventsResult } from "@orca/protocol";
 import { counted } from "../../ui/count.js";
 
 type OrcaEvent = RunsEventsResult["events"][number];
+type AgentUpdateSummary = AgentUpdateParams["updates"][number];
 
 /**
  * `decision.resolved.source` for a gate a policy settled with nobody asked.
@@ -95,6 +96,7 @@ export function toEntries(events: readonly OrcaEvent[], names: ReadonlyMap<strin
     const previous = entries[entries.length - 1];
     if (
       event.type === "agent.update" &&
+      !isNotice(event.payload.update) &&
       previous?.kind === "agent.update" &&
       previous.stepRunId === event.payload.stepRunId
     ) {
@@ -114,8 +116,31 @@ export function toEntries(events: readonly OrcaEvent[], names: ReadonlyMap<strin
   return entries;
 }
 
+/**
+ * An agent's notice (#1145): something the agent says happened beside its output, such as
+ * Claude Code denying a call itself, its settings changing or the conversation being
+ * compacted. It is an `agent.update` in the log, but a row of its own here, never folded into
+ * a run of output.
+ */
+export const AGENT_NOTICE_KIND = "agent.notice";
+const isNotice = (update: AgentUpdateSummary): boolean => update.kind === "notice";
+const noticeSummary = (subject: string, update: AgentUpdateSummary): string =>
+  `${subject}, ${update.text ?? "agent notice"}`;
+
 /** One event as one row. */
 export function toEntry(event: OrcaEvent, names: ReadonlyMap<string, string>): TimelineEntry {
+  if (event.type === "agent.update" && isNotice(event.payload.update)) {
+    return {
+      eventId: event.id,
+      seq: event.seq,
+      fromSeq: event.seq,
+      at: event.at,
+      kind: AGENT_NOTICE_KIND,
+      summary: noticeSummary(subjectOf(event, names), event.payload.update),
+      stepRunId: event.payload.stepRunId,
+      count: 1,
+    };
+  }
   const stepRunId = stepOf(event);
   const auto = event.type === "decision.resolved" && event.payload.source === AUTO_GATE_SOURCE;
   const status = statusOf(event);
@@ -150,6 +175,48 @@ export function agentUpdateEntry(params: AgentUpdateParams, names: ReadonlyMap<s
     stepRunId: params.stepRunId,
     count: params.updates.length,
   };
+}
+
+/**
+ * One `agent.update` notification as rows: each notice its own row (#1145), and each run of
+ * output between them one row, the way {@link toEntries} draws the same events from a page.
+ * The n-th update's sequence number is `fromSeq + n`.
+ */
+export function agentUpdateEntries(params: AgentUpdateParams, names: ReadonlyMap<string, string>): TimelineEntry[] {
+  const subject = names.get(params.stepRunId) ?? params.stepRunId;
+  const rows: TimelineEntry[] = [];
+  let start = -1;
+  const close = (end: number) => {
+    if (start < 0) return;
+    rows.push({
+      seq: params.fromSeq + end,
+      fromSeq: params.fromSeq + start,
+      at: params.at,
+      kind: "agent.update",
+      summary: updatesSummary(subject, end - start + 1),
+      stepRunId: params.stepRunId,
+      count: end - start + 1,
+    });
+    start = -1;
+  };
+  params.updates.forEach((update, i) => {
+    if (!isNotice(update)) {
+      if (start < 0) start = i;
+      return;
+    }
+    close(i - 1);
+    rows.push({
+      seq: params.fromSeq + i,
+      fromSeq: params.fromSeq + i,
+      at: params.at,
+      kind: AGENT_NOTICE_KIND,
+      summary: noticeSummary(subject, update),
+      stepRunId: params.stepRunId,
+      count: 1,
+    });
+  });
+  close(params.updates.length - 1);
+  return rows;
 }
 
 /**
@@ -254,6 +321,22 @@ export function summarise(event: OrcaEvent, subject: string): string {
       return `${subject} cancelled`;
     case "step.skipped":
       return `${subject} skipped, ${event.payload.reason}`;
+    case "step.files.restore.started":
+      // Restoring Claude's edits in an interrupted step to its file checkpoint (#1139).
+      return `${subject} restoring ${counted(event.payload.files.length, "file")} Claude edited`;
+    case "step.files.restored": {
+      const restored = event.payload.files.filter((f) => f.status === "restored").length;
+      const others = event.payload.notRestored.length;
+      const rest = others > 0 ? `; ${counted(others, "other call")} not covered` : "";
+      const outcome = {
+        restored: `restored ${counted(restored, "file")} Claude edited`,
+        partial: `restored ${restored} of ${counted(event.payload.files.length, "file")} Claude edited`,
+        uncertain: "file restore outcome unknown",
+        failed: "files not restored",
+        withdrawn: "file restore withdrawn, a file changed",
+      }[event.payload.outcome];
+      return `${subject} ${outcome}${rest}`;
+    }
     case "step.effect.reviewed":
       return event.payload.decision === "run-again"
         ? `${subject} reviewed, may run again`
@@ -265,6 +348,11 @@ export function summarise(event: OrcaEvent, subject: string): string {
       return `${subject} prompted the agent, ${event.payload.promptPreview}`;
     case "agent.update":
       return updatesSummary(subject, 1);
+    case "agent.session.controlled":
+      // ORCA's own line for a person's live control (#1144), and who asked when the log says.
+      return event.payload.actor === undefined
+        ? `${subject} session: ${event.payload.record}`
+        : `${subject} session: ${event.payload.record}, by ${event.payload.actor.principalId}`;
     case "agent.permission":
       return `${subject} asked to ${event.payload.title}, ${event.payload.decision}`;
     case "agent.memory.marked":
@@ -273,6 +361,8 @@ export function summarise(event: OrcaEvent, subject: string): string {
       return `${subject} was authorized to ${event.payload.access} ${event.payload.display}, ${event.payload.decision}`;
     case "agent.fs.completed":
       return `${subject} file operation ${event.payload.outcome}`;
+    case "agent.file.observed":
+      return `${subject} ${event.payload.phase === "before" ? "about to edit" : "edited"} ${event.payload.path}`;
     case "agent.turn.completed":
       return `${subject} turn ended, ${event.payload.stopReason}`;
     case "agent.session.closed":

@@ -1,7 +1,9 @@
 /**
  * The rest of the zero-touch host setup (#1233), after `orca remote add --tailnet` has
  * installed and started the server: join this workspace's pool, enroll it as a delegation
- * worker, push a repository and install and sign in agents, in that order, from this computer.
+ * worker, push a repository, install and sign in agents, and set the server's own configuration
+ * (its workspace, those agents and workflows copied from this workspace), in that order, from
+ * this computer.
  *
  * Each step that finishes is written to a journal under `$XDG_STATE_HOME/orca/host-setup/`,
  * bound to the tailnet node, the account, the directory and the host keys the person confirmed
@@ -69,6 +71,8 @@ export interface HostSetupPlan {
   repo?: string | undefined;
   /** Agents to install and sign in (`--agent`, repeatable). */
   agents: string[];
+  /** Workflows from this workspace to copy there and run (`--workflow`, repeatable; #1235). */
+  workflows: string[];
 }
 
 export function hostSetupPlan(ctx: CommandContext): HostSetupPlan {
@@ -78,9 +82,10 @@ export function hostSetupPlan(ctx: CommandContext): HostSetupPlan {
     if (typeof value !== "string") throw new OrcaError("CONFIG_INVALID", `--${flag} takes a value`);
     return value;
   };
-  const agentValue = ctx.flags.agent;
-  const agents =
-    agentValue === undefined ? [] : Array.isArray(agentValue) ? agentValue.map(String) : [String(agentValue)];
+  const list = (value: CommandContext["flags"][string]) =>
+    value === undefined ? [] : Array.isArray(value) ? value.map(String) : [String(value)];
+  const agents = list(ctx.flags.agent);
+  const workflows = list(ctx.flags.workflow);
   const pool = text("pool");
   const remoteId = text("remote-id");
   return {
@@ -89,11 +94,12 @@ export function hostSetupPlan(ctx: CommandContext): HostSetupPlan {
     remoteId,
     repo: text("repo"),
     agents: [...new Set(agents)],
+    workflows: [...new Set(workflows)],
   };
 }
 
 export function hostSetupRequested(plan: HostSetupPlan): boolean {
-  return plan.join || plan.repo !== undefined || plan.agents.length > 0;
+  return plan.join || plan.repo !== undefined || plan.agents.length > 0 || plan.workflows.length > 0;
 }
 
 export interface HostSetupSteps {
@@ -105,7 +111,8 @@ export interface HostSetupSteps {
   signsIn: (agentId: string) => boolean;
   /**
    * Write and apply the server's own `workspace:` and `agents:` for what this run pushed and
-   * installed. Idempotent, so it runs on every run that asks for a repository or agents.
+   * installed, and copy and list the workflows it asked for. Idempotent, so it runs on every run
+   * that asks for a repository, agents or workflows.
    */
   serverConfig: (plan: HostSetupPlan) => Promise<number>;
   /** Test seam: enrollment. */
@@ -193,7 +200,7 @@ export async function continueHostSetup(
     }
   }
 
-  if (plan.repo !== undefined || plan.agents.length) return steps.serverConfig(plan);
+  if (plan.repo !== undefined || plan.agents.length || plan.workflows.length) return steps.serverConfig(plan);
   return 0;
 }
 

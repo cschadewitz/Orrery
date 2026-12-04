@@ -78,8 +78,17 @@ ORCA has not verified that the judge's decisions or advice reach you in a Codex 
 
 - With Codex's experimental hook (`nativeToolHook: experimental`), a call ORCA would ask you about is blocked, because Codex cannot pause a call for a person from a hook. No ask is shown, so there is nothing for the judge's advice to go with.
 - In Codex's default adapter mode, Codex's own review decides its approval requests. That review is a separate model call, not ORCA's judge, and it does not hand the decision to ORCA's ask.
+- On the experimental app-server driver (`driver: codex-app-server`, refused for sessions until it is qualified), ORCA's ask is reached, the judge advises on commands, and with `networkHosts` on it also advises on the network access a command ask carries, when the command itself is already allowed (you still decide). With `elicitations` or `incomingPrompts` on it also advises on an MCP server's form or a delegated run's task, never answering either. A session that asks for the judge on edits, MCP calls, outside paths or plans is refused. See [Codex through its app-server](agents/codex-app-server.md).
 
 Opting Codex in to the hook is not evidence that the judge is available for it. ORCA adds no other route and loosens no approval to fill this gap.
+
+## Claude through the Claude Agent SDK
+
+On the experimental `driver: claude-agent-sdk` route (held on its feature branch) the judge is
+not asked. Claude reads files itself there, so there is no read ORCA performs for the judge to
+allow, and every call your rules ask about goes to the run's configured answerer (a person in
+the app, or the client that started the run), never to the judge. See
+[agents/claude-agent-sdk.md](agents/claude-agent-sdk.md).
 
 ## Turning it off
 
@@ -87,11 +96,31 @@ Set `review.plainRules.enabled: false`, or remove it. New runs get no judge and 
 
 ## Experimental kinds
 
-Three more kinds of call can be shown to the judge. Each is off by default and needs its own grant (`--judge-disclosure-kind edits|mcp-calls|commands`):
+Four more kinds of call can be shown to the judge. Each is off by default and needs its own grant (`--judge-disclosure-kind edits|mcp-calls|commands|network-hosts`):
 
 - `edits` and `commands`: the judge's view is shown with the ask as advice. You still answer.
 - `mcpCalls`: a rule naming an MCP server and tool that ORCA runs and relays can allow that one relayed call, once.
+- `networkHosts`: a rule with `network` is shown to the judge for one network access an agent asks for. On routes where an allow cannot be shown to stay within the host it is advice only. The judge sees only the host and the protocol, never the path or the command the access is for. A rule can list `hosts` to name the only hosts it may be asked about; a host outside the list goes to you without contacting the judge. Where a route lets it allow, the allow is one-time, never a standing host grant. Which routes reach this kind is in the route's own page.
 
-All three also need `enabled: true`.
+  ```yaml
+  - match: { kind: fetch }
+    network: { hosts: [registry.npmjs.org] }
+    judge: { criterion: "May fetch packages from the npm registry." }
+  ```
+
+Four advice kinds give the judge's recommendation on an ask that is not a tool call it could allow, and never allow, answer or block anything. Each is off by default, needs its own grant (`--judge-disclosure-kind outside-paths|plans|elicitations|incoming-prompts`), and reads only rules with `advice` naming it and an empty `match`:
+
+- `outsidePaths`: an agent's ask to reach a path outside the workspace. The recommendation is shown on the ask card.
+- `plans`: a plan an agent asks you to approve. The judge sees the plan with the step's task and its required deliverables.
+- `elicitations`: a form or sign-in page an MCP server asks you for. The recommendation is shown on the form; you still fill it in.
+- `incomingPrompts`: the task a run received from elsewhere (another daemon), never the full prompt the agent is sent, and nothing of a task holding a protected value. The recommendation is recorded in the run; the task goes ahead.
+
+  ```yaml
+  - match: {}
+    advice: elicitations
+    judge: { criterion: "Flag a form that asks for a password, token or other credential." }
+  ```
+
+Which routes reach these kinds is in the route's own page. All of them also need `enabled: true`.
 
 See [experimental-kinds.md](preparation/review-judge-701/experimental-kinds.md) for the details, and [plain-language-rules.md](preparation/review-judge-701/plain-language-rules.md) for the design.

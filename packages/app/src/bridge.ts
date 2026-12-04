@@ -108,10 +108,16 @@ import type {
   RunsListResult,
   RunsRecoveryParams,
   RunsRecoveryResult,
+  RunsRestoreFilesParams,
+  RunsRestoreFilesResult,
   RunsResumeParams,
   RunsResumeResult,
   RunsReviewEffectParams,
   RunsReviewEffectResult,
+  RunsLiveSessionParams,
+  RunsLiveSessionResult,
+  RunsControlSessionParams,
+  RunsControlSessionResult,
   RunsStartParams,
   RunsStartResult,
   ScheduleExplainParams,
@@ -451,6 +457,15 @@ export interface OrcaBridge {
      */
     recovery?: (params: RunsRecoveryParams) => Promise<BridgeResult<RunsRecoveryResult>>;
     reviewEffect?: (params: RunsReviewEffectParams) => Promise<BridgeResult<RunsReviewEffectResult>>;
+    /** Restore an interrupted step's files to its Claude Code file checkpoint (#1139). */
+    restoreFiles?: (params: RunsRestoreFilesParams) => Promise<BridgeResult<RunsRestoreFilesResult>>;
+    /**
+     * Live session controls (#1144), present in an app that knows the methods and offered only
+     * when `hello.methods` lists each: `liveSession` reads a running step's agent session and
+     * its diagnostics, `controlSession` applies one control (a write).
+     */
+    liveSession?: (params: RunsLiveSessionParams) => Promise<BridgeResult<RunsLiveSessionResult>>;
+    controlSession?: (params: RunsControlSessionParams) => Promise<BridgeResult<RunsControlSessionResult>>;
   };
   /**
    * Project memory's review (#1403, incubating flag `project-memory`): present in an app that
@@ -669,7 +684,7 @@ export interface OrcaBridge {
     /**
      * The same enrollment with the host keys this computer's tailnet advertises for the remote's
      * host (#1229), read by main at the moment of the request; refused when there are none.
-     * Absent unless the incubating `tailnet-hosts` flag is on.
+     * Absent unless the experimental `tailnet-hosts` flag is on.
      */
     enrollFromTailnet?: (
       params: Omit<RemotesEnrollParams, "hostKeys" | "expect"> & { expect: string },

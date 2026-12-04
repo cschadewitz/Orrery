@@ -68,6 +68,15 @@ export function isGitRefMoved(error: unknown): error is OrcaError {
   return error instanceof OrcaError && error.code === "NOT_SUPPORTED" && error.details?.moved === true;
 }
 
+/** What a fork step's own checkout is made from (#1140). */
+export interface ForkWorkspaceInput {
+  /** The run's workspace, which the fork's checkout starts from (its committed state). */
+  base: Workspace;
+  runId: string;
+  /** The fork step: its checkout and branch are named after it, one per attempt. */
+  stepRunId: string;
+}
+
 export interface WorkspaceProvider {
   readonly name: string;
   provision(input: ProvisionInput): Promise<Workspace>;
@@ -77,6 +86,12 @@ export interface WorkspaceProvider {
    * provisioning is then bound to (`ProvisionInput.gitRefObject`). Absent: every ref is refused.
    */
   checkRef?(ref: string): Promise<string>;
+  /**
+   * A checkout of its own for a step that forks an earlier step's agent session (#1140), made
+   * from `base` as it is now, so the fork and the session it branched never write the same files.
+   * Absent: a fork step is refused with `NOT_SUPPORTED`.
+   */
+  forkWorkspace?(input: ForkWorkspaceInput): Promise<Workspace>;
   /** Recheck owned registration before attaching execution; never repairs or cleans up. */
   validate?(workspace: Workspace): Promise<void>;
   /** Optional cleanup hook (e.g. remove worktree) - never called automatically. */

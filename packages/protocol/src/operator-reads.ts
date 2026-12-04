@@ -1,6 +1,6 @@
 /** Bounded, allowlisted operator projections. Registration is an integrator-owned seam. */
 import { z } from "zod";
-import { RunOverridesSchema, SubmissionCommandSchema } from "@orca/core/schemas";
+import { ElicitationFormSchema, RunOverridesSchema, SubmissionCommandSchema } from "@orca/core/schemas";
 import { ValidationResultSchema, WorkflowInputSchemaViewSchema } from "./workflow-inputs.js";
 import { LiveInputViewSchema } from "./live-input.js";
 
@@ -8,6 +8,13 @@ export const OPERATOR_PAGE_SIZE = 50;
 export const OPERATOR_MAX_PAGE_SIZE = 100;
 export const OPERATOR_MAX_RESULT_BYTES = 256 * 1024;
 export const OPERATOR_CONTENT_BYTES = 16 * 1024;
+/** Bytes in one operator row; a larger row is replaced by its identity and `omitted`. */
+export const OPERATOR_ROW_BYTES = 12 * 1024;
+/**
+ * Marks an agent question (#1133) whose row is over `OPERATOR_ROW_BYTES`: its form and live
+ * target are left out, so it cannot be answered here and is answered in the app.
+ */
+export const OPERATOR_QUESTION_IN_APP = "question-answer-in-app";
 export const OperatorIdSchema = z.string().min(1).max(512);
 export const OperatorTargetSchema = z.strictObject({ workspaceId: z.uuid(), instanceId: z.uuid() });
 export const OperatorScopeSchema = z.object({
@@ -64,6 +71,11 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "memory.declinePin",
   "remotes.binding",
   "remotes.tailnetBinding",
+  // Main's live session controls (2.70, #1144, #1181) and Claude file restore (#1139), merged
+  // into this branch with the Codex app-server and Claude Agent SDK landings.
+  "runs.liveSession",
+  "runs.controlSession",
+  "runs.restoreFiles",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {
@@ -134,6 +146,12 @@ export const OperatorRowSchema = z.object({
     .array(z.object({ id: OperatorIdSchema, label: z.string(), destructive: z.boolean().optional() }))
     .optional(),
   live: LiveInputViewSchema.optional(),
+  /**
+   * An agent's question (#1133): the form its live answer must fit, as the run recorded it.
+   * The answer is `encodeElicitationAnswer`'s JSON, sent as `operator.answer`'s `optionId`.
+   * A daemon from before this field sends none, and an older client strips it.
+   */
+  form: ElicitationFormSchema.optional(),
   version: z.number().int().positive().optional(),
   mediaType: z.string().max(200).optional(),
   size: z.number().int().nonnegative().optional(),

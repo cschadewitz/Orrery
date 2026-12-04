@@ -62,7 +62,10 @@ const refuse = (message: string, reason?: string) =>
   new DaemonClientError({ code: "DELEGATION_REFUSED", message, ...(reason ? { details: { reason } } : {}) });
 
 export async function enrollFromTailnet(raw: unknown, deps: TailnetEnrollDeps): Promise<TailnetEnrollResult> {
-  if (!deps.enabled) throw refuse("Enrolling from your tailnet is not available in this build.");
+  if (!deps.enabled)
+    throw refuse(
+      "Enrolling from your tailnet is turned off. Turn on Tailnet hosts under Config, App preferences, and restart the app.",
+    );
   const parsed = TailnetEnrollParamsSchema.safeParse(raw);
   if (!parsed.success) throw refuse("That enrollment request is not valid.");
   const params = parsed.data;

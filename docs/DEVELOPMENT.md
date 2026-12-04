@@ -854,7 +854,7 @@ issue is a test nobody will turn back on. `pnpm run lint` enforces three rules i
 
 The suite runs about twenty test files at once on the self-hosted runners, so one file that
 holds a lot of memory is multiplied. A run of 20 workers peaks at about 7 GiB against the
-12 GiB runner limit (`docs/ci-runners.md` has the measurements).
+16 GiB runner limit (`docs/ci-runners.md` has the measurements).
 
 - **A spy keeps every call.** `vi.spyOn` and `vi.fn` store the arguments and the
   results of every call in `mock.calls` and `mock.results` until the mock is restored or

@@ -8,6 +8,7 @@
  * permission sidecars say at that moment, then the defaults (ADR 0009, #271).
  * ORCA's own files are refused to both, ahead of any rule (`protectedPaths`, C4-01).
  */
+import type { AgentUsageLimits } from "./hosts/registry.js";
 import { isAbsolute, relative } from "node:path";
 import { randomUUID } from "node:crypto";
 import * as acp from "@agentclientprotocol/sdk";
@@ -26,6 +27,7 @@ import {
   type ElicitationForm,
   type JudgedDecision,
   type Logger,
+  type ConfiguredPermissionPolicy,
   type PermissionPolicy,
   type SecretsConfig,
   type SessionConfigOption,
@@ -68,7 +70,9 @@ import {
   type McpRelayDispatch,
 } from "./mcp-relay.js";
 import { nativeToolHookRefused } from "./native-tool-hook-session.js";
+import { claudeSdkNotAcp, claudeSdkRequested } from "./claude-sdk/launch.js";
 import { codexExecGateRefused } from "./codex-exec-gate-session.js";
+import { codexAppServerRefused } from "./codex-app-server.js";
 import { normalizeConfigOption, normalizeSessionConfig } from "./config-options.js";
 import { isHostFileMissing, type AgentHost, type AgentProcessHandle } from "./host.js";
 import {
@@ -90,7 +94,39 @@ import {
   type TurnResult,
 } from "./session.js";
 
+/** An ORCA role given to a session's agent as a subagent (#1141). */
+export interface OpenSessionSubagent {
+  role: string;
+  /** The agent that fills the role, whose rules hold the subagent's calls. */
+  agentId: string;
+  permissions: ConfiguredPermissionPolicy;
+  description: string;
+  prompt: string;
+  tools?: readonly string[] | undefined;
+  model?: string | undefined;
+  background?: boolean | undefined;
+}
+
 export interface OpenSessionOptions {
+  /**
+   * The typed result the step asks for (#1137), for a driver that takes it only when the agent
+   * starts (the Claude Agent SDK route). Other drivers ignore it: a session that cannot ask for
+   * a shape does not report `structuredOutput`, and the engine refuses the step.
+   */
+  outputSchema?: Record<string, unknown> | undefined;
+  /**
+   * Called with the usage limits of the login the agent runs on whenever the session learns them
+   * (#1179), or `null` once what it reported no longer holds. Only a session that can read them
+   * calls it (the Codex app-server driver, for a ChatGPT login); the engine keeps them as the
+   * agent's, for its card and for a workflow's usage hold.
+   */
+  onUsageLimits?: ((limits: AgentUsageLimits | null) => void) | undefined;
+  /**
+   * The session may not change the workspace (#1176): the step runs the agent's own code review.
+   * A session factory opens such a session read-only or refuses it; an ACP session has no
+   * read-only mode and is not opened for one.
+   */
+  readOnly?: boolean | undefined;
   /**
    * Where each `{ secret: <id> }` in the agent's env, or its MCP servers' env, is read (#336).
    * Every reference is resolved on `host` before the agent is spawned; a missing, unreadable
@@ -202,7 +238,8 @@ export interface OpenSessionOptions {
   askElicitation?: (
     form: ElicitationForm,
     invocation: PermissionInvocation,
-    about: { toolCallId?: string },
+    /** `judged`: the judge's advice on the form (#1152), where a route asks one; never an answer. */
+    about: { toolCallId?: string; judged?: JudgedDecision },
   ) => Promise<ElicitationAnswer | undefined>;
   /** Explicit opt-in only. Loading context never restores a pending tool callback. */
   resumeSessionId?: string;
@@ -215,6 +252,26 @@ export interface OpenSessionOptions {
    */
   requireContextRecovery?: boolean;
   onSessionContinuity?: (state: SessionContinuity) => void;
+  /**
+   * Branch an earlier session instead of opening a new one (#1140): `sessionId` is its
+   * `acpSessionId`, `at` a `forkPoint` it reported (absent: all of its history), `sourceCwd` the
+   * workspace it worked in. Only a route whose sessions can be forked takes it; every other one
+   * refuses the open with `NOT_SUPPORTED` before anything starts.
+   */
+  fork?:
+    | {
+        sessionId: string;
+        at?: string | undefined;
+        sourceCwd: string;
+        sourceAdditionalDirectories: readonly string[];
+      }
+    | undefined;
+  /**
+   * ORCA roles the session's agent may hand work to as its own subagents (#1141), each with the
+   * rules of the agent that fills it. Only a route that runs subagents takes them; every other
+   * one refuses the open with `NOT_SUPPORTED` before anything starts.
+   */
+  subagents?: readonly OpenSessionSubagent[] | undefined;
   /**
    * Permission sidecars to layer under the agent's configured rules (ADR 0009), in
    * precedence order: the workspace `orca.permissions.json` first, a user-scoped one after
@@ -244,17 +301,32 @@ export interface OpenSessionOptions {
    * - `mcp`: relayed MCP tool calls the typed rules ask about, by a rule naming that exact tool;
    *   a covered verdict allows that one call once, while the call stays eligible.
    * - `command`: advisory only; the verdict is recorded with the ask, and a person answers.
+   * - `network`: network access an agent asks for (#1184, #1150), judged from host and protocol and allowed once.
+   *   Not read on this route: ACP asks carry no host ORCA can read as its own fact.
+   * - `outsidePath`, `plan`, `elicitation`, `prompt`: the advice kinds (#1151, #1152); a route that
+   *   reads one shows or records a recommendation and nothing else.
    */
   judgeKinds?: {
     edit?: JudgePermission | undefined;
     mcp?: JudgePermission | undefined;
     command?: JudgePermission | undefined;
+    network?: JudgePermission | undefined;
+    outsidePath?: JudgePermission | undefined;
+    plan?: JudgePermission | undefined;
+    elicitation?: JudgePermission | undefined;
+    prompt?: JudgePermission | undefined;
   };
   /**
    * Each decision, with what decided it (#702): the basis and, when the rule's origin is
    * known, its layer, index and sidecar revision. `rule` is absent where no policy was read.
    */
-  onPermission?: (info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void;
+  onPermission?: (info: {
+    toolCallId?: string;
+    title: string;
+    decision: string;
+    rule?: PermissionRuleRecord;
+    subagent?: string;
+  }) => void;
   /**
    * The durable record of ORCA's own file executor (#703): called with each `fs/*`
    * operation's authorization, and awaited before its I/O can start (a rejection refuses the
@@ -283,6 +355,17 @@ export interface PermissionInvocation {
   turnId: string;
   invocationId: string;
   signal: AbortSignal;
+  /**
+   * Set by a session that can tell the agent a person's note with their answer (the Claude
+   * Agent SDK route, #1122); the asker calls it with the note before returning the answer.
+   * ACP's permission response has no place for one, so the ACP route leaves it unset.
+   */
+  onAnswerNote?: (note: string) => void;
+  /**
+   * Given by a session that can hand a person's reason to the agent (#1174): called, before the
+   * ask settles, with the note the person wrote beside a live answer. Only some answers carry one.
+   */
+  onNote?: (note: string) => void;
 }
 
 export interface SessionContinuity {
@@ -307,7 +390,9 @@ function mcpMessageParams(params: unknown): acpUnstable.McpMessageParams {
 export const ORCA_CLIENT_INFO = { name: "orca", version: "0.1.0" } as const;
 
 /** Provider errors can contain private context; report only the failed recovery boundary. */
-function contextRecoveryFailure(reason: "missing-session-id" | "load-unsupported" | "load-failed" | "load-timeout") {
+export function contextRecoveryFailure(
+  reason: "missing-session-id" | "load-unsupported" | "load-failed" | "load-timeout",
+) {
   const failures = {
     "missing-session-id": ["CONFIG_INVALID", "Required agent context recovery needs a nonempty resumeSessionId."],
     "load-unsupported": [
@@ -363,7 +448,7 @@ export type FsOutcomeRecorder = (outcome: FsOperationOutcome) => Promise<void>;
 const FS_DISPLAY_MAX = 200;
 
 /** `path` relative to the session root it is in, bounded: what a run's record shows of it. */
-function fsDisplay(path: string, roots: readonly string[]): string {
+export function fsDisplay(path: string, roots: readonly string[]): string {
   let shown = path;
   for (const root of roots) {
     const rel = relative(root, path);
@@ -399,6 +484,20 @@ export async function openAcpSession(opts: OpenSessionOptions): Promise<AgentSes
   // metadata or without: metadata is not an admission.
   const gateRefused = codexExecGateRefused(opts.agent, "launch");
   if (gateRefused) throw gateRefused;
+  // A `driver: claude-agent-sdk` agent (#1118) is never spoken to over ACP: its `command` is
+  // the person's own `claude`, which is not an ACP agent.
+  if (claudeSdkRequested(opts.agent)) throw claudeSdkNotAcp(opts.agent.id);
+  // ACP has no read-only session (#1176): a code review step never runs on it.
+  if (opts.readOnly)
+    throw new OrcaError(
+      "NOT_SUPPORTED",
+      `agent ${opts.agent.id}: an ACP session cannot be opened read-only; only the codex-app-server driver runs a code review step`,
+      { agentId: opts.agent.id },
+    );
+  // The Codex app-server driver (#1154) is not ACP: this launch would start the Codex CLI as an
+  // ACP agent, so it starts none, whatever the session metadata.
+  const driverRefused = codexAppServerRefused(opts.agent, "launch");
+  if (driverRefused) throw driverRefused;
   // An agent that asked for ORCA's tool hook is opened only by the session factory that
   // installs it (`sessionMeta`); any other caller (a probe, a tool) would run it unguarded.
   if (opts.sessionMeta === undefined) {

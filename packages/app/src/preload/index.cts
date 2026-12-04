@@ -64,7 +64,7 @@ const { contextBridge, ipcRenderer } = electron;
  * rules that make a bare `<T>` on an arrow ambiguous, and the comma is the disambiguator.
  */
 let targetEpoch = (ipcRenderer.sendSync("orca:daemon.read") as DaemonTargetSnapshot).epoch;
-/** The incubating `tailnet-hosts` flag (#1225), as main reads it: agents on a server are offered only with it on. */
+/** The experimental `tailnet-hosts` flag (#1225), as main reads it: agents on a server are offered only with it on. */
 const tailnetHosts = ipcRenderer.sendSync("orca:profiles.tailnetHosts") === true;
 
 const call = <T,>(channel: string, params?: unknown): Promise<BridgeResult<T>> =>
@@ -136,7 +136,7 @@ const bridge: OrcaBridge = {
   firstRun: {
     status: () => call("orca:workspace.firstRun.status"),
     choose: () => call("orca:workspace.firstRun.choose"),
-    prepare: (id) => call("orca:workspace.firstRun.prepare", id),
+    prepare: (id, agent) => call("orca:workspace.firstRun.prepare", agent === undefined ? id : { id, agent }),
     connect: () => call("orca:workspace.firstRun.connect"),
     prepareRecovery: () => call("orca:workspace.firstRun.prepareRecovery"),
     reconcileRecovery: (id) => call("orca:workspace.firstRun.reconcileRecovery", id),
@@ -433,6 +433,9 @@ const bridge: OrcaBridge = {
     start: (params) => call("orca:runs.start", params),
     recovery: (params) => call("orca:runs.recovery", params),
     reviewEffect: (params) => call("orca:runs.reviewEffect", params),
+    restoreFiles: (params) => call("orca:runs.restoreFiles", params),
+    liveSession: (params) => call("orca:runs.liveSession", params),
+    controlSession: (params) => call("orca:runs.controlSession", params),
   },
   inputs: {
     revise: (params) => call("orca:inputs.revise", params),

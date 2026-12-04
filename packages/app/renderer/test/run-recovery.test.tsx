@@ -8,11 +8,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { RecoveryAssessment, RecoveryCheckpoint, RecoveryStep, RunsGetResult } from "@orca/protocol";
 import { StepDetail } from "../src/step/step-detail.js";
+import { filesRestoreCaption, filesRestoredSentence } from "../src/step/run-recovery.js";
 import { AS_OF, HELLO, RUN_DETAILS } from "./fixtures.js";
 import { harness } from "./harness.js";
 import { fakeBridge, type FakeBridge } from "./fake-bridge.js";
 
-const RECOVERY_METHODS = ["runs.recovery", "runs.reviewEffect", "runs.recover"];
+const RECOVERY_METHODS = ["runs.recovery", "runs.reviewEffect", "runs.recover", "runs.restoreFiles"];
 
 const FAILED: RunsGetResult = {
   ...RUN_DETAILS["run-parent"]!,
@@ -148,6 +149,103 @@ describe("the recovery section", () => {
       stepRunId: "s-deploy-1",
       decision: "run-again",
     });
+  });
+
+  it("says a review leaves Claude's edits, and restores them only when asked and confirmed (#1139)", async () => {
+    let restored = false;
+    mount();
+    fake.script({
+      "runs.recovery": () => ({
+        ok: true,
+        result: {
+          assessment: assessment({
+            uncertain: [
+              step(
+                restored
+                  ? {
+                      fileCheckpoint: true,
+                      filesRestore: { state: "restored", restored: 2, unconfirmed: 0, notRestored: 1 },
+                    }
+                  : { fileCheckpoint: true },
+              ),
+            ],
+          }),
+          asOf: AS_OF,
+        },
+      }),
+      "runs.restoreFiles": () => {
+        restored = true;
+        return {
+          ok: true,
+          result: {
+            run: FAILED.run,
+            asOf: AS_OF,
+            restore: {
+              outcome: "restored",
+              files: [
+                { path: "/w/a.ts", status: "restored" },
+                { path: "/w/b.ts", status: "restored" },
+              ],
+              notRestored: 1,
+            },
+          },
+        };
+      },
+    });
+    await screen.findByText(/Reviewing leaves the files as they are\. Restoring puts back the files Claude edited/);
+    fireEvent.click(await screen.findByRole("button", { name: "Restore Claude's edits" }));
+    expect(calls("runs.restoreFiles")).toHaveLength(0);
+    fireEvent.click(await screen.findByRole("button", { name: "Nobody else is editing these files — restore" }));
+    await screen.findByText(
+      "deploy: 2 files Claude edited were put back as they were before the step. 1 other tool call (shell commands and the like) may have changed files that were not put back.",
+    );
+    expect(calls("runs.restoreFiles")[0]!.params).toEqual({
+      runId: "run-parent",
+      stepRunId: "s-deploy-1",
+      exclusive: true,
+    });
+    await screen.findByText("Claude's edits were restored (2 files restored). 1 other tool call not covered.");
+    expect(screen.queryByRole("button", { name: "Restore Claude's edits" })).toBeNull();
+  });
+
+  it("says plainly when nothing was restored because someone changed a file (#1139)", async () => {
+    mount();
+    fake.script({
+      "runs.recovery": () => ({
+        ok: true,
+        result: { assessment: assessment({ uncertain: [step({ fileCheckpoint: true })] }), asOf: AS_OF },
+      }),
+      "runs.restoreFiles": () => ({
+        ok: true,
+        result: {
+          run: FAILED.run,
+          asOf: AS_OF,
+          restore: {
+            outcome: "refused",
+            files: [{ path: "/w/a.ts", status: "changed" }],
+            notRestored: 0,
+            reason: "1 of the files Claude Code would put back is not as Claude's last edit left it.",
+          },
+        },
+      }),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Restore Claude's edits" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Nobody else is editing these files — restore" }));
+    await screen.findByText(
+      "deploy: Nothing was restored: 1 of the files Claude Code would put back is not as Claude's last edit left it.",
+    );
+  });
+
+  it("offers no restore to a daemon that does not list runs.restoreFiles (#1139)", async () => {
+    mount({ methods: ["runs.recovery", "runs.reviewEffect"] });
+    fake.script({
+      "runs.recovery": () => ({
+        ok: true,
+        result: { assessment: assessment({ uncertain: [step({ fileCheckpoint: true })] }), asOf: AS_OF },
+      }),
+    });
+    await screen.findByRole("button", { name: "Mark to run again" });
+    expect(screen.queryByRole("button", { name: "Restore Claude's edits" })).toBeNull();
   });
 
   it("arms abandoning before it sends it", async () => {
@@ -355,5 +453,40 @@ describe("the recovery section", () => {
       });
       expect(screen.getByText("Effect reviewed: marked to run again.")).toBeTruthy();
     }
+  });
+});
+
+describe("filesRestoredSentence and filesRestoreCaption (#1139)", () => {
+  it("words each outcome", () => {
+    const files = (...statuses: ("restored" | "unconfirmed")[]) =>
+      statuses.map((status, i) => ({ path: `/w/${i}`, status }));
+    expect(filesRestoredSentence({ outcome: "restored", files: files("restored"), notRestored: 0 })).toBe(
+      "1\u00a0file Claude edited was put back as it was before the step.",
+    );
+    expect(filesRestoredSentence({ outcome: "partial", files: files("restored", "unconfirmed"), notRestored: 2 })).toBe(
+      "Some files were put back; 1\u00a0file could not be confirmed. Check it. 2\u00a0other tool calls (shell commands and the like) may have changed files that were not put back.",
+    );
+    expect(
+      filesRestoredSentence({
+        outcome: "uncertain",
+        files: files("unconfirmed"),
+        notRestored: 0,
+        reason: "Claude Code exited",
+      }),
+    ).toBe(
+      "Claude Code's answer was lost: Claude Code exited. Check the files Claude edited; ORCA will not ask again.",
+    );
+    expect(filesRestoredSentence({ outcome: "failed", files: files("unconfirmed"), notRestored: 0 })).toBe(
+      "Claude Code did not put the files back. They are as Claude left them.",
+    );
+    expect(filesRestoredSentence({ outcome: "withdrawn", files: [], notRestored: 0 })).toBe(
+      "Nothing was restored: a file changed as the restore began, so Claude Code was not asked. You can restore again once the files are as Claude left them.",
+    );
+    expect(filesRestoreCaption({ state: "started", restored: 0, unconfirmed: 0, notRestored: 0 })).toBe(
+      "A restore of Claude's edits started and its outcome is unknown. Check the files.",
+    );
+    expect(filesRestoreCaption({ state: "partial", restored: 1, unconfirmed: 1, notRestored: 0 })).toBe(
+      "Claude's edits were partly restored (1\u00a0file restored, 1 not confirmed).",
+    );
   });
 });

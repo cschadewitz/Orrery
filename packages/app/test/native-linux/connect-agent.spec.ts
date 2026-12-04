@@ -79,7 +79,8 @@ test("connects Claude Code and Gemini CLI from a first-run workspace, each endin
   const launched = await launchInstalled(session, profile, "x11");
   const page = launched.page;
   try {
-    await firstRunSetup(launched.app, page, chosen);
+    // These start from no agent: first run writes none, and the agent is connected from Agents.
+    await firstRunSetup(launched.app, page, chosen, "No agent yet");
     await openAgents(page);
     const empty = page.getByText("No agents configured");
     await expect(empty).toBeVisible({ timeout: 30_000 });

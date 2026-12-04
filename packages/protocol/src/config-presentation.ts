@@ -119,6 +119,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "admissionRetry.maxClaimsPerWorkspace": hidden("Claims per workspace"),
   "admissionRetry.maxClaimsPerPrincipal": hidden("Claims per person"),
   plugins: hidden("Plugins"),
+  experimental: hidden("Experimental features", "internals"),
   humanInput: hidden("Human input mode"),
   "humanInput.mode": hidden("Mode"),
   "humanInput.option": hidden("Automatic option"),
@@ -179,6 +180,48 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "agents[].claudeCode": advanced("agent-extras", "Claude Code options"),
   "agents[].claudeCode.settingSources": advanced("agent-extras", "Claude Code settings files"),
   "agents[].claudeCode.sandbox": advanced("agent-extras", "Claude Code sandbox"),
+  // Kept in the file only (Cal on #1710): the form offers no control for retrying a refused turn on another model.
+  "agents[].claudeCode.modelFallbackOffer": hidden("Retry offer after a refusal", "agent-extras"),
+  "agents[].claudeCode.maxTurns": advanced(
+    "agent-extras",
+    "Turn limit per session",
+    "Claude Agent SDK only: Claude Code ends a session's work after this many turns. Not limited when not set.",
+  ),
+  "agents[].claudeCode.maxBudgetUsd": advanced(
+    "agent-extras",
+    "Spend limit per session (US dollars)",
+    "Claude Agent SDK only: Claude Code ends the turn once its own estimate of the spend passes this. Not limited when not set.",
+  ),
+  "agents[].claudeCode.read": advanced(
+    "agent-extras",
+    "Who reads files",
+    "Claude Agent SDK only: ORCA reads Claude's files itself, or Claude Code does. Claude Code when not set.",
+    { choices: { native: "Claude Code", orca: "ORCA" } },
+  ),
+  "agents[].claudeCode.prewarm": advanced(
+    "agent-extras",
+    "Spare Claude Code processes",
+    "Claude Agent SDK only: how many Claude Code processes ORCA keeps started ahead of a session, up to 4. None when not set.",
+  ),
+  "agents[].claudeCode.fileCheckpoints": advanced(
+    "agent-extras",
+    "File checkpoints",
+    "Claude Agent SDK only, this computer only: Claude Code keeps copies of the files it edits so a session can wind back. Off when not set.",
+    { choices: { off: "Off", on: "On" } },
+  ),
+  "agents[].driver": advanced(
+    "agent-extras",
+    "Driver",
+    "How ORCA talks to this agent. The ACP adapter when not set. The other two are experimental and refused until their experimental feature is turned on: the Claude Agent SDK runs on this computer or an SSH host, not on Windows; the Codex app-server runs on this computer only.",
+
+    {
+      choices: {
+        acp: "ACP adapter",
+        "claude-agent-sdk": "Claude Agent SDK (experimental)",
+        "codex-app-server": "Codex app-server (experimental)",
+      },
+    },
+  ),
   "agents[].nativeToolHook": hidden("Native tool hook", "agent-extras"),
   "agents[].codexExecGate": hidden("Codex executor gate", "agent-extras"),
   "agents[].diagnostics": hidden("Diagnostics", "agent-extras"),

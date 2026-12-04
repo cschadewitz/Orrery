@@ -34,8 +34,11 @@ cannot disturb it; a short promotion pull request turns it on in the release tha
 - **Stages.** `incubating` is off by default; only a developer or a test turns it on, with
   `ORCA_INCUBATING=<name>` (or `all`), never from app configuration. That is a default, not an
   access control: whoever sets a process's environment can reach it. `experimental` is off
-  unless the owner opts in (a config switch the caller passes) or `ORCA_EXPERIMENTAL` names it
-  (by name only; `all` there turns nothing on).
+  unless the owner opts in with `experimental: { <name>: true }` in `orca.config.yaml` (the
+  caller passes `experimentalOptIns(config)`) or `ORCA_EXPERIMENTAL` names it (by name only;
+  `all` there turns nothing on). A flag whose risk the owner must accept knowingly carries a
+  `warning`: the app's Config review shows it and asks for acceptance before saving a change
+  that turns the flag on, and the daemon logs it while the flag is on.
   `stable` is on, and the flag and its checks are removed in the next minor.
 - **Both paths are tested.** CI's normal run covers the flag off. **Incubating**
   (`incubating.yml`) runs the tests again with `ORCA_INCUBATING=all` whenever the registry holds

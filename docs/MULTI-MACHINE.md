@@ -197,11 +197,20 @@ fetch. Windows parents do not issue credentials during enrollment, so save one b
 | work that survives a dropped connection, a worker that enforces its own caps for every parent, and history on the worker | daemon delegation (setup 4) |
 | to see several machines' own work side by side | the app's Machines surface (setup 3) |
 
-## Using your own tailnet (incubating, #1225)
+## Using your own tailnet (experimental, #1225)
 
-> **Not in a release yet.** This is built behind the incubating `tailnet-hosts` flag
-> (docs/WORKSTREAMS.md): it is off unless the process is started with
-> `ORCA_INCUBATING=tailnet-hosts`. What follows describes the command line and the app as they stand on `main`.
+> **Experimental, off by default.** Everything in this section is the experimental
+> `tailnet-hosts` feature (docs/WORKSTREAMS.md). Turn it on in two places, each read when that
+> process starts:
+>
+> - **The desktop app:** Config › App preferences › **Tailnet hosts (experimental)**, then restart
+>   the app. This turns on the app's tailnet machine list, setup, **Agents**, the Configuration
+>   offers for a managed server and **Add from your tailnet**.
+> - **A daemon, and the command line in its workspace:** `experimental: { tailnet-hosts: true }`
+>   in `orca.config.yaml`, then restart the daemon (the key is not reloadable). This turns on
+>   pools, tailnet-bound `remotes[]` entries, `remotes.tailnetBinding`, pool use in `agents.list`,
+>   the tailnet ingress, and the command line's `--tailnet`, `--push-bundle`, `push-repo` and
+>   `agent`. Outside a workspace, `ORCA_EXPERIMENTAL=tailnet-hosts` turns it on for one command.
 
 If you use [Tailscale](https://tailscale.com) (or a Headscale server), you can grow your pool of
 daemon hosts over your own tailnet. ORCA hosts nothing for this: it **reads** the Tailscale
@@ -210,8 +219,7 @@ tailnet or its policy. It runs no relay or coordination server, holds no Tailsca
 never treats tailnet membership as permission: every connection is still ORCA's own pinned SSH
 tunnel, and every daemon call still needs an ORCA credential.
 
-**Adding a host, step by step.** Each step is its own command or dialog today, and each one is
-safe to run again:
+**Adding a host, step by step.** Each step is safe to run again:
 
 1. On the host: install Tailscale and join your tailnet with Tailscale SSH on
    (`sudo tailscale up --ssh`). A Windows host instead turns on its OpenSSH Server
@@ -225,9 +233,13 @@ safe to run again:
 6. Watch it in the app's Machines surface, which says whether it is online on your tailnet
    (setup 3).
 
-> **Coming (#1233).** One resumable flow in the app that runs steps 2 to 6 for a machine you
-> pick, so nothing on the host is touched after step 1. This section will describe it once it
-> lands; until then use the steps above.
+After step 1 everything is driven from your machine: you do not log in to the host again,
+though the later steps still change it (they install the daemon, put your repository there and
+install agents), and signing an agent in can still need you in your browser, or, for Claude
+Code, on the host. Steps 2 to 5 also run as one resumable command
+("All of it in one command", below), and in the app **Add a machine** lists what is left after
+setup and offers each step ("In the app", below). The user guide's "Add a host to
+your pool" page walks through the app path.
 
 **On the new host** (Linux x64): install Tailscale and join your tailnet with Tailscale SSH on.
 For a Windows x64 host, see [Windows hosts](#windows-hosts) below.
@@ -261,12 +273,13 @@ to this workspace's `remotes[]` and that pool, editing `orca.config.yaml` in pla
 kept, no YAML to copy), and enrolls it as a delegation worker with the host keys you just
 confirmed; `--repo DIR` pushes a repository there, and each `--agent ID` installs that agent and
 signs it in (Claude Code prints the command to sign it in yourself). Then it sets the server's
-own `workspace:` (the pushed checkout) and `agents:` (the installed agents) in its config and
-applies them on its daemon, with the same plans as the app's Config surface: over the pinned ssh,
-the server's CLI issues a credential for this one change (`config.read` and `config.write` only,
-expiring in 15 minutes), and it is revoked as soon as the change is made; if the revoke cannot be
-confirmed, the command says so with the expiry and exits 1. A workspace or agent entry you wrote
-yourself is left as it is, with the reason, and the command exits 2. When the server's saved
+own `workspace:` (the pushed checkout) and `agents:` (the installed agents) in its config, adds
+each workflow `--workflow ID` names, copied from this workspace (see "Copying your workflows
+there"), and applies them on its daemon, with the same plans as the app's Config surface: over
+the pinned ssh, the server's CLI issues a credential for this one change (`config.read` and
+`config.write` only, plus `workflows.read` when it copies workflows, expiring in 15 minutes), and it is revoked as soon as the change is made; if the revoke cannot be
+confirmed, the command says so with the expiry and exits 1. A workspace, agent or workflow entry
+you wrote yourself is left as it is, with the reason, and the command exits 2. When the server's saved
 configuration is not the one its daemon runs (a change saved and not applied, or one that waits
 for a restart), nothing is written and the command says which: it never applies other saved
 changes along with its own.
@@ -364,7 +377,24 @@ never copies over it), a template the server has with other text or does not sho
 side has, another copy of the same id already in the draft, a workflow it runs that the server
 does not have yet (copy that one first), and a configuration that leaves `workflows:` or
 `templates:` to their defaults. A template pack (`<pack>/<id>`) chosen at run time is not
-copied. There is no command-line equivalent yet (#1235).
+copied (#1235).
+
+From a terminal, in your workspace:
+
+```sh
+orca-cli remote copy-workflows you@build-1 --tailnet --workflow review --workflow release
+```
+
+This copies the same way, then writes the server's own configuration and applies it on its
+daemon, as `remote add` does for its workspace and agents: a credential the server's ORCA CLI
+issues for this one change (reading and saving its configuration and listing its workflows,
+15 minutes) is used through the tunnel and revoked afterwards. A workflow one of them runs that
+the server does not have yet is copied too, before it. If any file did not arrive intact, none of
+the workflows is listed. When the server's saved configuration is not the one its daemon runs,
+nothing is copied or written. `orca-cli remote add … --tailnet --workflow ID` does the same as
+part of the setup, through the connection and host keys that setup confirmed; if the server's
+directory is no longer the one confirmed, nothing is copied or changed. Running either again
+changes nothing that is already there.
 
 ### Installing and signing in agents
 
@@ -469,7 +499,7 @@ name it had when bound, used only to explain a refusal. Not with `jump:`. Bindin
 binding it to another node, changes its route, so enroll it again. The zero-touch setup
 (`remote add … --tailnet --join`) and the app's **Add from your tailnet** write the binding for
 you; `tailscale status --json` shows a machine's node ID as `ID`. Without the `tailnet-hosts`
-flag a bound entry is refused rather than dialled at its typed host.
+feature a bound entry is refused rather than dialled at its typed host.
 
 A `type: orca-daemon` agent names either one remote (`profile:`) or a pool (`pool:`), not both.
 Each of a pool agent's steps goes to a member with a free slot under that worker's own session
@@ -479,7 +509,7 @@ the same worker, never to another one, so its gates, cancellation and artifacts 
 worker that has them. So a pool agent opens a session per step (`sessionMode: per-step`, the
 default). Every member is enrolled as usual, must have the agent's `workflow`, and is listed in
 `remotes:` once. Adding a host to the pool adds capacity without changing any agent. Pools are
-part of the incubating `tailnet-hosts` flag: without it, a pool agent's step is refused and
+part of the experimental `tailnet-hosts` feature: without it, a pool agent's step is refused and
 nothing is sent. Pools work for any enrolled remote, on a tailnet or not.
 
 **Check mode and unattended steps.** Your daemon logs in to a worker with nobody watching, so it
@@ -501,7 +531,27 @@ membership) is added to the draft for you to review, save and apply. Its **Enrol
 use the host keys your tailnet advertises for that machine instead of a typed fingerprint; the
 enrollment is held to the remote you reviewed, and refused if that entry changed since (#1229).
 
-> **Coming.** Showing pool membership and use in Machines (#1237).
+The Machines surface shows a daemon's pools when it has any (#1237): each pool's members, how
+many drain, and the sessions this daemon holds on each member against its cap. **Check again**
+reads them again. The counts are only this daemon's own
+sessions, so a member at none may still be busy with other work.
+
+**Taking a host out of a pool.** Drain it first: list it under the pool's `draining:`, and the
+pool sends it no new step, while steps already bound to it finish there (a waiting step goes to
+another member). Machines shows the pools on the focused daemon, which members drain, and the
+sessions this daemon holds on each. Once its sessions are done, take it out of the pool's
+`remotes:`; its `remotes[]` entry can stay, so a step bound to it can still be recovered there. A
+run that started under an older configuration also sends no new step to a member the current
+configuration took out of its pool. In the app, Config › Remote daemons lists the draft's pools
+with **Drain**, **Stop draining** and, once a member drains, **Remove from pool**: each changes the
+draft, for you to review, save and apply (#1237).
+
+```yaml
+pools:
+  - id: builders
+    remotes: [build-1, build-2]
+    draining: [build-1] # no new steps; then remove it from remotes
+```
 
 ### Trust and policy
 
