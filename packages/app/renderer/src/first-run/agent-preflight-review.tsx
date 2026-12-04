@@ -34,7 +34,7 @@ const routeNote: Partial<Record<FirstRunAgentCheck["evidence"]["configuredRoute"
   "claude-agent-sdk-candidate":
     "Configured for Claude through the Claude Agent SDK (experimental). It runs your own claude with your own sign-in: bring your own Claude subscription or API key, one subscription per person. ORCA never signs you in; sign in with `claude auth login` yourself. ORCA checks the sign-in when a session opens, not here. Work through the SDK draws from your plan's usage limits. See docs/agents/claude-agent-sdk.md.",
   "codex-app-server-candidate":
-    "Configured with driver: codex-app-server, which is experimental and not yet available: ORCA refuses to open a session on it until the route is qualified, and it is not the default. It starts your installed Codex CLI as codex app-server; set the command to the native codex binary of a version ORCA pinned, and sign in with `codex login` yourself. See docs/agents/codex-app-server.md.",
+    "Configured with driver: codex-app-server, an experimental route that is off by default and not the default way to run Codex. With the codex-app-server experimental feature turned on (a daemon restart applies it), ORCA opens it on this computer only, never on an SSH or other host, and only on the native codex binary of a version ORCA pinned. It claims no support tier and is not a guard. Sign in with `codex login` yourself; this review neither checks the sign-in nor starts Codex. See docs/agents/codex-app-server.md.",
 };
 
 const pinText = (pin: NonNullable<FirstRunAgentCheck["evidence"]["codexPin"]>): string =>
@@ -55,9 +55,9 @@ function CodexAppServerCaveats({ pin }: { pin: FirstRunAgentCheck["evidence"]["c
         Experimental. Codex decides which commands run inside its own sandbox without asking, so ORCA's rules are never
         consulted for those. A command ORCA allows can still connect to programs on this machine (a unix socket, a local
         port or a named pipe) and make something happen that no rule decided; ORCA has not verified that Codex's sandbox
-        prevents this. ORCA's optional pre-tool hook on this driver keeps Codex's hook runner, which lets a call through
-        when the hook fails. Cancelling a turn does not prove a running command stopped: ORCA says when it could not
-        confirm that, and then takes no further prompt on the session.
+        prevents this. ORCA's pre-tool hook on this driver is for developers and tests only, and keeps Codex's hook
+        runner, which lets a call through when the hook fails. Cancelling a turn does not prove a running command
+        stopped: ORCA says when it could not confirm that, and then takes no further prompt on the session.
       </Text>
     </>
   );
