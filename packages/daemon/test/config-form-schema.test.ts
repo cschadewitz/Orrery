@@ -100,7 +100,7 @@ describe("authoritative rich configuration metadata", () => {
       z.record(z.string().regex(/^allowed$/i), z.string()),
       // A regex the daemon has no name for is never sent for a client to evaluate.
       z.record(z.string().regex(/^allowed$/), z.string()),
-      z.record(z.string().regex(/^(a+)+$/), z.string()),
+      z.record(z.string().regex(/^a+b$/), z.string()),
     ])
       expect(describeFormNode(schema)).toMatchObject({ kind: "unsupported", visibility: "metadata-unavailable" });
     expect(describeFormNode(z.string().catch("fallback")).acceptsAbsent).toBe("metadata-unavailable");

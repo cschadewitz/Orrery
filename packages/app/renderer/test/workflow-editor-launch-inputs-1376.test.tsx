@@ -208,7 +208,7 @@ describe("launch inputs (#1376)", () => {
     expect(screen.getByText(/launch inputs use a form this editor cannot show/)).toBeTruthy();
     cleanup();
     mount({ launchInputs: false });
-    expect(screen.getByText(/launch inputs and variables here needs a newer daemon/)).toBeTruthy();
+    expect(screen.getByText(/launch inputs and variables here needs a daemon on protocol 2\.75 or newer/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add launch input" })).toBeNull();
     cleanup();
     mount({ readOnly: true });
@@ -340,11 +340,12 @@ describe("the launch inputs model (#1376)", () => {
     expect(varText(3)).toBe("3");
     expect(setVars({ a: 1 }, { from: "a" })).toEqual({ op: "setWorkflow", vars: null });
   });
-  it("needs protocol 2.38", () => {
+  it("needs protocol 2.75: main's daemons from before the configuration branch landed are 2.42-2.74", () => {
     expect(launchInputsSupported(undefined)).toBe(true);
     expect(launchInputsSupported("2.22")).toBe(false);
-    expect(launchInputsSupported("2.37")).toBe(false);
-    expect(launchInputsSupported("2.38")).toBe(true);
+    expect(launchInputsSupported("2.38")).toBe(false);
+    expect(launchInputsSupported("2.74")).toBe(false);
+    expect(launchInputsSupported("2.75")).toBe(true);
     expect(launchInputsSupported("3.0")).toBe(true);
   });
 });
