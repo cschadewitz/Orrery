@@ -75,6 +75,8 @@ jobs:
 
       - name: Lint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          NODE_OPTIONS: --max-old-space-size=4608
         run: pnpm run lint
 
       - name: Build
