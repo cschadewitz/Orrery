@@ -15,7 +15,7 @@
  * same client could do with the ssh login it pushes through, which already runs anything as that
  * account; it is still recorded in the setup's steps as pushed.
  *
- * Behind the incubating `tailnet-hosts` flag: nothing calls it while the flag is off.
+ * Behind the experimental `tailnet-hosts` flag: nothing calls it while the flag is off.
  */
 import { createHash, randomBytes } from "node:crypto";
 import {

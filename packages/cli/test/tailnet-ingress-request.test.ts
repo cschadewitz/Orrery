@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { tailnetIngressRequest } from "../src/commands/tailnet-ingress.js";
 
-const ON = { env: { ORCA_INCUBATING: "tailnet-hosts" } };
+const ON = { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } };
 const vetted = {
   features: ON,
   platform: "linux" as const,

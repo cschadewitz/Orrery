@@ -100,7 +100,7 @@ export const RemoteDaemonSpecSchema = RemoteHopSchema.extend({
    */
   credentialFile: z.string().min(1).optional(),
   /**
-   * Bound to a node on this computer's tailnet (#1229, incubating flag `tailnet-hosts`): ssh
+   * Bound to a node on this computer's tailnet (#1229, experimental flag `tailnet-hosts`): ssh
    * dials that node's current Tailscale address, looked up from its stable node ID at each
    * connect, instead of `destination`'s host (whose user is still used). A node that is gone,
    * replaced or offline fails closed; it never falls back to the typed host. `name` is the
@@ -120,7 +120,7 @@ export type RemoteDaemonSpec = z.infer<typeof RemoteDaemonSpecSchema>;
 
 /**
  * A named group of `remotes[]` that `type: orca-daemon` agents can target with `pool:` instead
- * of one `profile:` (#1237, incubating flag `tailnet-hosts`), so adding a daemon host adds
+ * of one `profile:` (#1237, experimental flag `tailnet-hosts`), so adding a daemon host adds
  * capacity without rewiring agents. Each member is a `remotes[].id`, enrolled as usual.
  */
 export const RemotePoolSpecSchema = z
@@ -239,11 +239,58 @@ export const JudgedMcpToolSchema = z.strictObject({
 });
 export type JudgedMcpTool = z.infer<typeof JudgedMcpToolSchema>;
 
+/** Longest host name a judged network rule may list (DNS's own limit). */
+export const JUDGED_NETWORK_HOST_MAX = 253;
+
+/**
+ * The network access a judged rule is about (#1184 / #1150, experimental `networkHosts` class): one host an agent
+ * asks to reach, as ORCA's own facts about the ask (host and protocol), never a URL path or the command around it.
+ * `hosts`, when given, is an exact allow-list of host names the judge may be asked about at all; a host outside
+ * it is never sent. A covered verdict allows that one access once, never a standing host grant.
+ */
+export const JudgedNetworkSchema = z.strictObject({
+  hosts: z
+    .array(
+      z
+        .string()
+        .min(1)
+        .max(JUDGED_NETWORK_HOST_MAX)
+        .regex(/^[A-Za-z0-9.:[\]-]+$/, { message: "a host is a bare host name or address, without scheme or path" }),
+    )
+    .min(1)
+    .max(64)
+    .optional(),
+});
+export type JudgedNetwork = z.infer<typeof JudgedNetworkSchema>;
+
+/**
+ * What an advice-only judged rule is about (#1151, #1152, experimental advice kinds): the judge is
+ * asked for a recommendation on that kind of ask, shown to the person or recorded in the run, and
+ * never allows, answers or blocks anything. Its `match` is empty.
+ *
+ * - `outsidePaths`: an agent's ask to reach a path outside the workspace;
+ * - `plans`: an agent's plan, put to a person for approval, beside the step's task;
+ * - `elicitations`: a form or sign-in page an MCP server asks a person for;
+ * - `incomingPrompts`: a prompt a run received from elsewhere (delegation, ORCA's ACP facade).
+ */
+export const JUDGED_ADVICE_KINDS = ["outsidePaths", "plans", "elicitations", "incomingPrompts"] as const;
+export type JudgedAdviceKind = (typeof JUDGED_ADVICE_KINDS)[number];
+/** The judge class (and so wire format and disclosure grant) for each advice kind. */
+export const JUDGED_ADVICE_CLASSES = Object.freeze({
+  outsidePaths: "outsidePath",
+  plans: "plan",
+  elicitations: "elicitation",
+  incomingPrompts: "prompt",
+} as const) satisfies Readonly<Record<JudgedAdviceKind, string>>;
+export type JudgedAdviceClass = (typeof JUDGED_ADVICE_CLASSES)[JudgedAdviceKind];
+
 export const JudgedPermissionRuleSchema = z
   .strictObject({
     match: PermissionRuleSchema.shape.match,
     judge: JudgeCriterionSchema,
     mcp: JudgedMcpToolSchema.optional(),
+    network: JudgedNetworkSchema.optional(),
+    advice: z.enum(JUDGED_ADVICE_KINDS).optional(),
   })
   .refine((rule) => rule.match.command === undefined, {
     // Commands need verified effect evidence before a judge may allow one (#703).
@@ -257,6 +304,29 @@ export const JudgedPermissionRuleSchema = z
     {
       // The tool is named by `mcp`; a path, title or scope would only be the agent's words.
       message: "a judged MCP rule names its server and tool in `mcp`, and its match is empty or { kind: other }",
+      path: ["match"],
+    },
+  )
+  .refine((rule) => rule.advice === undefined || (rule.mcp === undefined && rule.network === undefined), {
+    message: "an advice rule is about one kind of ask, not an MCP tool or network access",
+    path: ["advice"],
+  })
+  .refine((rule) => rule.advice === undefined || Object.values(rule.match).every((v) => v === undefined), {
+    // The ask is described by ORCA, not matched by the agent's title or path.
+    message: "an advice rule's match is empty: what it is about is `advice`",
+    path: ["match"],
+  })
+  .refine((rule) => rule.network === undefined || rule.mcp === undefined, {
+    message: "a judged rule is about an MCP tool or network access, not both",
+    path: ["network"],
+  })
+  .refine(
+    (rule) =>
+      rule.network === undefined ||
+      Object.entries(rule.match).every(([k, v]) => v === undefined || (k === "kind" && v === "fetch")),
+    {
+      // The host is ORCA's fact about the ask; a path, title or scope would only be the agent's words.
+      message: "a judged network rule's match is empty or { kind: fetch }: the host is judged from `network`",
       path: ["match"],
     },
   );
@@ -461,6 +531,10 @@ export type JudgedPolicyRule = {
   ruleRevision: string;
   /** A rule about one relayed MCP tool (#701): only the MCP lane considers it. */
   mcp?: JudgedMcpTool | undefined;
+  /** A rule about network access (#1184): only the network lane considers it. */
+  network?: JudgedNetwork | undefined;
+  /** An advice-only rule (#1151, #1152): only the advice lane for that kind considers it. */
+  advice?: JudgedAdviceKind | undefined;
 };
 
 /**
@@ -488,8 +562,9 @@ export type PermissionRuleOrigin = {
  * - `default`: no rule matched and the policy's fallthrough decided it;
  * - `command-restricted`: commands are restricted by their words and nothing denied it, so
  *   it is asked whatever an allow would have said;
- * - `unverified-identity`: the call claims an MCP tool ORCA cannot verify (#1021) and nothing
- *   denied or asked it, so it is asked whatever an allow would have said;
+ * - `unverified-identity`: the call claims an MCP tool ORCA cannot verify (#1021), or ORCA could
+ *   not reproduce how an ACP ask would describe it (#1119), and nothing denied or asked it, so it
+ *   is asked whatever an allow would have said;
  * - `judged`: a judged rule's criterion covered the call, which is allowed once (#702).
  */
 export type PermissionBasis =
@@ -511,7 +586,7 @@ export type JudgedDecision = {
    * The experimental class the judge was asked about (#701 per-kind switches); absent for a read
    * or search. `edit` and `mcp` allows rest on ORCA's own facts about the operation.
    */
-  kind?: "edit" | "mcp" | "command" | undefined;
+  kind?: "edit" | "mcp" | "command" | "network" | JudgedAdviceClass | undefined;
   /** True when the verdict is a recommendation shown to the person, never an allow (`command`). */
   advisory?: boolean | undefined;
 };
@@ -591,6 +666,8 @@ export const SidecarJudgedPermissionRuleSchema = z
     decision: z.undefined({ error: "a rule has a `decision` or a `judge`, not both" }).optional(),
     // A saved rule is for reads and searches only; an MCP tool rule is written in the config.
     mcp: z.undefined({ error: "a saved judged rule cannot name an MCP tool" }).optional(),
+    network: z.undefined({ error: "a saved judged rule cannot be about network access" }).optional(),
+    advice: z.undefined({ error: "a saved judged rule cannot be an advice rule" }).optional(),
     /** ISO-8601 instant the rule was saved. */
     addedAt: z.string().optional(),
     /** As on a typed rule: when it stops deciding. Absent: until removed. */
@@ -1165,6 +1242,72 @@ export type McpServerConfig = z.infer<typeof McpServerConfigSchema>;
 export const AgentTypeSchema = z.enum(["acp", "orca-daemon"]);
 export type AgentType = z.infer<typeof AgentTypeSchema>;
 
+/**
+ * How ORCA drives a process agent (#1118). `acp` (the default, and the meaning of leaving it
+ * out) speaks ACP to `command`. `claude-agent-sdk` runs Claude through the Claude Agent SDK
+ * instead, against the person's own installed, unmodified `claude` (`command`, `claude` on PATH
+ * when left out) and the login they made with `claude auth login`: ORCA offers no login and
+ * never reads Claude's credentials (#1153). `codex-app-server` starts the person's installed Codex
+ * CLI as `codex app-server` and speaks its protocol (#1154). Both are experimental and off by
+ * default: each needs its `experimental:` opt-in.
+ */
+export const AgentDriverSchema = z.enum(["acp", "claude-agent-sdk", "codex-app-server"]);
+export type AgentDriver = z.infer<typeof AgentDriverSchema>;
+
+/** The executable a `driver: claude-agent-sdk` agent runs when its `command` is left out. */
+export const CLAUDE_SDK_DEFAULT_COMMAND = "claude";
+
+/**
+ * A host a sandboxed command may reach (#1136): a host name or address, or `*.` and a domain
+ * for every host under it. No scheme, port, path or bare `*`: Claude Code's sandbox matches
+ * hosts only, and a pattern that names every host is no allowlist.
+ */
+const SandboxDomainSchema = z
+  .string()
+  .regex(/^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/, {
+    message: "a lowercase host name, or *. and a domain (no scheme, port or path)",
+  })
+  .max(253);
+
+/** An absolute path, as Claude Code's sandbox takes it from ORCA's settings layer. */
+const SandboxPathSchema = z
+  .string()
+  .min(1)
+  .refine((p) => p.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p), { message: "an absolute path" });
+
+/**
+ * The rules of Claude Code's command sandbox for one agent on the Claude Agent SDK route
+ * (#1136). Giving them turns the sandbox on, as `sandbox: on` does, with these on top:
+ *
+ * - `writePaths`: directories sandboxed commands may write beside the workspace (and the
+ *   session's `additionalDirectories`), which are all they may write when left out. A path that
+ *   is or holds one of ORCA's protected paths (its config, its store, its credentials) is
+ *   refused when the session opens, as is any on an SSH host, where ORCA cannot check it.
+ * - `network.allowedDomains`: the only hosts sandboxed commands may reach. Every other host is
+ *   refused, and nobody is asked (Claude Code's strict allowlist): a host a person allowed
+ *   would stay allowed for the rest of the Claude session, out of ORCA's reach if its policy
+ *   changed, so interactive host grants are held on this route until their lifecycle is
+ *   decided (#1150).
+ * - `network.allowUnixSockets`: Unix sockets sandboxed commands may connect to. macOS only:
+ *   Linux's sandbox cannot tell sockets apart by path and keeps every one closed.
+ *
+ * Commands are still asked about as before (`autoAllowBashIfSandboxed` stays off), and none may
+ * leave the sandbox.
+ */
+export const ClaudeSandboxRulesSchema = z
+  .object({
+    writePaths: z.array(SandboxPathSchema).max(32).optional(),
+    network: z
+      .object({
+        allowedDomains: z.array(SandboxDomainSchema).max(256).optional(),
+        allowUnixSockets: z.array(SandboxPathSchema).max(32).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type ClaudeSandboxRules = z.infer<typeof ClaudeSandboxRulesSchema>;
+
 export const AgentSpecSchema = z
   .object({
     id: z.string().min(1),
@@ -1179,7 +1322,7 @@ export const AgentSpecSchema = z
     profile: z.string().min(1).optional(),
     /**
      * `orca-daemon` only, instead of `profile`: the `pools[].id` whose members run this agent's
-     * steps (#1237, incubating flag `tailnet-hosts`).
+     * steps (#1237, experimental flag `tailnet-hosts`).
      */
     pool: z.string().min(1).optional(),
     /** `orca-daemon` only: the workflow the remote daemon runs for each step. */
@@ -1222,6 +1365,25 @@ export const AgentSpecSchema = z
      */
     permissions: PermissionPolicySchema.default(() => ({ rules: [] })),
     /**
+     * How ORCA drives this agent's process (#1118): `acp` when left out. See `AgentDriverSchema`.
+     * Only for `type: acp`.
+     *
+     * `codex-app-server` (#1154, experimental and off by default): `command` then names the
+     * user's installed Codex CLI (`codex`, or a path to it), which ORCA starts as
+     * `codex app-server` on the user's own `codex login` and `CODEX_HOME`, with no sign-in of
+     * ORCA's own. Refused on any host but ORCA's own (#1166) and together with `nativeToolHook`
+     * (#1161). Together with `codexExecGate: experimental` it is the exec gate route (#1171),
+     * refused at the session factory.
+     */
+    driver: AgentDriverSchema.optional().describe(
+      "How ORCA runs this agent. acp (the default) talks to an ACP adapter such as claude-agent-acp. " +
+        "claude-agent-sdk (experimental) runs your own signed-in claude through the Claude Agent SDK, " +
+        "on the daemon's own computer only, and not on Windows (refused there and on SSH hosts before anything starts): " +
+        "bring your own Claude subscription or API key, one subscription per person; ORCA never signs you in, " +
+        "and SDK work draws from your plan's usage limits. Leave command empty to use claude from PATH, or set its path. " +
+        "codex-app-server (experimental) runs your installed Codex CLI as codex app-server, on the daemon's own computer only.",
+    ),
+    /**
      * Whether ORCA installs its pre-tool hook in this agent (#704, #705), so that
      * `permissions` decides every tool call it hooks and not only the ones the agent asks
      * about. **Experimental and not guard-qualified**: off by default, with no agent qualified
@@ -1255,6 +1417,8 @@ export const AgentSpecSchema = z
      * Claude Code through `session/new`'s `_meta.claudeCode.options`. Left out, Claude Code
      * loads every settings source and runs commands unsandboxed, as before. ORCA refuses the
      * session when the agent turns out not to be the Claude adapter, rather than drop them.
+     * With `driver: claude-agent-sdk` ORCA passes them to Claude Code itself, and a
+     * `settingSources` left out loads none (#1126).
      *
      * - `settingSources`: which of Claude Code's own settings files it loads: `user`
      *   (`~/.claude/settings.json`), `project` (the checkout's `.claude/settings.json`) and
@@ -1266,7 +1430,45 @@ export const AgentSpecSchema = z
      *   start; no command may leave it, ORCA's private paths and the whole store are kept from
      *   its writes, and every command is still asked about as before. It needs
      *   `settingSources: []`, since Claude Code merges sandbox exceptions from every settings
-     *   file it loads.
+     *   file it loads. With `driver: claude-agent-sdk` it may instead be the sandbox's rules for
+     *   this agent (#1136), which turn it on: `writePaths` the sandbox may write beside the
+     *   workspace, and `network` (`allowedDomains`, `allowUnixSockets`); see
+     *   `ClaudeSandboxRulesSchema`.
+     * - `modelFallbackOffer` (`driver: claude-agent-sdk` only, #1135): whether Claude Code's
+     *   offer to retry a flagged turn on another model is put to a person. `on` shows each
+     *   eligible offer; `off` shows none, and a flagged turn ends with the refusal. Left out it
+     *   is off, and the first eligible offer asks a person once whether to turn offers on; ORCA
+     *   remembers that answer in its store, and setting it here overrides the answer.
+     * - `maxTurns`, `maxBudgetUsd` (`driver: claude-agent-sdk` only, #1138): hard caps that
+     *   Claude Code enforces itself in each session ORCA opens for this agent. `maxTurns` is
+     *   the most model turns (a model response and its tool calls) one prompt may take;
+     *   `maxBudgetUsd` ends the turn once Claude Code's running estimate of its spend, in US
+     *   dollars, has passed it: a stop, not a ceiling, since the call that crosses it is spent
+     *   in full, and an estimate, not an invoice limit. A cap
+     *   hit ends the step with `AGENT_CAP_REACHED`, the cap and the usage so far. With
+     *   `sessionMode: per-step` a session is one step; with `per-run` the budget spans the
+     *   steps that share the session. A step's `limits` can lower them for that step.
+     * - `read` (`driver: claude-agent-sdk` only, #1142): `orca` takes Claude Code's own `Read`
+     *   away and gives Claude ORCA's read tool in its place, so ORCA performs every file read
+     *   itself, decided by `permissions` as an ACP agent's `fs/read_text_file` is, bound to the
+     *   file it decided and recorded on the step. On ORCA's own machine only; `native`, the
+     *   meaning of leaving it out, keeps Claude Code's `Read`.
+     * - `prewarm` (`driver: claude-agent-sdk` only, #1143): how many spare Claude Code
+     *   processes ORCA keeps started for this agent, 0 to 4, so that a session starts without
+     *   waiting for Claude Code to start. Each holds about 250 MB while it waits. Left out it is
+     *   0 (off). Spares are started after the agent's first session, kept only while the agent
+     *   has sessions (closed after 10 minutes without one), and used only by a session with the
+     *   same setup that ORCA starts fresh on its own machine: not for a resumed session, an SSH
+     *   host, MCP servers, `read: orca`, delivered secrets, turn or budget caps (#1138) or the
+     *   `project` and `local` settings sources.
+     * - `fileCheckpoints` (`driver: claude-agent-sdk` only, #1139): `on` has Claude Code keep a
+     *   copy of each file before its edit tools (Edit, Write, NotebookEdit) change it, and ORCA
+     *   record a digest of each such file before and after the edit, so that an operator can
+     *   restore an interrupted step's files (`runs.restoreFiles`) to what they held when the
+     *   step started, but only while every one still holds what Claude's last edit left.
+     *   Reviewing the step never touches a file. Files a shell command or another tool changed
+     *   are not copied and are not put back; the restore says which calls those were. Off by
+     *   default: the copies cost disk and time on every edit.
      */
     claudeCode: z
       .object({
@@ -1275,14 +1477,26 @@ export const AgentSpecSchema = z
           .max(3)
           .refine((s) => new Set(s).size === s.length, { message: "each settings source at most once" })
           .optional(),
-        sandbox: z.enum(["off", "on"]).optional(),
+        sandbox: z.union([z.enum(["off", "on"]), ClaudeSandboxRulesSchema]).optional(),
+        modelFallbackOffer: z.enum(["off", "on"]).optional(),
+        maxTurns: z.number().int().positive().optional(),
+        maxBudgetUsd: z.number().positive().finite().optional(),
+        read: z.enum(["native", "orca"]).optional(),
+        prewarm: z.number().int().min(0).max(4).optional(),
+        fileCheckpoints: z.enum(["off", "on"]).optional(),
       })
       .strict()
-      .refine((c) => c.sandbox !== "on" || (c.settingSources !== undefined && c.settingSources.length === 0), {
-        message:
-          "sandbox: on needs settingSources: [] (Claude Code merges sandbox exceptions from every settings file it loads)",
-        path: ["settingSources"],
-      })
+      .refine(
+        (c) =>
+          c.sandbox === undefined ||
+          c.sandbox === "off" ||
+          (c.settingSources !== undefined && c.settingSources.length === 0),
+        {
+          message:
+            "sandbox: on needs settingSources: [] (Claude Code merges sandbox exceptions from every settings file it loads)",
+          path: ["settingSources"],
+        },
+      )
       .optional(),
     /**
      * MCP servers passed in `session/new`. The legacy inline form: each one is on for this
@@ -1347,9 +1561,78 @@ export const AgentSpecSchema = z
         path: ["codexExecGate"],
         message: "codexExecGate and nativeToolHook are separate routes; an agent takes one of them",
       });
+    if (agent.driver === "claude-agent-sdk") {
+      if (agent.type !== "acp")
+        ctx.addIssue({
+          code: "custom",
+          path: ["driver"],
+          message:
+            "driver: claude-agent-sdk runs Claude on this machine; an orca-daemon agent runs the remote daemon's own agents",
+        });
+      if (agent.args.length > 0)
+        ctx.addIssue({
+          code: "custom",
+          path: ["args"],
+          message: "driver: claude-agent-sdk builds Claude's arguments itself; args do not apply to it",
+        });
+      // `nativeToolHook` is accepted: ORCA's hook runs in process on this route for every call,
+      // whatever it says (#1123), and `on` is refused when the session opens, as on the ACP route.
+      if (agent.codexExecGate === "experimental")
+        ctx.addIssue({
+          code: "custom",
+          path: ["codexExecGate"],
+          message: "codexExecGate is Codex's gate; driver: claude-agent-sdk runs Claude",
+        });
+    } else {
+      // Caps are enforced by Claude Code on the SDK route (#1138); nothing enforces them elsewhere.
+      for (const key of ["maxTurns", "maxBudgetUsd"] as const)
+        if (agent.claudeCode?.[key] !== undefined)
+          ctx.addIssue({
+            code: "custom",
+            path: ["claudeCode", key],
+            message: `claudeCode.${key} applies only to driver: claude-agent-sdk`,
+          });
+      if (agent.claudeCode?.read === "orca")
+        ctx.addIssue({
+          code: "custom",
+          path: ["claudeCode", "read"],
+          message:
+            "read: orca needs driver: claude-agent-sdk; over ACP the Claude adapter reads files itself and never asks ORCA to",
+        });
+      // Over ACP, Claude Code's checkpoints are not offered to its client: nothing could wind back.
+      if (agent.claudeCode?.fileCheckpoints === "on")
+        ctx.addIssue({
+          code: "custom",
+          path: ["claudeCode", "fileCheckpoints"],
+          message:
+            "fileCheckpoints: on needs driver: claude-agent-sdk, the only route that can wind Claude's edits back",
+        });
+    }
+    if (agent.driver === "codex-app-server") {
+      if (agent.nativeToolHook === "on" || agent.nativeToolHook === "experimental")
+        ctx.addIssue({
+          code: "custom",
+          path: ["driver"],
+          message: "driver: codex-app-server does not take nativeToolHook yet (#1161); an agent takes one of them",
+        });
+      // Claude Code's settings reach only the Claude ACP adapter; this route would drop them.
+      if (agent.claudeCode !== undefined)
+        ctx.addIssue({
+          code: "custom",
+          path: ["claudeCode"],
+          message: "claudeCode applies only to the Claude ACP adapter, not to driver: codex-app-server",
+        });
+    }
     if (agent.type === "acp") {
-      if (agent.command.length === 0)
-        ctx.addIssue({ code: "custom", path: ["command"], message: "an ACP agent needs the command that starts it" });
+      if (agent.command.length === 0 && agent.driver !== "claude-agent-sdk")
+        ctx.addIssue({
+          code: "custom",
+          path: ["command"],
+          message:
+            agent.driver === "codex-app-server"
+              ? "driver: codex-app-server needs the Codex CLI to start (codex, or a path to it)"
+              : "an ACP agent needs the command that starts it",
+        });
       for (const key of ["profile", "pool", "workflow", "promptVar", "gitRef"] as const)
         if (agent[key] !== undefined)
           ctx.addIssue({ code: "custom", path: [key], message: `${key} applies only to type: orca-daemon` });
@@ -1391,6 +1674,13 @@ export const AgentSpecSchema = z
         code: "custom",
         path: ["codexExecGate"],
         message: "an orca-daemon agent runs the remote daemon's own agents; ORCA's Codex gate does not apply to it",
+      });
+    if (agent.driver === "codex-app-server")
+      ctx.addIssue({
+        code: "custom",
+        path: ["driver"],
+        message:
+          "an orca-daemon agent runs the remote daemon's own agents; the Codex app-server driver does not apply to it",
       });
     if (agent.mcpServers.length > 0 || agent.capabilities !== undefined)
       ctx.addIssue({

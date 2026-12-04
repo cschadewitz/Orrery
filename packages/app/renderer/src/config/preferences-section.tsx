@@ -59,6 +59,12 @@ const ALERT_TIERS = [
   { id: "failure", label: "Notify on failed runs", help: "Once, when the run fails. Off by default." },
 ] as const;
 
+/**
+ * Whether this run of the app has the experimental `tailnet-hosts` feature on: main decides at
+ * start (from these preferences), and the bridge offers its tailnet methods only then.
+ */
+const tailnetHostsRunning = typeof window !== "undefined" && window.orca?.remotes?.enrollFromTailnet !== undefined;
+
 export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.Element {
   const appearance = useAppearance();
   const announce = useAnnounce();
@@ -148,6 +154,28 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
           )}
         </ConfigField>
       )}
+
+      <ConfigField
+        label="Tailnet hosts (experimental)"
+        path="experimental.tailnet-hosts"
+        help={
+          (preferences.experimental?.["tailnet-hosts"] === true) === tailnetHostsRunning
+            ? "Lists the machines on your own Tailscale tailnet in Add a machine, and sets them up, signs in their agents and adds them to your workspace from here. Takes effect when the app restarts."
+            : "Restart the app for this to take effect."
+        }
+      >
+        {(control) => (
+          <Button
+            {...control}
+            aria-pressed={preferences.experimental?.["tailnet-hosts"] === true}
+            onClick={() =>
+              choose({ experimental: { "tailnet-hosts": preferences.experimental?.["tailnet-hosts"] !== true } })
+            }
+          >
+            {preferences.experimental?.["tailnet-hosts"] === true ? "On" : "Off"}
+          </Button>
+        )}
+      </ConfigField>
 
       {ALERT_TIERS.map((tier) => (
         <ConfigField key={tier.id} label={tier.label} path={`alerts.${tier.id}`} help={tier.help}>

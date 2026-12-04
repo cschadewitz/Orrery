@@ -13,7 +13,7 @@
  * hands to the caller to show. The person approves in their own browser; the credential is
  * written by the agent, on the server. No key or token goes from this computer to the server.
  *
- * Behind the incubating `tailnet-hosts` flag: nothing calls it while the flag is off.
+ * Behind the experimental `tailnet-hosts` flag: nothing calls it while the flag is off.
  */
 import { createHash } from "node:crypto";
 import {

@@ -49,7 +49,7 @@
  * for any other cap, once that count reaches the remote's. The remote still enforces its cap
  * itself, which is what bounds several parents sharing it.
  *
- * Pools (#1237, incubating). A pool agent's session may go to any member of its pool
+ * Pools (#1237, experimental `tailnet-hosts`). A pool agent's session may go to any member of its pool
  * (`SessionSlotRequest.pool`): it is granted when the daemon, agent and host caps have room
  * and at least one member has room that no earlier waiter is queued for, and it takes the
  * least used of those members (the first listed on a tie). The granted slot names the member

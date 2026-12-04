@@ -16,6 +16,12 @@ const BASELINE: ProtocolVersion = { major: 2, minor: 0 };
 export const EVENT_TYPES_SINCE: Readonly<Record<string, ProtocolVersion>> = {
   // An operator's side-effect review of a step attempt (#357).
   "step.effect.reviewed": { major: 2, minor: 5 },
+  // Claude's edits in an interrupted step: observed, and restored on request (#1139).
+  "agent.file.observed": { major: 2, minor: 63 },
+  "step.files.restore.started": { major: 2, minor: 63 },
+  "step.files.restored": { major: 2, minor: 63 },
+  // A person's live control of a running agent session (#1144, #1181; held Codex branch block).
+  "agent.session.controlled": { major: 2, minor: 70 },
   // A mark an agent left on the record (#1401; incubating flag `project-memory`).
   "agent.memory.marked": { major: 2, minor: 16 },
 };

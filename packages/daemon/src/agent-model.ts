@@ -16,7 +16,7 @@
  * "and what is it working on", and a claim is the only record of that which outlives a step.
  * They are projected by `ReadModel` so there is one `ClaimView` in the daemon and not two.
  *
- * With the incubating flag `tailnet-hosts` on, and for a caller that also holds `config.read`,
+ * With the experimental flag `tailnet-hosts` on, and for a caller that also holds `config.read`,
  * the list also carries the active configuration's remote pools (#1237): each member, whether it is draining and the cap this daemon has learned
  * for it, beside `sessionSlots.inUse.remotes`, the slots held on each remote. Otherwise neither
  * is sent and the result is what it was before 2.19.
@@ -273,6 +273,7 @@ function agentView(health: AgentHealth, registry: AgentRegistry): AgentView {
     ...(spec && hostType === "local" && commandMissing(spec.command, spec.env)
       ? { commandMissing: true as const }
       : {}),
+    ...(health.usageLimits ? { usageLimits: health.usageLimits } : {}),
   };
 }
 

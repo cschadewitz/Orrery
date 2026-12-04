@@ -508,6 +508,14 @@ export interface CodexExecGateOptions {
    * before the executor is asked to stop.
    */
   stopWaitMs?: number | undefined;
+  /**
+   * How a connection proves it is the session's (#1171). `path` (the default, for
+   * `CODEX_EXEC_SERVER_URL`, which has no other place for a secret): the URL's path is the
+   * token. `bearer` (for the app-server's `environment/add`): the URL is `/` and carries no
+   * secret, and the upgrade must carry exactly one `Authorization: Bearer <token>` header,
+   * the token being `bearerToken`.
+   */
+  auth?: "path" | "bearer" | undefined;
 }
 
 /** What a connection gives the executor it starts. */
@@ -517,8 +525,18 @@ export interface CodexExecGateConnection {
 }
 
 export interface CodexExecGate {
-  /** What Codex is given as `CODEX_EXEC_SERVER_URL`. It carries the session's token. */
+  /**
+   * Where Codex connects. With `auth: "path"` it is what Codex is given as
+   * `CODEX_EXEC_SERVER_URL`, and carries the session's token; with `auth: "bearer"` it carries
+   * no secret.
+   */
   readonly url: string;
+  /**
+   * With `auth: "bearer"`, the token a connection must present as `Authorization: Bearer
+   * <token>`; it goes to Codex only in `environment/add`, never in a variable, file, log or
+   * record. Undefined with `auth: "path"`.
+   */
+  readonly bearerToken: string | undefined;
   /**
    * Open the gate: from now on a connection's `initialize` starts an executor with `start`.
    * Until this is called every connection is refused, so ORCA admits the runtime first.
@@ -1215,7 +1233,10 @@ const OVER_BUDGET = "the connection would hold more than ORCA's gate keeps for o
  */
 export async function openCodexExecGate(options: CodexExecGateOptions): Promise<CodexExecGate> {
   const token = randomBytes(32).toString("base64url");
-  const wanted = createHash("sha256").update(`/${token}`).digest();
+  const bearer = options.auth === "bearer";
+  const wanted = createHash("sha256")
+    .update(bearer ? `Bearer ${token}` : `/${token}`)
+    .digest();
   const decisionTimeoutMs = options.decisionTimeoutMs ?? DECISION_TIMEOUT_MS;
   const admissionWaitMs = options.admissionWaitMs ?? ADMISSION_WAIT_MS;
   const maxConnections = options.maxConnections ?? 2;
@@ -1286,11 +1307,27 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
   };
 
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const got = createHash("sha256")
-      .update(request.url ?? "")
-      .digest();
-    if (!timingSafeEqual(got, wanted))
-      return turnAway(socket, "404 Not Found", "the connection did not carry the session's token");
+    if (bearer) {
+      // The path carries nothing: a token there (or anything else) is a client that is not the
+      // one ORCA told where to connect. Exactly one Authorization header, compared as a digest
+      // so that the comparison takes the same time whatever it holds.
+      if (request.url !== "/")
+        return turnAway(socket, "404 Not Found", "the connection asked for a path other than the gate's");
+      const given: string[] = [];
+      for (let i = 0; i + 1 < request.rawHeaders.length; i += 2)
+        if (request.rawHeaders[i]!.toLowerCase() === "authorization") given.push(request.rawHeaders[i + 1]!);
+      const got = createHash("sha256")
+        .update(given.length === 1 ? given[0]! : "")
+        .digest();
+      if (given.length !== 1 || !timingSafeEqual(got, wanted))
+        return turnAway(socket, "401 Unauthorized", "the connection did not carry the session's token");
+    } else {
+      const got = createHash("sha256")
+        .update(request.url ?? "")
+        .digest();
+      if (!timingSafeEqual(got, wanted))
+        return turnAway(socket, "404 Not Found", "the connection did not carry the session's token");
+    }
     // Codex sends neither; a browser page sends an Origin, and a rebound name another Host.
     if (request.headers.origin !== undefined || request.headers.host !== `127.0.0.1:${port}`)
       return turnAway(socket, "403 Forbidden", "the connection did not come from the agent's own executor client");
@@ -1868,7 +1905,8 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
   }
 
   return {
-    url: `ws://127.0.0.1:${port}/${token}`,
+    url: bearer ? `ws://127.0.0.1:${port}/` : `ws://127.0.0.1:${port}/${token}`,
+    bearerToken: bearer ? token : undefined,
     admit(start) {
       if (closed) throw new Error("the Codex exec gate is closed");
       if (startBackend !== undefined) throw new Error("the Codex exec gate is already admitted");

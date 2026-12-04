@@ -1,0 +1,179 @@
+# The Codex app-server protocol ORCA's client is pinned to (#1156), checked against the real
+# pinned Codex. ORCA checks in the types `codex app-server generate-ts` generates for each
+# pinned version (packages/agents/src/codex-protocol/<version>/, by tools/codex-protocol.mjs);
+# this regenerates them from the pinned Codex and fails on any byte of drift, then runs ORCA's
+# client against that Codex's app-server in an empty CODEX_HOME (handshake, no login refused,
+# a removed method refused), and runs ORCA's session driver (#1157) through one turn against the
+# model stand-in, comparing it with the same turn over the ACP adapter (codex-acp
+# CODEX_ACP_VERSION), and through an app-server killed mid-turn and a thread resumed in a new
+# session (#1158), and through Codex's asks answered by ORCA's policy, one call at a time
+# (#1159), through the approval policy Codex still supports (#1269), and with the session
+# factory's options and ORCA's files bound as it binds them (#1154), with Codex subagents under
+# the step (#1183), and through Codex's own code review in a read-only session that starts none
+# of the agent's MCP servers while an ordinary session does (#1176), with Codex's questions
+# and an MCP server's form put to a person (#1170), and through command steps run in the
+# thread's sandbox once ORCA's policy allows them (#1180). It needs no account, key or secret. A weekly run sees a change
+# behind the pin.
+#
+# CODEX_VERSION is the version in CODEX_APP_SERVER_PINNED (packages/agents/src/
+# codex-app-server-client.ts); moving it is a reviewed change to both, with the types
+# regenerated: node tools/codex-protocol.mjs generate --codex <path to that codex>.
+name: Codex app-server protocol
+
+on:
+  pull_request:
+    branches: [main, "feature/**"]
+    paths:
+      - packages/agents/src/codex-protocol/**
+      - packages/agents/src/codex-app-server.ts
+      - packages/agents/src/codex-app-server-client.ts
+      - packages/agents/src/codex-app-server-session.ts
+      - packages/agents/src/codex-app-server-config.ts
+      - packages/agents/src/codex-app-server-account.ts
+      - packages/agents/src/codex-app-server-asks.ts
+      - packages/agents/src/codex-app-server-mcp.ts
+      - packages/agents/src/codex-app-server-questions.ts
+      - packages/agents/src/codex-app-server-orca-tools.ts
+      - packages/agents/src/owned-fs-io.ts
+      - packages/agents/src/codex-app-server-exec-gate.ts
+      - packages/agents/src/codex-exec-gate.ts
+      - packages/agents/src/codex-image.ts
+      - packages/agents/src/native-tool-hook-session.ts
+      - packages/agents/src/bin/claude-pre-tool-hook.ts
+      - packages/agents/src/permissions.ts
+      - packages/agents/src/host.ts
+      - packages/agents/test/codex-app-server-real-1156.test.ts
+      - packages/cli/test/codex-app-server-session-real-1157.test.ts
+      - packages/cli/test/codex-app-server-recovery-real-1158.test.ts
+      - packages/cli/test/codex-app-server-config-real-1160.test.ts
+      - packages/cli/test/codex-app-server-account-real-1164.test.ts
+      - packages/cli/test/codex-app-server-asks-real-1159.test.ts
+      - packages/cli/test/codex-app-server-untrusted-real-1269.test.ts
+      - packages/cli/test/codex-app-server-factory-real-1154.test.ts
+      - packages/cli/test/codex-app-server-image-real-1162.test.ts
+      - packages/cli/test/codex-app-server-hook-real-1161.test.ts
+      - packages/cli/test/codex-app-server-mcp-real-1163.test.ts
+      - packages/cli/test/codex-app-server-subagents-real-1183.test.ts
+      - packages/cli/test/codex-app-server-review-real-1176.test.ts
+      - packages/cli/test/codex-app-server-command-real-1180.test.ts
+      - packages/cli/test/codex-app-server-questions-real-1170.test.ts
+      - packages/cli/test/codex-app-server-orca-tools-real-1173.test.ts
+      - packages/cli/test/codex-app-server-exec-gate-real-1171.test.ts
+      - packages/cli/src/codex-app-server-factory.ts
+      - packages/cli/test/codex-model-stand-in.ts
+      - tools/codex-protocol.mjs
+      - tools/test/codex-protocol-1156.test.js
+      - .github/workflows/codex-app-server-protocol.yml
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codex-app-server-protocol-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CODEX_VERSION: 0.171.0
+  CODEX_ACP_VERSION: 2.9.0
+
+jobs:
+  linux:
+    name: codex app-server protocol (linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Install the pinned Codex outside the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/codex"
+          mkdir -p "$d"
+          cd "$d"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --ignore-scripts \
+            "@openai/codex@${CODEX_VERSION}" \
+            "@openai/codex-linux-x64@npm:@openai/codex@${CODEX_VERSION}-linux-x64" \
+            "@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}"
+          bin="$d/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex"
+          test "$("$bin" --version)" = "codex-cli ${CODEX_VERSION}"
+          adapter="$d/node_modules/@agentclientprotocol/codex-acp/dist/index.js"
+          test -f "$adapter"
+          echo "ORCA_CODEX_BIN=$bin" >> "$GITHUB_ENV"
+          echo "ORCA_CODEX_ADAPTER=$adapter" >> "$GITHUB_ENV"
+
+      # Codex runs the turn's commands in its bubblewrap sandbox (workspace-write, no network),
+      # with the system's bwrap when there is one and its own bundled copy otherwise. Where
+      # the runner withholds user namespaces from a plain process through AppArmor, bwrap
+      # cannot set up the sandbox's loopback and every command fails. The exception is given
+      # to those two bwrap binaries alone, as codex-exec-gate-acceptance.yml does. This is a
+      # fixture of this test run, not something ORCA does on a host; nothing else is loosened.
+      - name: Let Codex's bubblewrap make its sandbox
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v bwrap || { sudo apt-get update -q && sudo apt-get install -y -q bubblewrap; }
+          system=$(readlink -f /usr/bin/bwrap)
+          bundled=$(readlink -f "$(dirname "$ORCA_CODEX_BIN")/../codex-resources/bwrap")
+          test -x "$bundled"
+          try() { "$1" --unshare-user --unshare-pid --unshare-net --dev-bind / / --proc /proc /bin/true; }
+          if ! try "$system" || ! try "$bundled"; then
+            printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+              "profile orca-codex-bwrap-system \"$system\" flags=(unconfined) {" '  userns,' '}' \
+              "profile orca-codex-bwrap-bundled \"$bundled\" flags=(unconfined) {" '  userns,' '}' \
+              | sudo tee /etc/apparmor.d/orca-codex-bwrap > /dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/orca-codex-bwrap
+            try "$system"
+            try "$bundled"
+            echo "user namespaces: allowed for $system and $bundled by the profiles orca-codex-bwrap-*"
+          fi
+          echo "apparmor_restrict_unprivileged_userns=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo absent)"
+
+      - name: Compare the checked-in protocol with the pinned Codex's
+        run: node tools/codex-protocol.mjs check --codex "$ORCA_CODEX_BIN"
+
+      - name: Build the workspace
+        run: pnpm exec tsc -b tsconfig.build.json
+
+      - name: Run the protocol, client and session driver tests against the pinned Codex
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run tools/test/codex-protocol-1156.test.js packages/agents/test/codex-app-server-real-1156.test.ts \
+            packages/cli/test/codex-app-server-session-real-1157.test.ts \
+            packages/cli/test/codex-app-server-recovery-real-1158.test.ts \
+            packages/cli/test/codex-app-server-config-real-1160.test.ts \
+            packages/cli/test/codex-app-server-account-real-1164.test.ts \
+            packages/cli/test/codex-app-server-asks-real-1159.test.ts \
+            packages/cli/test/codex-app-server-untrusted-real-1269.test.ts \
+            packages/cli/test/codex-app-server-factory-real-1154.test.ts \
+            packages/cli/test/codex-app-server-image-real-1162.test.ts \
+            packages/cli/test/codex-app-server-hook-real-1161.test.ts \
+            packages/cli/test/codex-app-server-mcp-real-1163.test.ts \
+            packages/cli/test/codex-app-server-subagents-real-1183.test.ts \
+            packages/cli/test/codex-app-server-review-real-1176.test.ts \
+            packages/cli/test/codex-app-server-command-real-1180.test.ts \
+            packages/cli/test/codex-app-server-questions-real-1170.test.ts \
+            packages/cli/test/codex-app-server-orca-tools-real-1173.test.ts \
+            packages/cli/test/codex-app-server-exec-gate-real-1171.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/protocol.json"
+          # The suites skip their Codex tests without ORCA_CODEX_BIN; here every test has to have run.
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
+              throw new Error(`expected every test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/protocol.json"

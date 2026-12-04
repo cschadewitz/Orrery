@@ -295,6 +295,9 @@ that the two match. A method that is missing from the table is refused with
 | `continuations.reconcile` | `runs.control` | original principal and run; original decision also requires `inputs.answer`, execution authority is rechecked separately | mutation |
 | `runs.cancel` | `runs.control` | the run | mutation |
 | `runs.reviewEffect` | `runs.control` | the run; one review of an uncertain step attempt | mutation |
+| `runs.restoreFiles` | `runs.control` | the run; one restore of an uncertain step attempt's files, at most once | mutation |
+| `runs.liveSession` | `runs.read` | the run; a running step's live agent session and its diagnostics (#1144, #1181) | — |
+| `runs.controlSession` | `runs.control` | the run; one live control of a running step's agent session (#1144, #1181) | mutation |
 | `runs.recover` | `runs.start` | the source run, plus its workflow and authorized associations as `runs.admit`; only the principal that started it; prompt durable receipt | mutation |
 | `inputs.answer` | `inputs.answer` | the exact open gate and its run; `always` also needs `permissions.grant` | decision |
 | `claims.release` | `claims.release` | the claim's owning run | mutation |
@@ -591,7 +594,7 @@ as the daemon's user can also forge serve's headers on it; it can already read
 `local-client.token`, so this adds no exposure.
 
 From a shell: `orca serve --tailnet-ingress <socket> [--tailnet-app-capability <domain/name>]`
-(with the incubating `tailnet-hosts` flag). It refuses to start unless token authentication is
+(with the experimental `tailnet-hosts` feature). It refuses to start unless token authentication is
 on and the running `tailscaled` (the process that terminates HTTPS) is a vetted release build,
 with the CLI on the same release. Both are read with `tailscale version --daemon --json` from the
 CLI's fixed install path; a daemon that does not answer, a development or unrecognized build, or

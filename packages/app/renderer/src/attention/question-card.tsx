@@ -12,6 +12,9 @@
  * The form is ORCA's checked subset of the agent's schema (`ElicitationFormSchema`), carried
  * in the ask's `context`. The daemon checks the answer against the form the agent sent, so
  * this card's own checks are for the person, not for safety.
+ *
+ * With the judge's `elicitations` kind on (#1152), an MCP server's form can carry the judge's
+ * advice on it: shown above the form, never an answer.
  */
 import { useState, type JSX, type Ref } from "react";
 import {
@@ -24,6 +27,7 @@ import {
 } from "@orca/protocol";
 import { Button, ObjectId, Text, textClass } from "../ui/index.js";
 import { AnswerCard, type AnswerRequest } from "./answer-card.js";
+import { JudgeNote, judgeAskNote } from "./judge-note.js";
 import { WaitedAge } from "./waited-age.js";
 
 export interface QuestionCardProps {
@@ -42,6 +46,7 @@ export interface QuestionCardProps {
 
 export function QuestionCard({ input, form, ...rest }: QuestionCardProps): JSX.Element {
   const agent = input.agent;
+  const judge = judgeAskNote(input.context);
   const cannotWrite =
     rest.cannotWrite ??
     (rest.pending
@@ -75,6 +80,7 @@ export function QuestionCard({ input, form, ...rest }: QuestionCardProps): JSX.E
         </>
       }
       options={[]}
+      judgeNote={judge ? <JudgeNote note={judge} /> : undefined}
       {...rest}
       cannotWrite={cannotWrite}
       answerForm={

@@ -6,6 +6,8 @@ import {
   ConfigSetResultSchema,
   ConfigApplyResultSchema,
   ConfigApplyParamsSchema,
+  experimentalWarningsTurnedOn,
+  type FeatureFlag,
   type ConfigGetResult,
   type ConfigSetParams,
   type ConfigValidationError,
@@ -227,6 +229,13 @@ export class ConfigurationAdapter implements ConfigurationPorts {
   }
   policyChange(): boolean {
     return !this.retained || configurationPolicyChanged(this.base().config.parsed, this.retained.parsed);
+  }
+  /**
+   * The experimental flags with a warning that the reviewed candidate turns on (`experimental:`),
+   * such as the Claude Agent SDK route: the person reads each warning and accepts it before saving.
+   */
+  experimentalWarnings(): FeatureFlag[] {
+    return this.retained ? experimentalWarningsTurnedOn(this.base().config.parsed, this.retained.parsed) : [];
   }
   async save(review: ConfigReview) {
     this.assert("save");

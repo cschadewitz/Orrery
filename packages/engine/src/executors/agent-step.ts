@@ -10,8 +10,18 @@
  */
 import { randomBytes } from "node:crypto";
 import { isAbsolute } from "node:path";
-import type { AgentSession, HostFileSystem, SessionUpdateEvent, TurnContext } from "@orca/agents";
+import { randomUUID } from "node:crypto";
+import type {
+  AgentSession,
+  CodeReviewTarget,
+  HostFileSystem,
+  OpenSessionSubagent,
+  SessionUpdateEvent,
+  TurnContext,
+} from "@orca/agents";
+import type { StepFork } from "../orchestrator.js";
 import {
+  checkStepOutput,
   coerceWorkflowString,
   composeAgentPrompt,
   describeError,
@@ -27,6 +37,9 @@ import {
   type ArtifactSpec,
   type CompletionPolicy,
   type Deliverable,
+  type StepCommand,
+  type StepOutput,
+  type StepReview,
 } from "@orca/core";
 import {
   completed,
@@ -37,6 +50,7 @@ import {
   type StepOutcome,
 } from "./types.js";
 import { artifactFieldGet } from "./artifact-field.js";
+import { holdForUsage } from "./usage-hold.js";
 
 export interface AgentTurnSpec {
   agent: AgentSelector;
@@ -47,11 +61,22 @@ export interface AgentTurnSpec {
   completion: CompletionPolicy;
   /** Already-evaluated template vars: callers resolve "="-prefixed expressions with evaluateVars first. */
   vars: Record<string, unknown>;
+  /** The earlier session this step's session branches, and its own checkout (#1140). */
+  fork?: StepFork | undefined;
+  /** A typed result (#1172): the final answer must match this schema and is recorded as an artifact. */
+  output?: StepOutput;
+  /** ORCA roles the step's agent may hand work to as its subagents (#1141). */
+  subagents?: readonly OpenSessionSubagent[] | undefined;
 }
 
 export type AgentTurnOutcome =
   | { kind: "completed"; artifacts: Artifact[]; stopReason: string }
-  | { kind: "failed"; error: { code: string; message: string; details?: Record<string, unknown> } };
+  | {
+      kind: "failed";
+      error: { code: string; message: string; details?: Record<string, unknown> };
+      /** False: the step is not tried again whatever its retry budget (a refused typed turn, #1137, or a person stopping it at a usage hold, #1179). */
+      retryable?: boolean;
+    };
 
 export interface PlannedDeliverable extends Deliverable {
   spec: ArtifactSpec;
@@ -302,6 +327,9 @@ export function watchForArtifacts(
 
 /** Run one agent step (prompt -> artifacts) inside an existing StepContext. Shared by agent and decision nodes. */
 export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promise<AgentTurnOutcome> {
+  // A workflow's usage hold comes first (#1179): a held step has claimed and rendered nothing.
+  const held = await holdForUsage(ctx, spec.agent);
+  if (held) return { kind: "failed", error: held, retryable: false };
   // resolved[i] belongs to spec.inputs[i] (undefined when an optional ref did not resolve),
   // so a missing optional input never shifts an `as` alias onto the next artifact.
   const resolved = await ctx.resolveInputs(spec.inputs);
@@ -353,16 +381,55 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
   const basePrompt = revisionHandoff?.prompt ?? (await renderPrompt());
 
   await ctx.emit({ type: "step.waiting", payload: { stepRunId: ctx.step.id, on: "agent-turn" } });
-  const { session, release } = await ctx.openSession(spec.agent);
+  const { session, release } = await ctx.openSession(
+    spec.agent,
+    spec.fork || spec.subagents?.length
+      ? { ...(spec.fork ? { fork: spec.fork } : {}), ...(spec.subagents?.length ? { subagents: spec.subagents } : {}) }
+      : undefined,
+  );
+  // Only a session that can be forked reports where it stands (#1140).
+  const forkable = "forkPoint" in session;
   const recorder = new UpdateRecorder(ctx, session.id, session.agentId);
   const unsubscribe = session.onUpdate(recorder.handle);
+  // What each file Claude's edit tools change held before and after (#1139), recorded before
+  // the edit runs and before Claude sees its result: what a file restore checks against.
+  const unobserve = session.fileCheckpoints?.observe((o) =>
+    ctx.emit({
+      type: "agent.file.observed",
+      payload: {
+        stepRunId: ctx.step.id,
+        sessionId: session.id,
+        toolCallId: o.toolUseId,
+        phase: o.phase,
+        path: o.path,
+        digest: o.digest,
+      },
+    }),
+  );
   const { agent } = ctx.agents.resolve(spec.agent);
   const timeoutMs = spec.completion.timeoutMs ?? agent.turnTimeoutMs;
 
   try {
+    // A typed result needs a session that can ask the agent for one (#1172): refused before any turn.
+    if (spec.output && session.structuredOutput !== true)
+      return {
+        kind: "failed",
+        error: {
+          code: "NOT_SUPPORTED",
+          message:
+            `step ${ctx.nodeId} asks for a typed result (output), but agent ${agent.id}'s session cannot ` +
+            `ask for one; only the claude-agent-sdk and codex-app-server drivers can`,
+          details: { nodeId: ctx.nodeId, agentId: agent.id },
+        },
+      };
     let prompt = basePrompt;
     for (let followUp = 0; followUp <= spec.completion.maxFollowUps; followUp++) {
       if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+      // Claude Code's file checkpoint for this turn (#1139): its message's id, recorded before
+      // the prompt is sent, so a review can wind the step's edits back even after a crash.
+      const fileCheckpoint = session.fileCheckpoints
+        ? { id: randomUUID(), session: session.fileCheckpoints.sessionId }
+        : undefined;
       await ctx.emit({
         type: "agent.turn.started",
         payload: {
@@ -373,6 +440,8 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           // template transformed, stays out of every public projection.
           promptPreview: revisionHandoff || brief ? "[REDACTED]" : prompt.slice(0, 400),
           followUp,
+          ...(forkable ? { forkPoint: session.forkPoint ?? null } : {}),
+          ...(fileCheckpoint ? { fileCheckpoint } : {}),
           // What this turn was actually sent: a receipt only when these bytes hold the brief
           // (a follow-up prompt does not), never the text.
           ...(brief && prompt.includes(brief.text)
@@ -395,6 +464,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             )
           : undefined;
       let stopReason: string;
+      let finalAnswer: string | undefined;
       try {
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.beforeSend(revisionHandoff);
         const task = revisionHandoff ? prompt : await renderTask();
@@ -419,17 +489,30 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           })),
         };
         const turn = await session
-          .prompt(prompt, { signal: ctx.signal, timeoutMs, turn: turnContext })
+          .prompt(prompt, {
+            signal: ctx.signal,
+            timeoutMs,
+            turn: turnContext,
+            ...(fileCheckpoint ? { fileCheckpoint: fileCheckpoint.id } : {}),
+            ...(spec.output ? { outputSchema: spec.output.schema } : {}),
+          })
           .catch(async (error: unknown) => {
             if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.uncertain(revisionHandoff);
             throw error;
           });
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.confirm(revisionHandoff);
         stopReason = turn.stopReason;
+        finalAnswer = turn.finalAnswer;
         await recorder.flush();
         await ctx.emit({
           type: "agent.turn.completed",
-          payload: { stepRunId: ctx.step.id, sessionId: session.id, stopReason, durationMs: turn.durationMs },
+          payload: {
+            stepRunId: ctx.step.id,
+            sessionId: session.id,
+            stopReason,
+            durationMs: turn.durationMs,
+            ...(forkable && turn.forkPoint !== undefined ? { forkPoint: turn.forkPoint } : {}),
+          },
         });
       } finally {
         stopWatching?.();
@@ -452,8 +535,72 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
       }
       if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
 
+      // Only a turn that ended normally hands in a typed result (#1137). Any other stop fails the
+      // step before anything is collected or asked again, whatever answer came with it; a
+      // refusal is the model's answer about the content, so the step is not tried again either.
+      if (spec.output && stopReason !== "end_turn")
+        return {
+          kind: "failed",
+          error: {
+            code: "ARTIFACT_INVALID",
+            message: `step ${ctx.nodeId}: the agent's turn ended with ${stopReason}, so its answer is not taken as the step's typed result`,
+            details: { nodeId: ctx.nodeId, stopReason },
+          },
+          ...(stopReason === "refusal" ? { retryable: false } : {}),
+        };
+
       const { artifacts, problems } = await collect(ctx, deliverables, inputs, session);
-      if (problems.length === 0) return { kind: "completed", artifacts, stopReason };
+      if (problems.length === 0) {
+        if (!spec.output) return { kind: "completed", artifacts, stopReason };
+        // The typed result (#1172). The driver asked for the shape; this checks what came back,
+        // and an answer of another shape fails the step rather than being asked for again.
+        const checked = checkStepOutput(spec.output.schema, finalAnswer);
+        if ("problem" in checked)
+          return {
+            kind: "failed",
+            error: {
+              code: "ARTIFACT_INVALID",
+              message: `step ${ctx.nodeId}: ${checked.problem}`,
+              details: { nodeId: ctx.nodeId, stopReason },
+            },
+          };
+        // What is stored is the run's redacted form (#336): a secret value the agent read is
+        // replaced in the parsed answer, keys included, before it is serialized (`json`, #1137).
+        // The check runs there, on exactly the bytes stored, so an answer that no longer matches
+        // once redacted fails the step unrecorded.
+        const output = spec.output;
+        let recorded: Artifact;
+        try {
+          recorded = await ctx.recordArtifact(
+            {
+              kind: output.kind,
+              name: output.name ?? ctx.nodeId,
+              path: "",
+              mediaType: "application/json",
+              required: true,
+            },
+            JSON.stringify(checked.value, null, 2),
+            {
+              parents: inputs.map((i) => i.id),
+              agentSessionId: session.id,
+              agentId: session.agentId,
+              json: checked.value,
+              check: (stored) =>
+                "problem" in checkStepOutput(output.schema, stored)
+                  ? `step ${ctx.nodeId}: the agent's final answer holds a secret value of this run, and once ` +
+                    `ORCA redacts it the answer no longer matches the output schema, so it is not recorded`
+                  : undefined,
+            },
+          );
+        } catch (error) {
+          if (!(error instanceof OrcaError) || error.code !== "ARTIFACT_INVALID") throw error;
+          return {
+            kind: "failed",
+            error: { code: "ARTIFACT_INVALID", message: error.message, details: { nodeId: ctx.nodeId, stopReason } },
+          };
+        }
+        return { kind: "completed", artifacts: [...artifacts, recorded], stopReason };
+      }
       if (followUp === spec.completion.maxFollowUps) {
         return {
           kind: "failed",
@@ -469,6 +616,268 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
     throw new OrcaError("INTERNAL", "unreachable");
   } finally {
     unsubscribe();
+    unobserve?.();
+    await release();
+  }
+}
+
+/** The agent session's review target for a step's `review` (#1176). */
+export function codeReviewTarget(review: StepReview): CodeReviewTarget {
+  switch (review.target) {
+    case "uncommitted-changes":
+      return { type: "uncommittedChanges" };
+    case "base-branch":
+      return { type: "baseBranch", branch: review.branch };
+    case "commit":
+      return { type: "commit", sha: review.sha, ...(review.title ? { title: review.title } : {}) };
+  }
+}
+
+/**
+ * Run a code review step (#1176): the agent's own review of `review`'s target, in a session of
+ * the step's own that cannot write. No prompt is sent and nothing is asked again: the findings,
+ * as the agent wrote them up, are recorded (redacted) as the step's artifact, and a review that
+ * gave none fails the step.
+ */
+export async function runReviewTurn(
+  ctx: StepContext,
+  spec: { agent: AgentSelector; review: StepReview; completion: CompletionPolicy },
+): Promise<AgentTurnOutcome> {
+  const refuse = (message: string): AgentTurnOutcome => ({
+    kind: "failed",
+    error: { code: "NOT_SUPPORTED", message, details: { nodeId: ctx.nodeId } },
+  });
+  // A revision is delivered as part of a prompt, and a review sends none.
+  if (ctx.revisionInput)
+    return refuse(`step ${ctx.nodeId} is a code review step (review), which cannot take a revision`);
+  const target = codeReviewTarget(spec.review);
+  // A review uses the agent's login as much as a prompt does: the workflow's usage hold applies (#1179).
+  const held = await holdForUsage(ctx, spec.agent);
+  if (held) return { kind: "failed", error: held, retryable: false };
+  await ctx.emit({ type: "step.waiting", payload: { stepRunId: ctx.step.id, on: "agent-turn" } });
+  const { session, release } = await ctx.openSession(spec.agent, { readOnly: true });
+  const recorder = new UpdateRecorder(ctx, session.id, session.agentId);
+  const unsubscribe = session.onUpdate(recorder.handle);
+  const { agent } = ctx.agents.resolve(spec.agent);
+  const timeoutMs = spec.completion.timeoutMs ?? agent.turnTimeoutMs;
+  try {
+    // A factory that opened a session at all opened it read-only; one that cannot review is refused here.
+    if (session.codeReview !== true)
+      return refuse(
+        `step ${ctx.nodeId} is a code review step (review), but agent ${agent.id}'s session cannot run ` +
+          `one; only the codex-app-server driver can`,
+      );
+    if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+    const described = `code review: ${JSON.stringify(target)}`;
+    await ctx.emit({
+      type: "agent.turn.started",
+      payload: {
+        stepRunId: ctx.step.id,
+        sessionId: session.id,
+        promptHash: sha256(described),
+        promptPreview: described,
+        followUp: 0,
+      },
+    });
+    let turn: Awaited<ReturnType<AgentSession["prompt"]>>;
+    try {
+      turn = await session.prompt("", {
+        signal: ctx.signal,
+        timeoutMs,
+        review: target,
+        turn: {
+          runId: ctx.run.id,
+          stepRunId: ctx.step.id,
+          delegationId: firstAttemptOf(ctx.run.state, ctx.step),
+          nodeId: ctx.nodeId,
+          attempt: ctx.step.attempt,
+          followUp: 0,
+          task: described,
+          deliverables: [],
+        },
+      });
+      await recorder.flush();
+      await ctx.emit({
+        type: "agent.turn.completed",
+        payload: {
+          stepRunId: ctx.step.id,
+          sessionId: session.id,
+          stopReason: turn.stopReason,
+          durationMs: turn.durationMs,
+        },
+      });
+    } finally {
+      await recorder.flush();
+    }
+    const appendFailure = await recorder.drain();
+    if (appendFailure !== undefined) {
+      const failure = describeError(appendFailure);
+      return {
+        kind: "failed",
+        error: {
+          code: "STORE_WRITE",
+          message: `could not record agent output for step ${ctx.step.id} (${ctx.nodeId}): ${failure.message}`,
+          details: { stepRunId: ctx.step.id, nodeId: ctx.nodeId, sessionId: session.id, cause: failure },
+        },
+      };
+    }
+    if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+    const stopReason = turn.stopReason;
+    const findings = turn.finalAnswer;
+    if (stopReason !== "end_turn" || findings === undefined || !findings.trim())
+      return {
+        kind: "failed",
+        error: {
+          code: "ARTIFACT_MISSING",
+          message: `step ${ctx.nodeId}: the code review ended (${stopReason}) without its findings`,
+          details: { nodeId: ctx.nodeId, stopReason },
+        },
+      };
+    // Stored in the run's redacted form (#336), as every agent output is.
+    const recorded = await ctx.recordArtifact(
+      {
+        kind: spec.review.kind,
+        name: spec.review.name ?? ctx.nodeId,
+        path: "",
+        mediaType: "text/markdown",
+        required: true,
+      },
+      findings,
+      { parents: [], agentSessionId: session.id, agentId: session.agentId },
+    );
+    return { kind: "completed", artifacts: [recorded], stopReason };
+  } finally {
+    unsubscribe();
+    await release();
+  }
+}
+
+/**
+ * Run a command step (#1180): `command.run` in the agent's own sandbox, without a model turn,
+ * once ORCA's policy (or a person it asks) allows it. Its exit code and output are recorded,
+ * redacted, as the step's JSON artifact; a command not allowed fails the step unrun, and one
+ * that exits non-zero fails it after its output is recorded.
+ */
+export async function runCommandStep(
+  ctx: StepContext,
+  spec: { agent: AgentSelector; command: StepCommand; completion: CompletionPolicy },
+): Promise<AgentTurnOutcome> {
+  const fail = (code: string, message: string, details: Record<string, unknown> = {}): AgentTurnOutcome => ({
+    kind: "failed",
+    error: { code, message, details: { nodeId: ctx.nodeId, ...details } },
+  });
+  // A revision is delivered as part of a prompt, and a command step sends none.
+  if (ctx.revisionInput)
+    return fail("NOT_SUPPORTED", `step ${ctx.nodeId} is a command step (command), which cannot take a revision`);
+  await ctx.emit({ type: "step.waiting", payload: { stepRunId: ctx.step.id, on: "agent-turn" } });
+  const { session, release } = await ctx.openSession(spec.agent);
+  const recorder = new UpdateRecorder(ctx, session.id, session.agentId);
+  const unsubscribe = session.onUpdate(recorder.handle);
+  const { agent } = ctx.agents.resolve(spec.agent);
+  const timeoutMs = spec.completion.timeoutMs ?? agent.turnTimeoutMs;
+  try {
+    if (!session.runCommand)
+      return fail(
+        "NOT_SUPPORTED",
+        `step ${ctx.nodeId} is a command step (command), but agent ${agent.id}'s session cannot run one; ` +
+          `only the codex-app-server driver can`,
+        { agentId: agent.id },
+      );
+    if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+    const line = spec.command.run.join(" ");
+    await ctx.emit({
+      type: "agent.turn.started",
+      payload: {
+        stepRunId: ctx.step.id,
+        sessionId: session.id,
+        promptHash: sha256(`command: ${JSON.stringify(spec.command.run)}`),
+        promptPreview: `command: ${line}`.slice(0, 400),
+        followUp: 0,
+      },
+    });
+    let result: Awaited<ReturnType<NonNullable<AgentSession["runCommand"]>>>;
+    const commandStarted = ctx.clock.now();
+    try {
+      result = await session.runCommand(spec.command.run, {
+        signal: ctx.signal,
+        ...(timeoutMs ? { timeoutMs } : {}),
+        turn: {
+          runId: ctx.run.id,
+          stepRunId: ctx.step.id,
+          delegationId: firstAttemptOf(ctx.run.state, ctx.step),
+          nodeId: ctx.nodeId,
+          attempt: ctx.step.attempt,
+          followUp: 0,
+          task: `command: ${line}`,
+          deliverables: [],
+        },
+      });
+    } catch (error) {
+      // A stopped command: the step's record says whether Codex confirmed it ended, or whether
+      // it may still be running (#1180), before the cancel goes on.
+      if (error instanceof OrcaError && error.code === "CANCELLED" && error.details?.["cancel"] !== undefined) {
+        await recorder.flush();
+        await ctx.emit({
+          type: "agent.turn.completed",
+          payload: {
+            stepRunId: ctx.step.id,
+            sessionId: session.id,
+            stopReason: error.details["cancel"] === "confirmed" ? "cancelled" : "cancelled:unconfirmed",
+            durationMs: ctx.clock.now() - commandStarted,
+          },
+        });
+      }
+      throw error;
+    } finally {
+      await recorder.flush();
+    }
+    await ctx.emit({
+      type: "agent.turn.completed",
+      payload: {
+        stepRunId: ctx.step.id,
+        sessionId: session.id,
+        stopReason: result.outcome === "ran" ? "end_turn" : "refusal",
+        durationMs: result.durationMs,
+      },
+    });
+    const appendFailure = await recorder.drain();
+    if (appendFailure !== undefined) {
+      const failure = describeError(appendFailure);
+      return fail(
+        "STORE_WRITE",
+        `could not record agent output for step ${ctx.step.id} (${ctx.nodeId}): ${failure.message}`,
+        { stepRunId: ctx.step.id, sessionId: session.id, cause: failure },
+      );
+    }
+    if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+    if (result.outcome === "denied")
+      return fail(
+        "COMMAND_DENIED",
+        `step ${ctx.nodeId}: the command was not allowed (${result.decision}), so it did not run`,
+        {
+          decision: result.decision,
+        },
+      );
+    // Stored in the run's redacted form (#336), as every agent output is.
+    const recorded = await ctx.recordArtifact(
+      {
+        kind: spec.command.kind,
+        name: spec.command.name ?? ctx.nodeId,
+        path: "",
+        mediaType: "application/json",
+        required: true,
+      },
+      JSON.stringify({ exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }, null, 2),
+      { parents: [], agentSessionId: session.id, agentId: session.agentId },
+    );
+    if (result.exitCode !== 0)
+      return fail("COMMAND_FAILED", `step ${ctx.nodeId}: the command exited with ${result.exitCode}`, {
+        exitCode: result.exitCode,
+        artifactId: recorded.id,
+      });
+    return { kind: "completed", artifacts: [recorded], stopReason: "end_turn" };
+  } finally {
+    unsubscribe();
     await release();
   }
 }
@@ -477,7 +886,41 @@ export const agentExecutor: NodeExecutor<AgentNode> = {
   type: "agent",
   async execute(ctx): Promise<StepOutcome> {
     const n = ctx.node;
-    const turn = await runAgentTurn(ctx, {
+    if (n.command) {
+      const ran = await runCommandStep(ctx, { agent: n.agent, command: n.command, completion: n.completion });
+      // A command that ran may have changed the workspace, so a failed command step is not run again.
+      if (ran.kind === "failed") return failed(ran.error.code, ran.error.message, ran.error.details, false);
+      return completed({ artifactIds: ran.artifacts.map((a) => a.id), data: { stopReason: ran.stopReason } });
+    }
+    if (n.review) {
+      const reviewed = await runReviewTurn(ctx, { agent: n.agent, review: n.review, completion: n.completion });
+      if (reviewed.kind === "failed")
+        return failed(
+          reviewed.error.code,
+          reviewed.error.message,
+          reviewed.error.details,
+          reviewed.error.code !== "NOT_SUPPORTED" && reviewed.retryable !== false,
+        );
+      return completed({
+        artifactIds: reviewed.artifacts.map((a) => a.id),
+        data: { stopReason: reviewed.stopReason },
+      });
+    }
+    // A fork (#1140) works in its own checkout: its deliverables are planned and read there too.
+    let fork: StepFork | undefined;
+    if (n.fork) {
+      if (!ctx.prepareFork) return failed("NOT_SUPPORTED", `step ${ctx.nodeId} cannot fork a session here`, {}, false);
+      fork = await ctx.prepareFork(n.fork);
+    }
+    let subagents: OpenSessionSubagent[] | undefined;
+    if (n.subagents?.length) {
+      if (!ctx.resolveSubagents)
+        return failed("NOT_SUPPORTED", `step ${ctx.nodeId} cannot give its agent subagents here`, {}, false);
+      subagents = ctx.resolveSubagents(n.subagents);
+    }
+    const turn = await runAgentTurn(fork ? { ...ctx, workspace: fork.workspace } : ctx, {
+      ...(fork ? { fork } : {}),
+      ...(subagents ? { subagents } : {}),
       agent: n.agent,
       ...(n.template ? { template: n.template } : {}),
       ...(n.prompt ? { prompt: n.prompt } : {}),
@@ -485,8 +928,10 @@ export const agentExecutor: NodeExecutor<AgentNode> = {
       produces: n.produces,
       completion: n.completion,
       vars: await evaluateVars(n.vars, (expr) => ctx.evaluate(expr)),
+      ...(n.output ? { output: n.output } : {}),
     });
-    if (turn.kind === "failed") return failed(turn.error.code, turn.error.message, turn.error.details, true);
+    if (turn.kind === "failed")
+      return failed(turn.error.code, turn.error.message, turn.error.details, turn.retryable !== false);
     return completed({ artifactIds: turn.artifacts.map((a) => a.id), data: { stopReason: turn.stopReason } });
   },
 };

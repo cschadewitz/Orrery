@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { AgentSpecSchema, parseOrcaConfig, silentLogger, toGateOption, type OrcaConfig } from "@orca/core";
 import { GitWorktreeProvider, LocalWorkspaceProvider, PausingHumanInput } from "@orca/engine";
 import { KeplerTaskWorkspaceProvider } from "@orca/integrations";
@@ -335,6 +335,30 @@ describe("bootstrap", () => {
     // Ephemeral is the one-shot (`orca agent ping`): no durable workspace state, no sidecar.
     const throwaway = await bootstrap({ cwd: dir, ephemeral: true, logger: silentLogger });
     expect(throwaway.orchestrator.sessionFactory).toBe(openAcpSession);
+  });
+
+  it("refuses a read-only session for an agent that is not a Codex app-server one, opening nothing (#1176)", async () => {
+    const dir = await temp();
+    const open = vi.fn(async () => ({}) as AgentSession);
+    const factory = makeSessionFactory({ configDir: dir, storeDir: ".orca" }, open);
+    await expect(
+      factory({
+        host: new LocalHost({ id: "local", type: "local" }),
+        agent: AgentSpecSchema.parse({ id: "a", command: "x" }),
+        cwd: dir,
+        readOnly: true,
+      }),
+    ).rejects.toMatchObject({ code: "NOT_SUPPORTED", message: expect.stringMatching(/cannot run a code review step/) });
+    expect(open).not.toHaveBeenCalled();
+    // And the ACP launch itself never opens a session read-only.
+    await expect(
+      openAcpSession({
+        host: new LocalHost({ id: "local", type: "local" }),
+        agent: AgentSpecSchema.parse({ id: "a", command: "x" }),
+        cwd: dir,
+        readOnly: true,
+      }),
+    ).rejects.toMatchObject({ code: "NOT_SUPPORTED", message: expect.stringMatching(/cannot be opened read-only/) });
   });
 
   it("refuses to start when a workflow does not validate, listing every problem", async () => {

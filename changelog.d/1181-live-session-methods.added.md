@@ -1,0 +1,1 @@
+- **daemon:** `runs.liveSession` and `runs.controlSession` (protocol 2.70 on the held Codex branch) read and steer a running step's Codex app-server session; each control is recorded in the run's log as `agent.session.controlled` with who asked (#1181, the methods of #1144).

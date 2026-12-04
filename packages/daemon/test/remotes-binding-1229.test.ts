@@ -221,12 +221,12 @@ describe("a remote bound to a tailnet node (#1229, 2.21)", () => {
   const boundSpec = () => spec({ tailnet: { node: "nBuild1", name: "build.example" } });
   let saved: string | undefined;
   beforeEach(() => {
-    saved = process.env.ORCA_INCUBATING;
-    process.env.ORCA_INCUBATING = "tailnet-hosts";
+    saved = process.env.ORCA_EXPERIMENTAL;
+    process.env.ORCA_EXPERIMENTAL = "tailnet-hosts";
   });
   afterEach(() => {
-    if (saved === undefined) delete process.env.ORCA_INCUBATING;
-    else process.env.ORCA_INCUBATING = saved;
+    if (saved === undefined) delete process.env.ORCA_EXPERIMENTAL;
+    else process.env.ORCA_EXPERIMENTAL = saved;
   });
 
   it("is reviewed only through remotes.tailnetBinding, which names its node", () => {
@@ -263,7 +263,7 @@ describe("a remote bound to a tailnet node (#1229, 2.21)", () => {
     const { model } = source([spec()]);
     const ctx = { remotes: model } as unknown as Parameters<typeof methodsFor>[0];
     expect(Object.keys(methodsFor(ctx))).toContain("remotes.tailnetBinding");
-    delete process.env.ORCA_INCUBATING;
+    delete process.env.ORCA_EXPERIMENTAL;
     expect(Object.keys(methodsFor(ctx))).not.toContain("remotes.tailnetBinding");
     expect(Object.keys(methodsFor(ctx))).toContain("remotes.binding");
   });

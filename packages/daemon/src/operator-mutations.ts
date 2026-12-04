@@ -116,7 +116,8 @@ export function createOperatorMutationMethods(ctx: MethodContext): MethodTable {
             runId: target.runId,
             requestId: target.requestId,
             stepRunId: target.stepRunId,
-            kind: decision.lifetime === "live" ? "permission" : "decision",
+            // A live answer goes into an agent's turn: a permission ask or its question (#1133).
+            kind: decision.lifetime === "live" ? "live" : "decision",
           },
         );
         return { runId: target.runId, requestId: target.requestId, asOf: new Date().toISOString() };

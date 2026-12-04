@@ -613,7 +613,16 @@ edges: [{ from: first, to: child }, { from: child, to: done }]
       };
     };
     // Each parent pins one of the two slots and its child needs one: neither can ever end.
-    const stuck = fake({ agents, maxAgentSessions: 2, agentSlotWaitMs: 100, workflow: nested, turn: bothFirstTurns() });
+    // A failed parent's process outlives its close by more than the wait, so a child whose wait
+    // the runner's scheduling delayed cannot take the slot the other parent's failure frees.
+    const stuck = fake({
+      agents,
+      maxAgentSessions: 2,
+      agentSlotWaitMs: 100,
+      workflow: nested,
+      turn: bothFirstTurns(),
+      process: { cleanupMs: 400 },
+    });
     const runs = await Promise.all([
       stuck.orchestrator.startAndRun({ workflowId: "nested" }),
       stuck.orchestrator.startAndRun({ workflowId: "nested" }),
@@ -1094,13 +1103,13 @@ describe("pools of remote daemons (#1237)", () => {
     const pools = [{ id: "builders", remotes: ["box-a", "box-b"] }];
     let saved: string | undefined;
     const flag = (on: boolean) => {
-      saved = process.env.ORCA_INCUBATING;
-      if (on) process.env.ORCA_INCUBATING = "tailnet-hosts";
-      else delete process.env.ORCA_INCUBATING;
+      saved = process.env.ORCA_EXPERIMENTAL;
+      if (on) process.env.ORCA_EXPERIMENTAL = "tailnet-hosts";
+      else delete process.env.ORCA_EXPERIMENTAL;
     };
     const restore = () => {
-      if (saved === undefined) delete process.env.ORCA_INCUBATING;
-      else process.env.ORCA_INCUBATING = saved;
+      if (saved === undefined) delete process.env.ORCA_EXPERIMENTAL;
+      else process.env.ORCA_EXPERIMENTAL = saved;
     };
 
     it("spreads a pool agent's steps over the members with room and opens each on its member", async () => {

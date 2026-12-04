@@ -107,3 +107,104 @@ export const ArtifactRefSchema = z.object({
   required: z.boolean().default(true),
 });
 export type ArtifactRef = z.infer<typeof ArtifactRefSchema>;
+
+/**
+ * A typed step result (#1172): the agent's final answer, as JSON that matches `schema`.
+ * A driver that supports it asks the agent for that shape (Codex's `turn/start`
+ * `outputSchema`); the engine checks the answer and records it as an artifact of `kind`,
+ * named `name` (default: the node id), with media type `application/json`.
+ */
+export const StepOutputSchema = z.object({
+  /** A JSON Schema whose root is `type: object`. */
+  schema: z.record(z.string(), z.unknown()),
+  kind: ArtifactKindSchema.default("generic"),
+  name: z.string().min(1).optional(),
+});
+export type StepOutput = z.infer<typeof StepOutputSchema>;
+
+const StepReviewBase = {
+  kind: ArtifactKindSchema.default("review"),
+  name: z.string().min(1).optional(),
+};
+
+/**
+ * A code review step (#1176): the agent runs its own code review of `target` in a session that
+ * cannot write, instead of a prompt, and the engine records the findings as an artifact of
+ * `kind` (default `review`), named `name` (default: the node id), with media type
+ * `text/markdown`. Only drivers that run a review read-only take it (`codex-app-server`).
+ */
+export const StepReviewSchema = z.discriminatedUnion("target", [
+  /** The workspace's staged, unstaged and untracked changes. */
+  z.object({ target: z.literal("uncommitted-changes"), ...StepReviewBase }),
+  /** The changes against `branch` (its merge base with HEAD). */
+  z.object({
+    target: z.literal("base-branch"),
+    branch: z
+      .string()
+      .min(1)
+      .regex(/^[^-\s][^\s]*$/, "a branch name, not an option"),
+    ...StepReviewBase,
+  }),
+  /** The changes one commit introduced. */
+  z.object({
+    target: z.literal("commit"),
+    sha: z.string().regex(/^[0-9a-fA-F]{4,64}$/, "a commit sha"),
+    title: z.string().min(1).optional(),
+    ...StepReviewBase,
+  }),
+]);
+export type StepReview = z.infer<typeof StepReviewSchema>;
+
+/**
+ * A command step (#1180): the agent's own sandbox runs `run` (an argv vector, no shell unless
+ * it names one) without a model turn, once ORCA's policy allows it as it would the agent's
+ * command. The engine records `{ exitCode, stdout, stderr }` as an artifact of `kind` (default
+ * `command`), named `name` (default: the node id), with media type `application/json`; a
+ * command that exits non-zero fails the step after that. Only drivers that run one take it
+ * (`codex-app-server`).
+ */
+export const StepCommandSchema = z.object({
+  run: z
+    .array(z.string())
+    .min(1)
+    .refine((argv) => argv[0] !== "", "the command's first word is the program to run"),
+  kind: ArtifactKindSchema.default("command"),
+  name: z.string().min(1).optional(),
+});
+export type StepCommand = z.infer<typeof StepCommandSchema>;
+
+/** Why `schema` cannot be a step's output schema, or undefined when it can. */
+export function stepOutputSchemaProblem(schema: Record<string, unknown>): string | undefined {
+  if (schema.type !== "object") return "the output schema's root must be 'type: object'";
+  try {
+    z.fromJSONSchema(schema);
+  } catch (error) {
+    return `the output schema is not a JSON Schema ORCA can check: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  return undefined;
+}
+
+/**
+ * Checks an agent's final answer against a step's output schema: the parsed value, or why it
+ * does not match (not JSON, or JSON of another shape).
+ */
+export function checkStepOutput(
+  schema: Record<string, unknown>,
+  answer: string | undefined,
+): { value: Record<string, unknown> } | { problem: string } {
+  if (answer === undefined || !answer.trim()) return { problem: "the agent gave no final answer" };
+  let value: unknown;
+  try {
+    value = JSON.parse(answer);
+  } catch {
+    return { problem: "the agent's final answer is not JSON" };
+  }
+  const result = z.fromJSONSchema(schema).safeParse(value);
+  if (!result.success) {
+    const issues = result.error.issues
+      .slice(0, 5)
+      .map((i) => `${i.path.length ? i.path.join(".") : "(root)"}: ${i.message}`);
+    return { problem: `the agent's final answer does not match the output schema (${issues.join("; ")})` };
+  }
+  return { value: result.data as Record<string, unknown> };
+}

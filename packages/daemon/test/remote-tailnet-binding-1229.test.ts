@@ -2,7 +2,7 @@
  * #1229: a `remotes[]` entry bound to a tailnet node (`tailnet: { node }`). Delegation and
  * enrollment dial the node's current address, looked up at connect time; the binding is part of
  * the enrolled route, so binding a remote (or binding it to another node) is enrolled again; and
- * a build without the incubating `tailnet-hosts` flag refuses the remote instead of dialling the
+ * a build without the experimental `tailnet-hosts` flag refuses the remote instead of dialling the
  * typed host.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -15,12 +15,12 @@ const remote = (fields: Record<string, unknown> = {}) =>
 
 let saved: string | undefined;
 beforeEach(() => {
-  saved = process.env.ORCA_INCUBATING;
-  process.env.ORCA_INCUBATING = "tailnet-hosts";
+  saved = process.env.ORCA_EXPERIMENTAL;
+  process.env.ORCA_EXPERIMENTAL = "tailnet-hosts";
 });
 afterEach(() => {
-  if (saved === undefined) delete process.env.ORCA_INCUBATING;
-  else process.env.ORCA_INCUBATING = saved;
+  if (saved === undefined) delete process.env.ORCA_EXPERIMENTAL;
+  else process.env.ORCA_EXPERIMENTAL = saved;
 });
 
 describe("a remote bound to a tailnet node", () => {
@@ -37,8 +37,8 @@ describe("a remote bound to a tailnet node", () => {
   });
 
   it("is refused without the tailnet-hosts flag, never dialled at the typed host", () => {
-    delete process.env.ORCA_INCUBATING;
-    expect(() => remoteProfile(remote({ tailnet: { node: "nBuild1" } }))).toThrow(/not available in this build/);
+    delete process.env.ORCA_EXPERIMENTAL;
+    expect(() => remoteProfile(remote({ tailnet: { node: "nBuild1" } }))).toThrow(/needs? the tailnet-hosts feature/);
     // An unbound remote is unaffected.
     expect(remoteProfile(remote()).destination).toBe("ci@build-1.example.ts.net");
   });

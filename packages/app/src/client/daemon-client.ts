@@ -128,7 +128,10 @@ import {
   RUNS_RECOVER_METHOD,
   RUNS_RECOVERY_METHOD,
   RUNS_RESUME_METHOD,
+  RUNS_RESTORE_FILES_METHOD,
   RUNS_REVIEW_EFFECT_METHOD,
+  RUNS_LIVE_SESSION_METHOD,
+  RUNS_CONTROL_SESSION_METHOD,
   RUNS_START_METHOD,
   ResponseMessageSchema,
   RunsCancelResultSchema,
@@ -138,7 +141,10 @@ import {
   RunsRecoverResultSchema,
   RunsRecoveryResultSchema,
   RunsResumeResultSchema,
+  RunsRestoreFilesResultSchema,
   RunsReviewEffectResultSchema,
+  RunsLiveSessionResultSchema,
+  RunsControlSessionResultSchema,
   RunsStartResultSchema,
   WORKFLOWS_GET_METHOD,
   WORKFLOWS_LIST_METHOD,
@@ -207,9 +213,15 @@ import {
   type RunsRecoverResult,
   type RunsRecoveryParams,
   type RunsRecoveryResult,
+  type RunsRestoreFilesParams,
+  type RunsRestoreFilesResult,
   type RunsResumeParams,
   type RunsResumeResult,
   type RunsReviewEffectParams,
+  type RunsLiveSessionParams,
+  type RunsLiveSessionResult,
+  type RunsControlSessionParams,
+  type RunsControlSessionResult,
   type RunsReviewEffectResult,
   type RunsStartParams,
   type RunsStartResult,
@@ -667,6 +679,21 @@ export class DaemonClient {
   /** Record a person's review of a step whose side effect is uncertain: run it again, or abandon it. */
   runsReviewEffect(params: RunsReviewEffectParams): Promise<RunsReviewEffectResult> {
     return this.call(RUNS_REVIEW_EFFECT_METHOD, params, RunsReviewEffectResultSchema);
+  }
+
+  /** Restore an interrupted step's files to its Claude Code file checkpoint (#1139). */
+  runsRestoreFiles(params: RunsRestoreFilesParams): Promise<RunsRestoreFilesResult> {
+    return this.call(RUNS_RESTORE_FILES_METHOD, params, RunsRestoreFilesResultSchema);
+  }
+
+  /** A running step's live agent session and what it reports (#1144). A read that asks the agent. */
+  runsLiveSession(params: RunsLiveSessionParams): Promise<RunsLiveSessionResult> {
+    return this.call(RUNS_LIVE_SESSION_METHOD, params, RunsLiveSessionResultSchema);
+  }
+
+  /** One live control on a running step's agent session (#1144). A write. */
+  runsControlSession(params: RunsControlSessionParams): Promise<RunsControlSessionResult> {
+    return this.call(RUNS_CONTROL_SESSION_METHOD, params, RunsControlSessionResultSchema);
   }
 
   /**

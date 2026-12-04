@@ -113,6 +113,7 @@ function setup({
   unreadable = false,
   policy = false,
   agentEntry,
+  candidate,
 }: {
   metadata?: boolean;
   writable?: boolean;
@@ -130,6 +131,8 @@ function setup({
   policy?: boolean;
   /** Open on `orca://config/agents/<id>` (#1369): two agents, with an id field per entry. */
   agentEntry?: { agentId: string };
+  /** What the daemon parses a reviewed candidate to. */
+  candidate?: Record<string, unknown>;
 } = {}) {
   stubMatchMedia(width);
   const fake = fakeBridge();
@@ -260,7 +263,7 @@ function setup({
         );
       /* With the permissions panel mounted, the daemon's answer is the draft itself, so a test can
          read back exactly what a save would write (#1365). */
-      const candidate = policy
+      const drafted = policy
         ? params.edits
           ? projectEdits(data.config.parsed, params.edits)
           : parseYaml(params.text ?? "")
@@ -268,8 +271,10 @@ function setup({
       const document = {
         ...data.config,
         revision: "reviewed-revision",
-        text: candidate === undefined ? text : stringifyYaml(candidate),
-        parsed: candidate ?? { agents: [{ id: "claude", command: "new-command", roles: ["developer"] }] },
+        text: drafted === undefined ? text : stringifyYaml(drafted),
+        parsed:
+          drafted ??
+          structuredClone(candidate ?? { agents: [{ id: "claude", command: "new-command", roles: ["developer"] }] }),
       };
       if (params.validateOnly)
         return { ok: true, result: { document, written: false, validation: { errors: [] }, asOf: AS_OF } };
@@ -450,6 +455,67 @@ describe.each(THEMES)("wired configuration route in %s", (theme) => {
     expect(await screen.findByText(/Saved configuration: active/)).toBeTruthy();
     expect(screen.getByText("Active generation: generation-2")).toBeTruthy();
   });
+});
+it("shows the warning of an experimental flag a change turns on and saves only once it is accepted (#1132)", async () => {
+  const f = setup({
+    candidate: {
+      agents: [{ id: "claude", driver: "claude-agent-sdk", roles: ["developer"] }],
+      experimental: { "claude-agent-sdk": true },
+    },
+  });
+  await screen.findByRole("group", { name: "Configuration" });
+  fireEvent.change(command(), { target: { value: "new-command" } });
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+  await screen.findByText("Review configuration changes");
+  const warning = screen.getByRole("group", { name: "Experimental features this change turns on" });
+  expect(warning.textContent).toContain(
+    "claude-agent-sdk is experimental. The Claude Agent SDK integration is not officially approved by Anthropic. Use it at your own risk.",
+  );
+  const save = screen.getByRole("button", { name: "Save reviewed changes" });
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(save);
+  expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(0);
+  fireEvent.click(screen.getByRole("checkbox", { name: "I understand, and turn it on at my own risk" }));
+  expect(save.getAttribute("aria-disabled")).not.toBe("true");
+  fireEvent.click(save);
+  await screen.findByRole("button", { name: "Apply saved configuration" });
+  expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1);
+});
+it("binds an accepted warning to the exact review: a new review of the same draft needs a fresh choice", async () => {
+  const f = setup({
+    candidate: {
+      agents: [{ id: "claude", driver: "claude-agent-sdk", roles: ["developer"] }],
+      experimental: { "claude-agent-sdk": true },
+    },
+  });
+  await screen.findByRole("group", { name: "Configuration" });
+  fireEvent.change(command(), { target: { value: "new-command" } });
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+  await screen.findByText("Review configuration changes");
+  const accept = () =>
+    screen.getByRole<HTMLInputElement>("checkbox", { name: "I understand, and turn it on at my own risk" });
+  fireEvent.click(accept());
+  expect(accept().checked).toBe(true);
+  const reviews = f.writes.length;
+  // The same draft sequence, reviewed again: the daemon answers with a new review.
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+  await waitFor(() => expect(f.writes.length).toBeGreaterThan(reviews));
+  await screen.findByText("Review configuration changes");
+  await waitFor(() => expect(accept().checked).toBe(false));
+  const save = screen.getByRole("button", { name: "Save reviewed changes" });
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  // The keyboard path is refused the same way.
+  fireEvent.keyDown(window, { key: "s", ctrlKey: true, metaKey: true });
+  fireEvent.click(save);
+  expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(0);
+});
+it("asks for no acceptance when the change turns on no warned flag", async () => {
+  setup();
+  await screen.findByRole("group", { name: "Configuration" });
+  fireEvent.change(command(), { target: { value: "new-command" } });
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review" }));
+  await screen.findByText("Review configuration changes");
+  expect(screen.queryByRole("group", { name: "Experimental features this change turns on" })).toBeNull();
 });
 it("keeps the draft across surface navigation and asks before replacing it with Raw", async () => {
   const f = setup();

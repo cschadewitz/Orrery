@@ -280,7 +280,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `remotes.binding`.
  */
 /**
- * 2.19 (#1237) adds remote pools to `agents.list`, behind the incubating flag `tailnet-hosts`:
+ * 2.19 (#1237) adds remote pools to `agents.list`, behind the experimental flag `tailnet-hosts`:
  * an optional `pools` (each pool's members, whether each is draining, and the session cap this
  * daemon has learned for it) and an optional `sessionSlots.inUse.remotes` (slots held per
  * remote). Optional fields on non-strict objects, sent only with the flag on and only to a caller
@@ -295,7 +295,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  */
 /**
  * 2.21 (#1229) adds `remotes.tailnetBinding` (a read under `config.read`, listed only with the
- * incubating flag `tailnet-hosts`): `remotes.binding`'s answer plus the tailnet node a remote is
+ * experimental flag `tailnet-hosts`): `remotes.binding`'s answer plus the tailnet node a remote is
  * bound to (`remotes[].tailnet`), so the app reads advertised host keys for that node, never for
  * the name in `destination`. A daemon that can bind remotes refuses a bound one through
  * `remotes.binding` and through `remotes.enroll` without `expect` (`DELEGATION_REFUSED`, reason
@@ -390,7 +390,75 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * of it, in one reviewed change and one generation. A new method name in `hello.methods`: an
  * older client never calls it.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 41 };
+/**
+ * 2.61 (#1146, #1184, held feature/claude-agent-sdk, protocol block 2.60+) adds the judge's
+ * `networkHosts` class: `networkHosts` joins `JUDGE_KINDS` in `judge.status`'s grant rows, and
+ * `network` joins the kinds a judge's ask note and a permission event's judge record may carry.
+ * New values in existing fields, sent only when the owner turns the class on; nothing sent before
+ * is sent differently, and the app that reads them ships with the daemon (ADR 0008).
+ */
+/**
+ * 2.63 (#1139, held branch feature/claude-agent-sdk, whose block starts at 2.60) adds
+ * `runs.restoreFiles`, a control method that restores the files Claude's edit tools changed in
+ * an interrupted step to its file checkpoint, and three events: `agent.file.observed`,
+ * `step.files.restore.started` and `step.files.restored`, which a 2.62 or older reader is not
+ * sent (`EVENT_TYPES_SINCE`). It also adds an optional `fileCheckpoint` on `agent.turn.started`
+ * and optional `fileCheckpoint` and `filesRestore` on a recovery step, which an older client
+ * strips. A new method name in `hello.methods`: the app offers the restore only to a daemon
+ * that lists it.
+ */
+/**
+ * 2.64 (#1151, #1152, held feature/claude-agent-sdk, protocol block 2.60+; 2.62 and 2.63 are
+ * other threads') adds the judge's advice kinds: `outsidePaths`, `plans`, `elicitations` and
+ * `incomingPrompts` join `JUDGE_KINDS` in `judge.status`'s grant rows; `outsidePath`, `plan`,
+ * `elicitation` and `prompt` join the kinds a judge's ask note and a permission event's judge
+ * record may carry; an effective judged rule may carry `advice`; and a question's `context` may
+ * carry the judge's note (`context.judge`) on an MCP server's form. New values and optional
+ * fields, sent only when the owner turns a kind on; the app that reads them ships with the
+ * daemon (ADR 0008).
+ */
+/**
+ * 2.66 (#1140, held feature/claude-agent-sdk, protocol block 2.60+; 2.65 is another thread's)
+ * adds an optional `forkedFrom` on a step view (`runs.get`): the earlier step run whose agent
+ * session this attempt's session forked, and which end of it. An optional field an older client
+ * strips; the app that reads it ships with the daemon (ADR 0008).
+ */
+/**
+ * 2.67 (#1144, the Claude SDK branch's block) gave Claude Agent SDK sessions the live session
+ * methods `runs.liveSession` and `runs.controlSession`, with the Claude control kinds
+ * `permission-mode` and `mcp-enabled`. On main the methods and `agent.session.controlled` arrived
+ * at 2.70 (below), so a client of 2.70 or later reads them; the Claude kinds are new values an
+ * older app shows as data it does not act on.
+ */
+/**
+ * 2.70 (#1181, held branch `feature/codex-app-server`, which numbers its changes from 2.70 so
+ * they never collide with main's, the config branch's or the Claude SDK branch's; they move
+ * above main's when the branch merges) adds `runs.liveSession` (a read) and
+ * `runs.controlSession` (a mutation): live controls and diagnostics of a running agent session
+ * (`live-sessions.ts`), the same methods #1144 adds at 2.60 on the Claude SDK branch. New method
+ * names in `hello.methods`. It also adds the `agent.session.controlled` event, withheld from a
+ * client reading events in 2.69 or earlier (`EVENT_TYPES_SINCE`), keeping cursors.
+ */
+/**
+ * 2.72 (#1184, the Codex branch's reserved block) adds the experimental `networkHosts` judge kind: a
+ * `networkHosts` row in `judge.status` grants, `network` as a judge ask note's and permission event's
+ * `kind`, and an optional `network` on an effective judged rule in `config.get`. A 2.14 client strips the
+ * rule field and reads an unknown grant row or note kind as data it does not show.
+ */
+/**
+ * 2.73 (#1179, from the 2.70-2.89 block reserved for the held feature/codex-app-server branch,
+ * renumbered above main when it merges) adds an optional `usageLimits` on `AgentView`: the usage
+ * windows of the login an agent runs on, as its last session reported them. An optional field
+ * a 2.14 client strips; the app shows the limits only when the key is present.
+ */
+/**
+ * 2.74 (#1187, the Codex branch's reserved block) adds the experimental advice judge kinds `outsidePaths`,
+ * `plans`, `elicitations` and `incomingPrompts`, the same additions the Claude SDK branch makes for #1151 and
+ * #1152: their rows in `judge.status` grants, `outsidePath`, `plan`, `elicitation` and `prompt` as a judge ask
+ * note's and permission event's `kind`, and an optional `advice` on an effective judged rule in `config.get`. A
+ * 2.14 client strips the rule field and reads an unknown grant row or note kind as data it does not show.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 74 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

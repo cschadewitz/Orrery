@@ -28,7 +28,7 @@ import type { JSX, Ref } from "react";
 import type { OpenInputView } from "@orca/protocol";
 import { ObjectId, textClass } from "../ui/index.js";
 import { AnswerCard, type AnswerRequest } from "./answer-card.js";
-import { permissionSubject } from "./card-model.js";
+import { PERMISSION_DETAIL_CUT_NOTE, permissionDetail, permissionSubject } from "./card-model.js";
 import { WaitedAge } from "./waited-age.js";
 import { JudgeNote, judgeAskNote } from "./judge-note.js";
 import { ScopedRuleChoices } from "./scoped-rule-choices.js";
@@ -50,12 +50,21 @@ export interface PermissionCardProps {
   cardRef?: Ref<HTMLElement> | undefined;
 }
 
+/**
+ * Said beside a permission ask's note (#1122): on a Claude Agent SDK session a decline also
+ * tells Claude the note. Over ACP it only goes to the log, which the first line already says.
+ */
+export const PERMISSION_NOTE_REACH =
+  "If this agent runs through the Claude Agent SDK, declining also sends this note to Claude. Do not put a password, key or other secret in it.";
+
 export function PermissionCard({ input, scopedRuleReview, ...rest }: PermissionCardProps): JSX.Element {
   scopedRuleReview ??=
     input.live && typeof window !== "undefined" && window.orca?.connection
       ? scopedRulePort(window.orca, input.live.target)
       : undefined;
   const subject = permissionSubject(input.context);
+  const detail = permissionDetail(input.context);
+  const cut = !scopedRuleReview && detail?.cut === true;
   const judge = judgeAskNote(input.context);
   const agent = input.agent;
   return (
@@ -95,9 +104,15 @@ export function PermissionCard({ input, scopedRuleReview, ...rest }: PermissionC
         )
       }
       command={scopedRuleReview ? undefined : subject}
+      detail={scopedRuleReview ? undefined : detail?.text}
+      detailNote={!scopedRuleReview && detail?.cut ? PERMISSION_DETAIL_CUT_NOTE : undefined}
       judgeNote={!scopedRuleReview && judge ? <JudgeNote note={judge} /> : undefined}
-      options={input.options}
-      offerAlways
+      // The card cannot tell which way the agent is driven, so it says when the note goes further.
+      noteReach={PERMISSION_NOTE_REACH}
+      // A person never allows what they could not read whole (#1135): with the text cut, only
+      // the options that decline are offered, and no standing rule.
+      options={cut ? input.options.filter((option) => option.destructive === true) : input.options}
+      offerAlways={!cut}
       standing={input.standing}
       standingAgentId={agent?.id}
       {...rest}

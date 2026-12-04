@@ -1,5 +1,5 @@
 /** Provider-owned in-memory orchestration for the merged structured session and private raw editor. */
-import type { ConfigGetResult, ConfigSetResult, ConfigApplyResult } from "@orca/protocol";
+import type { ConfigGetResult, ConfigSetResult, ConfigApplyResult, FeatureFlag } from "@orca/protocol";
 import type { OrcaBridge, BridgeResult } from "../../../src/bridge.js";
 import type { ConfigReview, DocumentPath, EditorTarget } from "../../../src/configuration-launch-contract.js";
 import { StructuredEditorSession, type EditorSnapshot } from "./structured-form/editor-session.js";
@@ -137,6 +137,12 @@ export class ConfigurationStudio {
   private applyingSaved = false;
   private reopenSequence = 0;
   private disposed = false;
+  /**
+   * The person's acceptance of the experimental warnings, bound to the exact review object it was
+   * given for, its candidate revision and this editor's target (#1132). A new review, even of the
+   * same draft sequence, a replaced editor or a changed target needs a fresh choice.
+   */
+  private warningsAccepted: { review: ConfigReview; revision: string; target: EditorTarget } | undefined;
   mode: "form" | "raw" = "form";
   constructor(
     private data: ConfigGetResult,
@@ -465,6 +471,7 @@ export class ConfigurationStudio {
   }
   discard(): void {
     if (this.busy) return;
+    this.warningsAccepted = undefined;
     this.rawText = undefined;
     this.rawSequence++;
     this.adapter.invalidate();
@@ -477,6 +484,31 @@ export class ConfigurationStudio {
   }
   policyChange(): boolean {
     return this.adapter.policyChange();
+  }
+  /** The warnings of experimental flags the reviewed candidate turns on; each is accepted before saving. */
+  experimentalWarnings(): FeatureFlag[] {
+    return this.review ? this.adapter.experimentalWarnings() : [];
+  }
+  /** Whether the person accepted the warnings for the review being saved now, on this target. */
+  experimentalWarningsAccepted(): boolean {
+    const review = this.review;
+    const accepted = this.warningsAccepted;
+    return (
+      review !== undefined &&
+      accepted !== undefined &&
+      accepted.review === review &&
+      accepted.revision === review.candidateRevision &&
+      sameEditorTarget(accepted.target, this.target) &&
+      sameEditorTarget(review.candidate.target, this.target) &&
+      sameEditorTarget(this.target, currentEditorTarget(this.bridge))
+    );
+  }
+  /** Records (or withdraws) the person's acceptance for the current review only. */
+  acceptExperimentalWarnings(accept: boolean): void {
+    const review = this.review;
+    this.warningsAccepted =
+      accept && review ? { review, revision: review.candidateRevision, target: this.target } : undefined;
+    this.emit();
   }
   async validate(): Promise<void> {
     if (this.busy || !this.dirty || this.reason("validate")) return;
@@ -529,6 +561,7 @@ export class ConfigurationStudio {
   async save(policyConfirmed = false): Promise<void> {
     const review = this.review;
     if (!review || this.busy || this.reason("save") || (this.adapter.policyChange() && !policyConfirmed)) return;
+    if (this.experimentalWarnings().length > 0 && !this.experimentalWarningsAccepted()) return;
     if (this.mode === "form") {
       if (policyConfirmed) this.session.confirmPolicy(this.state.sequence);
       const pending = this.session.save();

@@ -18,6 +18,28 @@ import {
   validateSecretReferences,
 } from "./model/agent.js";
 import { RiskMatrixInputSchema, SchedulingPolicySchema } from "./model/plan.js";
+import { FEATURES } from "./features.js";
+
+/**
+ * `experimental:` - the owner's opt-ins to `experimental` feature flags (packages/core/src/features.ts),
+ * by flag name: `experimental: { claude-agent-sdk: true }`. Each is off unless set to `true` here.
+ * A name that is not an experimental flag is refused, so a typo or an incubating flag (which only a
+ * developer's environment turns on) fails loudly instead of reading as on.
+ */
+export const ExperimentalOptInsSchema = z.record(
+  z.string().superRefine((name, ctx) => {
+    const flag = FEATURES.find((candidate) => candidate.name === name);
+    if (flag?.stage === "experimental" || flag?.stage === "stable") return;
+    const known = FEATURES.filter((candidate) => candidate.stage === "experimental").map((candidate) => candidate.name);
+    ctx.addIssue({
+      code: "custom",
+      message: flag
+        ? `"${name}" is ${flag.stage}, not experimental: it cannot be turned on from configuration`
+        : `"${name}" is not an experimental feature; known: ${known.join(", ") || "none"}`,
+    });
+  }),
+  z.boolean(),
+);
 
 export const WorkspaceProviderConfigSchema = z.discriminatedUnion("provider", [
   /** Use `root` (or the current directory) as-is for every run. */
@@ -150,6 +172,14 @@ export const OrcaConfigSchema = z
              *   and tool in `mcp`; a covered verdict allows that one call once, while it stays
              *   eligible. Agent-reported MCP calls still ask.
              * - `commands`: advisory only. The judge's view is shown with the ask, and you answer it.
+             * - `networkHosts`: network access an agent asks for, by a rule with `network` (#1184, #1150):
+             *   the judge sees only the host and protocol, and a covered verdict allows that one access
+             *   once. Never a standing host grant: the next access asks again.
+             * - `outsidePaths`, `plans`, `elicitations`, `incomingPrompts` (#1151, #1152): advisory
+             *   only, by a rule with `advice` naming the kind. The judge's view of an ask to reach a
+             *   path outside the workspace, a plan put to you for approval, an MCP server's form or
+             *   sign-in page, or a prompt a run received from elsewhere is shown or recorded; it
+             *   never answers, allows or blocks anything.
              *
              * A judge's answer is never saved as a standing grant, and typed deny and ask rules
              * still decide first.
@@ -161,6 +191,11 @@ export const OrcaConfigSchema = z
                     edits: z.boolean().optional(),
                     mcpCalls: z.boolean().optional(),
                     commands: z.boolean().optional(),
+                    networkHosts: z.boolean().optional(),
+                    outsidePaths: z.boolean().optional(),
+                    plans: z.boolean().optional(),
+                    elicitations: z.boolean().optional(),
+                    incomingPrompts: z.boolean().optional(),
                   })
                   .strict()
                   .optional(),
@@ -177,7 +212,7 @@ export const OrcaConfigSchema = z
     remotes: z.array(RemoteDaemonSpecSchema).default([]),
     /**
      * Named groups of `remotes` that `type: orca-daemon` agents target with `pool:` (#1237,
-     * incubating flag `tailnet-hosts`).
+     * experimental flag `tailnet-hosts`).
      */
     pools: z.array(RemotePoolSpecSchema).default([]),
     /** Explicit role -> agent id mapping. Falls back to the first agent listing the role. */
@@ -209,6 +244,14 @@ export const OrcaConfigSchema = z
     humanInput: HumanInputConfigSchema.default({ mode: "pause" }),
     /** Plugin module specifiers (ESM) loaded at startup; see docs/EXTENSIBILITY.md. */
     plugins: z.array(z.string()).default([]),
+    /**
+     * Opt-ins to experimental features, by flag name, each off unless `true` (`ExperimentalOptInsSchema`).
+     * `claude-agent-sdk` lets agents with `driver: claude-agent-sdk` run; that integration is not
+     * officially approved by Anthropic and is used at your own risk. `codex-app-server` lets agents
+     * with `driver: codex-app-server` run. Read when each session opens, so an applied edit reaches
+     * the next session.
+     */
+    experimental: ExperimentalOptInsSchema.optional(),
     /** Project memory (#1395, #1396; incubating flag `project-memory`): read only with the flag on. */
     memory: z
       .object({

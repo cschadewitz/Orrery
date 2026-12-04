@@ -282,6 +282,8 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // and `apt` command main built. The renderer cannot pass a URL or a command across it.
     "linuxUpdates",
     "macUpdates",
+    // Project memory's review (#1403), in the preload since #1668.
+    "memory",
     "notifications",
     "operator",
     "plan",
