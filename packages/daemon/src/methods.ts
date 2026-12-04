@@ -95,6 +95,10 @@ import {
   type RunsRecoveryResult,
   type RunsReviewEffectParams,
   type RunsReviewEffectResult,
+  RUNS_RESTORE_FILES_METHOD,
+  RunsRestoreFilesParamsSchema,
+  type RunsRestoreFilesParams,
+  type RunsRestoreFilesResult,
 } from "@orca/protocol";
 import type { RequestSubmissionModel } from "./request-submission.js";
 import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orca/engine";
@@ -356,7 +360,7 @@ export interface MethodContext {
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
-    { runId: string; requestId: string; stepRunId: string; kind: "decision" | "permission" } | undefined;
+    { runId: string; requestId: string; stepRunId: string; kind: "decision" | "live" } | undefined;
   admissionExecution?:
     ((invocation: MethodContext, runId: string) => Promise<RunsGetResult["admissionExecution"]>) | undefined;
   continuationAdmissions?: ContinuationAdmissionModel | undefined;
@@ -847,6 +851,12 @@ export const runsReviewEffect: Method<RunsReviewEffectParams, RunsReviewEffectRe
   handle: (params, ctx) => control(ctx).reviewEffect(params, ctx.mutationActor),
 };
 
+/** `runs.restoreFiles` (#1139): restore the files Claude's edits changed in an interrupted step. */
+export const runsRestoreFiles: Method<RunsRestoreFilesParams, RunsRestoreFilesResult> = {
+  params: RunsRestoreFilesParamsSchema,
+  handle: (params, ctx) => control(ctx).restoreFiles(params, ctx.mutationActor),
+};
+
 /** `runs.start`: a workflow and its vars. No request, no work item, no documents - by decision. */
 export const runsStart: Method<RunsStartParams, RunsStartResult> = {
   params: RunsStartParamsSchema,
@@ -1069,6 +1079,7 @@ export const controlMethods: MethodTable = {
   [RUNS_CONTROL_SESSION_METHOD]: runsControlSession,
   [RUNS_START_METHOD]: runsStart,
   [RUNS_REVIEW_EFFECT_METHOD]: runsReviewEffect,
+  [RUNS_RESTORE_FILES_METHOD]: runsRestoreFiles,
   [CLAIMS_RELEASE_METHOD]: claimsRelease,
 };
 

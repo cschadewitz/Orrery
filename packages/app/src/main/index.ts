@@ -168,6 +168,7 @@ const drainCompletionChannels = new Set([
   // Recovery reads and side-effect reviews finish existing work; starting an attempt does not.
   "orca:runs.recovery",
   "orca:runs.reviewEffect",
+  "orca:runs.restoreFiles",
 ]);
 function assertDispatchAllowed(channel: string): void {
   if (
@@ -673,6 +674,10 @@ handle("orca:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => 
 handle("orca:runs.recovery", (params: Parameters<DaemonClient["runsRecovery"]>[0]) => client().runsRecovery(params));
 handle("orca:runs.reviewEffect", (params: Parameters<DaemonClient["runsReviewEffect"]>[0]) =>
   client().runsReviewEffect(params),
+);
+// Restoring an interrupted step's files (#1139) finishes existing work the same way.
+handle("orca:runs.restoreFiles", (params: Parameters<DaemonClient["runsRestoreFiles"]>[0]) =>
+  client().runsRestoreFiles(params),
 );
 // Live session controls (#1144): a read of a running step's agent session, and one control.
 handle("orca:runs.liveSession", (params: Parameters<DaemonClient["runsLiveSession"]>[0]) =>

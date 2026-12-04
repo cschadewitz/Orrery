@@ -104,6 +104,8 @@ import type {
   RunsListResult,
   RunsRecoveryParams,
   RunsRecoveryResult,
+  RunsRestoreFilesParams,
+  RunsRestoreFilesResult,
   RunsResumeParams,
   RunsResumeResult,
   RunsReviewEffectParams,
@@ -407,6 +409,8 @@ export interface OrcaBridge {
      */
     recovery?: (params: RunsRecoveryParams) => Promise<BridgeResult<RunsRecoveryResult>>;
     reviewEffect?: (params: RunsReviewEffectParams) => Promise<BridgeResult<RunsReviewEffectResult>>;
+    /** Restore an interrupted step's files to its Claude Code file checkpoint (#1139). */
+    restoreFiles?: (params: RunsRestoreFilesParams) => Promise<BridgeResult<RunsRestoreFilesResult>>;
     /**
      * Live session controls (#1144), present in an app that knows the methods and offered only
      * when `hello.methods` lists each: `liveSession` reads a running step's agent session and

@@ -12,7 +12,9 @@
 import { describe, expect, it } from "vitest";
 import type { AgentUpdateParams, RunsEventsResult } from "@orca/protocol";
 import {
+  AGENT_NOTICE_KIND,
   AUTO_GATE_SOURCE,
+  agentUpdateEntries,
   agentUpdateEntry,
   appliedSeq,
   earliestSeq,
@@ -24,6 +26,7 @@ import {
   toEntry,
   type TimelineEntry,
 } from "../src/runs/timeline/timeline-entries.js";
+import { counted } from "../src/ui/count.js";
 import { EVENTS } from "./fixtures.js";
 import { AUTO_SEQ, EVENT_COUNT, MANY_EVENTS, MANY_RUN_ID, UPDATES_PER_NODE, serveEvents } from "./fixtures-events.js";
 
@@ -203,6 +206,102 @@ describe("what a row says, per event type", () => {
     {
       event: { type: "step.effect.reviewed", payload: { stepRunId: STEP, decision: "abandon" } },
       reads: "build reviewed, abandoned",
+    },
+    {
+      event: {
+        type: "step.files.restore.started",
+        payload: {
+          stepRunId: STEP,
+          checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
+          files: ["/w/a.ts", "/w/b.ts"],
+        },
+      },
+      reads: "build restoring 2\u00a0files Claude edited",
+    },
+    {
+      event: {
+        type: "step.files.restored",
+        payload: {
+          stepRunId: STEP,
+          outcome: "withdrawn",
+          checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
+          files: [{ path: "/w/a.ts", status: "changed" }],
+          notRestored: [],
+        },
+      },
+      reads: "build file restore withdrawn, a file changed",
+    },
+    {
+      event: {
+        type: "step.files.restored",
+        payload: {
+          stepRunId: STEP,
+          outcome: "restored",
+          checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
+          files: [
+            { path: "/w/a.ts", status: "restored" },
+            { path: "/w/b.ts", status: "restored" },
+          ],
+          notRestored: [{ title: "Bash", command: "make" }],
+        },
+      },
+      reads: "build restored 2\u00a0files Claude edited; 1\u00a0other call not covered",
+    },
+    {
+      event: {
+        type: "step.files.restored",
+        payload: {
+          stepRunId: STEP,
+          outcome: "partial",
+          checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
+          files: [
+            { path: "/w/a.ts", status: "restored" },
+            { path: "/w/b.ts", status: "unconfirmed" },
+          ],
+          notRestored: [],
+        },
+      },
+      reads: "build restored 1 of 2\u00a0files Claude edited",
+    },
+    {
+      event: {
+        type: "step.files.restored",
+        payload: {
+          stepRunId: STEP,
+          outcome: "uncertain",
+          checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
+          files: [{ path: "/w/a.ts", status: "unconfirmed" }],
+          notRestored: [],
+        },
+      },
+      reads: "build file restore outcome unknown",
+    },
+    {
+      event: {
+        type: "step.files.restored",
+        payload: {
+          stepRunId: STEP,
+          outcome: "failed",
+          checkpoint: { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" },
+          files: [{ path: "/w/a.ts", status: "unconfirmed" }],
+          notRestored: [{ title: "Bash" }, { title: "mcp__db__migrate" }],
+        },
+      },
+      reads: "build files not restored; 2\u00a0other calls not covered",
+    },
+    {
+      event: {
+        type: "agent.file.observed",
+        payload: {
+          stepRunId: STEP,
+          sessionId: SESSION,
+          toolCallId: "t1",
+          phase: "before",
+          path: "/w/a.ts",
+          digest: "absent",
+        },
+      },
+      reads: "build about to edit /w/a.ts",
     },
 
     {
@@ -553,5 +652,70 @@ describe("merging pages", () => {
     for (const entry of entries) for (let seq = entry.fromSeq; seq <= entry.seq; seq += 1) covered.add(seq);
     expect(covered.size).toBe(EVENT_COUNT);
     expect(entries.map((e) => e.seq)).toEqual([...entries].sort((a, b) => a.seq - b.seq).map((e) => e.seq));
+  });
+});
+
+describe("agent notices (#1145)", () => {
+  const at = "2026-12-03T10:00:00.000Z";
+  const update = (seq: number, summary: { kind: string; text?: string }): OrcaEvent => ({
+    id: `evt-n-${seq}`,
+    runId: "run-n",
+    seq,
+    at,
+    type: "agent.update",
+    payload: { stepRunId: "s-1", sessionId: "sess-1", update: summary },
+  });
+  const chunk = { kind: "agent_message_chunk", text: "x" };
+  const denied = { kind: "notice", text: "Claude Code denied Bash. classifier: destructive" };
+  const compacted = { kind: "notice", text: "Claude Code compacted the conversation. It ran out of room." };
+  const step = new Map([["s-1", "build"]]);
+
+  it("draws each notice as a row of its own, between runs of output", () => {
+    const rows = toEntries(
+      [update(0, chunk), update(1, chunk), update(2, denied), update(3, chunk), update(4, compacted)],
+      step,
+    );
+    expect(rows.map((r) => [r.kind, r.fromSeq, r.seq, r.count, r.summary])).toEqual([
+      ["agent.update", 0, 1, 2, `build, ${counted(2, "agent update")}`],
+      [AGENT_NOTICE_KIND, 2, 2, 1, "build, Claude Code denied Bash. classifier: destructive"],
+      ["agent.update", 3, 3, 1, "build, agent output"],
+      [AGENT_NOTICE_KIND, 4, 4, 1, "build, Claude Code compacted the conversation. It ran out of room."],
+    ]);
+    expect(rows[1]!.eventId).toBe("evt-n-2");
+    expect(kindsOf(rows)).toEqual(["agent.update", AGENT_NOTICE_KIND]);
+  });
+
+  it("splits a live batch the way a page of the same events is drawn", () => {
+    const events = [update(5, chunk), update(6, denied), update(7, chunk), update(8, chunk)];
+    const params: AgentUpdateParams = {
+      subscriptionId: "sub-1",
+      runId: "run-n",
+      seq: 8,
+      at,
+      fromSeq: 5,
+      stepRunId: "s-1",
+      sessionId: "sess-1",
+      updates: [chunk, denied, chunk, chunk],
+    };
+    const live = agentUpdateEntries(params, step);
+    const replayed = toEntries(events, step);
+    const shape = (r: TimelineEntry) => [r.kind, r.fromSeq, r.seq, r.count, r.summary];
+    expect(live.map(shape)).toEqual(replayed.map(shape));
+  });
+
+  it("leaves a batch of output alone as one row", () => {
+    const params: AgentUpdateParams = {
+      subscriptionId: "sub-1",
+      runId: "run-n",
+      seq: 11,
+      at,
+      fromSeq: 9,
+      stepRunId: "s-1",
+      sessionId: "sess-1",
+      updates: [chunk, chunk, chunk],
+    };
+    const rows = agentUpdateEntries(params, step);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject(agentUpdateEntry(params, step));
   });
 });

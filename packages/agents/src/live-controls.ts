@@ -128,7 +128,7 @@ export interface LiveSessionDiagnostics {
 /**
  * Whom a control is for (#1181, Cal on PR 1639). A pooled session passes from step to step, and
  * a control is the step's: `held` says whether that step still holds the session, and a control
- * whose step let go while it was being read changes nothing.
+ * whose step let go while it was being read or applied changes nothing more.
  */
 export interface LiveControlScope {
   held(): boolean;
@@ -137,7 +137,7 @@ export interface LiveControlScope {
 /** One setting a step's controls changed, put back for the next step. */
 export interface LiveSettingRestored {
   /** `steer`: guidance the step queued for its next prompt, dropped unsent when the step let go. */
-  kind: "model" | "effort" | "steer";
+  kind: "model" | "effort" | "permission-mode" | "mcp-enabled" | "steer";
   /** ORCA's own line for the run log. */
   record: string;
 }
@@ -146,10 +146,14 @@ export interface LiveSettingRestored {
  * The settings a step's controls may change, as they were when the step took the session. A
  * step's model and effort switches are the step's own: `restore` puts them back before another
  * step is handed the session, and says what it put back. So is guidance it queued for its next
- * prompt (#1174): `restore` drops what is still unsent.
+ * prompt (#1174): `restore` drops what is still unsent. It compares the settings with the
+ * checkpoint, so a caller calls it whenever a step lets go, whether or not any control
+ * succeeded: a refused control may have changed a setting all the same. A route whose put-back
+ * talks to the agent answers a promise (Claude, #1144); one that cannot put a setting back stops
+ * the session rather than hand it on.
  */
 export interface LiveSettingsCheckpoint {
-  restore(): LiveSettingRestored[];
+  restore(): LiveSettingRestored[] | Promise<LiveSettingRestored[]>;
 }
 
 export interface LiveSessionControls {
@@ -158,7 +162,7 @@ export interface LiveSessionControls {
   diagnostics(): Promise<LiveSessionDiagnostics>;
   /**
    * Apply one control. Refused with an `OrcaError` that quotes nothing the agent said, and
-   * refused without any change when `scope` says its step let go of the session meanwhile.
+   * refused without any further change when `scope` says its step let go of the session.
    */
   apply(control: LiveSessionControl, scope?: LiveControlScope): Promise<LiveSessionControlOutcome>;
   /** The step-scoped settings now, for `restore` when the step lets go (a route without any leaves it out). */

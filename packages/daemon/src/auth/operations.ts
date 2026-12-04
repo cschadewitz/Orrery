@@ -152,6 +152,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "runs.resume": { permission: "runs.control", resource: "run", audit: "mutation" },
   "runs.cancel": { permission: "runs.control", resource: "run", audit: "mutation" },
   "runs.reviewEffect": { permission: "runs.control", resource: "run", audit: "mutation" },
+  "runs.restoreFiles": { permission: "runs.control", resource: "run", audit: "mutation" },
   // Live controls of a running step's agent session (#1144).
   "runs.liveSession": { permission: "runs.read", resource: "run" },
   "runs.controlSession": { permission: "runs.control", resource: "run", audit: "mutation" },

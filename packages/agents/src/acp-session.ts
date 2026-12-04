@@ -27,6 +27,7 @@ import {
   type ElicitationForm,
   type JudgedDecision,
   type Logger,
+  type ConfiguredPermissionPolicy,
   type PermissionPolicy,
   type SecretsConfig,
   type SessionConfigOption,
@@ -69,6 +70,7 @@ import {
   type McpRelayDispatch,
 } from "./mcp-relay.js";
 import { nativeToolHookRefused } from "./native-tool-hook-session.js";
+import { claudeSdkNotAcp, claudeSdkRequested } from "./claude-sdk/launch.js";
 import { codexExecGateRefused } from "./codex-exec-gate-session.js";
 import { codexAppServerRefused } from "./codex-app-server.js";
 import { normalizeConfigOption, normalizeSessionConfig } from "./config-options.js";
@@ -92,7 +94,26 @@ import {
   type TurnResult,
 } from "./session.js";
 
+/** An ORCA role given to a session's agent as a subagent (#1141). */
+export interface OpenSessionSubagent {
+  role: string;
+  /** The agent that fills the role, whose rules hold the subagent's calls. */
+  agentId: string;
+  permissions: ConfiguredPermissionPolicy;
+  description: string;
+  prompt: string;
+  tools?: readonly string[] | undefined;
+  model?: string | undefined;
+  background?: boolean | undefined;
+}
+
 export interface OpenSessionOptions {
+  /**
+   * The typed result the step asks for (#1137), for a driver that takes it only when the agent
+   * starts (the Claude Agent SDK route). Other drivers ignore it: a session that cannot ask for
+   * a shape does not report `structuredOutput`, and the engine refuses the step.
+   */
+  outputSchema?: Record<string, unknown> | undefined;
   /**
    * Called with the usage limits of the login the agent runs on whenever the session learns them
    * (#1179), or `null` once what it reported no longer holds. Only a session that can read them
@@ -232,6 +253,26 @@ export interface OpenSessionOptions {
   requireContextRecovery?: boolean;
   onSessionContinuity?: (state: SessionContinuity) => void;
   /**
+   * Branch an earlier session instead of opening a new one (#1140): `sessionId` is its
+   * `acpSessionId`, `at` a `forkPoint` it reported (absent: all of its history), `sourceCwd` the
+   * workspace it worked in. Only a route whose sessions can be forked takes it; every other one
+   * refuses the open with `NOT_SUPPORTED` before anything starts.
+   */
+  fork?:
+    | {
+        sessionId: string;
+        at?: string | undefined;
+        sourceCwd: string;
+        sourceAdditionalDirectories: readonly string[];
+      }
+    | undefined;
+  /**
+   * ORCA roles the session's agent may hand work to as its own subagents (#1141), each with the
+   * rules of the agent that fills it. Only a route that runs subagents takes them; every other
+   * one refuses the open with `NOT_SUPPORTED` before anything starts.
+   */
+  subagents?: readonly OpenSessionSubagent[] | undefined;
+  /**
    * Permission sidecars to layer under the agent's configured rules (ADR 0009), in
    * precedence order: the workspace `orca.permissions.json` first, a user-scoped one after
    * it. Omitted — an in-memory or test wiring with no config directory — evaluates the
@@ -279,7 +320,13 @@ export interface OpenSessionOptions {
    * Each decision, with what decided it (#702): the basis and, when the rule's origin is
    * known, its layer, index and sidecar revision. `rule` is absent where no policy was read.
    */
-  onPermission?: (info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void;
+  onPermission?: (info: {
+    toolCallId?: string;
+    title: string;
+    decision: string;
+    rule?: PermissionRuleRecord;
+    subagent?: string;
+  }) => void;
   /**
    * The durable record of ORCA's own file executor (#703): called with each `fs/*`
    * operation's authorization, and awaited before its I/O can start (a rejection refuses the
@@ -309,6 +356,12 @@ export interface PermissionInvocation {
   invocationId: string;
   signal: AbortSignal;
   /**
+   * Set by a session that can tell the agent a person's note with their answer (the Claude
+   * Agent SDK route, #1122); the asker calls it with the note before returning the answer.
+   * ACP's permission response has no place for one, so the ACP route leaves it unset.
+   */
+  onAnswerNote?: (note: string) => void;
+  /**
    * Given by a session that can hand a person's reason to the agent (#1174): called, before the
    * ask settles, with the note the person wrote beside a live answer. Only some answers carry one.
    */
@@ -337,7 +390,9 @@ function mcpMessageParams(params: unknown): acpUnstable.McpMessageParams {
 export const ORCA_CLIENT_INFO = { name: "orca", version: "0.1.0" } as const;
 
 /** Provider errors can contain private context; report only the failed recovery boundary. */
-function contextRecoveryFailure(reason: "missing-session-id" | "load-unsupported" | "load-failed" | "load-timeout") {
+export function contextRecoveryFailure(
+  reason: "missing-session-id" | "load-unsupported" | "load-failed" | "load-timeout",
+) {
   const failures = {
     "missing-session-id": ["CONFIG_INVALID", "Required agent context recovery needs a nonempty resumeSessionId."],
     "load-unsupported": [
@@ -429,6 +484,9 @@ export async function openAcpSession(opts: OpenSessionOptions): Promise<AgentSes
   // metadata or without: metadata is not an admission.
   const gateRefused = codexExecGateRefused(opts.agent, "launch");
   if (gateRefused) throw gateRefused;
+  // A `driver: claude-agent-sdk` agent (#1118) is never spoken to over ACP: its `command` is
+  // the person's own `claude`, which is not an ACP agent.
+  if (claudeSdkRequested(opts.agent)) throw claudeSdkNotAcp(opts.agent.id);
   // ACP has no read-only session (#1176): a code review step never runs on it.
   if (opts.readOnly)
     throw new OrcaError(

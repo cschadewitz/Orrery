@@ -3,6 +3,7 @@
  * The CLI, the ACP facade and embedders all go through here.
  */
 import type { StoreStatus } from "@orca/protocol";
+import { claudeSdkFallbackOfferSetting } from "./claude-sdk-fallback-offer.js";
 import { enterFirstRunWriter, type FirstRunWriterHold } from "@orca/protocol/first-run-fence";
 import { assertNoUnownedTypedWorkspace } from "./typed-workspace-gate.js";
 import {
@@ -51,10 +52,23 @@ import {
   claudeModePin,
   claudeCodeSessionMeta,
   nativeToolHookNotQualified,
+  requireVerifiedClaudeSdkInstall,
   nativeToolHookRequested,
   nativeToolHookSession,
   sweepHookTelemetrySpools,
   openAcpSession,
+  claudeSdkRequested,
+  claudeSdkNotEnabled,
+  CLAUDE_SDK_FLAG,
+  claudeSdkPreflight,
+  claudeSdkSecrets,
+  claudeSdkSshPreflight,
+  claudeSdkSshLaunch,
+  SshHost,
+  redactError,
+  claudeSdkPlatformUnsupported,
+  ClaudeSdkSparePool,
+  openClaudeSdkSession,
   ownMemoryLaunch,
   withProviderGuards,
   permissionPolicyPath,
@@ -387,6 +401,9 @@ export function makeSessionFactory(
   const protectedPaths = orcaProtectedPaths(layout);
   // Provider-specific launch checks and session guards (#709, #710, #711): Copilot CLI, OpenCode, Cline.
   const guarded = withProviderGuards(open);
+  // Prewarmed Claude Code processes for agents that ask for them (#1143), kept for the daemon's
+  // life and ended with it.
+  const claudeSpares = new ClaudeSdkSparePool();
   // Left out of every store copy (backups, carryover, conversion): see HOOK_SESSION_DIR.
   const contextDir = join(resolve(layout.configDir, layout.storeDir), ...HOOK_SESSION_DIR.split("/"));
   // Telemetry spools a stopped process left behind (#1000) are discarded, never ingested,
@@ -446,6 +463,166 @@ export function makeSessionFactory(
     const memoryMeta = (inner: OpenSessionOptions["sessionMeta"]) => (memory ? memory.sessionMeta(inner) : inner);
     const recorded = (session: AgentSession): AgentSession =>
       memory ? Object.assign(session, { ownMemory: memory.record() }) : session;
+    // Claude through the Claude Agent SDK (#1118, held on feature/claude-agent-sdk): the
+    // person's own `claude` and login, checked before anything starts, then a session over
+    // one streaming `query()` (#1120).
+    // Only the Claude Agent SDK route can fork a session (#1140); any other refuses before it starts.
+    // The Claude Agent SDK route is experimental and off by default (#1132): refused before anything
+    // about the agent is looked up or started unless the owner turned it on.
+    if (
+      claudeSdkRequested(options.agent) &&
+      !featureEnabled(CLAUDE_SDK_FLAG, { optIns: layout.experimental?.() ?? {} })
+    )
+      throw claudeSdkNotEnabled(options.agent.id);
+    if (options.fork && !claudeSdkRequested(options.agent))
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `agent ${options.agent.id} cannot fork a session: only an agent with driver: claude-agent-sdk can`,
+        { agentId: options.agent.id },
+      );
+    // Only the Claude Agent SDK route runs ORCA roles as subagents (#1141).
+    if (options.subagents?.length && !claudeSdkRequested(options.agent))
+      throw new OrcaError(
+        "NOT_SUPPORTED",
+        `agent ${options.agent.id} cannot run roles as subagents: only an agent with driver: claude-agent-sdk can`,
+        { agentId: options.agent.id },
+      );
+    if (claudeSdkRequested(options.agent)) {
+      // ORCA's own machine, or an SSH host where only `claude` runs (#1130): the SDK and the
+      // permission bridge stay here.
+      const sshHost = options.host instanceof SshHost ? options.host : undefined;
+      if (options.host.spec.type !== "local" && !sshHost)
+        throw new OrcaError(
+          "NOT_SUPPORTED",
+          `agent ${options.agent.id} has driver: claude-agent-sdk, but it runs on ${options.host.spec.type} host ${options.host.spec.id}; ` +
+            `the Claude Agent SDK driver runs on ORCA's own machine or an SSH host.`,
+          { agentId: options.agent.id, host: options.host.spec.id },
+        );
+      // The pinned image is attested only on ORCA's own machine, as on the ACP route.
+      if (sshHost && options.agent.nativeToolHook === "experimental")
+        throw new OrcaError(
+          "NOT_SUPPORTED",
+          `agent ${options.agent.id} has nativeToolHook: experimental, which ORCA applies only to agents on its own machine; ` +
+            `it runs on ssh host ${sshHost.id}. Remove nativeToolHook to run it there.`,
+          { agentId: options.agent.id, host: sshHost.id },
+        );
+      // Refused before anything runs: no tested process-tree ownership on Windows yet.
+      if (process.platform === "win32") throw claudeSdkPlatformUnsupported(options.agent.id);
+      // ORCA's hook runs in process on this route (#1123); `on` waits for a qualified hook here too.
+      const unqualifiedHook = nativeToolHookNotQualified(options.agent);
+      if (unqualifiedHook) throw unqualifiedHook;
+      // Secret references (#1126) are planned, checked and read as on the ACP route, then given
+      // to Claude only in the variables the agent's env names; the values are redacted from
+      // everything after this, the run's events included.
+      const secrets = await claudeSdkSecrets({
+        host: options.host,
+        agent: options.agent,
+        secrets: options.secrets,
+        authorizeSecretUse: options.authorizeSecretUse,
+        delivery: options.secretDelivery,
+      });
+      if (secrets.values.length) options.onSecretValues?.([...secrets.values]);
+      // Skills reach a session as embedded prompt context, which this route does not take yet:
+      // a step that delivers skills is refused rather than run without them.
+      if (options.requireEmbeddedContext) throw options.requireEmbeddedContext();
+      const preflight = await (
+        sshHost
+          ? // Asked on that machine, with its own Claude Code and sign-in.
+            claudeSdkSshPreflight({
+              host: sshHost,
+              agent: options.agent,
+              cwd: options.cwd,
+              orcaEnv: options.env ?? {},
+              withheldEnv: secrets.withheld,
+              signal: options.origin?.signal,
+            })
+          : claudeSdkPreflight({
+              agent: options.agent,
+              cwd: options.cwd,
+              orcaEnv: options.env ?? {},
+              secrets,
+              signal: options.origin?.signal,
+              // With the hook opted into, the file is checked against the pins before anything is
+              // run, and what runs is ORCA's own copy of the bytes it checked (#1124).
+              ...(options.agent.nativeToolHook === "experimental"
+                ? { verifyInstall: requireVerifiedClaudeSdkInstall(options.agent.id) }
+                : {}),
+            })
+      ).catch((error: unknown) => {
+        throw redactError(error, secrets.values);
+      });
+      if (sshHost && (options.agent.claudeCode?.prewarm ?? 0) > 0)
+        options.logger?.warn("claudeCode.prewarm has no effect on an SSH host; this session starts cold", {
+          agentId: options.agent.id,
+        });
+      // Asked last, immediately before Claude starts and is handed its servers (#337, #1125).
+      await options.authorizeCapabilityDelivery?.();
+      return openClaudeSdkSession({
+        agent: options.agent,
+        hostId: options.host.id,
+        cwd: options.cwd,
+        preflight,
+        protectedPaths,
+        permissionFiles,
+        ...(options.askPermission ? { askPermission: options.askPermission } : {}),
+        // Claude's questions go to a person, as an agent's form does on the ACP route (#1135).
+        ...(options.askElicitation ? { askElicitation: options.askElicitation } : {}),
+        ...(options.onPermission ? { onPermission: options.onPermission } : {}),
+        // The plain-language rule judge the daemon prepared for this session (#701, #1146); it also
+        // judges the reads ORCA performs itself (#1148).
+        ...(options.judgePermission
+          ? {
+              judgePermission: options.judgePermission,
+              judgeKinds: options.judgeKinds,
+              // A delegated run's prompts come from another daemon (#1152).
+              ...(options.origin?.incoming ? { incomingPrompts: options.origin.incoming } : {}),
+            }
+          : {}),
+        // The agent's own memory (#1399) is switched in the same settings layer as on the ACP
+        // route, and the session records it (#1585).
+        ...(memory ? { ownMemory: options.agent.ownMemory ?? "off" } : {}),
+        // Claude Code's offers to retry a flagged turn on another model (#1135): off unless the
+        // agent's setting, or a person's answer the first time one comes, turns them on.
+        modelFallbackOffer: claudeSdkFallbackOfferSetting({
+          agentId: options.agent.id,
+          configured: options.agent.claudeCode?.modelFallbackOffer,
+          storeDir: resolve(layout.configDir, layout.storeDir),
+        }),
+        // Copies of the files Claude's edit tools change, for an operator's restore (#1139).
+        fileCheckpoints: options.agent.claudeCode?.fileCheckpoints === "on",
+        // A typed step result (#1137): Claude Code takes the schema only when it starts.
+        ...(options.outputSchema ? { outputSchema: options.outputSchema } : {}),
+        resumeSessionId: options.resumeSessionId,
+        requireContextRecovery: options.requireContextRecovery,
+        ...(options.fork ? { fork: options.fork } : {}),
+        ...(options.subagents?.length ? { subagents: options.subagents } : {}),
+        onSessionContinuity: options.onSessionContinuity,
+        signal: options.origin?.signal,
+        logger: options.logger,
+        clock: options.clock,
+        cancelGraceMs: options.cancelGraceMs,
+        additionalDirectories: options.additionalDirectories,
+        secretValues: secrets.values,
+        // ORCA runs the agent's MCP servers itself and serves them to Claude in process (#1125).
+        host: options.host,
+        // ORCA reads Claude's files itself when the agent says so (#1142), recorded as on the ACP route.
+        ...(options.agent.claudeCode?.read === "orca" ? { orcaRead: true } : {}),
+        ...(options.recordFsOperation ? { recordFsOperation: options.recordFsOperation } : {}),
+        mcpServers: secrets.mcpServers,
+        withheldEnv: secrets.withheld,
+        // The in-process hook's lines (#1123), stored by the engine as a native hook's are.
+        toolCallTelemetry: options.agent.diagnostics?.toolCalls,
+        // The Claude Code ORCA started, attested from its own side (#1124): with the hook opted
+        // into (`experimental`) an unverified one is refused; otherwise it is logged.
+        runtimeAttestation: { required: options.agent.nativeToolHook === "experimental" },
+        // On an SSH host, `claude` is started there over the host's SSH configuration (#1130).
+        ...(sshHost ? { remote: claudeSdkSshLaunch(sshHost, options.agent.id, secrets.withheld) } : {}),
+        // Spare Claude Code processes (#1143), opt-in per agent; never on an SSH host.
+        ...(!sshHost && (options.agent.claudeCode?.prewarm ?? 0) > 0
+          ? { spares: { pool: claudeSpares, count: options.agent.claudeCode!.prewarm! } }
+          : {}),
+      });
+    }
     if (options.agent.driver === "codex-app-server") {
       // With the gate it is the exec gate route (#1171), admitted like the gate's ACP route:
       // refused, with every reason, until the closed executor has none left.

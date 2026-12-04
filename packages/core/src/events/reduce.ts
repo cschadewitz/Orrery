@@ -222,15 +222,35 @@ export function applyEvent(state: RunState, e: OrcaEvent): RunState {
       };
       break;
     }
-    case "agent.session.opened":
-      step(e.payload.stepRunId).agentSessionId = e.payload.sessionId;
+    case "agent.session.opened": {
+      const s = step(e.payload.stepRunId);
+      s.agentSessionId = e.payload.sessionId;
+      const fork = e.payload.fork;
+      if (fork)
+        s.forkedFrom = {
+          stepRunId: fork.fromStepRunId,
+          ...(fork.point ? { point: fork.point } : {}),
+          ...(fork.empty ? { empty: true as const } : {}),
+        };
       break;
+    }
     case "agent.turn.started":
       // Recorded before the prompt is sent, on whichever step the (possibly pooled) session
       // serves: durable evidence this attempt dispatched work to an agent (#357).
       step(e.payload.stepRunId).dispatched = true;
+      // The step's first checkpoint is where its files go back to.
+      if (e.payload.fileCheckpoint) step(e.payload.stepRunId).fileCheckpoint ??= e.payload.fileCheckpoint;
       break;
+    case "step.files.restore.started":
+      step(e.payload.stepRunId).filesRestore = { state: "started", at: e.at, files: e.payload.files };
+      break;
+    case "step.files.restored": {
+      const { stepRunId, ...restore } = e.payload;
+      step(stepRunId).filesRestore = { ...restore, state: "ended", at: e.at };
+      break;
+    }
     case "agent.update":
+    case "agent.file.observed":
     case "agent.session.controlled":
     case "agent.permission":
     case "agent.memory.marked":

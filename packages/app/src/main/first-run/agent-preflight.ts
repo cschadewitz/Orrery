@@ -15,10 +15,13 @@ function configuredRoute(
   args: readonly string[] = [],
   driver?: string,
 ): FirstRunAgentCheck["evidence"]["configuredRoute"] {
+  // The configured driver, not a command name: the person's own `claude`, run through the
+  // Claude Agent SDK (#1131, experimental, held on its feature branch).
+  if (driver === "claude-agent-sdk") return "claude-agent-sdk-candidate";
   // The driver the config names decides the route, whatever the command is called.
   if (driver === "codex-app-server") return "codex-app-server-candidate";
   const name = win32.basename(command).replace(/\.exe$/i, "");
-  if (name === "claude-code-acp") return "claude-code-acp-candidate";
+  if (name === "claude-code-acp" || name === "claude-agent-acp") return "claude-code-acp-candidate";
   if (name === "codex-acp") return "codex-acp-candidate";
   if (name.toLowerCase() === "copilot") return "copilot-cli-acp-candidate";
   if (name.toLowerCase() === "cline") return "cline-acp-candidate";
@@ -115,6 +118,8 @@ export async function inspectLocalTool(
     args?: readonly string[];
     driver?: string | undefined;
     env: Record<string, string>;
+    /** The computer the agent would run on (this one): `process.platform` unless given. */
+    platform?: NodeJS.Platform | undefined;
   },
   /** This machine's pin key, the pins and the pin check's bounds: for tests only. */
   codex: {
@@ -124,6 +129,8 @@ export async function inspectLocalTool(
     timeoutMs?: number;
   } = {},
 ): Promise<FirstRunAgentCheck> {
+  // A `driver: claude-agent-sdk` agent with no command runs `claude` from PATH, as the daemon does.
+  const command = agent.command.length === 0 && agent.driver === "claude-agent-sdk" ? "claude" : agent.command;
   const target = codex.target ?? `${process.platform}-${process.arch}`;
   const result = (
     state: FirstRunAgentCheck["state"],
@@ -132,7 +139,7 @@ export async function inspectLocalTool(
     agentId: agent.id,
     state,
     evidence: {
-      configuredRoute: configuredRoute(agent.command, agent.args, agent.driver),
+      configuredRoute: configuredRoute(command, agent.args, agent.driver),
       support: "unknown",
       version: "unknown",
       architecture: state === "architecture" ? "mismatch" : "unknown",
@@ -142,15 +149,19 @@ export async function inspectLocalTool(
       ...(pin ? { codexPin: pin } : {}),
     },
   });
-  const candidates = isAbsolute(agent.command)
-    ? [agent.command]
-    : agent.command.includes("/") || agent.command.includes("\\")
+  // The SDK driver does not run on Windows at all (the daemon refuses it before any session),
+  // so nothing is looked for: finding `claude` there would suggest a route that cannot work.
+  if (agent.driver === "claude-agent-sdk" && (agent.platform ?? process.platform) === "win32")
+    return result("unsupported");
+  const candidates = isAbsolute(command)
+    ? [command]
+    : command.includes("/") || command.includes("\\")
       ? []
       : (agent.env.PATH ?? process.env.PATH ?? "")
           .split(delimiter)
           .filter(isAbsolute)
           .slice(0, 64)
-          .map((path) => join(path, agent.command));
+          .map((path) => join(path, command));
   let state: FirstRunAgentCheck["state"] = "missing";
   for (const candidate of candidates) {
     try {

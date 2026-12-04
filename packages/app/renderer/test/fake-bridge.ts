@@ -160,6 +160,7 @@ export type MethodName =
   | "runs.start"
   | "runs.recovery"
   | "runs.reviewEffect"
+  | "runs.restoreFiles"
   | "runs.liveSession"
   | "runs.controlSession"
   | "recoveryIntents.list"
@@ -218,6 +219,9 @@ export interface Handlers {
   "runs.reviewEffect": (
     params: import("@orca/protocol").RunsReviewEffectParams,
   ) => Answer<import("@orca/protocol").RunsReviewEffectResult>;
+  "runs.restoreFiles": (
+    params: import("@orca/protocol").RunsRestoreFilesParams,
+  ) => Answer<import("@orca/protocol").RunsRestoreFilesResult>;
   "runs.liveSession": (
     params: import("@orca/protocol").RunsLiveSessionParams,
   ) => Answer<import("@orca/protocol").RunsLiveSessionResult>;
@@ -563,6 +567,7 @@ const defaults: Handlers = {
      unless a test lists the methods and scripts the answers. */
   "runs.recovery": () => err("NOT_SUPPORTED", "no recovery in the fixture daemon"),
   "runs.reviewEffect": () => err("NOT_SUPPORTED", "no recovery in the fixture daemon"),
+  "runs.restoreFiles": () => err("NOT_SUPPORTED", "no recovery in the fixture daemon"),
   /* Live session controls (#1144) are not in the fixture daemon's `hello.methods` either. */
   "runs.liveSession": () => ok({ session: null, asOf: AS_OF }),
   "runs.controlSession": () => err("NOT_SUPPORTED", "no live sessions in the fixture daemon"),
@@ -889,6 +894,8 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         call("runs.recovery", params) as Promise<BridgeResult<import("@orca/protocol").RunsRecoveryResult>>,
       reviewEffect: (params) =>
         call("runs.reviewEffect", params) as Promise<BridgeResult<import("@orca/protocol").RunsReviewEffectResult>>,
+      restoreFiles: (params) =>
+        call("runs.restoreFiles", params) as Promise<BridgeResult<import("@orca/protocol").RunsRestoreFilesResult>>,
       liveSession: (params) =>
         call("runs.liveSession", params) as Promise<BridgeResult<import("@orca/protocol").RunsLiveSessionResult>>,
       controlSession: (params) =>

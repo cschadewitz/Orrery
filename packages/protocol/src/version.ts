@@ -304,6 +304,46 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * reads `remotes.binding` (such a daemon has no bound remotes).
  */
 /**
+ * 2.61 (#1146, #1184, held feature/claude-agent-sdk, protocol block 2.60+) adds the judge's
+ * `networkHosts` class: `networkHosts` joins `JUDGE_KINDS` in `judge.status`'s grant rows, and
+ * `network` joins the kinds a judge's ask note and a permission event's judge record may carry.
+ * New values in existing fields, sent only when the owner turns the class on; nothing sent before
+ * is sent differently, and the app that reads them ships with the daemon (ADR 0008).
+ */
+/**
+ * 2.63 (#1139, held branch feature/claude-agent-sdk, whose block starts at 2.60) adds
+ * `runs.restoreFiles`, a control method that restores the files Claude's edit tools changed in
+ * an interrupted step to its file checkpoint, and three events: `agent.file.observed`,
+ * `step.files.restore.started` and `step.files.restored`, which a 2.62 or older reader is not
+ * sent (`EVENT_TYPES_SINCE`). It also adds an optional `fileCheckpoint` on `agent.turn.started`
+ * and optional `fileCheckpoint` and `filesRestore` on a recovery step, which an older client
+ * strips. A new method name in `hello.methods`: the app offers the restore only to a daemon
+ * that lists it.
+ */
+/**
+ * 2.64 (#1151, #1152, held feature/claude-agent-sdk, protocol block 2.60+; 2.62 and 2.63 are
+ * other threads') adds the judge's advice kinds: `outsidePaths`, `plans`, `elicitations` and
+ * `incomingPrompts` join `JUDGE_KINDS` in `judge.status`'s grant rows; `outsidePath`, `plan`,
+ * `elicitation` and `prompt` join the kinds a judge's ask note and a permission event's judge
+ * record may carry; an effective judged rule may carry `advice`; and a question's `context` may
+ * carry the judge's note (`context.judge`) on an MCP server's form. New values and optional
+ * fields, sent only when the owner turns a kind on; the app that reads them ships with the
+ * daemon (ADR 0008).
+ */
+/**
+ * 2.66 (#1140, held feature/claude-agent-sdk, protocol block 2.60+; 2.65 is another thread's)
+ * adds an optional `forkedFrom` on a step view (`runs.get`): the earlier step run whose agent
+ * session this attempt's session forked, and which end of it. An optional field an older client
+ * strips; the app that reads it ships with the daemon (ADR 0008).
+ */
+/**
+ * 2.67 (#1144, the Claude SDK branch's block) gave Claude Agent SDK sessions the live session
+ * methods `runs.liveSession` and `runs.controlSession`, with the Claude control kinds
+ * `permission-mode` and `mcp-enabled`. On main the methods and `agent.session.controlled` arrived
+ * at 2.70 (below), so a client of 2.70 or later reads them; the Claude kinds are new values an
+ * older app shows as data it does not act on.
+ */
+/**
  * 2.70 (#1181, held branch `feature/codex-app-server`, which numbers its changes from 2.70 so
  * they never collide with main's, the config branch's or the Claude SDK branch's; they move
  * above main's when the branch merges) adds `runs.liveSession` (a read) and
