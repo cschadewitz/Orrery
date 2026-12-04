@@ -137,12 +137,28 @@ export const DraftOperationSchema = z.discriminatedUnion("op", [
   /**
    * The workflow's own name, description and (protocol 2.10, #335) capability scope. Its id is
    * fixed; its version is publish's. `null` removes `description` or `capabilities`.
+   *
+   * Protocol 2.38 (#1376) adds what Launch work asks for: the workflow's `vars`, the `inputs`
+   * descriptions and the typed `inputSchema`. Each is the whole new value, merged into the
+   * YAML so comments beside the parts that did not change survive; `null` removes it. The
+   * declarations are not checked here: an invalid one is kept in the draft and named by
+   * validation on its own path (`inputSchema.fields.<name>.default`), so the editor can show
+   * it on the field it belongs to, and it blocks publish like any other error.
    */
   z.strictObject({
     op: z.literal("setWorkflow"),
     name: z.string().min(1).max(256).optional(),
     description: z.string().max(4_096).nullable().optional(),
     capabilities: DraftCapabilityScopeSchema.nullable().optional(),
+    vars: z.record(z.string().min(1).max(128), z.unknown()).nullable().optional(),
+    inputs: z.record(z.string().min(1).max(128), z.string().max(4_096)).nullable().optional(),
+    inputSchema: z
+      .looseObject({
+        fields: z.record(z.string().min(1).max(128), z.record(z.string(), z.unknown())),
+        unknown: z.string().optional(),
+      })
+      .nullable()
+      .optional(),
   }),
   /** Pin a node where it was dropped. Layout only: the workflow text does not change. */
   z.strictObject({ op: z.literal("place"), graph, id: nodeId, x: coordinate, y: coordinate }),
@@ -206,6 +222,36 @@ export const WorkflowDraftViewSchema = z.object({
   canRedo: z.boolean(),
   /** Why publish is refused right now, in a sentence; absent when it is allowed. */
   publishBlocked: z.string().optional(),
+  /**
+   * Protocol 2.38 (#1376): the `custom:<name>` node types the active configuration has an
+   * executor for - a plugin's, and the planning and program nodes ORCA ships - so the palette
+   * and the type menu can offer them. Absent from an older daemon, or before a configuration
+   * generation is active; a client then offers the built-in types alone.
+   */
+  customNodeTypes: z.array(z.string()).optional(),
+  /**
+   * Protocol 2.30 (#1373): present on a draft of a workflow that has never been published,
+   * made by `workflowDrafts.create`. Its base is empty, and publish creates the file.
+   */
+  created: z
+    .object({
+      /** Where publish will write the file, relative to the configuration directory. */
+      path: z.string(),
+      /** A configured `workflows` pattern matches the path, so a publish registers it. */
+      covered: z.boolean(),
+      /** The pattern to add to `workflows` when it is not covered. */
+      pattern: z.string().optional(),
+      /**
+       * Protocol 2.31 (#1377): a starter's templates. `kept` ones were already in the workspace
+       * and are left as they are; the rest are written beside the workflow when it publishes.
+       */
+      templates: z
+        .array(z.object({ id: z.string(), path: z.string(), kept: z.boolean(), covered: z.boolean() }))
+        .optional(),
+      /** The pattern to add to `templates` when a template to write is not covered. */
+      templatePattern: z.string().optional(),
+    })
+    .optional(),
 });
 export type WorkflowDraftView = z.infer<typeof WorkflowDraftViewSchema>;
 
@@ -242,6 +288,171 @@ export const WorkflowDraftPublishResultSchema = z.object({
 });
 export type WorkflowDraftPublishResult = z.infer<typeof WorkflowDraftPublishResultSchema>;
 
+/**
+ * Where a new workflow's file goes (#1373): the folder of the first configured `workflows`
+ * pattern that takes a new `.yaml` file, or `workflows` when none does - in which case
+ * `pattern` is what to add to the configuration so a publish there is registered.
+ */
+export const WorkflowCreateTargetSchema = z.object({
+  /** The folder, relative to the configuration directory, `/`-separated. */
+  folder: z.string(),
+  covered: z.boolean(),
+  pattern: z.string().optional(),
+});
+export type WorkflowCreateTarget = z.infer<typeof WorkflowCreateTargetSchema>;
+
+/** A prompt template id as a starter names it: a `/`-separated path of plain names, never `..`. */
+const starterTemplateId = z
+  .string()
+  .max(256)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*(?:\/[A-Za-z0-9][A-Za-z0-9_-]*)*$/);
+
+/**
+ * One prompt template a starter brings (#1377): its id, which is also its path under the
+ * templates folder, and its file's bytes.
+ */
+export const StarterTemplateSchema = z.strictObject({
+  id: starterTemplateId,
+  text: z.string().max(262_144),
+});
+export type StarterTemplate = z.infer<typeof StarterTemplateSchema>;
+
+/**
+ * Where a new workflow starts from: a blank graph, a copy of a registered workflow, or
+ * (protocol 2.31, #1377) one of the app's standard starters, sent whole with the templates it
+ * uses, so a daemon that does not ship them still creates it.
+ */
+export const WorkflowCreateSourceSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("blank") }),
+  z.strictObject({ kind: z.literal("workflow"), workflowId }),
+  z.strictObject({
+    kind: z.literal("starter"),
+    starterId: workflowId,
+    text: z.string().min(1).max(262_144),
+    templates: z.array(StarterTemplateSchema).max(64),
+  }),
+]);
+export type WorkflowCreateSource = z.infer<typeof WorkflowCreateSourceSchema>;
+
+export const WorkflowDraftCreateParamsSchema = z.strictObject({
+  workflowId,
+  name: z.string().trim().min(1).max(256),
+  /** Absent is blank. */
+  from: WorkflowCreateSourceSchema.optional(),
+});
+export type WorkflowDraftCreateParams = z.infer<typeof WorkflowDraftCreateParamsSchema>;
+
+/** One never-published draft, for the Workflows list's "Draft, not published" row. */
+export const NewWorkflowDraftSummarySchema = z.object({
+  workflowId: z.string(),
+  name: z.string(),
+  path: z.string(),
+  covered: z.boolean(),
+  owner: z.object({ principalId: z.string(), you: z.boolean() }),
+  updatedAt: z.iso.datetime(),
+});
+export type NewWorkflowDraftSummary = z.infer<typeof NewWorkflowDraftSummarySchema>;
+
+export const WorkflowDraftListNewResultSchema = z.object({
+  /** Absent when new workflows cannot be created here (a managed release). */
+  target: WorkflowCreateTargetSchema.optional(),
+  /** Why creating is refused here, in a sentence, when `target` is absent. */
+  reason: z.string().optional(),
+  drafts: z.array(NewWorkflowDraftSummarySchema),
+});
+export type WorkflowDraftListNewResult = z.infer<typeof WorkflowDraftListNewResultSchema>;
+
+/**
+ * Protocol 2.39 (#1378): delete a published workflow's file. `validateOnly` is the review:
+ * what refers to the workflow and the source revision a delete must name. A delete is refused
+ * while anything refers to it, while a configured workflow cannot be parsed to check, or while
+ * any unpublished draft of it exists; past runs keep reading the definition their store recorded.
+ */
+export const WorkflowDeleteParamsSchema = z
+  .strictObject({
+    workflowId,
+    /** sha256 of the file as reviewed; required unless `validateOnly`. */
+    expectedSourceRevision: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    validateOnly: z.boolean().optional(),
+  })
+  .refine((p) => p.validateOnly === true || p.expectedSourceRevision !== undefined, {
+    message: "expectedSourceRevision is required to delete",
+    path: ["expectedSourceRevision"],
+  });
+export type WorkflowDeleteParams = z.infer<typeof WorkflowDeleteParamsSchema>;
+
+export const WorkflowDeleteResultSchema = z.object({
+  deleted: z.boolean(),
+  /** Relative to the configuration directory, `/`-separated. */
+  path: z.string(),
+  /** sha256 of the file this review read. */
+  sourceRevision: z.string(),
+  /**
+   * What refers to the workflow: `setting:program.workflow`, `setting:program.itemWorkflow`,
+   * and `workflow:<id>:<node>` for a step in another workflow that runs it. A delete is
+   * refused while any remain.
+   */
+  usedBy: z.array(z.string()),
+  /**
+   * What could not be checked for uses: configured workflow files that do not parse, and
+   * `workflow:<id>:<node>` for a step that chooses its workflow at run time
+   * (`forEach.workflow`), so may run this one. A delete is refused while any remain.
+   */
+  unchecked: z.array(z.string()),
+  /** Unpublished drafts of this workflow, anyone's; a delete is refused while any exist. */
+  drafts: z.number().int().nonnegative(),
+  /** The generation activated without the workflow; present once deleted. */
+  apply: ConfigApplyResultSchema.optional(),
+});
+export type WorkflowDeleteResult = z.infer<typeof WorkflowDeleteResultSchema>;
+
+/**
+ * Protocol 2.40 (#1378): rename a published workflow's id, updating every reference in the
+ * same reviewed change: the program settings, and each step in another workflow that runs it
+ * by name. `validateOnly` is the review and returns the `reviewToken` the rename must name,
+ * which binds the workflow file, every file it updates and the configuration. Refused while a
+ * reference cannot be checked or updated, while any unpublished draft of it exists, or while
+ * the new id is taken. Past runs keep the old id and read the definition their store recorded.
+ */
+export const WorkflowRenameParamsSchema = z
+  .strictObject({
+    workflowId,
+    newId: workflowId,
+    reviewToken: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    validateOnly: z.boolean().optional(),
+  })
+  .refine((p) => p.validateOnly === true || p.reviewToken !== undefined, {
+    message: "reviewToken is required to rename",
+    path: ["reviewToken"],
+  });
+export type WorkflowRenameParams = z.infer<typeof WorkflowRenameParamsSchema>;
+
+export const WorkflowRenameResultSchema = z.object({
+  renamed: z.boolean(),
+  /** The file now, and where the renamed workflow goes; both relative, `/`-separated. */
+  path: z.string(),
+  newPath: z.string(),
+  /**
+   * The references the rename rewrites, in the same shapes as a delete's `usedBy`:
+   * `setting:program.workflow`, `setting:program.itemWorkflow`, `workflow:<id>:<node>`. Each
+   * workflow it rewrites is published at its next version.
+   */
+  updates: z.array(z.string()),
+  /** As a delete's: unparseable workflow files and run-time `forEach.workflow` choices. */
+  unchecked: z.array(z.string()),
+  drafts: z.number().int().nonnegative(),
+  /** Binds the rename to this review: every file it reads or writes, and the configuration. */
+  reviewToken: z.string(),
+  apply: ConfigApplyResultSchema.optional(),
+});
+export type WorkflowRenameResult = z.infer<typeof WorkflowRenameResultSchema>;
+
 export const WORKFLOW_DRAFT_METHOD_CONTRACTS = {
   "workflowDrafts.get": { params: target, result: WorkflowDraftGetResultSchema },
   "workflowDrafts.open": { params: target, result: WorkflowDraftViewSchema },
@@ -260,9 +471,23 @@ export const WORKFLOW_DRAFT_METHOD_CONTRACTS = {
     params: mutation,
     result: z.object({ discarded: z.literal(true) }),
   },
+  /**
+   * Protocol 2.30 (#1373): a draft of a workflow that does not exist yet. Refused when the id
+   * is taken - by a registered workflow, another new draft or a file at the target path.
+   */
+  "workflowDrafts.create": { params: WorkflowDraftCreateParamsSchema, result: WorkflowDraftViewSchema },
+  /** Protocol 2.30 (#1373): where a new workflow goes, and the never-published drafts. */
+  "workflowDrafts.listNew": { params: z.strictObject({}), result: WorkflowDraftListNewResultSchema },
   /** Protocol 2.8 (#183): simulate this revision of the caller's draft; see dry-run.ts. */
   "workflowDrafts.dryRun": { params: WorkflowDraftDryRunParamsSchema, result: WorkflowDraftDryRunResultSchema },
+  /** Protocol 2.39 (#1378): delete a workflow nothing refers to; see `WorkflowDeleteParamsSchema`. */
+  "workflowDrafts.deleteWorkflow": { params: WorkflowDeleteParamsSchema, result: WorkflowDeleteResultSchema },
+  /** Protocol 2.40 (#1378): rename a workflow and its references; see `WorkflowRenameParamsSchema`. */
+  "workflowDrafts.renameWorkflow": { params: WorkflowRenameParamsSchema, result: WorkflowRenameResultSchema },
 } as const;
 export type WorkflowDraftMethod = keyof typeof WORKFLOW_DRAFT_METHOD_CONTRACTS;
 /** The draft reads; every other method in the table writes. */
-export const WORKFLOW_DRAFT_READ_METHODS: readonly WorkflowDraftMethod[] = ["workflowDrafts.get"];
+export const WORKFLOW_DRAFT_READ_METHODS: readonly WorkflowDraftMethod[] = [
+  "workflowDrafts.get",
+  "workflowDrafts.listNew",
+];

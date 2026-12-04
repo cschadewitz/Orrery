@@ -586,19 +586,23 @@ describe("the method table", () => {
       config: { canApply: true } as never,
     };
     const readOnly = Object.keys(methodsFor(base)).filter((name) => name.startsWith("workflowDrafts."));
-    expect(readOnly).toEqual(["workflowDrafts.get"]);
+    expect(readOnly).toEqual(["workflowDrafts.get", "workflowDrafts.listNew"]);
     const writable = Object.keys(methodsFor({ ...base, control: {} as never })).filter((name) =>
       name.startsWith("workflowDrafts."),
     );
     expect(writable.sort()).toEqual(
       [
         "workflowDrafts.apply",
+        "workflowDrafts.create",
+        "workflowDrafts.deleteWorkflow",
         "workflowDrafts.discard",
         "workflowDrafts.dryRun",
         "workflowDrafts.get",
+        "workflowDrafts.listNew",
         "workflowDrafts.open",
         "workflowDrafts.publish",
         "workflowDrafts.redo",
+        "workflowDrafts.renameWorkflow",
         "workflowDrafts.review",
         "workflowDrafts.undo",
       ].sort(),

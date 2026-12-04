@@ -10,6 +10,7 @@ import {
   RunsAdmitResultSchema,
 } from "@orca/protocol";
 import type { AdmissionRetryResult, OperatorRow } from "@orca/protocol";
+import { discoveredOperations } from "@orca/protocol";
 import type { DaemonClient } from "../client/daemon-client.js";
 import type { DaemonTargetSnapshot } from "../daemon-connection.js";
 import { daemonEndpoint } from "../daemon-connection.js";
@@ -23,6 +24,8 @@ import type {
 import type { GuidedLaunchSnapshot, ProtectedGuidedLaunch } from "../guided-launch-bridge.js";
 import { AdmissionIntents } from "./admission-intents.js";
 import { GuidedLaunchController, type GuidedIntentConnection } from "./guided-launch.js";
+import type { WorkflowLaunchFence } from "./workflow-launch-fence.js";
+import type { WorkflowManageConnection } from "./workflow-manage.js";
 import { canonicalGuidedValue, parseGuidedReview } from "./guided-intent-contract.js";
 import { observePreparedCheckout } from "./guided-checkout.js";
 import { verifyFirstRunSampleAssets } from "./first-run/sample-assets.js";
@@ -65,8 +68,9 @@ export class GuidedLaunchAdapter {
   constructor(
     private readonly journal: AdmissionIntents,
     private readonly capture: () => GuidedConnectionCapture,
+    fence?: WorkflowLaunchFence,
   ) {
-    this.controller = new GuidedLaunchController(journal, () => this.connection());
+    this.controller = new GuidedLaunchController(journal, () => this.connection(), fence);
   }
   private async current() {
     const original = this.capture();
@@ -233,7 +237,7 @@ export class GuidedLaunchAdapter {
       target: { ...current.found.target, epoch: current.captured.target.epoch },
       endpointId: current.scope.target,
       principalId: current.found.principalId,
-      operations: current.found.operations,
+      operations: discoveredOperations(current.found),
       activeGeneration,
       checkout,
       workflows,
@@ -265,13 +269,30 @@ export class GuidedLaunchAdapter {
     current.captured.assertCurrent();
     return { preflight: result, checkout };
   }
+  /**
+   * The verified target a workflow rename or delete is reviewed and sent on (#1378): the same
+   * captured connection, scope and target a guided launch uses, so the two are fenced in one journal.
+   */
+  async manageConnection(): Promise<WorkflowManageConnection> {
+    const { captured, found, scope } = await this.current();
+    return {
+      scope,
+      target: {
+        workspaceId: found.target.workspaceId,
+        instanceId: found.target.instanceId,
+        epoch: captured.target.epoch,
+      },
+      assertCurrent: () => captured.assertCurrent(),
+      client: captured.client,
+    };
+  }
   private async connection(): Promise<GuidedIntentConnection> {
     const current = await this.current();
     const { captured, found, scope } = current;
     const send = async (record: Awaited<ReturnType<AdmissionIntents["guided"]>>) => {
       const command = record.guided!.review.command;
       const method = command.mode === "direct" ? "operator.admitRun" : "operator.submitRequest";
-      if (!found.operations.includes(method)) refuse();
+      if (!discoveredOperations(found).includes(method)) refuse();
       captured.assertCurrent();
       const contract = OperatorMutationContracts[method];
       const receipt = await captured.client.call(
@@ -373,8 +394,8 @@ export class GuidedLaunchAdapter {
           record.principalId !== found.principalId ||
           record.workspaceId !== found.target.workspaceId ||
           record.target !== scope.target ||
-          (!found.operations.includes("operator.admission") &&
-            !found.operations.includes("operator.reconcileAdmission"))
+          (!discoveredOperations(found).includes("operator.admission") &&
+            !discoveredOperations(found).includes("operator.reconcileAdmission"))
         )
           refuse();
         captured.assertCurrent();
@@ -388,7 +409,7 @@ export class GuidedLaunchAdapter {
           record.principalId !== found.principalId ||
           record.workspaceId !== found.target.workspaceId ||
           record.target !== scope.target ||
-          !found.operations.includes("operator.admission") ||
+          !discoveredOperations(found).includes("operator.admission") ||
           !found.collections.includes("runs")
         )
           return false;
@@ -445,7 +466,7 @@ export class GuidedLaunchAdapter {
           return send(record);
         }
         const method = action === "inspect" ? "operator.admission" : "operator.reconcileAdmission";
-        if (!found.operations.includes(method)) return refuse();
+        if (!discoveredOperations(found).includes(method)) return refuse();
         const contract = OperatorMutationContracts[method];
         const receipt = await captured.client.call(
           method,

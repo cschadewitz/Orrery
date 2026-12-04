@@ -5,7 +5,7 @@
 // default; set it to a positive integer or "auto" (for example in a runner's container
 // environment). Extra arguments go to ESLint after the ".". ESLint rejects a bad value.
 //
-// Each thread builds its own typed-lint TypeScript program, about 3 GiB of memory here, so
+// Each thread builds its own typed-lint TypeScript program, about 4 GiB of memory here, so
 // the thread count is bounded by the memory the process may use (its own OS limit, or the
 // machine's). A runner that needs a lower count than this computes (for example one whose
 // effective limit is set on an ancestor the process cannot see) sets ESLINT_CONCURRENCY to
@@ -17,8 +17,15 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const GIB = 1024 ** 3;
-/** Measured peak per ESLint thread on this repository (single thread about 4 GiB in all). */
-export const THREAD_BYTES = 3 * GIB;
+/**
+ * Peak per ESLint thread on this repository, with the Claude Agent SDK route in (#1132). Measured
+ * as peak RSS (VmHWM) of `node tools/lint.js` with a 6144 MB heap on a host with no memory limit:
+ * 5.2 GiB with one thread, 9.2 GiB with two, 12.3 GiB with three. That is about 1.3 GiB of base
+ * cost (covered by RESERVE_BYTES) plus about 4 GiB per thread. At the old 3 GiB, a 12 GiB runner
+ * was given three threads and the out-of-memory killer ended them. With CI's 4608 MB heap, three
+ * threads peak at 11.1 GiB, about 3.35 GiB each above the base cost, so 4 GiB still holds.
+ */
+export const THREAD_BYTES = 4 * GIB;
 /** Left for the main thread, the shell and the runner itself. */
 export const RESERVE_BYTES = 1 * GIB;
 

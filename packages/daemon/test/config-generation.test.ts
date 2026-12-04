@@ -85,3 +85,18 @@ describe("config generation file boundary", () => {
     expect(generations.current.snapshot.id).toBe(id);
   });
 });
+
+describe("custom node types for the workflow editor (#1376)", () => {
+  it("offers the runtime's custom types when the generation carries no executors of its own", async () => {
+    const generations = new ConfigurationGenerations({
+      store: { getGeneration: async () => undefined, putGeneration: async () => {} },
+      workflows: new InMemoryWorkflowVersionStore(),
+      loadAssets: async () => ({ workflows: [], templates: [] }),
+      admission: { validateStartRun: async () => {}, startRun: async () => "unused" },
+      nodeTypes: () => ["agent", "custom:plan-await", "end", "custom:deploy"],
+    });
+    expect(() => generations.customNodeTypes()).toThrow();
+    await generations.initialize(parseOrcaConfig({}), "");
+    expect(generations.customNodeTypes()).toEqual(["custom:deploy", "custom:plan-await"]);
+  });
+});

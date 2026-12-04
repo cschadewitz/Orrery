@@ -16,3 +16,17 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* The preview inputs (#1380): one field per thing the template reads. */
+.orca-template-preview-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+}
+.orca-template-preview-form input {
+  width: 100%;
+}

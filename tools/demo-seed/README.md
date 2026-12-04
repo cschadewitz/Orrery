@@ -39,8 +39,8 @@ node orca-demo-seed/seed.mjs --workspace <app workspace folder>
    bound for reopening, and the reopened app refuses to start its daemon. So for the app,
    prepare with `--config-out <file>`: the seed writes its files and the finished config to
    `<file>`, and changes nothing through the daemon. Then, in the app: Config > **Raw**, paste
-   the file, **Validate and review**, **Save reviewed changes**, **Apply saved
-   configuration**, and quit and reopen ORCA. Saving binds the config for reopening (since
+   the file, **Validate and review**, **Save and apply** (**Save reviewed
+   changes** then **Apply saved configuration** before 0.9.0), and quit and reopen ORCA. Saving binds the config for reopening (since
    0.8.0-rc.3). Only on builds before that (0.8.0-rc.2 and older, #1192), also bind before
    quitting: Config > Form > **Review saved configuration for reopening** > **Bind reviewed
    saved configuration**. `packages/app/test/native-linux/visual-sweep.spec.ts` does exactly

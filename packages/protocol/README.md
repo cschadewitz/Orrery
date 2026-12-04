@@ -305,9 +305,9 @@ The conditions use these words:
 | `inputs.revisionPending` | `runs.read` | writable, token, identity, the revision services |
 | `inputs.revise`, `inputs.replaceRevision` | `inputs.answer` and `runs.control` | writable, token, identity, the revision services |
 | `templates.get`, `templates.history`, `templates.validate`, `templates.preview` | `config.read` | generations, identity |
-| `templates.variant`, `templates.save`, `templates.assign`, `templates.publish` | `config.write` and `config.read` | writable, generations, identity |
-| `workflowDrafts.get` | `config.read` | generations, identity |
-| `workflowDrafts.open`, `workflowDrafts.apply`, `workflowDrafts.undo`, `workflowDrafts.redo`, `workflowDrafts.review`, `workflowDrafts.publish`, `workflowDrafts.discard` | `config.write` and `config.read` | writable, generations, identity |
+| `templates.create`, `templates.variant`, `templates.save`, `templates.assign`, `templates.publish`, `templates.delete`, `templates.rename` | `config.write` and `config.read` | writable, generations, identity |
+| `workflowDrafts.get`, `workflowDrafts.listNew` | `config.read` | generations, identity |
+| `workflowDrafts.create`, `workflowDrafts.open`, `workflowDrafts.apply`, `workflowDrafts.undo`, `workflowDrafts.redo`, `workflowDrafts.review`, `workflowDrafts.publish`, `workflowDrafts.discard`, `workflowDrafts.deleteWorkflow`, `workflowDrafts.renameWorkflow` | `config.write` and `config.read` | writable, generations, identity |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -1348,11 +1348,16 @@ params: {}
 result: { agents: AgentView[]; claims: ClaimView[]; asOf }
 ```
 
-Every *configured* agent in config order, contacted or not. `AgentView`: `id`, `hostId`,
+Every *configured* agent in config order, contacted or not. `AgentView`: `id`, `name?`,
+`kind?`, `command?`, `defaultModel?` (since 2.34, #1369), `hostId`,
 `hostType?` (`local` | `ssh`, since 1.5), `roles`, `state` (`unknown` | `ok` | `degraded` |
 `down`), `lastHandshakeAt?`, `lastSeenAt?`, `roundTripMs?`, `consecutiveFailures`,
 `lastError?`. `hostType` is absent only when the host has left the config under the agent —
-the transport is not guessed. Health is in-process and does not
+the transport is not guessed. `kind` is the product the command starts, read from the
+command's file name by `agentKindOf` (`claude`, `codex`, `gemini`, `copilot`, `cline`,
+`opencode`, `pi`), `orca-daemon` for a delegating agent, or `custom`; a plain string, so a
+newer daemon's kind parses. `command` is the configured executable only: no argument or
+environment value is on this view. Health is in-process and does not
 survive a restart, so a freshly started daemon says `unknown` for all of them rather than
 claiming `ok`; `degraded` means the handshake worked but only after one failed, and there is
 deliberately no latency rule.
@@ -1502,7 +1507,7 @@ Where they differ from the methods they adapt:
 
 ## Template authoring — `templates.*`
 
-Eight methods over the workspace's configured instruction templates. They are installed
+Eight methods over the workspace's configured prompt templates. They are installed
 when the daemon has configuration generations and a workspace identity, and the four
 writes only when it is also writable; see the [inventory](#method-inventory) for grants.
 They were added within protocol 2.0, without a minor bump (see the top of this page).
@@ -1520,6 +1525,9 @@ templates.preview   { target; expectedCatalogRevision; expectedConfigGeneration;
                                                           → { requestedId; resolvedId; fallback; partialIds; text }
 templates.variant   { target; key; expectedSourceRevision; expectedCatalogRevision;
                       expectedConfigGeneration; pack }    → { key; text }
+templates.create    { target; expectedCatalogRevision; expectedConfigGeneration; id; name;
+                      from?: { key; expectedSourceRevision } }
+                                                          → { key; path; text }   // 2.33
 templates.save      { candidate: TemplateCandidate; candidateRevision }
                                                           → { status: "saved"; candidateRevision; snapshot: TemplateCatalog }
 templates.assign    { target; expectedCatalogRevision; expectedConfigGeneration; key;
@@ -1528,13 +1536,18 @@ templates.assign    { target; expectedCatalogRevision; expectedConfigGeneration;
 templates.publish   { target; expectedCatalogRevision; expectedConfigRevision;
                       expectedConfigGeneration; validateOnly? }
                                                           → ConfigApplyResult
+templates.rename    { target; expectedCatalogRevision; expectedConfigGeneration; key;
+                      expectedSourceRevision; newId; reviewToken?; validateOnly? }
+                                                          → { renamed; id; newId; path; newPath; updates; unchecked;
+                                                              drafts; reviewToken; apply?; snapshot }  // 2.41
 
 TemplateCandidate: { target; key; expectedSourceRevision; expectedCatalogRevision;
                      expectedConfigGeneration; draftSequence; text }  // text at most 256 KiB
 TemplateCatalog: { target; catalogRevision; contextRevision; configRevision; generation;
                    assets: { key; id; revision; version; requires; partials; usedBy; source }[];
                    assignments: { key; workflowId; nodeId; revision; templateId? }[];
-                   workflows: { id; version }[]; errors: TemplateDiagnostic[] }
+                   workflows: { id; version }[]; errors: TemplateDiagnostic[];
+                   createTarget?: { folder; covered; pattern? }; createRefused? }  // 2.33
 ```
 
 Saving and activating stay apart, as `config.set` and `config.apply` do. `templates.save`
@@ -1547,6 +1560,33 @@ the config, catalog, source and generation revisions it names, and a moved one i
 `{ state: "withheld" }`. Preview renders only the fixture values and artifact bodies it is
 given. `templates.history` lists digests of acknowledged saves and activations, never old
 bodies. See [template integration](../../docs/implementation/m21-config-template-integration.md#production-contracts).
+
+**A new template (protocol 2.33, #1379).** `create` derives the source of a template that does
+not exist yet and writes nothing: front matter with the `id` and `name` and a body skeleton, or
+`from` a catalog source, a copy under the new id and name. Its file is `<folder>/<id>.md` under
+the catalog's `createTarget.folder`. The result's `key` is held pending, like a pack variant's,
+until `templates.save` with `expectedSourceRevision` the empty digest creates the file
+exclusively; the saved source must keep the id, and the pending key lapses when the catalog or
+generation moves. `create` is `CONFIG_INVALID` when the id is in the catalog, a file is at the
+path, its folder does not exist (no folder is made) or is a symlink, or no configured
+`templates` pattern takes the path, naming which and, for the last, the pattern to add. The catalog's `createTarget` says where a new template goes before asking.
+
+**Renaming a template (protocol 2.41, #1606).** `rename` with `validateOnly` reviews changing
+a saved template's id to `newId`: where its file is (`path`) and goes (`newPath`: `<newId>.md`
+in the same templates folder when the file is named for its id, that folder already exists and
+a configured `templates` pattern takes the path, else the same file; no folder is made), every
+use it rewrites (`updates`: `workflow:step` for a step or decision-agent source that selects it,
+`template:id` for a template that includes it, `text:workflow:step` for an include in a
+workflow's own text), what could not be checked (`unchecked`, as for a delete), the workflows
+whose unpublished `drafts` name it or cannot be read (named, never rewritten), and a
+`reviewToken`. The rename names that token and is `CONFIG_STALE` when the catalog, generation or
+any finding moved, and `CONFIG_INVALID` while anything is unchecked, the id is taken or the
+same, a pack variant would be stranded or adopted, a file is at the new path, or a use cannot be
+rewritten exactly (one shared through a YAML alias with other text). Under the configuration
+writer lock it rewrites each workflow (comments kept, at its next version), each including
+template (only the include changes) and the template's own `id`, moves the file and its
+history, and applies one generation, putting every file back if activation is refused. Runs
+already admitted keep the instructions their generation captured.
 
 ## Workflow drafts — `workflowDrafts.*`
 
@@ -1567,6 +1607,13 @@ workflowDrafts.review   { workflowId; expectedRevision }            → { revisi
 workflowDrafts.publish  { workflowId; expectedRevision; reviewToken } → { workflowId; version;
                                                                           apply: ConfigApplyResult }
 workflowDrafts.discard  { workflowId; expectedRevision }            → { discarded: true }
+workflowDrafts.create   { workflowId; name; from? }                 → WorkflowDraftView  // 2.30
+workflowDrafts.listNew  {}                                          → { target?; reason?; drafts } // 2.30
+                        // 2.31: from may be { kind: "starter"; starterId; text; templates }
+workflowDrafts.deleteWorkflow { workflowId; expectedSourceRevision?; validateOnly? }
+                        → { deleted; path; sourceRevision; usedBy; unchecked; drafts; apply? } // 2.39
+workflowDrafts.renameWorkflow { workflowId; newId; reviewToken?; validateOnly? }
+                        → { renamed; path; newPath; updates; unchecked; drafts; reviewToken; apply? } // 2.40
 ```
 
 **Editing never touches the live file.** A draft is the workflow's YAML, comments and all,
@@ -1586,6 +1633,68 @@ that token, writes the file under the configuration writer lock, bumps its versi
 applies a configuration generation, restoring the previous file if activation is refused.
 Runs already started keep the version they began on. See
 [workflow editing](../../docs/design/70-workflow-editing.md#drafts).
+
+**A new workflow (protocol 2.30, #1373).** `create` makes a draft of a workflow that does not
+exist yet, `from` a blank graph (start, one agent step, end; the agent is the first configured
+one) or `{ kind: "workflow", workflowId }`, a copy under the new id and name. Its base is
+empty, at version `0`, so the first publish is `v1`, and its view carries
+`created: { path; covered; pattern? }`: where the file will be written, relative to the
+configuration directory, and whether a configured `workflows` pattern registers it. The
+draft lives in `.drafts/new/` under the configuration directory until it is published or
+discarded. `create` is `CONFIG_INVALID` when the id is registered, already drafted or a file
+is at the target path, naming which; `publish` creates the file exclusively and never
+overwrites one, removes it again if activation refuses it, and is refused while the path is
+not covered (`publishBlocked` names the pattern to add). `listNew` answers where a new
+workflow would go (`target: { folder; covered; pattern? }`, absent with a `reason` for a
+managed release) and every never-published draft, for the Workflows list.
+
+**Starters (protocol 2.31, #1377).** `from` may also be
+`{ kind: "starter", starterId, text, templates: [{ id, text }] }`: a standard workflow the
+client ships, sent whole with the prompt templates it uses (at most 64), so a daemon that does
+not ship the file can still take it. The workflow is renamed to the new id and name; each
+template id must be a path of plain names. A template already registered, or whose file is
+already in the workspace, is kept as it is and never replaced. The view's
+`created.templates` lists each as `{ id; path; kept; covered }`, with `templatePattern` when
+no configured `templates` pattern covers the ones to write. Validation counts the pending
+templates as present; `publish` writes the new ones together with the workflow file, each with
+an exclusive create, removes the ones it wrote if activation refuses them, and is refused
+while a template it would write is not covered. The review token binds that plan, each template's path, whether
+it is written or kept, and the bytes concerned, so a template that appears or changes after
+review makes publish ask for a new review. The draft, its templates and history included, is
+refused at create or edit when it would serialize past the bound the daemon reads drafts back
+within.
+
+**Deleting a workflow (protocol 2.39, #1378).** `deleteWorkflow` with `validateOnly` reviews
+a published workflow's delete: the file's `path` and `sourceRevision`, what refers to it
+(`usedBy`: `setting:program.workflow`, `setting:program.itemWorkflow`, and
+`workflow:<id>:<node>` for a `subworkflow` step or a loop or parallel body or branch in another
+workflow, inline graphs included), what could not be checked (`unchecked`: configured workflow
+files that do not parse, and `workflow:<id>:<node>` for a `forEach.workflow` chosen at run time,
+which may name it unless it is a quoted literal) and how many unpublished drafts of it exist
+(`drafts`). The
+delete names the reviewed `expectedSourceRevision`, and is `CONFIG_INVALID` while anything
+refers to it, while any file is unchecked, while a draft exists, or while another file
+registers the same id: it never leaves a reference dangling and never rewrites one. Under the
+configuration writer lock it checks all of that again against the same file, removes the file
+and its `.layout` sidecar, and applies a configuration generation without the workflow,
+putting back the bytes that last check read if activation is refused. A workflow that was never published is discarded,
+not deleted. Past runs keep reading the definition their store recorded when they started.
+
+**Renaming a workflow (protocol 2.40, #1378).** `renameWorkflow` with `validateOnly` reviews
+changing a published workflow's id to `newId`: where the file is (`path`) and goes
+(`newPath`: `<newId>.yaml` beside it when the file is named for its id and a configured
+`workflows` pattern registers that path, else the same file),
+every reference it rewrites (`updates`, in a delete's `usedBy` shapes), what could not be
+checked (`unchecked`, as for a delete), `drafts`, and a `reviewToken` over the workflow file,
+every file it rewrites, the configuration revision and those findings. The rename names that
+token and is `CONFIG_STALE` when anything it covers changed, and `CONFIG_INVALID` while
+anything is unchecked, a draft exists, `newId` is registered or its path is taken, or a
+reference cannot be rewritten (one shared through a YAML alias). Under the configuration
+writer lock it rewrites each referring workflow (comments kept, at its next version), the
+program settings in the configuration file, and the workflow's `id`, moves the file and its
+`.layout` sidecar, and applies one generation, putting every file back if activation is refused.
+The renamed workflow keeps its version; past runs keep the old id and read the definition their
+store recorded.
 
 ## Remaining capability and acceptance work
 

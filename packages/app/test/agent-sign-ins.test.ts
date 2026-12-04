@@ -155,4 +155,25 @@ describe("agent sign-ins", () => {
     broker.close();
     await expect(running).rejects.toThrow(/cancelled/);
   });
+
+  it("sends a local sign-in's prompt on its own channel, and cancels only for the window that started it (#1372)", async () => {
+    const channels: string[] = [];
+    const broker = new AgentSignIns("orca:agentConnect.signInPrompt");
+    const mine = window();
+    const send = mine.sender.send.bind(mine.sender);
+    mine.sender.send = (channel, view) => {
+      channels.push(channel);
+      send(channel, view);
+    };
+    const other = window();
+    const attempt = pending();
+    const running = broker.run(mine.sender, "local", "copilot", attempt.signIn);
+    await attempt.shown;
+    expect(channels).toEqual(["orca:agentConnect.signInPrompt"]);
+    broker.cancel(other.sender, "local", "copilot");
+    broker.cancel(mine.sender, "local", "codex");
+    expect(broker.url(mine.sender, "local", "copilot", mine.last())).toBe(PAGE);
+    broker.cancel(mine.sender, "local", "copilot");
+    await expect(running).rejects.toThrow(/cancelled/);
+  });
 });

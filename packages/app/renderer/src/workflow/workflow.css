@@ -207,6 +207,10 @@
 .orca-wflist__title {
   margin: 0;
 }
+/* The header's New workflow button sits at the far end, after the count (#1373). */
+.orca-wflist__new {
+  margin-left: auto;
+}
 .orca-wflist__scroll {
   flex: 1;
   min-height: 0;
@@ -230,4 +234,66 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
+}
+
+/* The New workflow sheet (#1373): the dialog's measure, with the configuration offer grouped. */
+.orca-newwf {
+  width: 100%;
+}
+.orca-newwf__register {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.orca-newwf__check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.orca-newwf__starter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.orca-newwf__kept {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+/* The Workflows and Prompts tabs (#1380): the bar, then the tab's own bounded body. */
+.orca-wfhome {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  /* One column no wider than the surface: a wide table scrolls inside its own list, rather
+     than widening the tabs, the body and the page with it (no sideways page). */
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+.orca-wfhome__tabs {
+  padding: var(--space-3) var(--space-4) 0;
+  min-width: 0;
+}
+.orca-wfhome__body {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.orca-wfhome__body > * {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* Rename and Delete (#1378): the review, and what holds the act back. */
+.orca-wfmanage__review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.orca-wfmanage__list {
+  margin: 0;
+  padding-left: var(--space-4);
 }

@@ -25,7 +25,7 @@ import type { AgentSpec, Env } from "@orca/core";
 import { OrcaError, featureWarning } from "@orca/core";
 import { findLocalExecutable } from "./capability-use.js";
 
-type DriverSetting = "acp" | "codex-app-server" | undefined;
+type DriverSetting = "acp" | "claude-agent-sdk" | "codex-app-server" | undefined;
 
 /** The subcommand of the Codex CLI that serves the protocol over stdio. */
 export const CODEX_APP_SERVER_SUBCOMMAND = "app-server";

@@ -835,7 +835,26 @@ async function closeApp(requireGraceful = false) {
 // whose one direct body owns scrolling while its save bar stays outside that body.
 const CONFIG_SURFACE = '.orca-config[data-surface="config"]';
 const surface = () => page.locator(CONFIG_SURFACE);
-const studio = () => page.getByLabel("Template studio", { exact: true });
+/** Runs, where Launch work's entry is and where it stands while open (#1366). */
+const RUNS_PANE = 'main[data-surface="runs"]';
+const runsPane = () => page.locator(RUNS_PANE);
+const studio = () => page.getByLabel("Edit prompt template", { exact: true });
+/** The Prompts tab of Workflows (#1380), where prompt templates moved from Config's header. */
+async function openPrompts() {
+  await navigate("Workflows");
+  await page
+    .getByRole("group", { name: "Workflows view", exact: true })
+    .getByRole("button", { name: "Prompts", exact: true })
+    .click();
+}
+/** A row of the Prompts list, by template id. */
+async function chooseTemplate(id) {
+  await page
+    .getByRole("navigation", { name: "Prompt templates", exact: true })
+    .locator(".orca-tree-row__name")
+    .getByText(id, { exact: true })
+    .click();
+}
 const guided = () => page.getByRole("region", { name: "Guided launch", exact: true });
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const field = (path) =>
@@ -879,7 +898,7 @@ async function pressTwice(locator) {
   });
 }
 async function configForm() {
-  await navigate("Config");
+  await navigate("Settings");
   await field("roles.builder").waitFor();
   const before = await rpc("config.get");
   check(before.formSchema !== undefined, "mounted-rich-config-form");
@@ -905,31 +924,26 @@ async function configForm() {
   );
   await field("hosts[1].id").fill("");
   check(
-    await reviewGroup.getByRole("button", { name: "Save reviewed changes", exact: true }).isDisabled(),
+    await reviewGroup.getByRole("button", { name: "Save and apply", exact: true }).isDisabled(),
     "config-edit-invalidates-review",
   );
   await reviewGroup.getByRole("button", { name: "Validate and review", exact: true }).click();
   await field("hosts[1].id").locator("..").locator(".orca-field__error").waitFor();
   check(
-    await reviewGroup.getByRole("button", { name: "Save reviewed changes", exact: true }).isDisabled(),
+    await reviewGroup.getByRole("button", { name: "Save and apply", exact: true }).isDisabled(),
     "config-invalid-cannot-save",
   );
   await field("hosts[1].id").fill("m21-local");
   await reviewGroup.getByRole("button", { name: "Validate and review", exact: true }).click();
   await waitUntil(
-    async () => !(await reviewGroup.getByRole("button", { name: "Save reviewed changes", exact: true }).isDisabled()),
+    async () => !(await reviewGroup.getByRole("button", { name: "Save and apply", exact: true }).isDisabled()),
   );
+  const applyCount = (await observation()).methods["config.apply"] ?? 0;
   await field("roles.builder").focus();
+  // Ctrl+S is Save and apply (#1363): one press saves the reviewed bytes and applies them.
   await page.keyboard.press("Control+s");
-  await reviewGroup.getByRole("button", { name: "Apply saved configuration", exact: true }).waitFor();
-  const saved = await rpc("config.get");
-  check(
-    saved.config.revision !== before.config.revision &&
-      saved.generation.activeGeneration === before.generation.activeGeneration &&
-      saved.generation.activeRevision === before.config.revision &&
-      saved.generation.state === "restart-required",
-    "config-save-separate-from-apply",
-  );
+  await waitUntil(async () => ((await observation()).methods["config.apply"] ?? 0) > applyCount);
+  await reviewGroup.getByText(/^Applied\. (Quit and reopen the app|Restart orca serve)/).waitFor();
   const source = await readFile(join(fixture.workspace, "orca.config.yaml"), "utf8");
   const parsed = parseYaml(source);
   check(source.includes(COMMENT), "config-preserves-comments");
@@ -944,10 +958,6 @@ async function configForm() {
     !Object.hasOwn(parsed.agents[2], "env") && !Object.hasOwn(parsed.agents[2], "permissions"),
     "config-absent-defaults-stay-absent",
   );
-  const applyCount = (await observation()).methods["config.apply"] ?? 0;
-  await pressTwice(reviewGroup.getByRole("button", { name: "Apply saved configuration", exact: true }));
-  await waitUntil(async () => ((await observation()).methods["config.apply"] ?? 0) > applyCount);
-  await reviewGroup.getByText(/^Applied\. (Quit and reopen the app|Restart orca serve)/).waitFor();
   const refused = await rpc("config.get");
   check(
     refused.generation.state === "restart-required" &&
@@ -962,7 +972,7 @@ async function configRestartAndRoleApply() {
   await mergeMethods();
   await closeApp(true);
   await launchApp(true);
-  await navigate("Config");
+  await navigate("Settings");
   await field("roles.observer").waitFor();
   check(
     (await field("roles.observer").inputValue()) === "m21-config-agent" &&
@@ -980,17 +990,12 @@ async function configRestartAndRoleApply() {
   const reviewGroup = surface().getByRole("region", { name: "Configuration review and activation" });
   await reviewGroup.getByRole("button", { name: "Validate and review", exact: true }).click();
   await waitUntil(
-    async () => !(await reviewGroup.getByRole("button", { name: "Save reviewed changes", exact: true }).isDisabled()),
+    async () => !(await reviewGroup.getByRole("button", { name: "Save and apply", exact: true }).isDisabled()),
   );
-  await pressTwice(reviewGroup.getByRole("button", { name: "Save reviewed changes", exact: true }));
-  await reviewGroup.getByRole("button", { name: "Apply saved configuration", exact: true }).waitFor();
-  const saved = await rpc("config.get");
-  check(
-    saved.generation.state === "pending" && saved.generation.activeGeneration === before.generation.activeGeneration,
-    "config-role-save-remains-unapplied",
-  );
-  await pressTwice(reviewGroup.getByRole("button", { name: "Apply saved configuration", exact: true }));
+  await pressTwice(reviewGroup.getByRole("button", { name: "Save and apply", exact: true }));
   await waitUntil(async () => (await rpc("config.get")).generation.state === "active");
+  const saved = await rpc("config.get");
+  check(saved.config.revision !== before.config.revision, "config-role-save-and-apply-writes");
   const applied = await rpc("config.get");
   check(
     applied.generation.activeGeneration !== before.generation.activeGeneration &&
@@ -1005,33 +1010,33 @@ async function configRestartAndRoleApply() {
   receipt.hashes.configSource = digest(source);
   receipt.ids.configGeneration = applied.generation.activeGeneration;
   await navigate("Runs");
-  await navigate("Config");
+  await navigate("Settings");
   check((await field("roles.builder").inputValue()) === "worker-b", "config-navigation-keeps-saved-values");
 }
 
 async function templates() {
-  await surface().getByRole("button", { name: "Templates", exact: true }).click();
-  await studio().getByRole("heading", { name: "Templates and packs", exact: true }).waitFor();
+  await openPrompts();
+  await studio().getByRole("heading", { name: "Prompt template", exact: true }).waitFor();
   let catalog = await rpc("templates.get");
   const base = catalog.assets.find((asset) => asset.id === TEMPLATE);
   const strict = catalog.assets.find((asset) => asset.id === STRICT);
   check(Boolean(base && strict), "template-base-and-strict-catalog");
   currentOperation = "template-select-base";
-  await studio()
-    .getByLabel(/^Template\s*template\.id/)
-    .selectOption(base.key);
+  await chooseTemplate(base.id);
   currentOperation = "template-pack-fixture";
   await studio()
     .getByLabel(/^Pack\s*templatePack/)
     .fill("strict");
+  // The preview form asks for what the strict variant and its partial read (#1380).
   await studio()
-    .getByLabel(/^Preview fixtures\s*fixtures/)
-    .fill(
-      JSON.stringify({
-        values: { task: "Synthetic task", marker: "Synthetic partial" },
-        artifacts: { intent: "Synthetic intent" },
-      }),
-    );
+    .getByLabel(/^task\s*preview\.value\.task/)
+    .fill("Synthetic task");
+  await studio()
+    .getByLabel(/^marker\s*preview\.value\.marker/)
+    .fill("Synthetic partial");
+  await studio()
+    .getByLabel(/^intent artifact\s*preview\.artifact\.intent/)
+    .fill("Synthetic intent");
   currentOperation = "template-preview-prompt";
   await studio().getByRole("button", { name: "Preview prompt", exact: true }).click();
   await waitUntil(
@@ -1046,56 +1051,42 @@ async function templates() {
     "template-explicit-fixtures-and-exact-partial",
   );
   receipt.hashes.strictFixturePreview = digest(preview);
-  await studio()
-    .getByLabel(/^Template\s*template\.id/)
-    .selectOption(strict.key);
-  const sourceField = studio().getByLabel(/^Template source\s*template\.markdown/);
+  await chooseTemplate(strict.id);
+  const sourceField = studio().getByLabel(/^Prompt template text\s*template\.markdown/);
   const originalSource = await sourceField.inputValue();
   const editedSource = originalSource.replace("Strict {{task}}", "Strict reviewed {{task}}");
   check(editedSource !== originalSource, "template-fixture-edit-is-substantive");
   await sourceField.fill(editedSource);
   await navigate("Runs");
-  await navigate("Config");
-  await surface().getByRole("button", { name: "Templates", exact: true }).click();
-  await studio()
-    .getByLabel(/^Template\s*template\.id/)
-    .selectOption(strict.key);
+  await openPrompts();
+  await chooseTemplate(strict.id);
   check(
     (await studio()
-      .getByLabel(/^Template source\s*template\.markdown/)
+      .getByLabel(/^Prompt template text\s*template\.markdown/)
       .inputValue()) === editedSource,
     "template-navigation-retains-draft",
   );
   await pressTwice(studio().getByRole("button", { name: "Validate and review", exact: true }));
-  await studio().getByLabel("Template change review", { exact: true }).waitFor();
+  await studio().getByLabel("Prompt template change review", { exact: true }).waitFor();
   check((await rpc("templates.get")).catalogRevision === catalog.catalogRevision, "template-validation-writes-nothing");
-  await studio().getByRole("button", { name: "Save reviewed source", exact: true }).click();
-  await waitUntil(
-    async () =>
-      !(await studio().getByRole("button", { name: "Review saved catalog for Apply", exact: true }).isDisabled()),
-  );
+  // One review, one confirmation (#1380): Save and apply saves the reviewed source, then validates
+  // and applies the saved catalog in the same press.
+  await studio().getByRole("button", { name: "Save and apply", exact: true }).click();
+  await waitUntil(async () => (await rpc("templates.get")).generation !== catalog.generation);
   const saved = await rpc("templates.get");
-  check(
-    saved.catalogRevision !== catalog.catalogRevision && saved.generation === catalog.generation,
-    "template-save-separate-from-apply",
-  );
   check(
     (await readFile(join(fixture.workspace, "templates/strict.md"), "utf8")) === editedSource &&
       editedSource.includes("# M21 template comment") &&
       editedSource.includes("x-fixture: retained-metadata"),
     "template-source-comments-and-metadata-persist",
   );
-  await studio().getByRole("button", { name: "Review saved catalog for Apply", exact: true }).click();
-  await waitUntil(
-    async () =>
-      !(await studio().getByRole("button", { name: "Apply reviewed template catalog", exact: true }).isDisabled()),
-  );
-  await pressTwice(studio().getByRole("button", { name: "Apply reviewed template catalog", exact: true }));
-  await waitUntil(async () => (await rpc("templates.get")).generation !== saved.generation);
+  await studio()
+    .getByText(/Applied: future launches use it/)
+    .waitFor();
   catalog = await rpc("templates.get");
   check(catalog.catalogRevision === saved.catalogRevision, "template-apply-exact-saved-catalog");
   await studio()
-    .getByLabel(/^History template\s*history\.template/)
+    .getByLabel(/^History of prompt template\s*history\.template/)
     .selectOption(strict.key);
   await studio().getByRole("button", { name: "Read revision history", exact: true }).click();
   await studio()
@@ -1167,11 +1158,13 @@ async function geometryAndAxe() {
       await page.waitForFunction((isNarrow) => (isNarrow ? window.innerWidth < 600 : window.innerWidth > 1000), narrow);
       const size = narrow ? "narrow-200pct" : "wide";
       await audit(`config-${theme}-${size}`, CONFIG_SURFACE);
-      await surface().getByRole("button", { name: "Templates", exact: true }).click();
-      await studio().getByRole("heading", { name: "Templates and packs", exact: true }).waitFor();
-      await audit(`templates-${theme}-${size}`, '[aria-label="Template studio"]');
+      await openPrompts();
+      await studio().getByRole("heading", { name: "Prompt template", exact: true }).waitFor();
+      await audit(`templates-${theme}-${size}`, '[aria-label="Edit prompt template"]');
+      await navigate("Settings");
       await surface().getByRole("button", { name: "Form", exact: true }).click();
-      await surface().getByRole("button", { name: "Launch work", exact: true }).click();
+      await navigate("Runs");
+      await runsPane().getByRole("button", { name: "Launch work", exact: true }).click();
       await guided().getByRole("button", { name: "Preview launch", exact: true }).waitFor();
       await audit(`launch-${theme}-${size}`, '[aria-label="Guided launch"]');
       await guided().getByRole("button", { name: "Close", exact: true }).click();
@@ -1184,10 +1177,10 @@ async function geometryAndAxe() {
   });
 }
 async function openLaunch(operation = "launch") {
-  currentOperation = `${operation}-entry-config-navigation`;
-  await navigate("Config");
+  currentOperation = `${operation}-entry-runs-navigation`;
+  await navigate("Runs");
   currentOperation = `${operation}-entry-open`;
-  await surface().getByRole("button", { name: "Launch work", exact: true }).click();
+  await runsPane().getByRole("button", { name: "Launch work", exact: true }).click();
   currentOperation = `${operation}-entry-preview-mounted`;
   await guided().getByRole("button", { name: "Preview launch", exact: true }).waitFor();
   currentOperation = currentPhase;
@@ -1255,9 +1248,9 @@ async function diagnoseLaunchPreview(mode) {
 async function diagnoseRequestControls() {
   try {
     const flags = await page.evaluate(() => {
-      const config = document.querySelector('.orca-config[data-surface="config"]');
+      const config = document.querySelector('main[data-surface="runs"]');
       const root = config?.querySelector('[aria-label="Guided launch"]');
-      const flags = { "config-mounted": config !== null, "guided-mounted": root !== undefined && root !== null };
+      const flags = { "runs-mounted": config !== null, "guided-mounted": root !== undefined && root !== null };
       const visible = (element) => Boolean(element?.getClientRects().length);
       const status = (name, element) => {
         flags[`${name}-mounted`] = element !== undefined && element !== null;
@@ -1285,7 +1278,7 @@ async function diagnoseRequestControls() {
         ["agent-override", "Agent for builder"],
         ["model-override", "Model for worker-b"],
         ["item-override", "Item workflow"],
-        ["pack-override", "Template pack"],
+        ["pack-override", "Prompt template pack"],
       ])
         status(name, button(root, label));
       for (const [name, path] of [
@@ -1437,7 +1430,7 @@ async function guidedDirect() {
     .fill("true");
   await guided().getByRole("button", { name: "Close", exact: true }).click();
   check(
-    await surface()
+    await runsPane()
       .getByRole("button", { name: "Launch work", exact: true })
       .evaluate((button) => button === document.activeElement),
     "launch-close-restores-entry-focus",
@@ -1487,7 +1480,7 @@ async function guidedRequest() {
     await choose(guided(), "Agent for builder", "worker-b", true, "request-agent-override");
     await choose(guided(), "Model for worker-b", "worker-b-model", true, "request-model-override");
     await choose(guided(), "Item workflow", ITEM, true, "request-item-override");
-    await choose(guided(), "Template pack", "strict", true, "request-pack-override");
+    await choose(guided(), "Prompt template pack", "strict", true, "request-pack-override");
     currentOperation = "request-service-input-check";
     check(
       (await guided()
@@ -1532,10 +1525,9 @@ async function diagnoseRestartRecovery() {
   try {
     const flags = await page.evaluate(
       ({ expectedLabel, admissionId, requestId }) => {
-        const config = document.querySelector('.orca-config[data-surface="config"]');
-        const root = config?.querySelector('[aria-label="Guided launch"]');
-        const workspace = config?.querySelector('[aria-label="Launch work workspace"]');
         const runs = document.querySelector('main[data-surface="runs"]');
+        const root = runs?.querySelector('[aria-label="Guided launch"]');
+        const workspace = runs?.querySelector('[aria-label="Launch work workspace"]');
         const flags = {
           "guided-mounted": Boolean(root),
           "original-request-selected-in-runs": Boolean(runs?.textContent.includes(requestId)),
@@ -1613,7 +1605,7 @@ async function restartChecks() {
       "restart-keeps-original-runs",
     );
     currentOperation = "restart-config-form";
-    await navigate("Config");
+    await navigate("Settings");
     await field("roles.builder").waitFor();
     check(
       (await field("roles.builder").inputValue()) === "worker-b" &&
@@ -1626,21 +1618,19 @@ async function restartChecks() {
       "restart-saved-config-active",
     );
     currentOperation = "restart-template-source";
-    await surface().getByRole("button", { name: "Templates", exact: true }).click();
-    await studio()
-      .getByLabel(/^Template\s*template\.id/)
-      .selectOption(fixture.strictKey);
+    await openPrompts();
+    await chooseTemplate(STRICT);
     check(
       digest(
         await studio()
-          .getByLabel(/^Template source\s*template\.markdown/)
+          .getByLabel(/^Prompt template text\s*template\.markdown/)
           .inputValue(),
       ) === receipt.hashes.strictSource,
       "restart-template-source-persistence",
     );
     currentOperation = "restart-template-history";
     await studio()
-      .getByLabel(/^History template\s*history\.template/)
+      .getByLabel(/^History of prompt template\s*history\.template/)
       .selectOption(fixture.strictKey);
     await studio().getByRole("button", { name: "Read revision history", exact: true }).click();
     await studio()

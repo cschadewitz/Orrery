@@ -8,7 +8,7 @@ import { RUNS_CONTROL_SESSION_METHOD, RUNS_LIVE_SESSION_METHOD } from "./live-se
 import { z } from "zod";
 import { OPERATOR_METHODS } from "./operator-reads.js";
 import { ProtocolVersionSchema } from "./version.js";
-import { AGENTS_LIST_METHOD, AGENTS_PING_METHOD, SessionSlotsSummarySchema } from "./agents.js";
+import { AGENTS_DETECT_METHOD, AGENTS_LIST_METHOD, AGENTS_PING_METHOD, SessionSlotsSummarySchema } from "./agents.js";
 import { ARTIFACTS_GET_METHOD, ARTIFACTS_LIST_METHOD } from "./artifacts.js";
 import { CLAIMS_LIST_METHOD, CLAIMS_RELEASE_METHOD } from "./claims.js";
 import {
@@ -18,7 +18,7 @@ import {
   PERMISSIONS_SAVE_JUDGED_RULE_METHOD,
 } from "./config.js";
 import { INPUTS_ANSWER_METHOD, RUNS_CANCEL_METHOD, RUNS_RESUME_METHOD, RUNS_START_METHOD } from "./control.js";
-import { RUNS_RECOVERY_METHOD, RUNS_REVIEW_EFFECT_METHOD } from "./recovery.js";
+import { RUNS_RECOVERY_METHOD, RUNS_RESTORE_FILES_METHOD, RUNS_REVIEW_EFFECT_METHOD } from "./recovery.js";
 import { RUNS_DRY_RUN_REPORT_METHOD } from "./dry-run.js";
 import { INPUTS_LIST_METHOD } from "./inputs.js";
 import {
@@ -136,6 +136,8 @@ export const CONTROL_METHODS = [
   RUNS_START_METHOD,
   // Protocol 2.5 (#357): appends a review to a run's log under its lease.
   RUNS_REVIEW_EFFECT_METHOD,
+  // Protocol 2.63 (#1139): restores a step's files to its checkpoint under the run's lease.
+  RUNS_RESTORE_FILES_METHOD,
   // Protocol 2.70 (#1181, the methods of #1144): a running step's live agent session; the read needs the engine too.
   RUNS_LIVE_SESSION_METHOD,
   RUNS_CONTROL_SESSION_METHOD,
@@ -152,11 +154,12 @@ export const CONTROL_METHODS = [
 /**
  * The agent methods. They sit under `runs.read` rather than `runs.control`, and a read-only
  * daemon answers both: `agents.list` is a projection of in-memory health, and `agents.ping`
- * spawns an agent, shakes hands and closes without touching a run, a lease or a log. It is
+ * spawns an agent, shakes hands and closes without touching a run, a lease or a log;
+ * `agents.detect` (#1370) looks for agent commands on the daemon's machine without running one. It is
  * listed here rather than in `READ_METHODS` only because a daemon needs a configured
  * registry to answer them and may have a store without one.
  */
-export const AGENT_METHODS = [AGENTS_LIST_METHOD, AGENTS_PING_METHOD] as const;
+export const AGENT_METHODS = [AGENTS_LIST_METHOD, AGENTS_PING_METHOD, AGENTS_DETECT_METHOD] as const;
 
 /**
  * The methods behind the `runs.subscribe` capability. They are answered on the WebSocket

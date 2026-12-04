@@ -54,5 +54,14 @@ export function configurationReferenceChoices(
     path[5] === "secret"
   )
     choices = isObject(value.secrets) ? Object.keys(value.secrets) : [];
+  // So does one in an agent's environment (#1364).
+  if (
+    path.length === 5 &&
+    path[0] === "agents" &&
+    typeof path[1] === "number" &&
+    path[2] === "env" &&
+    path[4] === "secret"
+  )
+    choices = isObject(value.secrets) ? Object.keys(value.secrets) : [];
   return choices ? [...new Set(choices)].sort() : undefined;
 }

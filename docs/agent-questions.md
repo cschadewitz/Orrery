@@ -69,8 +69,10 @@ CLI, OpenCode, Cline) are not: questions were not part of the pinned behaviour t
 vouches for, so they refuse `elicitation/create` as before (`agent-support.md`). Their own
 question tools can be added per agent once their behaviour is pinned.
 
-The Claude Agent SDK driver and the Codex app-server route handle questions separately (#1135,
-#1170), with the same card and the same rules. On the Codex app-server route:
+On the Claude Agent SDK driver (`driver: claude-agent-sdk`), Claude's `AskUserQuestion` is put to
+a person as the same form Claude's ACP adapter sends, with the same rules, and the answer fills in
+the tool's input (#1135, `docs/agents/claude-agent-sdk.md`). The Codex app-server route handles
+questions separately (#1170), with the same card and the same rules. On the Codex app-server route:
 
 - Codex's `item/tool/requestUserInput` becomes one form for all of a call's questions: a choice
   per question with options (and an "Other" box when Codex offers one), a text box for a
@@ -97,6 +99,13 @@ answer: `{"action":"accept","content":{...}}` or `{"action":"decline"}`
 (`encodeElicitationAnswer`). `always` is refused for it. A client that does not know the form
 sees a free-text question whose plain text answers are refused, so nothing reaches the agent by
 accident.
+
+The operator surface (`docs/mcp-operator.md`) answers one the same way: its `inputs` page shows
+a live question's `form` (and none of the rest of its context), and `operator.answer` with
+`lifetime: "live"` delivers the JSON answer into the turn, checked against the form as above.
+It keeps the operator surface's limits: a question whose row is over 12 KiB is listed as one to
+answer in the app (`question-answer-in-app`, with no form or target), and an answer over 16,384
+characters is refused with a pointer to the app. The question stays open in the app either way.
 
 Code: `packages/core/src/model/elicitation.ts` (the form and the answer check),
 `packages/agents/src/acp-session.ts` (`askElicitation`), `packages/engine/src/orchestrator.ts`

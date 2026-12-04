@@ -1,8 +1,13 @@
 // @vitest-environment happy-dom
 /** Directory review controls and safe refusal handling, with no automatic setup, provider or launch. */
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { FirstRunAgentCheck, FirstRunBridge, FirstRunStatus } from "../../src/first-run-contract.js";
+import type {
+  FirstRunAgentCheck,
+  FirstRunAgentChoice,
+  FirstRunBridge,
+  FirstRunStatus,
+} from "../../src/first-run-contract.js";
 import { FIRST_RUN_SAMPLE } from "../../src/first-run-sample.js";
 import { FirstRunSection } from "../src/first-run/first-run-section.js";
 import { useEscapeClosesTopLayer } from "../src/layers-context.js";
@@ -34,6 +39,7 @@ function setup(overrides: Partial<FirstRunBridge> = {}) {
           branch: "prepared",
           baseCommit: "base",
           sample: FIRST_RUN_SAMPLE,
+          agentChoices: ["claude-acp", "none"],
         },
       };
       return { ok: true, result: state };
@@ -69,7 +75,7 @@ it("requires explicit directory review, create and connect actions, and labels t
 
   expect(f.firstRun.prepare).not.toHaveBeenCalled();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create reviewed sample files" })));
-  expect(f.firstRun.prepare).toHaveBeenCalledExactlyOnceWith("main-review");
+  expect(f.firstRun.prepare).toHaveBeenCalledExactlyOnceWith("main-review", "claude-acp");
   expect(f.firstRun.connect).not.toHaveBeenCalled();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Connect selected local workspace" })));
   expect(f.firstRun.connect).toHaveBeenCalledTimes(1);
@@ -77,6 +83,86 @@ it("requires explicit directory review, create and connect actions, and labels t
     screen.getByText(/The beta-first-job-v1 coding task and a real local-agent run require separate/),
   ).toBeTruthy();
 });
+describe("the agent choice (#1131)", () => {
+  function review(agentChoices: FirstRunAgentChoice[], id = "agent-review") {
+    return {
+      ok: true as const,
+      result: {
+        state: "review" as const,
+        review: {
+          id,
+          project: "/P",
+          workspace: "/W",
+          branch: "prepared",
+          baseCommit: "base",
+          sample: FIRST_RUN_SAMPLE,
+          agentChoices,
+        },
+      },
+    };
+  }
+  it("offers both Claude drivers with ACP selected, and sends the SDK driver when the person picks it", async () => {
+    const f = setup();
+    f.firstRun.choose.mockResolvedValueOnce(review(["claude-acp", "claude-sdk", "none"]));
+    await screen.findByText("Explicit owned directories required.");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Choose project and empty workspace" })));
+    const group = screen.getByRole("group", { name: "Agent" });
+    const radios = within(group).getAllByRole<HTMLInputElement>("radio");
+    expect(radios.map((r) => r.value)).toEqual(["claude-acp", "claude-sdk", "none"]);
+    expect(within(group).getByRole<HTMLInputElement>("radio", { name: /Claude through ACP/ }).checked).toBe(true);
+    const sdk = within(group).getByRole("radio", { name: /Claude Agent SDK \(experimental\)/ });
+    expect(sdk.getAttribute("aria-describedby")).toBeTruthy();
+    expect(document.getElementById(sdk.getAttribute("aria-describedby")!)?.textContent).toMatch(
+      /ORCA never signs you in and does not check the sign-in now/,
+    );
+    await act(async () => fireEvent.click(sdk));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create reviewed sample files" })));
+    expect(f.firstRun.prepare).toHaveBeenCalledExactlyOnceWith("agent-review", "claude-sdk");
+  });
+  it("keeps a pick for a retry of the same review, and starts each new review from ACP", async () => {
+    const f = setup();
+    f.firstRun.choose
+      .mockResolvedValueOnce(review(["claude-acp", "claude-sdk", "none"], "first-review"))
+      .mockResolvedValueOnce(review(["claude-acp", "claude-sdk", "none"], "second-review"));
+    f.firstRun.prepare.mockResolvedValueOnce({
+      ok: false,
+      error: { code: "AGENT_TRANSPORT", message: "Refused once." },
+    });
+    await screen.findByText("Explicit owned directories required.");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Choose project and empty workspace" })));
+    const sdk = () =>
+      within(screen.getByRole("group", { name: "Agent" })).getByRole<HTMLInputElement>("radio", {
+        name: /Claude Agent SDK/,
+      });
+    await act(async () => fireEvent.click(sdk()));
+    // A refused write keeps the same review, and its pick.
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create reviewed sample files" })));
+    expect(f.firstRun.prepare).toHaveBeenLastCalledWith("first-review", "claude-sdk");
+    expect(sdk().checked).toBe(true);
+    // Other directories: a new review, which starts from ACP again.
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Choose project and empty workspace" })));
+    expect(sdk().checked).toBe(false);
+    expect(
+      within(screen.getByRole("group", { name: "Agent" })).getByRole<HTMLInputElement>("radio", {
+        name: /Claude through ACP/,
+      }).checked,
+    ).toBe(true);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create reviewed sample files" })));
+    expect(f.firstRun.prepare).toHaveBeenLastCalledWith("second-review", "claude-acp");
+  });
+  it("does not offer the SDK driver when setup did not find claude, and can write no agent", async () => {
+    const f = setup();
+    f.firstRun.choose.mockResolvedValueOnce(review(["claude-acp", "none"]));
+    await screen.findByText("Explicit owned directories required.");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Choose project and empty workspace" })));
+    const group = screen.getByRole("group", { name: "Agent" });
+    expect(within(group).queryByRole("radio", { name: /Claude Agent SDK/ })).toBeNull();
+    await act(async () => fireEvent.click(within(group).getByRole("radio", { name: /No agent yet/ })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create reviewed sample files" })));
+    expect(f.firstRun.prepare).toHaveBeenCalledExactlyOnceWith("agent-review", "none");
+  });
+});
+
 it("keeps the selected review after a refused write and shows the reason main gave", async () => {
   const f = setup();
   await screen.findByText("Explicit owned directories required.");
@@ -139,6 +225,7 @@ it("reviews Windows private child creation before passing the exact review to ma
         branch: "prepared",
         baseCommit: "base",
         sample: FIRST_RUN_SAMPLE,
+        agentChoices: ["claude-acp", "none"],
         creation: { parent: "C:\\Parent", kind: "private-child" },
       },
     },
@@ -151,7 +238,7 @@ it("reviews Windows private child creation before passing the exact review to ma
   await act(async () =>
     fireEvent.click(screen.getByRole("button", { name: "Create reviewed private workspace and sample files" })),
   );
-  expect(f.firstRun.prepare).toHaveBeenCalledExactlyOnceWith("windows-review");
+  expect(f.firstRun.prepare).toHaveBeenCalledExactlyOnceWith("windows-review", "claude-acp");
   expect(f.firstRun.connect).not.toHaveBeenCalled();
 });
 
@@ -332,22 +419,44 @@ function pendingStatus() {
   return { promise, resolve };
 }
 it.each([
-  ["missing", /set the approved executable to an absolute path/],
-  ["unavailable", /Check the configured path, file access and runtime prerequisites/],
-  ["architecture", /Select an approved matching build in Config/],
-  ["handshake-required", /Executable file observed/],
+  ["missing", "Not found. Executable missing from the app PATH"],
+  ["unavailable", "Something is there that could not be read as a program."],
+  ["architecture", "Found, but built for another processor."],
+  ["handshake-required", "Found. Executable file observed"],
 ] as const)(
-  "shows actionable %s recovery while retaining unknown compatibility and the exact-command hold",
-  async (state, recovery) => {
+  "says the %s check in one line per agent, with no line that is always the same (#1370)",
+  async (state, line) => {
     setup({ status: async () => ({ ok: true, result: configReview(state) }), bindConfiguration: vi.fn() });
-    await screen.findByText(recovery);
-    expect(screen.getByText(/Agent\/version support: unknown. Installed version: unknown/)).toBeTruthy();
-    expect(screen.getByText(/ACP: not checked. Sign-in: unknown/)).toBeTruthy();
-    expect(screen.getByText(/Exact-command approval: unsupported \(#594\)/)).toBeTruthy();
-    expect(screen.getByText(/If sign-in is required or expired, use the provider's own sign-in flow/)).toBeTruthy();
-    expect(screen.getByText(/installed identity is unverified/)).toBeTruthy();
+    const item = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(`[data-agent-check="${state}"]`);
+      if (!found) throw new Error("no check line yet");
+      return found;
+    });
+    expect(item.textContent).toContain("local");
+    expect(item.textContent).toContain(line);
+    expect(document.querySelectorAll("[data-agent-check]")).toHaveLength(1);
+    // The constants are gone: they said the same thing for every agent on every computer.
+    for (const constant of [/Agent\/version support/, /ACP: not checked/, /Sign-in: unknown/, /Exact-command approval/])
+      expect(screen.queryByText(constant)).toBeNull();
   },
 );
+it("shows a Claude Agent SDK agent on Windows as unsupported, pointing to ACP, with no sign-in or handshake advice (#1320 review)", async () => {
+  const check: FirstRunAgentCheck = {
+    ...toolCheck("unsupported"),
+    evidence: { ...toolCheck("unsupported").evidence, configuredRoute: "claude-agent-sdk-candidate" },
+  };
+  const status: FirstRunStatus = {
+    state: "configuration-review",
+    review: { id: "review-handle", revision: "saved revision", agentCount: 1, checks: [check] },
+  };
+  setup({ status: async () => ({ ok: true, result: status }), bindConfiguration: vi.fn() });
+  const recovery = await screen.findByText(/not available on Windows/);
+  expect(recovery.textContent).toMatch(/Use the ACP route \(claude-agent-acp\) here instead/);
+  // The agent's entry is only the way out: no route, sign-in or handshake advice.
+  const entry = recovery.parentElement!;
+  expect(entry.textContent).not.toMatch(/sign-in|sign in|handshake|claude auth login/i);
+  expect(screen.queryByText(/If sign-in is required or expired/)).toBeNull();
+});
 it.each([
   [{ state: "pinned", version: "0.171.0" } as const, /match Codex 0\.171\.0, a build ORCA pinned/],
   [{ state: "unpinned" } as const, /not a Codex build ORCA pinned for this platform, so ORCA will not start it/],
@@ -361,14 +470,19 @@ it.each([
     { ...check, evidence: { ...check.evidence, configuredRoute: "codex-app-server-candidate", codexPin: pin } },
   ];
   setup({ status: async () => ({ ok: true, result: review }), bindConfiguration: vi.fn() });
-  await screen.findByText(/driver: codex-app-server, which is experimental and not yet available/);
-  expect(screen.getByText(/ORCA refuses to open a session on it until the route is qualified/)).toBeTruthy();
-  expect(screen.getByText(/sign in with `codex login` yourself/)).toBeTruthy();
+  const note = await screen.findByText(/driver: codex-app-server, an experimental route that is off by default/);
+  // the merged #1703 behaviour: a default-off, local-only experiment on a pinned build, not "not yet available"
+  expect(note.textContent).toMatch(/opens it on this computer only, never on an SSH or other host/);
+  expect(note.textContent).toMatch(/native codex binary of a version ORCA pinned/);
+  expect(note.textContent).toMatch(/claims no support tier and is not a guard/);
+  expect(note.textContent).toMatch(/neither checks the sign-in nor starts Codex/);
+  expect(note.textContent).not.toMatch(/not yet available|until the route is qualified/);
+  expect(note.textContent).toMatch(/Sign in with `codex login` yourself/);
   expect(screen.getByText(pinText)).toBeTruthy();
   // the caveats come with the driver, before anyone relies on it
   const caveats = screen.getByText(/^Experimental\./);
   expect(caveats.textContent).toMatch(/a unix socket, a local\s+port or a named pipe/);
-  expect(caveats.textContent).toMatch(/lets a call through\s+when the hook fails/);
+  expect(caveats.textContent).toMatch(/for developers and tests only[\s\S]*lets a call through when the hook fails/);
   expect(caveats.textContent).toMatch(/Cancelling a turn does not prove a running command stopped/);
 });
 it.each(["missing", "unavailable", "architecture"] as const)(
@@ -381,10 +495,10 @@ it.each(["missing", "unavailable", "architecture"] as const)(
       { ...check, evidence: { ...check.evidence, configuredRoute: "codex-app-server-candidate" } },
     ];
     setup({ status: async () => ({ ok: true, result: review }), bindConfiguration: vi.fn() });
-    await screen.findByText(/driver: codex-app-server, which is experimental and not yet available/);
+    await screen.findByText(/driver: codex-app-server, an experimental route that is off by default/);
     const caveats = screen.getByText(/^Experimental\./);
     expect(caveats.textContent).toMatch(/a unix socket, a local\s+port or a named pipe/);
-    expect(caveats.textContent).toMatch(/lets a call through\s+when the hook fails/);
+    expect(caveats.textContent).toMatch(/for developers and tests only[\s\S]*lets a call through when the hook fails/);
     expect(caveats.textContent).toMatch(/Cancelling a turn does not prove a running command stopped/);
     expect(screen.queryByText(/Codex pin:/)).toBeNull();
   },

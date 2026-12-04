@@ -29,6 +29,7 @@ export * from "./recovery.js";
 export * from "./event-support.js";
 export * from "./workflows.js";
 export * from "./config.js";
+export * from "./config-presentation.js";
 export * from "./plan.js";
 export * from "./plan-control.js";
 

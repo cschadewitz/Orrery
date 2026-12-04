@@ -179,3 +179,95 @@ describe("bounded template authoring service", () => {
     }
   });
 });
+
+describe("deleting a prompt template (#1378)", () => {
+  async function deleting(f: Awaited<ReturnType<typeof fixture>>, id: string) {
+    const catalog = await f.service.read(target, authorize);
+    const asset = catalog.assets.find((item) => item.id === id)!;
+    return {
+      catalog,
+      asset,
+      params: {
+        target,
+        expectedCatalogRevision: catalog.catalogRevision,
+        expectedConfigGeneration: catalog.generation,
+        key: asset.key,
+        expectedSourceRevision: asset.revision,
+      },
+    };
+  }
+
+  it("reviews then deletes a template nothing uses, and the catalog no longer lists it", async () => {
+    const f = await fixture();
+    const { params } = await deleting(f, "sdlc/review");
+    const review = await f.service.remove({ ...params, validateOnly: true }, authorize);
+    expect(review).toMatchObject({ written: false, path: "templates/review.md", usedBy: [], unchecked: [] });
+    expect(await readFile(join(f.dir, "templates", "review.md"), "utf8")).toBe(f.source);
+    const done = await f.service.remove(params, authorize);
+    expect(done).toMatchObject({ written: true, path: "templates/review.md", usedBy: [] });
+    expect(done.snapshot.assets).toEqual([]);
+    await expect(readFile(join(f.dir, "templates", "review.md"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("refuses to delete a template a step or another template uses, naming them, and deletes nothing", async () => {
+    const f = await fixture();
+    await writeFile(
+      join(f.dir, "orca.config.yaml"),
+      "templates: ['templates/**/*.md']\nworkflows: ['workflows/*.yaml']\n",
+    );
+    await mkdir(join(f.dir, "workflows"));
+    await writeFile(
+      join(f.dir, "workflows", "ship.yaml"),
+      "id: ship\nname: Ship\nversion: '1'\nstart: start\nnodes:\n  start: {type: start}\n  build: {type: agent, agent: {role: builder}, template: sdlc/review}\n  end: {type: end}\nedges:\n  - {from: start, to: build}\n  - {from: build, to: end}\n",
+    );
+    await writeFile(join(f.dir, "templates", "outer.md"), "---\nid: outer\n---\n{{> sdlc/review}}\n");
+    const { params, asset } = await deleting(f, "sdlc/review");
+    expect(asset.usedBy.sort()).toEqual(["ship:build", "template:outer"]);
+    const review = await f.service.remove({ ...params, validateOnly: true }, authorize);
+    expect(review.usedBy.sort()).toEqual(["ship:build", "template:outer"]);
+    await expect(f.service.remove(params, authorize)).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message: expect.stringMatching(
+        /used by (step build of workflow ship, template outer|template outer, step build of workflow ship)\./,
+      ),
+    });
+    expect(await readFile(join(f.dir, "templates", "review.md"), "utf8")).toBe(f.source);
+  });
+
+  it("fails closed when a configured workflow cannot be parsed: no safe review, and the template stays", async () => {
+    const f = await fixture();
+    await writeFile(
+      join(f.dir, "orca.config.yaml"),
+      "templates: ['templates/**/*.md']\nworkflows: ['workflows/*.yaml']\n",
+    );
+    await mkdir(join(f.dir, "workflows"));
+    // Might name sdlc/review, but nobody can tell: it does not parse.
+    await writeFile(join(f.dir, "workflows", "broken.yaml"), "id: broken\nnodes: [template: sdlc/review\n");
+    const { params } = await deleting(f, "sdlc/review");
+    const review = await f.service.remove({ ...params, validateOnly: true }, authorize);
+    expect(review).toMatchObject({ written: false, usedBy: [], unchecked: ["workflows/broken.yaml"] });
+    await expect(f.service.remove(params, authorize)).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message: expect.stringContaining("Could not check workflows/broken.yaml for uses"),
+    });
+    expect(await readFile(join(f.dir, "templates", "review.md"), "utf8")).toBe(f.source);
+  });
+
+  it("fails closed when another template cannot be parsed, since it may include this one", async () => {
+    const f = await fixture();
+    await writeFile(join(f.dir, "templates", "broken.md"), "---\nid: [unterminated\n---\n{{> sdlc/review}}\n");
+    const { params } = await deleting(f, "sdlc/review");
+    const review = await f.service.remove({ ...params, validateOnly: true }, authorize);
+    expect(review.unchecked).toEqual(["templates/broken.md"]);
+    await expect(f.service.remove(params, authorize)).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+    expect(await readFile(join(f.dir, "templates", "review.md"), "utf8")).toBe(f.source);
+  });
+
+  it("refuses a delete reviewed against older bytes, and keeps the file", async () => {
+    const f = await fixture();
+    const { params } = await deleting(f, "sdlc/review");
+    await writeFile(join(f.dir, "templates", "review.md"), "---\nid: sdlc/review\n---\nEdited since\n");
+    await expect(f.service.remove(params, authorize)).rejects.toMatchObject({ code: "CONFIG_STALE" });
+    expect(await readFile(join(f.dir, "templates", "review.md"), "utf8")).toContain("Edited since");
+  });
+});

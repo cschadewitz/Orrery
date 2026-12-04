@@ -51,6 +51,61 @@ installed runs are where they get verified. A path that cannot be asked a
 case says so in the matrix, with a reason; absence of a case is never counted as coverage, and
 synthetic results never count toward a tier.
 
+## The Claude Agent SDK route
+
+`claude-sdk-hook` (#1128) runs the cases through ORCA's permission bridge on a
+`driver: claude-agent-sdk` session, in process as the session runs it: the `PreToolUse` hook
+callback, then `canUseTool` for Claude's ask, then the MCP relay's dispatch check for every
+allowed ORCA-run MCP call, a person's one-time allow included
+(`tools/test/claude-sdk-hook-path-1128.test.js` checks that a deny before the handoff stops it). The path takes Claude's own check to ask about every call ORCA did
+not deny, the strictest case, so an allowed call must be allowed again by `canUseTool` with
+nobody asked, and a call the hook asked about must be decided by the run's answerer. Unlike
+`claude-native-hook`, ORCA's answerer is on this route, so the answerer cases run here; a
+refusal is observed in the deny ORCA hands Claude, not in Claude obeying it. There
+are no raw frames, context file, installed settings or agent-offered options, so the cases
+that need them are excluded with that reason. It is a route of its own: nothing here counts
+toward Claude's `claude-native-hook` claim, and the route holds no tier until its own
+installed receipt exists.
+
+`claude-sdk-connected` is its connected proof: the same cases through a real Claude Code
+driven by the Claude Agent SDK, in a session ORCA's factory opened for a
+`driver: claude-agent-sdk` agent with `nativeToolHook: experimental`, against the same model
+stand-in and recorders as `claude-connected` (`connected/claude-sdk.js`,
+`tools/test/enforcement-connected-sdk-1128.test.js`, run by `claude-sdk-acceptance.yml`, which
+keeps the receipt as an artifact). The SDK session loads no Claude settings, so Claude's own
+check runs in its default mode instead of allowing every tool; whatever runs, ORCA allowed.
+The cases Claude Code refuses on its own before the hook (F05, A02, B01, P03) are run as
+diagnostics there too, as on the ACP route.
+
+The route has its own agent row, `claude-sdk` (`driver: "claude-agent-sdk"`), apart from
+`claude`: its pin names Claude Code and the Agent SDK (`sdkVersion` in place of
+`adapterVersion`) and, from an installed receipt, the SDK's lockfile integrity, the Claude Code
+image ORCA ran and `bridgeSha256`, the code that decides a call in ORCA's process. A row and its
+receipts share one driver (`PIN_SHAPES` in `check-support-matrix.js`), so a receipt from one
+Claude route never backs the other's row, and an SDK receipt must also show that the session
+loaded no Claude settings and ran Claude's own check in its default mode.
+
+Its installed receipt (`tools/test/enforcement-installed-claude-sdk-1128.test.js`, run by
+`claude-sdk-acceptance.yml`, kept unsigned) binds what ran, each from the run itself. The
+daemon's session factory, the bridge it opens and the Agent SDK it drives are bundled into one
+file (`installed/claude-sdk-factory.js`, built by `childBundle`); the run imports that file and
+opens every session through it, and `bridgeSha256` is its digest. It is the code the run
+exercised, built from the receipt's commit, not the bytes of a release's `orca-daemon.mjs`. The
+Claude Code image is hashed from the running process (`/proc/<pid>/exe`), and the setting
+sources and permission mode are read from that process's command line, where the SDK passed
+them. The receipt shows the row's unsupported routes refused (an SSH host, a Claude Code other
+than the pinned image) and runs live, through `claude-sdk-connected` (the route's
+`installed.live`), every case that runner makes and observes. The others (A02, A04, B01, F05,
+P03) are the route's installed diagnostics (`installed.diagnostic`, the row's `notAsserted`):
+there is no hook program on this route, so (`installed.diagnosticsOn: "bridge"`) they run on
+the bridge from the same bundle, each call keeping ORCA's answers so that
+`bridgeDiagnosticProblems` re-derives its outcome. Like the ACP route's program diagnostics,
+they count toward no tier. The receipt also carries
+the tier B lifecycle evidence (#1129): a cancelled pending ask has no effect, a fresh session
+asks again and runs each call only on its own one-time answer (the MCP call included, since on
+this route it asks once), and a call whose policy cannot be read within ORCA's decision
+timeout (the policy sidecar is a FIFO nobody writes) is blocked with no effect. Signing the receipt in `guard-receipts.yml` and recording it come next (#1128).
+
 ## The connected proof
 
 `claude-connected` runs a real Claude Code (the pinned pair in `CLAUDE_HOOK_VERIFIED_PAIRS`)

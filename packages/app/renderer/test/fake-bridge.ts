@@ -160,6 +160,7 @@ export type MethodName =
   | "runs.start"
   | "runs.recovery"
   | "runs.reviewEffect"
+  | "runs.restoreFiles"
   | "runs.liveSession"
   | "runs.controlSession"
   | "recoveryIntents.list"
@@ -218,6 +219,9 @@ export interface Handlers {
   "runs.reviewEffect": (
     params: import("@orca/protocol").RunsReviewEffectParams,
   ) => Answer<import("@orca/protocol").RunsReviewEffectResult>;
+  "runs.restoreFiles": (
+    params: import("@orca/protocol").RunsRestoreFilesParams,
+  ) => Answer<import("@orca/protocol").RunsRestoreFilesResult>;
   "runs.liveSession": (
     params: import("@orca/protocol").RunsLiveSessionParams,
   ) => Answer<import("@orca/protocol").RunsLiveSessionResult>;
@@ -267,6 +271,30 @@ export interface FakeBridgeOptions {
   workspace?: WorkspaceSnapshot;
   /** The `orca://` URL this window was opened for, the way a cold start delivers one (#165). */
   deepLink?: string;
+  /**
+   * A daemon target with a known workspace and instance, the way the desktop preload reports a
+   * connected daemon. The Config surface edits only against one (#1367).
+   */
+  daemonTarget?: boolean;
+}
+
+/** The desktop preload's daemon target, connected and identified, for a test that edits configuration. */
+export function authoritativeDaemonTarget(): NonNullable<OrcaBridge["daemonConnection"]> {
+  return {
+    read: () => ({
+      epoch: 1,
+      url: "http://localhost:7331",
+      source: "bundled",
+      environmentOverride: false,
+      identity: { workspaceId: "workspace", instanceId: "daemon" },
+    }),
+    subscribe: () => () => {},
+    show: () => {},
+    onShow: () => () => {},
+    connect: async () => ({ ok: true }),
+    cancel: () => {},
+    activate: () => {},
+  };
 }
 
 export interface FakeBridge {
@@ -563,6 +591,7 @@ const defaults: Handlers = {
      unless a test lists the methods and scripts the answers. */
   "runs.recovery": () => err("NOT_SUPPORTED", "no recovery in the fixture daemon"),
   "runs.reviewEffect": () => err("NOT_SUPPORTED", "no recovery in the fixture daemon"),
+  "runs.restoreFiles": () => err("NOT_SUPPORTED", "no recovery in the fixture daemon"),
   /* Live session controls (#1144) are not in the fixture daemon's `hello.methods` either. */
   "runs.liveSession": () => ok({ session: null, asOf: AS_OF }),
   "runs.controlSession": () => err("NOT_SUPPORTED", "no live sessions in the fixture daemon"),
@@ -889,6 +918,8 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         call("runs.recovery", params) as Promise<BridgeResult<import("@orca/protocol").RunsRecoveryResult>>,
       reviewEffect: (params) =>
         call("runs.reviewEffect", params) as Promise<BridgeResult<import("@orca/protocol").RunsReviewEffectResult>>,
+      restoreFiles: (params) =>
+        call("runs.restoreFiles", params) as Promise<BridgeResult<import("@orca/protocol").RunsRestoreFilesResult>>,
       liveSession: (params) =>
         call("runs.liveSession", params) as Promise<BridgeResult<import("@orca/protocol").RunsLiveSessionResult>>,
       controlSession: (params) =>
@@ -972,6 +1003,7 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       },
     },
   };
+  if (options.daemonTarget) bridge.daemonConnection = authoritativeDaemonTarget();
 
   return {
     bridge,

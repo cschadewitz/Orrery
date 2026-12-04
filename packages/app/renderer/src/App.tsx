@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { Announcer } from "./a11y/announcer.js";
 import { SURFACES, type SurfaceId } from "./chrome/surfaces.js";
+import { takeResumeSurface } from "./chrome/resume-surface.js";
 import { Sidebar } from "./chrome/sidebar.js";
 import { TitleBar } from "./chrome/title-bar.js";
 import { StatusBar } from "./chrome/status-bar.js";
@@ -39,10 +40,16 @@ import { GuidedLaunchProvider } from "./guided-launch/launch-context.js";
 import { GuidedLaunchRoute } from "./guided-launch/launch-route.js";
 import { PaletteGuidedLaunch } from "./guided-launch/palette-launch.js";
 import { PaletteStartRun } from "./palette/start-run.js";
+import { PaletteConnectAgent } from "./agents/palette-connect.js";
+import { PaletteNewWorkflow } from "./workflow/palette-new-workflow.js";
+import { PalettePrompts, PaletteNewPrompt } from "./template-authoring/palette-prompts.js";
+import { PromptsSurface } from "./template-authoring/prompts-surface.js";
+import { WorkflowsHome } from "./workflow/workflows-home.js";
 import {
   describeRoute,
   configUrl,
   launchUrl,
+  connectAgentUrl,
   gateUrl,
   resolveRoute,
   runUrl,
@@ -63,7 +70,7 @@ const DEFAULT_SURFACE: SurfaceId = "attention";
 const NO_CRUMBS: readonly Crumb[] = [];
 
 export function App(): JSX.Element {
-  const [active, setActive] = useState<SurfaceId>(DEFAULT_SURFACE);
+  const [active, setActive] = useState<SurfaceId>(() => takeResumeSurface() ?? DEFAULT_SURFACE);
   /* Where a URL led. The route table resolves every `orca://` URL — a cold start's, an
      `open-url`, a second launch's, and the palette's jump row — and this is the one place
      the answer is held, so all four select the same object (#165). */
@@ -114,7 +121,8 @@ export function App(): JSX.Element {
     crumbs: [],
     actions: null,
   });
-  const crumbs = header.surface === active ? header.crumbs : NO_CRUMBS;
+  // Launch work stands in Runs' place (#1366) and has no object of its own to name.
+  const crumbs = header.surface === active && route?.kind !== "launch" ? header.crumbs : NO_CRUMBS;
   const setCrumbs = useCallback(
     (next: readonly Crumb[]) => setHeader({ surface: "runs", crumbs: next, actions: null }),
     [],
@@ -150,6 +158,14 @@ export function App(): JSX.Element {
     if (content !== null && options.open) setPanelOpen(true);
   }, []);
 
+  /* Read by `navigate`, which stays one function: where a person was when they opened Launch
+     work is where closing it takes them (#1366). */
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  const launchFrom = useRef<SurfaceId>("runs");
+
   const connection = useConnection();
   /* Read by `navigate` when a link arrives, without making the opener a new function on
      every connection change: whether a daemon was answering *then* is what the landing says. */
@@ -179,6 +195,8 @@ export function App(): JSX.Element {
   const selectSurface = useCallback((id: SurfaceId) => {
     setActive(id);
     if (id === "workflows") setRoute((current) => (current?.kind === "workflow" ? undefined : current));
+    // Any rail choice leaves Launch work, so no launch route outlives it: its draft is the provider's (#1366).
+    setRoute((current) => (current?.kind === "launch" ? undefined : current));
   }, []);
 
   /**
@@ -197,15 +215,25 @@ export function App(): JSX.Element {
       setNotice({ kind: "unresolved", url });
       return;
     }
+    // Launch work returns to where it was opened from (#1366). Only a link while it is on screen keeps
+    // the first origin: a launch route left behind by a surface switch is not Launch work being open.
+    const launchOpen = routeRef.current?.kind === "launch" && activeRef.current === "runs";
+    if (next.kind === "launch" && !launchOpen) launchFrom.current = activeRef.current;
     setRoute(next);
     setActive(next.surface);
     setNotice(live.current ? undefined : { kind: "offline", ...describeRoute(next) });
   }, []);
 
+  /* A Launch link's workflow (#1373), one object per followed link: following it again is a new request. */
+  const launchLink = useMemo(
+    () => (route?.kind === "launch" && route.workflowId !== undefined ? { workflowId: route.workflowId } : undefined),
+    [route],
+  );
+
   const closeLaunch = useCallback(() => {
     setRoute(undefined);
     setNotice(undefined);
-    setActive("config");
+    setActive(launchFrom.current);
   }, []);
 
   /* Plan is the one surface that reports a link's object is not there (#170): a work item
@@ -338,7 +366,20 @@ export function App(): JSX.Element {
           ) : activeSurface.id === "runs" ? (
             /* A `run` route selects the row; an `artifact` route names the run that
                produced it, which is the run to land on while the panel opens over it. */
-            <RunsSurface connection={connection.state} onCrumbs={setCrumbs} open={openRunRoute} onOpen={navigate} />
+            /* Launch work (#1366) is Runs' to start: its entry is in the Runs filter bar and the
+               palette, it stands in the list's place while open, and closing it returns to
+               the surface it was opened from. */
+            route?.kind === "launch" ? (
+              <GuidedLaunchRoute onConfiguration={() => navigate(configUrl())} onClose={closeLaunch} />
+            ) : (
+              <RunsSurface
+                connection={connection.state}
+                onCrumbs={setCrumbs}
+                open={openRunRoute}
+                onOpen={navigate}
+                {...(window.orca.guidedLaunch ? { onLaunch: () => navigate(launchUrl()) } : {})}
+              />
+            )
           ) : activeSurface.id === "plan" ? (
             /* `orca://item/<slug-or-id>` lands here with the item selected and its
                explanation open, which is the information architecture's promise for that
@@ -356,7 +397,15 @@ export function App(): JSX.Element {
           ) : activeSurface.id === "agents" ? (
             /* `onOpen` is the route table's, as everywhere else: the policy panel's link to
                the Config form is a link to another object and there is one resolver (#165). */
-            <AgentsSurface connection={connection.state} onOpen={navigate} />
+            <AgentsSurface
+              connection={connection.state}
+              onOpen={navigate}
+              {...(route?.kind === "agent" && route.permissions
+                ? { openPermissions: route.agentId, openRequest: route }
+                : {})}
+              {...(route?.kind === "connect" ? { connect: route } : {})}
+              {...(route?.kind === "agent" ? { focus: route } : {})}
+            />
           ) : activeSurface.id === "workflows" ? (
             /* Workflows has its own place in the rail since the editor (#181): with no
                workflow named it is the list of them, and `orca://workflow/…` - a link, the
@@ -373,24 +422,39 @@ export function App(): JSX.Element {
                 onHeader={onWorkflowHeader}
                 onOpen={navigate}
               />
+            ) : route?.kind === "prompts" ? (
+              /* The Prompts tab (#1380): prompt templates beside the workflows that use them. */
+              <WorkflowsHome tab="prompts" onOpen={navigate}>
+                <PromptsSurface
+                  templateId={route.templateId}
+                  fromStep={route.fromStep}
+                  createRequest={route.create ? route : undefined}
+                  onOpen={navigate}
+                />
+              </WorkflowsHome>
             ) : (
-              <WorkflowsSurface connection={connection.state} onOpen={navigate} onHeader={onWorkflowHeader} />
+              <WorkflowsHome tab="workflows" onOpen={navigate}>
+                <WorkflowsSurface
+                  connection={connection.state}
+                  onOpen={navigate}
+                  onHeader={onWorkflowHeader}
+                  createRequest={route?.kind === "workflows" && route.create ? route : undefined}
+                />
+              </WorkflowsHome>
             )
           ) : activeSurface.id === "config" ? (
-            /* Its own header rather than the chrome's: the two documents Config shows are
+            /* Its own header rather than the chrome's: the two documents Settings shows are
                its objects, and the segmented control that switches between the form and the
                raw text is an action on the one in view (#175). A workflow route lands on the
                Workflows surface above (#177, #181) rather than on a config document. */
             <ConfigSurface
               connection={connection.state}
-              {...(window.orca.guidedLaunch ? { onLaunch: () => navigate(launchUrl()) } : {})}
-              {...(route?.kind === "launch"
-                ? {
-                    launch: <GuidedLaunchRoute onConfiguration={() => navigate(configUrl())} onClose={closeLaunch} />,
-                    onCloseLaunch: closeLaunch,
-                  }
+              onOpen={navigate}
+              {...(route?.kind === "config"
+                ? { open: route.document, openRequest: route, ...(route.form ? { openForm: true } : {}) }
                 : {})}
-              {...(route?.kind === "config" ? { open: route.document, openRequest: route } : {})}
+              onConnectAgent={() => navigate(connectAgentUrl())}
+              {...(route?.kind === "agent-settings" ? { agentEntry: route } : {})}
             />
           ) : activeSurface.id === "machines" ? (
             /* Every daemon at once (#882). Only the focused one's objects open, through the
@@ -428,6 +492,10 @@ export function App(): JSX.Element {
           workflow, from wherever a person is standing (#178). */}
       {window.orca.guidedLaunch && <PaletteGuidedLaunch onOpen={navigate} />}
       <PaletteStartRun onOpen={navigate} />
+      <PaletteConnectAgent onOpen={navigate} />
+      <PaletteNewWorkflow onOpen={navigate} />
+      <PalettePrompts onOpen={navigate} />
+      <PaletteNewPrompt onOpen={navigate} />
       {/* Last, so it is over the panel in paint order as well as in z-index. */}
       <CommandPalette controller={palette} onJump={(target) => navigate(target.url)} />
       {/* Blocking, once per detection, and last of all: a version mismatch is the one
@@ -451,7 +519,11 @@ export function App(): JSX.Element {
   return (
     <ArtifactPanelProvider onOpen={() => setPanelOpen(true)}>
       <ConfigProvider>
-        <GuidedLaunchProvider active={active === "config" && route?.kind === "launch"} onOpen={navigate}>
+        <GuidedLaunchProvider
+          active={active === "runs" && route?.kind === "launch"}
+          onOpen={navigate}
+          preselect={launchLink}
+        >
           <InlineAsksProvider feed={attention}>{chrome}</InlineAsksProvider>
         </GuidedLaunchProvider>
       </ConfigProvider>

@@ -40,13 +40,13 @@ async function edit() {
   fireEvent.click(
     within(screen.getByRole("list", { name: "Nodes, in file order" })).getByRole("button", { name: /plan/ }),
   );
-  const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt/ });
+  const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: /^Prompt(?! template)/ });
   act(() => input.focus());
   fireEvent.change(input, { target: { value: "Still typing this prompt" } });
   return input;
 }
 function kept(input: HTMLTextAreaElement) {
-  expect(screen.getByRole("textbox", { name: /^Prompt/ })).toBe(input);
+  expect(screen.getByRole("textbox", { name: /^Prompt(?! template)/ })).toBe(input);
   expect(input.value).toBe("Still typing this prompt");
   expect(document.activeElement).toBe(input);
 }

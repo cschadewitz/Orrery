@@ -9,10 +9,13 @@ import {
   toolCallBody,
   type AgentOwnMemoryRecord,
   type AgentUpdateSummary,
+  type ReportJson,
+  type ReportOmission,
   type SessionConfigOption,
+  type TelemetryOmitted,
   type ToolCallBody,
 } from "@orca/core";
-import type { HookTelemetrySpool } from "./hook-telemetry.js";
+import type { HookTelemetrySource } from "./hook-telemetry.js";
 import type { LiveSessionControls } from "./live-controls.js";
 import { describeConfigOptions } from "./config-options.js";
 
@@ -73,6 +76,12 @@ export interface PromptOptions {
    */
   turn?: TurnContext;
   /**
+   * The id of the message this turn sends, as Claude Code's file checkpoint names it (#1139): a
+   * UUID the caller chose and recorded before the prompt. Only a session with
+   * `fileCheckpoints` takes it; any other session ignores it.
+   */
+  fileCheckpoint?: string;
+  /**
    * A JSON Schema the turn's final answer must match (#1172). Only a session with
    * `structuredOutput` takes it; the caller still checks the answer.
    */
@@ -83,6 +92,58 @@ export interface PromptOptions {
    * with `codeReview` takes it.
    */
   review?: CodeReviewTarget;
+}
+
+/** Which files winding back to a checkpoint would put back, as Claude Code said (#1139). */
+export interface FileRewindPreview {
+  /** False when Claude Code could not wind back to that checkpoint; `error` says why. */
+  canRewind: boolean;
+  error?: string;
+  /** The files Claude Code's edit tools changed since the checkpoint, which it would put back. */
+  files: string[];
+  insertions?: number;
+  deletions?: number;
+}
+
+/** What Claude Code said of a rewind it was asked to make (#1139); it names no files. */
+export interface FileRewindApplied {
+  canRewind: boolean;
+  error?: string;
+  /** Files Claude Code left alone because a link or other non-regular file stood at the path. */
+  skippedLinks?: number;
+}
+
+/**
+ * One file Claude's edit tools were about to change (`before`, once the call is let go to run)
+ * or had changed (`after`, before Claude sees the result), with its content as ORCA read it
+ * then (#1139). `toolUseId` pairs the two.
+ */
+export interface FileEditObservation {
+  toolUseId: string;
+  phase: "before" | "after";
+  /** Absolute path on the session's host. */
+  path: string;
+  /** `sha256:<hex>`, `absent`, `other` (not a regular file) or `unreadable`. */
+  digest: string;
+}
+
+/**
+ * Claude Code's file checkpoints in this session (#1139): a copy of each file before its edit
+ * tools change it, kept by the message a turn started with (`PromptOptions.fileCheckpoint`).
+ * Files changed any other way, a shell command among them, are not copied.
+ */
+export interface FileCheckpoints {
+  /** Claude Code's own id for this session, which a later session resumes to wind back. */
+  readonly sessionId: string;
+  /**
+   * Hears each file before and after an edit tool changes it. The edit, and Claude's sight of
+   * its result, wait until every listener's promise settles, so a listener can record it first.
+   */
+  observe(listener: (observation: FileEditObservation) => Promise<void> | void): () => void;
+  /** Which files winding back to `checkpoint` would put back. Changes nothing. */
+  preview(checkpoint: string): Promise<FileRewindPreview>;
+  /** Put back every file the edit tools changed since `checkpoint`. */
+  rewind(checkpoint: string): Promise<FileRewindApplied>;
 }
 
 /** How a sandboxed command runs (`AgentSession.runCommand`, #1180). */
@@ -174,6 +235,35 @@ export type AgentReportInput =
       path: string;
       change: "add" | "delete" | "update";
       diff: string;
+    }
+  // Claude Agent SDK route, from observe-only in-process hooks (#1145). Every text here is
+  // within `AGENT_REPORT_INGRESS` (a longer one is replaced by a note of its length), and
+  // `output` is plain JSON data within it, or left out: what the engine redacts, serializes and
+  // fingerprints is bounded. `prompt` and `summary` are only ever fingerprinted; `output` is kept
+  // as text only with `diagnostics.toolOutputs: keep`.
+  | {
+      kind: "tool-result";
+      turnId?: string;
+      toolUseId: string;
+      tool: string;
+      outcome: "succeeded" | "failed" | "interrupted";
+      durationMs?: number;
+      /** The tool's response as plain data, or its error text. */
+      output?: ReportJson;
+      /** Why the output was left out at ingress, unprocessed. */
+      outputOmitted?: ReportOmission;
+    }
+  | { kind: "permission-denied"; turnId?: string; toolUseId: string; tool: string; reason: string }
+  | { kind: "config-change"; turnId?: string; source: string; path?: string }
+  | { kind: "file-changed"; turnId?: string; path: string; change: "change" | "add" | "unlink" }
+  | { kind: "subagent"; turnId?: string; phase: "start" | "stop"; agentId: string; agentType: string }
+  | { kind: "prompt-submitted"; turnId?: string; source?: string; prompt: string | TelemetryOmitted }
+  | {
+      kind: "compaction";
+      turnId?: string;
+      phase: "pre" | "post";
+      trigger: "manual" | "auto";
+      summary?: string | TelemetryOmitted;
     };
 
 export interface AgentSession {
@@ -206,6 +296,23 @@ export interface AgentSession {
    * runs. Only a session whose agent can do it has it (the Codex app-server driver).
    */
   rewindConversation?(at?: string): Promise<{ removedTurns: number }>;
+  /**
+   * The role subagents the agent started in this session (#1141), running and recently ended:
+   * only a session that defines ORCA roles as subagents (the Claude Agent SDK route) has them.
+   */
+  readonly subagentTasks?: readonly {
+    readonly taskId: string;
+    readonly role: string;
+    readonly toolUseId?: string | undefined;
+    readonly background: boolean;
+    readonly status: "running" | "completed" | "failed" | "stopped";
+  }[];
+  /**
+   * Stops one running role subagent (#1141), leaving the turn that started it running. Only a
+   * session that defines ORCA roles as subagents has it; a task that is not one of its running
+   * role subagents is refused with `RUN_STATE`.
+   */
+  stopSubagent?(taskId: string): Promise<void>;
   readonly closed: Promise<void>;
   /**
    * Resolves once the agent process this session owns is confirmed gone, which can be later
@@ -235,10 +342,11 @@ export interface AgentSession {
   readonly codeReview?: boolean;
   /**
    * The spool this session's native pre-tool hook writes tool-call telemetry to (#1000), when
-   * the agent keeps it (`diagnostics.toolCalls: keep`) and the hook is installed. The session
-   * calls its `finish()` when it ends; the engine attaches a consumer and drains it.
+   * the agent keeps it (`diagnostics.toolCalls: keep`) and the hook is installed, or the
+   * in-process hook's lines on the Claude Agent SDK route (#1123). The session calls its
+   * `finish()` when it ends; the engine attaches a consumer and drains it.
    */
-  readonly hookTelemetry?: HookTelemetrySpool;
+  readonly hookTelemetry?: HookTelemetrySource;
   /**
    * What the session factory did about the agent's own memory (#1399), set only when project
    * memory is on; the engine records it on `agent.session.opened`.
@@ -246,9 +354,13 @@ export interface AgentSession {
   readonly ownMemory?: AgentOwnMemoryRecord;
   /**
    * Subscribes to what the agent reports beside its tool calls (#1182): hook runs and applied
-   * file diffs. Only a session whose agent announces them has it (the Codex app-server driver).
+   * file diffs (the Codex app-server driver); tool results, denials, config changes, subagents,
+   * prompts and compactions (the Claude Agent SDK driver, #1145). Only a session whose agent
+   * announces them has it.
    */
   onReport?(listener: (report: AgentReportInput) => void): () => void;
+  /** Claude Code's file checkpoints (#1139), on a Claude Agent SDK session that keeps them. */
+  readonly fileCheckpoints?: FileCheckpoints;
   prompt(input: string | acp.ContentBlock[], options?: PromptOptions): Promise<TurnResult>;
   /**
    * Runs `command` (an argv vector) in the agent's own sandbox, without a model turn (#1180),
@@ -346,9 +458,23 @@ export function summarizeUpdate(u: acp.SessionUpdate): AgentUpdateSummary {
       };
     case "config_option_update":
       return { kind: u.sessionUpdate, text: describeConfigOptions(u.configOptions) };
+    case "usage_update":
+      return { kind: u.sessionUpdate, text: describeUsage(u) };
+    case "notice":
+      return { kind: u.sessionUpdate, text: u.description ? `${u.title}. ${u.description}` : u.title };
     default:
       return { kind: (u as { sessionUpdate: string }).sessionUpdate };
   }
+}
+
+/** `12,345 of 200,000 context tokens used · ~$0.42 so far (estimate)`. */
+function describeUsage(u: { used: number; size: number; cost?: { amount: number; currency: string } | null }): string {
+  const n = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.round(v)).toLocaleString("en-US") : "?");
+  const context = `${n(u.used)} of ${n(u.size)} context tokens used`;
+  if (!u.cost || !Number.isFinite(u.cost.amount)) return context;
+  const amount =
+    u.cost.currency === "USD" ? `$${u.cost.amount.toFixed(2)}` : `${u.cost.amount.toFixed(2)} ${u.cost.currency}`;
+  return `${context} · ~${amount} so far (estimate)`;
 }
 
 /**
