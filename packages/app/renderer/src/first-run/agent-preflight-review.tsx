@@ -25,7 +25,7 @@ export function agentCheckLine(check: FirstRunAgentCheck): string {
     case "unavailable":
       return "Something is there that could not be read as a program. Check the command's path and file access, save, then review again.";
     case "unsupported":
-      return "This agent's driver does not run on this computer: Claude through the Claude Agent SDK is not available on Windows, and ORCA refuses it before starting anything. Use the ACP route (claude-agent-acp) here instead: in Config, remove driver: claude-agent-sdk and set the command to the adapter, Save, then review again.";
+      return "This agent's driver does not run on this computer: Claude through the Claude Agent SDK is not available on Windows, and ORCA refuses it before starting anything. Use the ACP route (claude-agent-acp) here instead: in Settings, remove driver: claude-agent-sdk and set the command to the adapter, save, then review again.";
   }
 }
 

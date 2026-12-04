@@ -67,7 +67,8 @@ test("signs in from the app only a verified build, and Codex still connects", as
   const launched = await launchInstalled(session, profile, "x11");
   const page = launched.page;
   try {
-    await firstRunSetup(launched.app, page, chosen);
+    // These start from no agent: first run writes none, and the agent is connected from Agents.
+    await firstRunSetup(launched.app, page, chosen, "No agent yet");
     // Any sign-in confirmation the app asks for is recorded, and answered "Run sign-in".
     await launched.app.evaluate(({ dialog }) => {
       const asked: string[] = [];

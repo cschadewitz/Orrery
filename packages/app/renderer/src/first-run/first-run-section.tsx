@@ -489,7 +489,7 @@ const AGENT_CHOICES: Record<FirstRunAgentChoice, { label: string; note: string }
   },
   none: {
     label: "No agent yet",
-    note: "Add an agent in Config later.",
+    note: "Add an agent in Settings or on Agents later.",
   },
 };
 

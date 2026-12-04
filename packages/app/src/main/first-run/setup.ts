@@ -109,7 +109,7 @@ export interface FirstRunDeps {
   };
 }
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
-/** The agent each first-run choice writes (#1131); a person changes or adds agents in Config. */
+/** The agent each first-run choice writes (#1131); a person changes or adds agents in Settings. */
 const FIRST_RUN_AGENTS: Record<FirstRunAgentChoice, Record<string, string>[]> = {
   "claude-acp": [{ id: "claude", command: "claude-agent-acp" }],
   // No command: the daemon runs `claude` from PATH, as setup found it.
