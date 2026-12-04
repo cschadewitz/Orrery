@@ -45,9 +45,15 @@ import {
   type InputsAnswerParams,
   type InputsAnswerResult,
   type RunsCancelParams,
+  type RunsControlSessionParams,
+  type RunsControlSessionResult,
+  type RunsLiveSessionParams,
+  type RunsLiveSessionResult,
   type RunsCancelResult,
   type RunsReviewEffectParams,
   type RunsReviewEffectResult,
+  type RunsRestoreFilesParams,
+  type RunsRestoreFilesResult,
   type RunsResumeParams,
   type RunsResumeResult,
   type RunsStartParams,
@@ -293,7 +299,7 @@ export class ControlModel {
     params: InputsAnswerParams,
     actor?: MutationActor,
     authority?: LiveAnswerAuthority,
-    expected?: { runId: string; requestId: string; stepRunId: string; kind: "decision" | "permission" },
+    expected?: { runId: string; requestId: string; stepRunId: string; kind: "decision" | "live" },
   ): Promise<InputsAnswerResult> {
     const candidate = await findInput(this.orc, params.requestId, params.runId);
     if (
@@ -301,7 +307,10 @@ export class ControlModel {
       (candidate.request.runId !== expected.runId ||
         candidate.request.id !== expected.requestId ||
         candidate.request.stepRunId !== expected.stepRunId ||
-        candidate.request.kind !== expected.kind)
+        // "live" is what an agent's turn holds open: a permission ask or its question (#1133).
+        (expected.kind === "live"
+          ? candidate.request.kind !== "permission" && !elicitationOf(candidate.request.context)
+          : candidate.request.kind !== expected.kind))
     )
       throw new OrcaError("RUN_STATE", "The exact decision is no longer available");
     // A permission ask and an agent's question (#1133) are both answered into the live turn.
@@ -459,6 +468,32 @@ export class ControlModel {
   }
 
   /**
+   * `runs.liveSession` (#1144): the live session a running step holds in this process, with
+   * its controls and what it reports now; `null` when it holds none here.
+   */
+  async liveSession(params: RunsLiveSessionParams): Promise<RunsLiveSessionResult> {
+    // Refuses a run that does not exist, as every run read does.
+    await this.orc.getState(params.runId);
+    const session = await this.orc.liveSessions.view(params.runId, params.stepRunId);
+    return { session: session ?? null, asOf: this.clock.isoNow() };
+  }
+
+  /**
+   * `runs.controlSession` (#1144): apply a live control to the step's session in this process.
+   * The engine records it in the run's log with the verified actor.
+   */
+  async controlSession(params: RunsControlSessionParams, actor?: MutationActor): Promise<RunsControlSessionResult> {
+    const { record } = await this.orc.liveSessions.control(
+      params.runId,
+      params.stepRunId,
+      params.sessionId,
+      params.control,
+      actor,
+    );
+    return { record, asOf: this.clock.isoNow() };
+  }
+
+  /**
    * `runs.reviewEffect` (#357): record an operator's review of a step attempt that may have
    * acted outside ORCA and never finished. The engine takes the run's lease and appends one
    * `step.effect.reviewed`; `abandon` also ends the run there. It drives nothing: resuming or
@@ -473,6 +508,32 @@ export class ControlModel {
       }),
     );
     return { run: await this.runView(params.runId), asOf: this.clock.isoNow() };
+  }
+
+  /**
+   * `runs.restoreFiles` (#1139): restore the files Claude's edit tools changed in an interrupted
+   * step to its file checkpoint, under the run's lease. Nothing is written unless every file
+   * still holds what Claude's last edit of it left; see the engine's `file-restore.ts`.
+   */
+  async restoreFiles(params: RunsRestoreFilesParams, actor?: MutationActor): Promise<RunsRestoreFilesResult> {
+    await refuseIfLeasedElsewhere(this.orc, params.runId);
+    const { restore } = await leased(params.runId, () =>
+      this.orc.restoreFiles(params.runId, params.stepRunId, {
+        ...(actor ? { actor } : {}),
+        ...(params.exclusive === true ? { exclusive: true } : {}),
+      }),
+    );
+    return {
+      run: await this.runView(params.runId),
+      asOf: this.clock.isoNow(),
+      restore: {
+        outcome: restore.outcome,
+        files: restore.files,
+        ...(restore.skippedLinks !== undefined ? { skippedLinks: restore.skippedLinks } : {}),
+        notRestored: restore.notRestored.length,
+        ...(restore.reason !== undefined ? { reason: restore.reason } : {}),
+      },
+    };
   }
 
   /**
@@ -567,6 +628,8 @@ export class ControlModel {
         runId: handle.runId,
         run: await this.runView(handle.runId),
         report: await dryRunReport(this.orc, handle.runId),
+        // Only this caller's answer carries the rendered prompts; nothing durable does (#1380).
+        simulatedPrompts: handle.simulatedPrompts(),
         asOf: this.clock.isoNow(),
       };
     } finally {

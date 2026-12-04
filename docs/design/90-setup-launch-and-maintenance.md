@@ -2,7 +2,7 @@
 
 The surfaces in `10-information-architecture.md` are about work: what is waiting, what is
 running, what is planned. This file covers the parts of the app that prepare that work or look
-after the app itself. Most of them live on Config (`⌘6`) and arrived in 0.7.0. Each entry
+after the app itself. Most of them live on Settings (`⌘6`, called Config before 0.9.0) and arrived in 0.7.0. Each entry
 below is short on purpose. It says what the screen is, where it lives in code, and which
 design rules it leans on. The protocol, trust and recovery contracts behind each one are in
 the docs it links, not here.
@@ -18,7 +18,9 @@ matter most here:
 ## Guided launch
 
 **Where:** `guided-launch/` (start at its `README.md`), opened by `orca://launch`, the
-**Launch work** button in Config's object header, or the palette (`palette-launch.tsx`).
+**Launch work** button first in the Runs filter bar, or the palette (`palette-launch.tsx`). It
+stands in the Runs list's place while open, and closing it returns to the surface it was opened
+from (#1366).
 
 Guided launch is how a person starts work from the app. It has two modes: **Submit a Request**
 creates a Request and admits its workflow, and **Start a workflow** starts a run with no
@@ -42,6 +44,17 @@ bound for reopening, and during a recovery. Once the workspace it prepared verif
 is attached to a daemon somebody else started) and Config reads a configuration, it moves after
 the settings form, folded to its heading and a **Show project setup** button (#1356). It opens by
 itself while a step, a recovery or the last action's outcome wants the person.
+
+The settings form a first run lands on is its short view (#1362): about fifteen controls, the
+agent's id, name, command, roles and default model and where work happens, each labelled in
+words. Everything else is one click deeper under **Advanced**, in named groups, and Edit YAML is
+there too. SSH hosts and Remote daemons are not drawn while only this computer is listed and no
+remote daemon is set.
+
+Machines have one vocabulary in copy (#1365): an **SSH host** is a computer ORCA reaches over SSH
+to run agents and workspaces on (`hosts:`); a **connection profile** is how the app reaches a
+daemon, saved on Machines; a **remote daemon** is another ORCA daemon that delegating agents send
+steps to (`remotes:`).
 
 First-run setup prepares a workspace before there is a daemon to talk to. It covers:
 - choosing directories, then **reviewing** them before any file is created
@@ -76,32 +89,66 @@ and that this build does not collect production diagnostics. It also says when a
 export's outcome is unknown, and it never claims to have a complete export history. Report
 contents stay in the main process until they are saved. There is no in-app viewer.
 
-## Template studio
+## Prompt templates
 
-**Where:** `template-authoring/` (start at its `README.md`), the **Templates** position of
-Config's header control. Templates and Launch work show only themselves: Permissions, the rule
-judge, Remote daemons, the managed-server host sections, Workspace storage and App preferences
-belong to the Form and Raw views and are not drawn under either (#1356). Under Form and Raw the
-read-only `orca.permissions.json` text is folded behind **Show orca.permissions.json**, since
-the policy list above it says what it grants; `orca://config/permissions` opens and focuses it.
+**Where:** `template-authoring/` (start at its `README.md`), the **Prompts** tab of the Workflows
+surface (`orca://prompts`, `template-authoring/prompts-surface.tsx`, #1380), and the **Prompt
+templates** palette command. The tab's list groups the catalog as prompt templates, partials (an
+id other templates include by exact id) and pack variants (`pack/id`, which replaces `id` for a
+run that names the pack), each with what uses it; the editor beside it shows the one selected.
 
-The template studio is for authoring prompt templates. It has a catalog of template ids, each
-template's declared context, its versions and known uses, and editable Markdown with front
-matter. It also has fixture inputs for a rendered preview, validation errors from the daemon,
-and a change review. The mounted flow (`template-authoring/surface.tsx`) has three steps, each a
-separate act:
-1. **Save reviewed source** saves one template source at a time. Other edits are kept until that
-   source is saved or explicitly discarded. Saving changes the source only.
-2. **Review saved catalog for Apply** validates the saved catalog.
-3. **Apply reviewed template catalog** activates it for future launches. It is enabled only for
-   the catalog revision that was just reviewed. Admitted runs keep the instructions they
-   captured.
+**A new prompt template (#1379).** **New prompt template** above the list, the empty catalog's action, the
+`orca://prompts?new` route and the **New prompt template** palette command open one sheet
+(`template-authoring/new-template-sheet.tsx`): a name, the id derived from it (a slash puts it
+in a folder), and a blank skeleton or a copy of a catalog template to start from. It says where
+the file will be saved, `<folder>/<id>.md`, and when no configured `templates` pattern covers
+that folder it offers to add one (checked by default), which it saves and applies before asking
+the daemon. The folder itself must already exist (the daemon makes none), and a nested id's
+folder too; otherwise the daemon's refusal names it. Create writes nothing: `templates.create` derives the source, which opens as the
+session's one draft, listed with the prompt templates as "draft", and the editor's reviewed
+Save creates the file without overwriting one. The daemon's refusal (the id or a file already
+there) is shown as it says it, and the sheet stays open. Offered only where the daemon serves
+`templates.create` (protocol 2.33), and only while no other source is unsaved.
+
+The app calls them **prompt templates** everywhere (#1381): never "instruction template",
+"template source" or "templates and packs". The editor is for authoring prompt templates. It
+has a catalog of prompt template ids, each one's declared run context, its versions and known uses, and editable Markdown with front
+matter. It also has a preview form, validation errors from the daemon, and a change review. The
+preview form (`template-authoring/preview-form.ts`) asks for what the previewed prompt template
+and the partials it includes read: a body for each artifact it requires or names, a value for each
+context path, and a list, one item per line, for each path a `{{#each}}` walks. Nothing real is
+read. When the daemon cannot render the preview, it says why (an unknown function, a bound it
+hit), and the editor shows that reason. That preview is the prompt template alone. The prompt a
+step sends, with the instruction paragraph and deliverables block the engine appends, is in the
+workflow editor's inspector under **Prompt this step sends**
+(`workflow/editor/step-prompt-preview.tsx`): it is the dry run's own prompt for that step, read
+from a dry run of the draft's current revision, so it is the text the dry run records. **Edit prompt
+template** there opens the step's template on the Prompts tab from that step
+(`orca://prompts/<id>?workflow=<id>&step=<node>`), and **Insert variable** then also offers that
+step's own context (`template-authoring/step-variables.ts`), read from the caller's draft of the
+workflow, or the published workflow when there is no draft: its inputs by alias
+(`inputs.<as>.content`), the variables its run reads (`vars.*`, never a secret launch input), the
+outputs it is asked for (`deliverables`), and the artifacts other steps produce. **Insert variable** (`template-authoring/variables.ts`) puts what a template
+can read at the cursor: the artifacts it declares in `requires:` first, then the documented context
+(`docs/DATA-MODEL.md`, "Expression / template context"), then the catalog's partials by exact id. The mounted flow (`template-authoring/surface.tsx`) changes a template in one
+review and one confirmation (#1380):
+1. **Validate and review** has the daemon check the draft and list its changes. It writes nothing.
+2. **Save and apply** saves that exact reviewed source, then validates the saved catalog for Apply
+   and activates it for future launches, in the same press. Other edits are kept until their
+   source is saved or explicitly discarded. Admitted runs keep the instructions they captured.
+
+The automatic Apply is bound to the save's receipt: it validates and applies only the catalog that
+save acknowledged (same target, catalog revision, configuration revision and generation), and
+sends nothing if a refresh replaced it in between. When the save lands but Apply does not, the
+message says so with the reason, and **Apply all saved templates** applies the saved catalog once
+reviewed. That button activates the whole saved template catalog, every template and partial,
+not only the one selected, so it also applies templates saved earlier or elsewhere.
 
 The isolated editor's **Publish reviewed template revision** label is not used on the mounted
 surface. A change to the source, the target or write authority invalidates the review and any
-pending preview, and a response that arrives late never lands on a newer draft. Workflow
-instruction assignment (template to workflow node) has its own **Save reviewed template
-assignment**.
+pending preview, and a response that arrives late never lands on a newer draft. A step's
+template is chosen in the workflow editor's inspector (#1374), inside the draft; the separate
+assignment form that wrote the workflow file around the draft system is gone (#1380).
 
 ## Updates
 

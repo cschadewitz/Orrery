@@ -15,6 +15,7 @@ import { dirname } from "node:path";
 import { PROTECTED_STORAGE_CODE, type ProtectedStorageReason, type ProtectedStorageStage } from "../bridge.js";
 import type { LaunchReview, RetainedLaunch } from "../configuration-launch-contract.js";
 import { canonicalGuidedValue, parseGuidedReview } from "./guided-intent-contract.js";
+import { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 
 export interface IntentScope {
   target: string;
@@ -716,8 +717,14 @@ export class AdmissionIntentController {
   constructor(
     private readonly journal: AdmissionIntents,
     private readonly connect: () => Promise<IntentConnection>,
+    /** Shared with Launch work's submits and with workflow rename and delete (#1378). */
+    private readonly fence: WorkflowLaunchFence = new WorkflowLaunchFence(),
   ) {}
-  async start(workflowId: string): Promise<{ runId: string }> {
+  start(workflowId: string): Promise<{ runId: string }> {
+    // Counted before the first await, so a rename or delete of the workflow excludes it (#1378).
+    return this.fence.launch(workflowId, () => this.startCounted(workflowId));
+  }
+  private async startCounted(workflowId: string): Promise<{ runId: string }> {
     const generation = this.generation;
     const connection = await this.connect();
     connection.assertCurrent();

@@ -9,15 +9,54 @@ import {
   toolCallBody,
   type AgentOwnMemoryRecord,
   type AgentUpdateSummary,
+  type ReportJson,
+  type ReportOmission,
   type SessionConfigOption,
+  type TelemetryOmitted,
   type ToolCallBody,
 } from "@orca/core";
-import type { HookTelemetrySpool } from "./hook-telemetry.js";
+import type { HookTelemetrySource } from "./hook-telemetry.js";
+import type { LiveSessionControls } from "./live-controls.js";
 import { describeConfigOptions } from "./config-options.js";
 
 export interface TurnResult {
   stopReason: acp.StopReason;
   durationMs: number;
+  /**
+   * For a cancelled turn on a driver that can tell (the Codex app-server driver, #1299), whether
+   * the commands the turn was running are known to have ended. An agent's acknowledgement of
+   * the cancel says the turn stopped, not that its child work did:
+   * - `confirmed`: no command was in flight, or each one the agent reported ended without
+   *   completing (`failed` or `declined`);
+   * - `unconfirmed`: a command's end was not reported within the cancel grace; it may still run;
+   * - `not-carried-out`: the agent reported a command in flight at the cancel as completed.
+   */
+  cancel?: "confirmed" | "unconfirmed" | "not-carried-out";
+  /**
+   * The last entry of the session's transcript once the turn ended, which a fork that keeps this
+   * turn names (#1140, #1175). Only a session that can be forked reports it (the Claude Agent SDK
+   * route; the Codex app-server driver, where it is the turn's id).
+   */
+  forkPoint?: string;
+  /**
+   * The agent's final answer for a turn that asked for a shape (`PromptOptions.outputSchema`,
+   * #1172): the text of its last message, unparsed. For a review (`PromptOptions.review`,
+   * #1176), the review's findings as the agent wrote them up. Absent when the turn gave none.
+   */
+  finalAnswer?: string;
+}
+
+/**
+ * Where a person's guidance sent into a running turn went (#1174):
+ * - `steered`: the agent took it into the turn that is running;
+ * - `next-prompt`: no turn could take it (none is running, it ended first, or the agent will not
+ *   steer this kind of turn), so it goes ahead of the session's next prompt;
+ * - `unknown`: the agent gave no usable answer, so it may have reached the turn. It is not sent again.
+ */
+export interface SteerResult {
+  outcome: "steered" | "next-prompt" | "unknown";
+  /** Why it was not steered, for `next-prompt` and `unknown`. */
+  reason?: string;
 }
 
 export interface SessionUpdateEvent {
@@ -36,7 +75,100 @@ export interface PromptOptions {
    * same turn never starts a second remote run, and records it as the remote run's origin.
    */
   turn?: TurnContext;
+  /**
+   * The id of the message this turn sends, as Claude Code's file checkpoint names it (#1139): a
+   * UUID the caller chose and recorded before the prompt. Only a session with
+   * `fileCheckpoints` takes it; any other session ignores it.
+   */
+  fileCheckpoint?: string;
+  /**
+   * A JSON Schema the turn's final answer must match (#1172). Only a session with
+   * `structuredOutput` takes it; the caller still checks the answer.
+   */
+  outputSchema?: Record<string, unknown>;
+  /**
+   * Run the agent's own code review of `review` instead of a prompt (#1176): the prompt text is
+   * not sent, and the review's findings come back as `TurnResult.finalAnswer`. Only a session
+   * with `codeReview` takes it.
+   */
+  review?: CodeReviewTarget;
 }
+
+/** Which files winding back to a checkpoint would put back, as Claude Code said (#1139). */
+export interface FileRewindPreview {
+  /** False when Claude Code could not wind back to that checkpoint; `error` says why. */
+  canRewind: boolean;
+  error?: string;
+  /** The files Claude Code's edit tools changed since the checkpoint, which it would put back. */
+  files: string[];
+  insertions?: number;
+  deletions?: number;
+}
+
+/** What Claude Code said of a rewind it was asked to make (#1139); it names no files. */
+export interface FileRewindApplied {
+  canRewind: boolean;
+  error?: string;
+  /** Files Claude Code left alone because a link or other non-regular file stood at the path. */
+  skippedLinks?: number;
+}
+
+/**
+ * One file Claude's edit tools were about to change (`before`, once the call is let go to run)
+ * or had changed (`after`, before Claude sees the result), with its content as ORCA read it
+ * then (#1139). `toolUseId` pairs the two.
+ */
+export interface FileEditObservation {
+  toolUseId: string;
+  phase: "before" | "after";
+  /** Absolute path on the session's host. */
+  path: string;
+  /** `sha256:<hex>`, `absent`, `other` (not a regular file) or `unreadable`. */
+  digest: string;
+}
+
+/**
+ * Claude Code's file checkpoints in this session (#1139): a copy of each file before its edit
+ * tools change it, kept by the message a turn started with (`PromptOptions.fileCheckpoint`).
+ * Files changed any other way, a shell command among them, are not copied.
+ */
+export interface FileCheckpoints {
+  /** Claude Code's own id for this session, which a later session resumes to wind back. */
+  readonly sessionId: string;
+  /**
+   * Hears each file before and after an edit tool changes it. The edit, and Claude's sight of
+   * its result, wait until every listener's promise settles, so a listener can record it first.
+   */
+  observe(listener: (observation: FileEditObservation) => Promise<void> | void): () => void;
+  /** Which files winding back to `checkpoint` would put back. Changes nothing. */
+  preview(checkpoint: string): Promise<FileRewindPreview>;
+  /** Put back every file the edit tools changed since `checkpoint`. */
+  rewind(checkpoint: string): Promise<FileRewindApplied>;
+}
+
+/** How a sandboxed command runs (`AgentSession.runCommand`, #1180). */
+export interface CommandOptions {
+  signal?: AbortSignal;
+  /** The command is stopped once this has passed; the session's own default otherwise. */
+  timeoutMs?: number;
+  /** The step the command runs for, as a turn would be told (see `PromptOptions.turn`). */
+  turn?: TurnContext;
+}
+
+/**
+ * What a sandboxed command did (#1180): ran, with its exit code and output (each stream as
+ * captured, up to the session's cap), or did not run because ORCA's policy or a person did not
+ * allow it (`decision` as recorded for a permission).
+ */
+export type CommandResult =
+  | { outcome: "ran"; exitCode: number; stdout: string; stderr: string; durationMs: number }
+  | { outcome: "denied"; decision: string; durationMs: number };
+
+/** What an agent's own code review looks at (#1176). */
+export type CodeReviewTarget =
+  | { type: "uncommittedChanges" }
+  | { type: "baseBranch"; branch: string }
+  | { type: "commit"; sha: string; title?: string };
 
 /** What a step tells its session about the turn (see `PromptOptions.turn`). */
 export interface TurnContext {
@@ -77,12 +209,110 @@ export interface TurnDeliverable {
   required: boolean;
 }
 
+/**
+ * Something the agent itself reported beside its tool calls (#1182), as the session saw it:
+ * unbounded and unredacted. The engine bounds, redacts and stores it as diagnostics.
+ */
+export type AgentReportInput =
+  | {
+      kind: "hook-run";
+      turnId?: string;
+      event: string;
+      status: "completed" | "failed" | "blocked" | "stopped";
+      statusMessage?: string;
+      handler?: string;
+      durationMs?: number;
+      /**
+       * A deciding hook Codex reports failed or stopped: it supplied no decision. Whether the
+       * call then ran is not shown here.
+       */
+      possibleFailOpen: boolean;
+    }
+  | {
+      kind: "file-diff";
+      turnId?: string;
+      itemId: string;
+      path: string;
+      change: "add" | "delete" | "update";
+      diff: string;
+    }
+  // Claude Agent SDK route, from observe-only in-process hooks (#1145). Every text here is
+  // within `AGENT_REPORT_INGRESS` (a longer one is replaced by a note of its length), and
+  // `output` is plain JSON data within it, or left out: what the engine redacts, serializes and
+  // fingerprints is bounded. `prompt` and `summary` are only ever fingerprinted; `output` is kept
+  // as text only with `diagnostics.toolOutputs: keep`.
+  | {
+      kind: "tool-result";
+      turnId?: string;
+      toolUseId: string;
+      tool: string;
+      outcome: "succeeded" | "failed" | "interrupted";
+      durationMs?: number;
+      /** The tool's response as plain data, or its error text. */
+      output?: ReportJson;
+      /** Why the output was left out at ingress, unprocessed. */
+      outputOmitted?: ReportOmission;
+    }
+  | { kind: "permission-denied"; turnId?: string; toolUseId: string; tool: string; reason: string }
+  | { kind: "config-change"; turnId?: string; source: string; path?: string }
+  | { kind: "file-changed"; turnId?: string; path: string; change: "change" | "add" | "unlink" }
+  | { kind: "subagent"; turnId?: string; phase: "start" | "stop"; agentId: string; agentType: string }
+  | { kind: "prompt-submitted"; turnId?: string; source?: string; prompt: string | TelemetryOmitted }
+  | {
+      kind: "compaction";
+      turnId?: string;
+      phase: "pre" | "post";
+      trigger: "manual" | "auto";
+      summary?: string | TelemetryOmitted;
+    };
+
 export interface AgentSession {
   readonly id: string;
   readonly agentId: string;
   readonly hostId: string;
   readonly cwd: string;
   readonly acpSessionId: string;
+  /**
+   * Where a fork of this session taken now would branch (#1140, #1175): the last entry of its
+   * transcript so far. Read before a step's first turn, it is the context the step began with. Only
+   * a session that can be forked has it (the Claude Agent SDK route; the Codex app-server driver,
+   * where it is the thread's last turn that is not running), and it is absent until the
+   * transcript has an entry the session saw.
+   */
+  readonly forkPoint?: string | undefined;
+  /**
+   * Every root the session's agent can write as part of its workspace, its cwd first, as the
+   * agent reported and ORCA checked it at the open (#1175); without the machine's shared temporary
+   * directories. A fork of this session must stay out of all of them. Only the Codex app-server
+   * driver reports it.
+   */
+  readonly workspaceRoots?: readonly string[];
+  /** The session this one branched (#1140, #1175), and the point it branched at; absent for any other. */
+  readonly forkedFrom?: { readonly sessionId: string; readonly at?: string };
+  /**
+   * Take the conversation back to `at`, a `forkPoint` this session reported, dropping every
+   * turn after it; absent, back to before the first turn (#1175, Codex `thread/revert`). Only
+   * the conversation: files the dropped turns changed stay as they are. Refused while a turn
+   * runs. Only a session whose agent can do it has it (the Codex app-server driver).
+   */
+  rewindConversation?(at?: string): Promise<{ removedTurns: number }>;
+  /**
+   * The role subagents the agent started in this session (#1141), running and recently ended:
+   * only a session that defines ORCA roles as subagents (the Claude Agent SDK route) has them.
+   */
+  readonly subagentTasks?: readonly {
+    readonly taskId: string;
+    readonly role: string;
+    readonly toolUseId?: string | undefined;
+    readonly background: boolean;
+    readonly status: "running" | "completed" | "failed" | "stopped";
+  }[];
+  /**
+   * Stops one running role subagent (#1141), leaving the turn that started it running. Only a
+   * session that defines ORCA roles as subagents has it; a task that is not one of its running
+   * role subagents is refused with `RUN_STATE`.
+   */
+  stopSubagent?(taskId: string): Promise<void>;
   readonly closed: Promise<void>;
   /**
    * Resolves once the agent process this session owns is confirmed gone, which can be later
@@ -101,17 +331,50 @@ export interface AgentSession {
    */
   readonly promptCapabilities?: { readonly embeddedContext: boolean };
   /**
-   * The spool this session's native pre-tool hook writes tool-call telemetry to (#1000), when
-   * the agent keeps it (`diagnostics.toolCalls: keep`) and the hook is installed. The session
-   * calls its `finish()` when it ends; the engine attaches a consumer and drains it.
+   * The session can ask the agent for a final answer of a given shape and returns it as
+   * `TurnResult.finalAnswer` (#1172). Absent: a prompt with `outputSchema` is refused.
    */
-  readonly hookTelemetry?: HookTelemetrySpool;
+  readonly structuredOutput?: boolean;
+  /**
+   * The session can run the agent's own code review (`PromptOptions.review`, #1176), and only
+   * does so read-only. Absent: a prompt with `review` is refused.
+   */
+  readonly codeReview?: boolean;
+  /**
+   * The spool this session's native pre-tool hook writes tool-call telemetry to (#1000), when
+   * the agent keeps it (`diagnostics.toolCalls: keep`) and the hook is installed, or the
+   * in-process hook's lines on the Claude Agent SDK route (#1123). The session calls its
+   * `finish()` when it ends; the engine attaches a consumer and drains it.
+   */
+  readonly hookTelemetry?: HookTelemetrySource;
   /**
    * What the session factory did about the agent's own memory (#1399), set only when project
    * memory is on; the engine records it on `agent.session.opened`.
    */
   readonly ownMemory?: AgentOwnMemoryRecord;
+  /**
+   * Subscribes to what the agent reports beside its tool calls (#1182): hook runs and applied
+   * file diffs (the Codex app-server driver); tool results, denials, config changes, subagents,
+   * prompts and compactions (the Claude Agent SDK driver, #1145). Only a session whose agent
+   * announces them has it.
+   */
+  onReport?(listener: (report: AgentReportInput) => void): () => void;
+  /** Claude Code's file checkpoints (#1139), on a Claude Agent SDK session that keeps them. */
+  readonly fileCheckpoints?: FileCheckpoints;
   prompt(input: string | acp.ContentBlock[], options?: PromptOptions): Promise<TurnResult>;
+  /**
+   * Runs `command` (an argv vector) in the agent's own sandbox, without a model turn (#1180),
+   * once ORCA's policy allows it as it would an agent's command: a person is asked when the
+   * policy says ask, and a command that is not allowed does not run (`outcome: "denied"`). Only
+   * a session that has it runs one (the Codex app-server driver); not while a turn runs.
+   */
+  runCommand?(command: readonly string[], options?: CommandOptions): Promise<CommandResult>;
+  /**
+   * Hand a person's guidance to the turn that is running (#1174), marked as coming from a
+   * person. Only a session whose agent can add input to a running turn has it (the Codex
+   * app-server driver). Refuses a closed or stopped session and empty text.
+   */
+  steer?(text: string, options?: { signal?: AbortSignal }): Promise<SteerResult>;
   onUpdate(listener: (e: SessionUpdateEvent) => void): () => void;
   /**
    * The config options the agent advertises (model, mode, …), as last reported: from
@@ -119,6 +382,11 @@ export interface AgentSession {
    * Empty for an agent that advertises none.
    */
   readonly configOptions: readonly SessionConfigOption[];
+  /**
+   * Controls and diagnostics a person can use while the session runs (#1144, #1181). The Claude
+   * Agent SDK and Codex app-server routes offer them; absent elsewhere.
+   */
+  readonly liveControls?: LiveSessionControls;
   /** Send `session/set_config_option`; the cache is replaced by the full list the agent returns. */
   setConfigOption(configId: string, value: string | boolean): Promise<SessionConfigOption[]>;
   cancel(): Promise<void>;
@@ -190,9 +458,23 @@ export function summarizeUpdate(u: acp.SessionUpdate): AgentUpdateSummary {
       };
     case "config_option_update":
       return { kind: u.sessionUpdate, text: describeConfigOptions(u.configOptions) };
+    case "usage_update":
+      return { kind: u.sessionUpdate, text: describeUsage(u) };
+    case "notice":
+      return { kind: u.sessionUpdate, text: u.description ? `${u.title}. ${u.description}` : u.title };
     default:
       return { kind: (u as { sessionUpdate: string }).sessionUpdate };
   }
+}
+
+/** `12,345 of 200,000 context tokens used · ~$0.42 so far (estimate)`. */
+function describeUsage(u: { used: number; size: number; cost?: { amount: number; currency: string } | null }): string {
+  const n = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.round(v)).toLocaleString("en-US") : "?");
+  const context = `${n(u.used)} of ${n(u.size)} context tokens used`;
+  if (!u.cost || !Number.isFinite(u.cost.amount)) return context;
+  const amount =
+    u.cost.currency === "USD" ? `$${u.cost.amount.toFixed(2)}` : `${u.cost.amount.toFixed(2)} ${u.cost.currency}`;
+  return `${context} · ~${amount} so far (estimate)`;
 }
 
 /**

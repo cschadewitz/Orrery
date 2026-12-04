@@ -29,13 +29,22 @@
  *   ordinary `agent.changed` fold; what the card adds is the in-progress label, the round trip
  *   on success, and a plain sentence when the daemon declines to start an agent that uses
  *   secret references, which is not a failure of the agent.
+ * - **It says what the agent is (#1369).** The display name leads when the configuration sets
+ *   one, with the id under it; then the kind (the product its command starts, which the daemon
+ *   reads from the command's file name), the default model, and the command itself. A daemon
+ *   before protocol 2.34 sends none of these, and the card is then the id alone, as before.
+ *   The command is the executable only: no argument or environment value is on `AgentView`.
+ * - **Command not found leads somewhere (#1369).** "Check its command" opens Config on this
+ *   agent's entry, when the surface has somewhere to open it.
  */
-import type { JSX } from "react";
+import { useContext, type JSX } from "react";
 import { AGENT_HEALTH_PRESENTATION } from "@orca/design";
-import type { AgentView } from "@orca/protocol";
+import { agentKindLabel, type AgentView } from "@orca/protocol";
 import { Button, Chip, Text, Time, textClass } from "../ui/index.js";
 import { transportLabel } from "./agent-groups.js";
 import type { TestReport } from "./use-agents.js";
+import { AgentLinksContext, useLandOnCard } from "./agent-links.js";
+import "./agent-card.css";
 
 export interface AgentCardProps {
   agent: AgentView;
@@ -72,9 +81,23 @@ export function AgentCard({
   testBlocked,
   test,
 }: AgentCardProps): JSX.Element {
+  /* The surface's links (#1369), from context so the host sections between need not carry
+     them: which card a link selected, and where "Check its command" goes. */
+  const links = useContext(AgentLinksContext);
+  const selected = links.focus?.agentId === agent.id;
+  const card = useLandOnCard(agent.id, links.focus);
+  const openSettings = links.openSettings;
+  const onOpenSettings = openSettings === undefined ? undefined : () => openSettings(agent.id);
   const { word, glyph } = AGENT_HEALTH_PRESENTATION[agent.state];
   const transport = transportLabel(agent.hostType);
   const show = live ? "both" : "absolute";
+  const named = agent.name !== undefined && agent.name !== agent.id;
+  const kind = agentKindLabel(agent.kind);
+  const about = [
+    kind,
+    named ? agent.id : undefined,
+    agent.defaultModel === undefined ? undefined : `model ${agent.defaultModel}`,
+  ].filter((part): part is string => part !== undefined);
   /* The daemon's health keeps its own error, and the last test's failure is shown beside it
      whenever it says something else — a call the daemon never answered leaves an old
      `lastError` in place, and a retry must not read as that old failure again. */
@@ -88,10 +111,21 @@ export function AgentCard({
 
   return (
     <article
-      className={["orca-agent", agent.state === "ok" ? "" : `orca-agent--${agent.state}`].filter(Boolean).join(" ")}
+      ref={card}
+      className={[
+        "orca-agent",
+        agent.state === "ok" ? "" : `orca-agent--${agent.state}`,
+        selected ? "orca-agent--selected" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       /* The state word first, so the card reads as "degraded, gemini" — the same ordering
-         the run rows use (docs/design/50-accessibility-and-keyboard.md). */
-      aria-label={`${word}, ${agent.id}${agent.commandMissing ? ", command not found" : ""}`}
+         the run rows use (docs/design/50-accessibility-and-keyboard.md). A display name joins
+         the id rather than replacing it: the id is what a workflow and a role name. */
+      aria-label={`${word}, ${named ? `${agent.name} (${agent.id})` : agent.id}${kind ? `, ${kind}` : ""}${agent.commandMissing ? ", command not found" : ""}`}
+      data-agent-id={agent.id}
+      /* Focusable by script only, so `orca://agent/<id>` can put focus on it (#1369). */
+      tabIndex={-1}
     >
       <span className={`orca-agent__health orca-agent__health--${agent.state} ${textClass("caption")}`}>
         <span aria-hidden="true">{glyph}</span>
@@ -100,9 +134,15 @@ export function AgentCard({
       {/* One line each. The name takes the room it needs and the host label gives way, and
           either one that runs out truncates at its end — so each carries its whole value in
           its title (components.css, `.orca-agent`). */}
-      <span className={`orca-agent__name ${textClass("mono-strong")}`} title={agent.id}>
-        {agent.id}
-      </span>
+      {named ? (
+        <span className={`orca-agent__name orca-agent__name--display ${textClass("label-strong")}`} title={agent.name}>
+          {agent.name}
+        </span>
+      ) : (
+        <span className={`orca-agent__name ${textClass("mono-strong")}`} title={agent.id}>
+          {agent.id}
+        </span>
+      )}
       <span
         className={`orca-agent__host ${textClass("caption")}`}
         title={transport === undefined ? agent.hostId : `${agent.hostId} · ${transport}`}
@@ -110,6 +150,20 @@ export function AgentCard({
         <span className={`orca-id ${textClass("mono-id")}`}>{agent.hostId}</span>
         {transport !== undefined && <Text style="caption">{` · ${transport}`}</Text>}
       </span>
+
+      {/* What it is (#1369): kind, then the id when a name stood in for it, then the default
+          model; and on its own line the command, verbatim and mono because it is the
+          configuration's (rule 8), truncating at its end with the whole of it in its title. */}
+      {about.length > 0 && (
+        <Text style="caption" className="orca-agent__about">
+          {about.join(" · ")}
+        </Text>
+      )}
+      {agent.command !== undefined && (
+        <span className={`orca-agent__command ${textClass("mono-id")}`} title={agent.command}>
+          {agent.command}
+        </span>
+      )}
 
       {/* Every role, wrapping inside the card: a workflow picks an agent by role, so a role
           that ran out past the card's edge — or hid behind a "+3" — is the one a person
@@ -128,9 +182,25 @@ export function AgentCard({
              this agent cannot start, which is not the same as nobody having asked it yet. It
              stays beside the failure a Test connection records (#1361), because it is the
              half of the answer that says what to change. */
-          <Text style="caption" className="orca-agents__unknown">
-            Command not found on this host. Check the agent&apos;s command in Config.
-          </Text>
+          <span className="orca-agent__missing">
+            <Text style="caption" className="orca-agents__unknown">
+              Command not found on this host.
+            </Text>
+            {onOpenSettings !== undefined ? (
+              <Button
+                size="sm"
+                tone="ghost"
+                onClick={onOpenSettings}
+                aria-label={`Check the command of ${agent.id} in Settings`}
+              >
+                Check its command in Settings
+              </Button>
+            ) : (
+              <Text style="caption" className="orca-agents__unknown">
+                Check the agent&apos;s command in Settings.
+              </Text>
+            )}
+          </span>
         ) : agent.state === "unknown" && test?.outcome !== "not-started" ? (
           /* Not a placeholder and not an error: nothing has asked this agent anything since
              the daemon started, and there is nothing older to fall back on because health
@@ -150,7 +220,7 @@ export function AgentCard({
         {agent.state !== "unknown" && (
           <>
             {agent.lastHandshakeAt !== undefined && (
-              <Metric label="Handshake">
+              <Metric label="Last connected">
                 <Time at={new Date(agent.lastHandshakeAt)} show={show} />
               </Metric>
             )}
@@ -160,18 +230,37 @@ export function AgentCard({
               </Metric>
             )}
             {agent.roundTripMs !== undefined && (
-              <Metric label="Round trip">
+              <Metric label="Time to connect">
                 {/* The last *successful* handshake's, which survives a later failure: a down
                     agent still reports what it cost when it last worked. */}
                 <span className={`orca-agent__metric ${textClass("mono-id")}`}>{`${agent.roundTripMs} ms`}</span>
               </Metric>
             )}
             {agent.consecutiveFailures > 0 && (
-              <Metric label="Failed handshakes">
+              <Metric label="Failed connections">
                 <span className={`orca-agent__metric ${textClass("mono-id")}`}>{agent.consecutiveFailures}</span>
               </Metric>
             )}
           </>
+        )}
+        {agent.usageLimits !== undefined && agent.usageLimits.windows.length > 0 && (
+          /* The login's usage windows, as the agent's last session reported them (#1179): a
+             snapshot, so it says when. A workflow's usage hold reads the same numbers. */
+          <div className="orca-agents__usage" data-usage-limits="">
+            <Metric label={agent.usageLimits.plan ? `Usage (${agent.usageLimits.plan} plan)` : "Usage"}>
+              <Time at={new Date(agent.usageLimits.observedAt)} show={show} />
+            </Metric>
+            {agent.usageLimits.windows.map((w) => (
+              <Metric key={w.name} label={w.name}>
+                <>
+                  <span className={`orca-agent__metric ${textClass("mono-id")}`}>
+                    {`${Math.round(w.usedPercent)}% used${w.resetsAt ? ", resets " : ""}`}
+                  </span>
+                  {w.resetsAt ? <Time at={new Date(w.resetsAt)} show="absolute" /> : <></>}
+                </>
+              </Metric>
+            ))}
+          </div>
         )}
         {test?.outcome === "ok" && test.roundTripMs !== undefined && (
           <Text style="caption" className="orca-agents__unknown">

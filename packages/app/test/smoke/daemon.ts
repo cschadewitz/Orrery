@@ -284,6 +284,7 @@ async function writeSmokeConfig(dir: string): Promise<string> {
     hosts: unknown[];
     agents: unknown[];
     workflows: string[];
+    templates?: string[];
   } & Record<string, unknown>;
 
   const workflowDir = join(dir, "smoke-workflows");
@@ -291,6 +292,8 @@ async function writeSmokeConfig(dir: string): Promise<string> {
   await writeFile(join(workflowDir, "gate.yaml"), GATE_WORKFLOW, "utf8");
   await writeFile(join(workflowDir, "failure.yaml"), FAILURE_WORKFLOW, "utf8");
   await writeFile(join(workflowDir, "live-input.yaml"), LIVE_WORKFLOW, "utf8");
+  // An empty folder for the New template smoke (#1379): a new template saves into one that exists.
+  await mkdir(join(dir, "smoke-templates"), { recursive: true });
 
   const config = {
     ...demo,
@@ -332,6 +335,9 @@ async function writeSmokeConfig(dir: string): Promise<string> {
       },
     ],
     workflows: [...demo.workflows, join(workflowDir, "*.yaml").replaceAll("\\", "/")],
+    /* A templates path inside the workspace, so the New template smoke (#1379) has somewhere
+       to save: the demo's own templates live in the repository. */
+    templates: [...(demo.templates ?? []), join(dir, "smoke-templates", "**", "*.md").replaceAll("\\", "/")],
   };
 
   const path = join(dir, "orca.smoke.config.json");

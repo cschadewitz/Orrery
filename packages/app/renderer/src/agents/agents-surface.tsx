@@ -77,6 +77,8 @@ import {
   useIdTails,
 } from "../ui/index.js";
 import { AgentCard } from "./agent-card.js";
+import { AgentLinksContext } from "./agent-links.js";
+import { agentSettingsUrl } from "../route-table.js";
 import {
   claimSubject,
   countLabel,
@@ -91,19 +93,60 @@ import {
 import { useAgents, type AgentsFeed, type AgentsState } from "./use-agents.js";
 import "./agents.css";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
-import { configUrl } from "../route-table.js";
+import { ConnectAgentPanel } from "./connect-agent.js";
+import { takeConnect, type PendingConnect } from "./connect-resume.js";
 
 export interface AgentsSurfaceProps {
   /** Whether the daemon is answering. A screen nobody is updating says so rather than lying. */
   connection: ConnectionState;
   /**
    * Open an `orca://` URL — the chrome's route table (#165). The policy panel uses it to
-   * send a person to the Config form, which is where a *configured* rule is edited.
+   * send a person to Configuration, where an edit to a *configured* rule is reviewed and saved.
    */
   onOpen?: (url: string) => void;
+  /** The agent whose permissions a link named (`orca://agent/<id>/permissions`, #1365). */
+  openPermissions?: string;
+  /** A new object per delivered link, so the same link opens the panel again after it was closed. */
+  openRequest?: object;
+  /**
+   * `orca://connect` (#1371): open "Connect an agent". A new value each navigation, so the
+   * palette command opens it again after it was closed.
+   */
+  connect?: object;
+  /**
+   * `orca://agent/<id>` (#1369): the card to scroll to, focus and select. The route object,
+   * a new one per navigation, so the same link followed twice lands twice.
+   */
+  focus?: { agentId: string } | undefined;
 }
 
-export function AgentsSurface({ connection, onOpen }: AgentsSurfaceProps): JSX.Element {
+/**
+ * The surface's links for its cards (#1369): the card a link named, and Config on an agent's
+ * entry for "Check its command". Context, so the sections between carry neither.
+ */
+export function AgentsSurface({ focus, ...props }: AgentsSurfaceProps): JSX.Element {
+  const { onOpen } = props;
+  const links = useMemo(
+    () => ({
+      focus,
+      ...(onOpen ? { openSettings: (agentId: string) => onOpen(agentSettingsUrl(agentId)) } : {}),
+    }),
+    [focus, onOpen],
+  );
+  return (
+    <AgentLinksContext.Provider value={links}>
+      <AgentsView {...props} />
+    </AgentLinksContext.Provider>
+  );
+}
+
+function AgentsView({
+  connection,
+  onOpen,
+  openPermissions,
+  openRequest,
+  connect,
+}: Omit<AgentsSurfaceProps, "focus">): JSX.Element {
   const feed = useAgents();
   const { state, reload } = feed;
   const live = connection === "live";
@@ -116,12 +159,35 @@ export function AgentsSurface({ connection, onOpen }: AgentsSurfaceProps): JSX.E
 
   /** Whose policy the panel is showing, or nothing. One panel, whichever card opened it. */
   const [policyFor, setPolicyFor] = useState<string | undefined>(undefined);
+  /* "Connect an agent" (#1371), in the same place beside the cards; one panel at a time. A test
+     owed from before a daemon restart reopens it on the mount after (`connect-resume.ts`), for
+     that panel only: once it closes, opening the panel again starts a new connect. */
+  const [resumed, setResumed] = useState<PendingConnect | undefined>(() => takeConnect());
+  const [connecting, setConnecting] = useState(resumed !== undefined || connect !== undefined);
+  useEffect(() => {
+    if (connect === undefined) return;
+    setPolicyFor(undefined);
+    setConnecting(true);
+  }, [connect]);
+  const openConnect = useCallback(() => {
+    setPolicyFor(undefined);
+    setResumed(undefined);
+    setConnecting(true);
+  }, []);
 
   const agents = state.phase === "ready" ? state.agents : undefined;
   const groups = useMemo(() => (agents ? groupByHost(agents) : []), [agents]);
   const claims = state.phase === "ready" ? state.claims : EMPTY_CLAIMS;
 
-  const openPolicy = useCallback((agentId: string) => setPolicyFor(agentId), []);
+  const openPolicy = useCallback((agentId: string) => {
+    setConnecting(false);
+    setResumed(undefined);
+    setPolicyFor(agentId);
+  }, []);
+  useEffect(() => {
+    if (openPermissions !== undefined) openPolicy(openPermissions);
+  }, [openPermissions, openRequest, openPolicy]);
+  const panelOpen = policyFor !== undefined || connecting;
   usePaletteActions(agents, claims, canRelease, openPolicy, feed.releaseClaim);
 
   return (
@@ -136,13 +202,15 @@ export function AgentsSurface({ connection, onOpen }: AgentsSurfaceProps): JSX.E
         </div>
       )}
 
-      {state.phase === "ready" && (
-        <div className="orca-agents__summary">
-          <Text style="caption">{countLabel(state.agents.length, groups.length)}</Text>
-        </div>
-      )}
+      <div className="orca-agents__summary">
+        {state.phase === "ready" && <Text style="caption">{countLabel(state.agents.length, groups.length)}</Text>}
+        <span className="orca-spacer" />
+        <Button size="sm" tone="primary" onClick={openConnect} disabled={connecting}>
+          Connect an agent
+        </Button>
+      </div>
 
-      <div className={policyFor === undefined ? "orca-agents__split" : "orca-agents__split orca-agents__split--panel"}>
+      <div className={panelOpen ? "orca-agents__split orca-agents__split--panel" : "orca-agents__split"}>
         <Body
           state={state}
           groups={groups}
@@ -154,7 +222,7 @@ export function AgentsSurface({ connection, onOpen }: AgentsSurfaceProps): JSX.E
           onEditPermissions={openPolicy}
           canTest={canTest}
           testBlocked={testBlocked}
-          {...(onOpen ? { onOpen } : {})}
+          onConnect={openConnect}
         />
         {/* Mounted only while it is open, and keyed by nothing: switching agents keeps the
             same panel — and therefore the same draft — rather than remounting `useConfig`
@@ -165,6 +233,18 @@ export function AgentsSurface({ connection, onOpen }: AgentsSurfaceProps): JSX.E
             live={live}
             {...(onOpen ? { onOpen } : {})}
             onClose={() => setPolicyFor(undefined)}
+          />
+        )}
+        {connecting && (
+          <ConnectAgentPanel
+            feed={feed}
+            live={live}
+            {...(onOpen ? { onOpen } : {})}
+            {...(resumed ? { resumed } : {})}
+            onClose={() => {
+              setConnecting(false);
+              setResumed(undefined);
+            }}
           />
         )}
       </div>
@@ -186,8 +266,8 @@ interface BodyProps {
   /** The daemon lists `agents.ping` and the bridge carries it. */
   canTest: boolean;
   testBlocked: string | undefined;
-  /** The chrome's route table: the empty state's Open Config. */
-  onOpen?: (url: string) => void;
+  /** Opens "Connect an agent": the empty state's action. */
+  onConnect: () => void;
 }
 
 /** The groups and the claims, or the one state view that stands in for them. */
@@ -202,7 +282,7 @@ function Body({
   onEditPermissions,
   canTest,
   testBlocked,
-  onOpen,
+  onConnect,
 }: BodyProps): JSX.Element {
   if (state.phase === "loading") return <StateView kind="loading" title="Loading agents" />;
 
@@ -226,10 +306,8 @@ function Body({
       <StateView
         kind="empty"
         title="No agents configured"
-        body="Add one under agents: in orca.config.yaml, and it appears here with its host."
-        /* The configuration file is where an agent is added today (#1360); the 0.9.0 connect
-           flow replaces this with Connect an agent (#1371). */
-        {...(onOpen ? { action: { label: "Open Config", onClick: () => onOpen(configUrl()) } } : {})}
+        body="Connect one to run workflow steps: choose it, install and sign it in, and test it, here."
+        action={{ label: "Connect an agent", onClick: onConnect }}
       />
     );
   }

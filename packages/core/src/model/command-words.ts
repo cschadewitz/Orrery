@@ -377,7 +377,11 @@ export interface McpToolIdentity {
  * may not contain `:`, so `server: tool` reads back one way only).
  */
 export interface McpToolClaim {
-  readonly source: "gemini-cli-meta";
+  /**
+   * Who claims it: Gemini CLI's call metadata (#1021), or a Codex app-server MCP tool-call
+   * elicitation, whose tool name Codex reports and ORCA cannot check (#1155).
+   */
+  readonly source: "gemini-cli-meta" | "codex-app-server-elicitation";
   readonly verified: false;
   readonly identity?: McpToolIdentity;
 }

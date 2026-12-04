@@ -142,6 +142,9 @@ describe("runs.get", () => {
 
     const built = r.steps[1]!;
     expect(built.outputArtifactIds).toEqual(["art-spec"]);
+    // Protocol 2.66 (#1140): the step whose session this one forked, and which end of it.
+    expect(built.forkedFrom).toEqual({ stepRunId: "s-build-1", point: "end" });
+    expect(first.forkedFrom).toBeUndefined();
 
     const fan = r.steps[2]!;
     expect(fan.children).toEqual([

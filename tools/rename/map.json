@@ -28,7 +28,8 @@
     "tools/test/private-candidate-onboarding.test.js",
     "tools/guard-qualification/receipts/*.pre-rename",
     "examples/beta-first-job/template/**",
-    "packages/app/test/fixtures/store-v*/**"
+    "packages/app/test/fixtures/store-v*/**",
+    "packages/agents/src/codex-protocol/**"
   ],
   "binaryExtensions": [
     ".png",

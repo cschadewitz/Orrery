@@ -15,7 +15,17 @@ export const JudgeStatusParamsSchema = z.object({}).strict();
 export type JudgeStatusParams = z.infer<typeof JudgeStatusParamsSchema>;
 
 /** The kinds of call a judge may be shown, each its own disclosure grant. `reads` is reads and searches. */
-export const JUDGE_KINDS = ["reads", "edits", "mcpCalls", "commands"] as const;
+export const JUDGE_KINDS = [
+  "reads",
+  "edits",
+  "mcpCalls",
+  "commands",
+  "networkHosts",
+  "outsidePaths",
+  "plans",
+  "elicitations",
+  "incomingPrompts",
+] as const;
 export type JudgeKind = (typeof JUDGE_KINDS)[number];
 
 export const JUDGE_KEY_STATES = [
@@ -149,7 +159,7 @@ export const JudgeAskNoteSchema = z
   .object({
     verdict: z.enum(JUDGE_ASK_VERDICTS),
     /** The experimental class asked about; absent for a read or search. */
-    kind: z.enum(["edit", "mcp", "command"]).optional(),
+    kind: z.enum(["edit", "mcp", "command", "network", "outsidePath", "plan", "elicitation", "prompt"]).optional(),
     /** A recommendation (edits, commands): the person decides either way. */
     advisory: z.literal(true).optional(),
     reasonCode: z.enum(JUDGE_ASK_REASONS).optional(),

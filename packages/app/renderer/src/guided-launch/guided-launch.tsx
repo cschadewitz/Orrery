@@ -268,6 +268,11 @@ export function GuidedLaunch({
           )}
         </>
       )}
+      {(Object.keys(editableFields).length > 0 || undeclared.length > 0) && (
+        <Text style="label-strong" as="h2">
+          Launch inputs
+        </Text>
+      )}
       {Object.entries(editableFields).map(([name, field]) => (
         <InputField
           key={`${draft.workflowId}:${state.draftTarget.epoch}:${state.inputEpoch}:${state.intent?.id ?? "unsent"}:${name}`}
@@ -288,7 +293,7 @@ export function GuidedLaunch({
       {undeclared.map((name) => (
         <div key={name}>
           <Text style="caption">
-            Input {name} has no typed declaration. Its value is retained and withheld from preview.
+            Launch input {name} has no typed declaration. Its value is retained and withheld from preview.
           </Text>
           <Button
             disabled={locked}

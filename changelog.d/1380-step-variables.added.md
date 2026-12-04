@@ -1,0 +1,1 @@
+- **app:** **Edit prompt template** on an agent step opens its prompt template from that step, and **Insert variable** then also offers the step's own inputs, variables and outputs, and the artifacts other steps produce.

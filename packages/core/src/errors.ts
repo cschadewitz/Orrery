@@ -20,6 +20,12 @@ export type OrcaErrorCode =
   | "AGENT_TRANSPORT"
   | "AGENT_PROTOCOL"
   /**
+   * A hard cap a step or agent set (#1138) ended the turn: `details.reason` is `turn-cap` or
+   * `budget-cap`, with the cap and the usage so far (`turns`, `costUsd`). Not retried: a
+   * retry would meet the same cap after spending again.
+   */
+  | "AGENT_CAP_REACHED"
+  /**
    * The model a run selected is neither in the agent session's `category: "model"` option nor,
    * for an agent that offers none, in its configured `models`. `details.available` lists what is.
    */

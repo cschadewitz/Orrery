@@ -1,6 +1,8 @@
 /** Revision- and target-fenced source drafts over explicitly injected authoring ports. */
 import {
+  CreateRefused,
   exportSource,
+  PreviewRefusal,
   sameTarget,
   type AuthoringCandidate,
   type AuthoringError,
@@ -24,8 +26,12 @@ export interface AuthoringState {
   readonly review?: AuthoringReview;
   readonly preview?: PromptPreview;
   readonly errors?: readonly AuthoringError[];
-  readonly variants?: readonly { readonly key: string; readonly id: string }[];
+  /** Sources created here and not saved yet: pack variants, and new templates (#1379) with `path`. */
+  readonly variants?: readonly { readonly key: string; readonly id: string; readonly path?: string }[];
 }
+
+export type CreateOutcome =
+  { readonly ok: true; readonly key: string } | { readonly ok: false; readonly message: string };
 
 /** In-memory draft. Refusals and refreshes never rebase or discard a person's source. */
 export class TemplateAuthoringController {
@@ -33,6 +39,8 @@ export class TemplateAuthoringController {
   private listeners = new Set<() => void>();
   private operation = 0;
   private created = new Map<string, string>();
+  /** New templates (#1379): no origin to read, so readable as long as they are pending here. */
+  private fresh = new Set<string>();
   private readable: Set<string>;
   private pendingPreview: number | undefined;
 
@@ -73,7 +81,7 @@ export class TemplateAuthoringController {
       this.state.blocked ||
       this.state.base.writeReason ||
       !this.canRead(key) ||
-      (asset?.source.state !== "available" && !this.created.has(key))
+      (asset?.source.state !== "available" && !this.created.has(key) && !this.fresh.has(key))
     )
       return false;
     this.replaceEdit(key, asset?.source.state === "available" && text === asset.source.text ? undefined : text);
@@ -96,13 +104,14 @@ export class TemplateAuthoringController {
     if (!this.canRead(key)) return undefined;
     const asset = this.state.base.assets.find((entry) => entry.key === key);
     return asset === undefined
-      ? this.created.has(key)
+      ? this.created.has(key) || this.fresh.has(key)
         ? this.state.edits.find((edit) => edit.key === key)?.text
         : undefined
       : exportSource(asset, this.state.edits);
   }
 
   private canRead(key: string): boolean {
+    if (this.fresh.has(key)) return true;
     return this.readable.has(this.created.get(key) ?? key);
   }
 
@@ -121,6 +130,7 @@ export class TemplateAuthoringController {
   discard(): void {
     if (this.state.busy) return;
     this.created.clear();
+    this.fresh.clear();
     const {
       review: _review,
       preview: _preview,
@@ -201,6 +211,7 @@ export class TemplateAuthoringController {
     this.operation++;
     this.pendingPreview = undefined;
     this.created.clear();
+    this.fresh.clear();
     this.readable = new Set(
       snapshot.assets.filter((asset) => asset.source.state === "available").map((asset) => asset.key),
     );
@@ -267,9 +278,15 @@ export class TemplateAuthoringController {
     try {
       const preview = await this.ports.preview(request.candidate, id, pack, fixtures);
       if (this.current(request.ticket, request.candidate)) this.update({ ...this.state, preview });
-    } catch {
+    } catch (error) {
       if (this.current(request.ticket, request.candidate))
-        this.update({ ...this.state, message: "Preview failed. Check the template and exact-ID partial references." });
+        this.update({
+          ...this.state,
+          message:
+            error instanceof PreviewRefusal
+              ? `Preview failed: ${error.message}`
+              : "Preview failed. Check the template and exact-ID partial references.",
+        });
     } finally {
       if (this.pendingPreview === request.ticket) this.pendingPreview = undefined;
       this.finish(request.ticket);
@@ -304,6 +321,41 @@ export class TemplateAuthoringController {
     }
   }
 
+  /**
+   * A new template (#1379): the daemon derives its source, which becomes this session's one
+   * draft, listed with the prompt templates until it is saved. Like a variant, it needs every
+   * other source saved first, so Save writes one source.
+   */
+  async createTemplate(id: string, name: string, from?: string): Promise<CreateOutcome> {
+    const origin = from === undefined ? undefined : this.state.base.assets.find((entry) => entry.key === from);
+    if (!this.ports.create) return { ok: false, message: "This daemon does not offer new prompt templates." };
+    if (from !== undefined && origin?.source.state !== "available")
+      return { ok: false, message: "The template to copy is not available to read." };
+    if (this.state.edits.length > 0)
+      return { ok: false, message: "Save or discard the open draft first; one prompt template is saved at a time." };
+    const request = this.begin();
+    if (!request) return { ok: false, message: this.state.blocked ?? this.state.base.writeReason ?? "Busy." };
+    try {
+      const made = await this.ports.create(id, name, origin);
+      if (!this.current(request.ticket, request.candidate))
+        return { ok: false, message: "The prompt templates changed while this was open. Try again." };
+      this.fresh.add(made.key);
+      this.update({
+        ...this.state,
+        variants: [...(this.state.variants ?? []), { key: made.key, id, path: made.path }],
+      });
+      this.replaceEdit(made.key, made.text);
+      return { ok: true, key: made.key };
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof CreateRefused ? error.message : "The new template was not created. Try again.",
+      };
+    } finally {
+      this.finish(request.ticket);
+    }
+  }
+
   publicationReason(): string | undefined {
     if (!this.ports.publish)
       return "Template publication is unavailable until the local revision-checked adapter is connected.";
@@ -318,17 +370,21 @@ export class TemplateAuthoringController {
     return undefined;
   }
 
-  async publish(): Promise<void> {
-    if (this.publicationReason() !== undefined) return;
+  /**
+   * Save the reviewed draft. Resolves with the acknowledged catalog - the save receipt - once it
+   * is the draft on screen, saved whole; undefined otherwise.
+   */
+  async publish(): Promise<AuthoringSnapshot | undefined> {
+    if (this.publicationReason() !== undefined) return undefined;
     const review = this.state.review;
     const publish = this.ports.publish;
-    if (!review || !publish) return;
+    if (!review || !publish) return undefined;
     const request = this.begin();
-    if (!request) return;
+    if (!request) return undefined;
     this.update({ ...this.state, saving: true });
     try {
       const result = await publish(request.candidate, review.candidateRevision);
-      if (request.ticket !== this.operation) return;
+      if (request.ticket !== this.operation) return undefined;
       if (result.status !== "saved") {
         const { review: _review, ...rest } = this.state;
         this.update({
@@ -339,7 +395,7 @@ export class TemplateAuthoringController {
               ? "Publication conflicted. Reconcile the retained draft and review again."
               : "Publication was refused. Keep the draft and resolve the refusal.",
         });
-        return;
+        return undefined;
       }
       if (
         !sameTarget(result.snapshot.target, request.candidate.target) ||
@@ -350,10 +406,11 @@ export class TemplateAuthoringController {
           ...this.state,
           blocked: "Publication acknowledgement changed identity. Reconcile before continuing.",
         });
-        return;
+        return undefined;
       }
       if (this.current(request.ticket, request.candidate)) {
         this.created.clear();
+        this.fresh.clear();
         this.readable = new Set(
           result.snapshot.assets.filter((asset) => asset.source.state === "available").map((asset) => asset.key),
         );
@@ -362,15 +419,16 @@ export class TemplateAuthoringController {
           edits: [],
           sequence: this.state.sequence + 1,
           busy: true,
-          message:
-            "Revision saved. Apply is a separate configuration action; admitted runs keep their captured instructions.",
+          message: "Revision saved. Admitted runs keep their captured instructions.",
         });
+        return result.snapshot;
       } else {
         // A newer edit cannot be blindly rebased onto the acknowledgement.
         this.update({
           ...this.state,
           blocked: "The reviewed revision was saved, but newer edits remain. Reconcile before publishing again.",
         });
+        return undefined;
       }
     } catch {
       if (request.ticket === this.operation)
@@ -379,6 +437,7 @@ export class TemplateAuthoringController {
           blocked:
             "Publication acknowledgement was lost. Reconcile saved state before retrying; the draft is retained.",
         });
+      return undefined;
     } finally {
       this.finish(request.ticket);
     }

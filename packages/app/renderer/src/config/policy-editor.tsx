@@ -18,9 +18,11 @@
  *
  * What it shows, in the order ORCA evaluates it:
  *
- * - **the configured rules, read-only.** They are the YAML's, a person wrote them, and
- *   nothing machine-written may rewrite the hand-curated `agents:` array (ADR 0009). The way
- *   to edit one is the Config form, which is one link away.
+ * - **the configured rules and the fallthrough, editable** (#1365). They are the YAML's, a
+ *   person wrote them, and nothing machine-written may rewrite the hand-curated `agents:` array
+ *   (ADR 0009) — so an edit here is a person's edit on the settings draft, not a write: it is
+ *   reviewed and saved on Configuration, whose review confirms a permission change. This panel
+ *   is the one place permissions are edited; Configuration links here.
  * - **the sidecar's rules, editable.** Remove a grant, narrow or widen one, add one by hand.
  *   Every edit is a draft on the `permissions` document, held as this agent's rules and the
  *   rules it began from (`policy-model.ts`), never as a copy of the file: the daemon writes
@@ -32,8 +34,8 @@
  *   only after the typed rules answered `ask`, and its yes allows one call once. So it is not
  *   numbered among the grants, and its kind is one the judged lane can open for. It is drafted
  *   and saved like a grant, through the same Save, and the file becomes version 4.
- * - **the fallthrough**, which is configuration's alone. The sidecar cannot carry one, and a
- *   list of rules without it is half a policy.
+ * - **the fallthrough**, which is configuration's alone and edited with the configured rules.
+ *   The sidecar cannot carry one, and a list of rules without it is half a policy.
  *
  * And one thing it deliberately does not show: **how often a rule fired.** Nothing in ORCA
  * counts auto-approvals — `decidePermission` is evaluated per tool call and no running total
@@ -42,6 +44,7 @@
  */
 import { useCallback, useLayoutEffect, useMemo, useRef, useId, type JSX } from "react";
 import { CONFIG_SET_METHOD, PERMISSION_DECISIONS, TOOL_KINDS, type ConfigDocument } from "@orca/protocol";
+import type { EditIntent } from "./structured-form/contracts.js";
 import { useMethodPresent, useWritability } from "../chrome/use-connection.js";
 import {
   Button,
@@ -54,8 +57,25 @@ import {
   formatAbsolute,
   textClass,
 } from "../ui/index.js";
-import { configUrl } from "../route-table.js";
-import { PLAIN_RULES_SETUP_NOTE, POLICY_LAYERS, agentPolicies, describeRule, rowsFrom } from "./config-model.js";
+import { settingsUrl } from "../route-table.js";
+import {
+  PLAIN_RULES_SETUP_NOTE,
+  POLICY_LAYERS,
+  agentPolicies,
+  describeRule,
+  rowsFrom,
+  type PermissionRow,
+} from "./config-model.js";
+import { useConfigurationStudio } from "./configuration-studio-context.js";
+import {
+  addRule,
+  configuredPolicy,
+  configuredRuleBase,
+  removeRule,
+  setDecision,
+  setDefault,
+  setMatch,
+} from "./configured-policy.js";
 import { DraftBar } from "./draft-bar.js";
 import {
   JUDGED_RULE_CRITERION_MAX,
@@ -75,6 +95,7 @@ import {
   type JudgedSidecarRule,
   type RuleMatch,
   type SidecarRule,
+  type RuleDecision,
   type TypedSidecarRule,
 } from "./policy-model.js";
 import { useConfig } from "./config-context.js";
@@ -116,7 +137,7 @@ export interface PolicyEditorProps {
   agentId: string;
   /** The shared draft model — one per mounting, never one per row. */
   feed: ConfigFeed;
-  /** Open an `orca://` URL: the link to the Config form, where a configured rule is edited. */
+  /** Open an `orca://` URL: Configuration, where an edit to a configured rule is reviewed and saved. */
   onOpen?: (url: string) => void;
   onClose: () => void;
   /** Whether the daemon is answering, so the provenance timestamps stop reading as relative. */
@@ -284,41 +305,18 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
             below include unsaved edits; only Save writes them.
           </Text>
 
-          {/* The configured half. Hand-written, and edited where it was written. */}
-          <section className="orca-policy__section" aria-label="Configured rules">
-            <div className="orca-policy__section-head">
-              <Text style="label-strong">From the config</Text>
-              <Chip>config</Chip>
-              <span className="orca-spacer" />
-              {onOpen !== undefined && (
-                <Button size="sm" tone="ghost" onClick={() => onOpen(configUrl("config"))}>
-                  Edit in the configuration
-                </Button>
-              )}
-            </div>
-            <Text style="caption" className="orca-policy__none">
-              {/* Why they are read-only here, said out loud rather than left as a dead row. */}
-              These are the config&apos;s own rules. Nothing machine-written rewrites the agents array a person curated,
-              so they are edited on the Config surface.
-            </Text>
-            {configured.length === 0 ? (
-              <Text style="caption" className="orca-policy__none">
-                No configured rules; every tool call falls through to the sidecar and then to the fallthrough.
-              </Text>
-            ) : (
-              <ol className="orca-config__rules">
-                {configured.map((row) => (
-                  <li key={row.order} className="orca-config__rule">
-                    <span className={`orca-config__order ${textClass("mono-id")}`}>{row.order}</span>
-                    <span className={`orca-config__rule-text ${textClass("mono-body")}`} title={row.text}>
-                      {row.text}
-                    </span>
-                    <Chip>{row.source}</Chip>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
+          {/* The configured half (#1365): edited here, as edits on the settings draft, and saved
+              through Configuration's review so a permission change is confirmed before it is
+              written. Without a settings draft to edit (a read-only daemon, or no daemon target yet),
+              it is the effective policy's list, read-only. */}
+          <ConfiguredRules
+            agentId={agentId}
+            live={live}
+            canSet={canSet && writability.can}
+            fallbackRows={configured}
+            effectiveDefault={policy?.default}
+            {...(onOpen ? { onOpen } : {})}
+          />
 
           {/* The written half. Focusable from script and never a `Tab` stop: it is where focus
               goes when the last grant leaves with no Add a grant to land on, and when Save or
@@ -458,19 +456,6 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
             </section>
           )}
 
-          {/* Only when there is one. An agent the effective policy does not name has no
-              fallthrough to report, and "ask" would be this panel inventing the answer to
-              the one question the file deliberately leaves to configuration (rule 12). */}
-          {policy !== undefined && (
-            <Text style="caption">
-              {`Anything no rule matches: ${policy.default} — from the config. The sidecar carries no fallthrough, because answering one prompt must not change the answer to every other one.`}
-            </Text>
-          )}
-          {policy === undefined && (
-            <Text style="caption" className="orca-policy__none">
-              The effective policy does not name this agent, so ORCA has not said what happens when no rule matches.
-            </Text>
-          )}
           {/* Said once, here, because the issue asks for it and the runtime cannot supply it. */}
           <Text style="caption" className="orca-policy__none">
             ORCA does not count how often a rule fired: permission decisions are evaluated per tool call and no running
@@ -509,6 +494,178 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
   );
 }
 
+interface ConfiguredRulesProps {
+  agentId: string;
+  live: boolean;
+  /** Whether this daemon takes a configuration write and the connection allows one. */
+  canSet: boolean;
+  /** The effective policy's configured rows, drawn read-only when there is no draft to edit. */
+  fallbackRows: readonly PermissionRow[];
+  /** The fallthrough ORCA evaluates with, which may be its own when the config sets none. */
+  effectiveDefault: string | undefined;
+  onOpen?: (url: string) => void;
+}
+
+/**
+ * The agent's configured rules and fallthrough, edited where a person looks for them (#1365).
+ *
+ * Every edit goes onto the configuration studio's draft — the one the settings form writes —
+ * and is saved from Configuration, whose review confirms a permission change before it is
+ * written. So this section has no Save of its own: it says the draft is waiting and links to
+ * where it is saved, and the settings form there shows a link back here instead of fields.
+ */
+function ConfiguredRules({
+  agentId,
+  live,
+  canSet,
+  fallbackRows,
+  effectiveDefault,
+  onOpen,
+}: ConfiguredRulesProps): JSX.Element {
+  const studio = useConfigurationStudio();
+  const value = studio?.value;
+  const policy = useMemo(() => (value === undefined ? undefined : configuredPolicy(value, agentId)), [value, agentId]);
+  /* Why the rules cannot be edited here right now, said rather than left as a dead control. */
+  const blocked =
+    studio === undefined || policy === undefined
+      ? undefined
+      : !canSet
+        ? "This daemon does not take configuration writes, so these rules are shown as written."
+        : studio.mode !== "form"
+          ? "The configuration is open in Edit YAML. Edit these rules there, or switch Settings back to Form."
+          : studio.editAccess([]).allowed
+            ? undefined
+            : (studio.reason("validate") ?? "The configuration cannot be edited right now.");
+  const editable = studio !== undefined && policy !== undefined && blocked === undefined;
+  const edit = (edits: readonly EditIntent[]) => {
+    if (editable && edits.length > 0) studio.edit(edits);
+  };
+  const keys = useMemo(() => policy?.rules.map((rule) => `config:${rule.index}`) ?? [], [policy]);
+  /* A removed rule took focus with it: it goes to the section's Add a rule, or the section. */
+  const section = useRef<HTMLElement>(null);
+  const lostFocus = useRef(false);
+  const onLeaveHoldingFocus = useCallback(() => {
+    lostFocus.current = true;
+  }, []);
+  useLayoutEffect(() => {
+    if (!lostFocus.current) return;
+    lostFocus.current = false;
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    (section.current?.querySelector<HTMLElement>("[data-configured-add]") ?? section.current)?.focus();
+  });
+
+  return (
+    <section ref={section} className="orca-policy__section" aria-label="Configured rules" tabIndex={-1}>
+      <div className="orca-policy__section-head">
+        <Text style="label-strong">From the config</Text>
+        <Chip>config</Chip>
+        <span className="orca-spacer" />
+        {editable && (
+          <Button size="sm" data-configured-add="" onClick={() => edit(addRule(policy, value))}>
+            Add a rule
+          </Button>
+        )}
+      </div>
+      {policy === undefined ? (
+        <>
+          <Text style="caption" className="orca-policy__none">
+            {studio === undefined
+              ? "These are the config's own rules, written in the configuration file."
+              : "The configuration has no agent entry with this id, so its rules cannot be edited here."}
+          </Text>
+          {fallbackRows.length === 0 ? (
+            <Text style="caption" className="orca-policy__none">
+              No configured rules; every tool call falls through to the sidecar and then to the fallthrough.
+            </Text>
+          ) : (
+            <ol className="orca-config__rules">
+              {fallbackRows.map((row) => (
+                <li key={row.order} className="orca-config__rule">
+                  <span className={`orca-config__order ${textClass("mono-id")}`}>{row.order}</span>
+                  <span className={`orca-config__rule-text ${textClass("mono-body")}`} title={row.text}>
+                    {row.text}
+                  </span>
+                  <Chip>{row.source}</Chip>
+                </li>
+              ))}
+            </ol>
+          )}
+          <Text style="caption">
+            {effectiveDefault === undefined
+              ? "The effective policy does not name this agent, so ORCA has not said what happens when no rule matches."
+              : `Anything no rule matches: ${effectiveDefault}.`}
+          </Text>
+        </>
+      ) : (
+        <>
+          <Text style="caption" className="orca-policy__none">
+            {blocked ??
+              "Changes here join the configuration draft and are reviewed and saved in Settings, which confirms a permission change before writing it."}
+          </Text>
+          {studio?.dirty && onOpen !== undefined && (
+            <div>
+              <Button size="sm" onClick={() => onOpen(settingsUrl())}>
+                Review and save in Settings
+              </Button>
+            </div>
+          )}
+          {policy.rules.length === 0 ? (
+            <Text style="caption" className="orca-policy__none">
+              No configured rules; every tool call falls through to the sidecar and then to the fallthrough.
+            </Text>
+          ) : (
+            <ol className="orca-policy__grants">
+              {policy.rules.map((entry, at) =>
+                entry.kind === "typed" ? (
+                  <Grant
+                    key={keys[at]}
+                    rowKey={keys[at]!}
+                    rule={entry.rule}
+                    agentId={agentId}
+                    index={entry.index}
+                    order={entry.index + 1}
+                    live={live}
+                    editable={editable}
+                    configured={{ base: configuredRuleBase(policy, entry.index) }}
+                    onDecision={(decision) => edit(setDecision(policy, entry.index, decision))}
+                    onMatch={(key, next) => edit(setMatch(policy, entry.index, entry.rule.match, key, next))}
+                    onRemove={() => edit(removeRule(policy, entry.index))}
+                    onLeaveHoldingFocus={onLeaveHoldingFocus}
+                  />
+                ) : (
+                  <li key={keys[at]} className="orca-config__rule">
+                    <span className={`orca-config__order ${textClass("mono-id")}`}>{entry.index + 1}</span>
+                    <span className={`orca-config__rule-text ${textClass("mono-body")}`} title={entry.text}>
+                      {entry.text}
+                    </span>
+                    <Chip>config</Chip>
+                  </li>
+                ),
+              )}
+            </ol>
+          )}
+          {policy.rules.some((entry) => entry.kind === "other") && (
+            <Text style="caption" className="orca-policy__none">
+              A plain-language rule written in the config is edited in Edit YAML in Settings.
+            </Text>
+          )}
+          <Choice
+            label="When no rule matches"
+            path={`agents[${policy.agentIndex}].permissions.default`}
+            value={policy.default}
+            choices={PERMISSION_DECISIONS}
+            editable={editable}
+            document="config"
+            unset="ORCA's defaults"
+            help="The fallthrough. Left unset, ORCA's own defaults below decide, then ask. The sidecar carries no fallthrough, because answering one prompt must not change the answer to every other one."
+            onChoose={(next) => edit(setDefault(policy, next as RuleDecision | undefined))}
+          />
+        </>
+      )}
+    </section>
+  );
+}
+
 const isoNow = (): string => new Date().toISOString();
 
 interface GrantProps {
@@ -526,6 +683,11 @@ interface GrantProps {
   onRemove: () => void;
   /** Said once, as the row unmounts, if focus was inside it: the list decides where it goes. */
   onLeaveHoldingFocus: (key: string) => void;
+  /**
+   * A configured rule's row (#1365): its path in the YAML and the document it is in. A sidecar
+   * grant is addressed by agent id under `agents.<id>.rules`; a configured rule by its index.
+   */
+  configured?: { base: string };
 }
 
 /**
@@ -548,11 +710,15 @@ function Grant({
   onMatch,
   onRemove,
   onLeaveHoldingFocus,
+  configured,
 }: GrantProps): JSX.Element {
   /* The path into the sidecar this row writes, which is what `ConfigField` says it is for:
      a form over a file a person also hand-edits has to name the key each row changes. */
-  const base = `agents.${agentId}.rules[${index}]`;
-  const warning = sidecarRuleWarning(rule);
+  const base = configured?.base ?? `agents.${agentId}.rules[${index}]`;
+  const inDocument: ConfigDocument = configured ? "config" : DOCUMENT;
+  /* A configured allow the daemon would refuse is refused on Save with its reason; the
+     sidecar's own warning is about a grant ORCA keeps but ignores, which a config rule is not. */
+  const warning = configured ? undefined : sidecarRuleWarning(rule);
   const warningId = useId();
   const summary = describeRule({ ...rule, source: "permissions" });
   const text = warning === undefined ? summary : `Ignored by ORCA: ${summary}`;
@@ -591,7 +757,12 @@ function Grant({
             Colour): the danger tone is for the control that commits a destructive act, like
             Release's ✕ Confirm, not for one that drafts it. */}
         {editable && (
-          <Button size="sm" data-grant-remove="" onClick={onRemove} aria-label={`Remove grant ${order}`}>
+          <Button
+            size="sm"
+            data-grant-remove=""
+            onClick={onRemove}
+            aria-label={configured ? `Remove configured rule ${order}` : `Remove grant ${order}`}
+          >
             Remove
           </Button>
         )}
@@ -622,6 +793,7 @@ function Grant({
       <Choice
         label="Decision"
         path={`${base}.decision`}
+        document={inDocument}
         value={rule.decision}
         choices={PERMISSION_DECISIONS}
         editable={editable}
@@ -631,6 +803,7 @@ function Grant({
       <Choice
         label="Tool kind"
         path={`${base}.match.kind`}
+        document={inDocument}
         value={rule.match.kind}
         choices={TOOL_KINDS}
         editable={editable}
@@ -640,6 +813,7 @@ function Grant({
       <Entry
         label="Path"
         path={`${base}.match.path`}
+        document={inDocument}
         value={rule.match.path}
         editable={editable}
         help="One exact location, relative to the run's workspace — so a grant survives a fresh worktree."
@@ -648,6 +822,7 @@ function Grant({
       <Entry
         label="Path prefix"
         path={`${base}.match.pathPrefix`}
+        document={inDocument}
         value={rule.match.pathPrefix}
         editable={editable}
         help="A tree rather than a file: any location under this prefix."
@@ -656,6 +831,7 @@ function Grant({
       <Choice
         label="Scope"
         path={`${base}.match.scope`}
+        document={inDocument}
         value={rule.match.scope}
         choices={["workspace", "outside-workspace"]}
         editable={editable}
@@ -665,6 +841,7 @@ function Grant({
       <Entry
         label="Title pattern"
         path={`${base}.match.titlePattern`}
+        document={inDocument}
         value={rule.match.titlePattern}
         editable={editable}
         help="A regular expression tested against the tool call's title, used exactly as written. The rules a run writes are anchored with ^ and $; one typed here is not anchored for you, so it matches anywhere in the title unless you anchor it. A title match does not establish trustworthy exact-command approval evidence; that support remains unavailable."
@@ -673,6 +850,7 @@ function Grant({
       <Entry
         label="Command"
         path={`${base}.match.command`}
+        document={inDocument}
         value={rule.match.command}
         editable={editable}
         help="An execute call's command by its words, such as npm * or git push. A final * is any further words. A command rule can deny or ask, not allow: the words don't prove what runs. It also catches the words with options between them, inside a compound command or under sudo or bash -c, so git push catches git -C repo push."
@@ -829,6 +1007,10 @@ interface ChoiceProps {
   editable: boolean;
   required?: boolean;
   help?: string;
+  /** The document the field's path is in: the sidecar, or the YAML for a configured rule (#1365). */
+  document?: ConfigDocument;
+  /** What an unset value reads as. "Any" for a narrowing; the fallthrough says what unset means. */
+  unset?: string;
   onChoose: (value: string | undefined) => void;
 }
 
@@ -837,26 +1019,40 @@ interface ChoiceProps {
  * offers **Any**, which clears the key rather than writing a word the schema would reject.
  *
  * The `Menu` is its own accessible name (its `label` names the trigger and the list), so the
- * field's ids go on the read-only rendering and not onto the trigger — the same division
- * `config-form.tsx` makes, and for the same reason: the trigger belongs to the primitive.
+ * field's ids go on the read-only rendering and not onto the trigger, because the trigger
+ * belongs to the primitive.
  */
-function Choice({ label, path, value, choices, editable, required, help, onChoose }: ChoiceProps): JSX.Element {
-  const items = [...(required ? [] : [ANY_ITEM]), ...choices.map((choice) => ({ id: choice, label: choice }))];
+function Choice({
+  label,
+  path,
+  value,
+  choices,
+  editable,
+  required,
+  help,
+  document = DOCUMENT,
+  unset = ANY_ITEM.label,
+  onChoose,
+}: ChoiceProps): JSX.Element {
+  const items = [
+    ...(required ? [] : [unset === ANY_ITEM.label ? ANY_ITEM : { ...ANY_ITEM, label: unset }]),
+    ...choices.map((choice) => ({ id: choice, label: choice })),
+  ];
   return (
-    <ConfigField label={label} path={path} document="permissions" {...(help === undefined ? {} : { help })}>
+    <ConfigField label={label} path={path} document={document} {...(help === undefined ? {} : { help })}>
       {(control) =>
         editable ? (
           <Menu
-            label={`${label}, currently ${value ?? "any"}`}
+            label={`${label}, currently ${value ?? unset.toLowerCase()}`}
             items={items}
-            onChoose={(item) => onChoose(item === ANY_ITEM ? undefined : item.id)}
+            onChoose={(item) => onChoose(item === items[0] && !required ? undefined : item.id)}
             triggerClassName={`orca-input ${textClass("mono-body")}`}
           >
-            {value ?? "Any"}
+            {value ?? unset}
           </Menu>
         ) : (
           <span {...control} className={`orca-config__value ${textClass("mono-body")}`}>
-            {value ?? "Any"}
+            {value ?? unset}
           </span>
         )
       }
@@ -870,6 +1066,7 @@ interface EntryProps {
   value: string | undefined;
   editable: boolean;
   help?: string;
+  document?: ConfigDocument;
   onChange: (value: string | undefined) => void;
 }
 
@@ -882,9 +1079,9 @@ interface EntryProps {
  * disabled one — the same rule the rest of this panel follows when it leaves **Save** and
  * **Remove** out rather than greying them.
  */
-function Entry({ label, path, value, editable, help, onChange }: EntryProps): JSX.Element {
+function Entry({ label, path, value, editable, help, document = DOCUMENT, onChange }: EntryProps): JSX.Element {
   return (
-    <ConfigField label={label} path={path} document="permissions" {...(help === undefined ? {} : { help })}>
+    <ConfigField label={label} path={path} document={document} {...(help === undefined ? {} : { help })}>
       {(control) =>
         editable ? (
           <input

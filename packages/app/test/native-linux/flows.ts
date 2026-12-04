@@ -44,15 +44,24 @@ export async function stubDirectoryChoices(app: ElectronApplication, paths: stri
 }
 
 export async function openConfig(page: Page): Promise<void> {
-  await page.getByRole("navigation", { name: "Surfaces" }).getByRole("button", { name: "Config" }).click();
+  await page.getByRole("navigation", { name: "Surfaces" }).getByRole("button", { name: "Settings" }).click();
 }
 
-/** First-run: choose, review, create the sample files and connect the bundled daemon. */
-export async function firstRunSetup(app: ElectronApplication, page: Page, chosen: Workspace): Promise<void> {
+/**
+ * First-run: choose, review, create the sample files and connect the bundled daemon. `agent` picks
+ * the first-run agent choice by its label (#1131); left out, setup's own first choice is kept.
+ */
+export async function firstRunSetup(
+  app: ElectronApplication,
+  page: Page,
+  chosen: Workspace,
+  agent?: "No agent yet",
+): Promise<void> {
   await stubDirectoryChoices(app, [chosen.project, chosen.workspace]);
   await openConfig(page);
   const setup = page.getByRole("region", { name: "First-run project setup" });
   await setup.getByRole("button", { name: "Choose project and empty workspace" }).click();
+  if (agent) await setup.getByRole("radio", { name: new RegExp(`^${agent}`) }).check();
   await setup.getByRole("button", { name: "Create reviewed sample files" }).click();
   await setup.getByRole("button", { name: "Connect selected local workspace" }).click();
   await connected(page);
@@ -70,7 +79,8 @@ export async function connected(page: Page): Promise<void> {
 }
 
 export async function openLaunchWork(page: Page): Promise<void> {
-  await openConfig(page);
+  // Launch work's entry is on Runs since #1366; the rail's Runs leaves an open Launch work first.
+  await page.getByRole("navigation", { name: "Surfaces" }).getByRole("button", { name: "Runs" }).click();
   await page.getByRole("button", { name: "Launch work", exact: true }).click();
   try {
     await expect(page.getByRole("region", { name: "Guided launch" })).toBeVisible();

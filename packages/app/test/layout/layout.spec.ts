@@ -6,7 +6,7 @@
  * - #1193: Runs titles keep at least twenty characters and Tree/Board/Search stay in the
  *   window at 800×600 and at 150% zoom.
  * - #1112: the overlap and clipping sites (Plan header, Risks pins, Decisions columns, the
- *   collapsed sidebar, the status bar, the Config view switcher after Launch work, the
+ *   collapsed sidebar, the status bar, the Settings view switcher after Launch work, the
  *   Launch work workflow menu, override keys).
  * - #1194: permission cards name their run and their age counts up.
  * - #1200: Launch work facts sit on their own lines, and an agent whose command is missing
@@ -368,7 +368,7 @@ test("#1559 the title bar keeps its content in its own room, and the window has 
   const min = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getMinimumSize());
   expect(min[0], "a minimum width").toBeGreaterThanOrEqual(480);
   expect(min[1], "a minimum height").toBeGreaterThanOrEqual(360);
-  await surface("Config");
+  await surface("Settings");
   for (const [width, height, zoom, name] of [
     [800, 600, 1.75, "1559-titlebar-800x600-175"],
     [min[0]!, min[1]!, 1, `1559-titlebar-min-${min[0]}x${min[1]}`],
@@ -521,13 +521,48 @@ test("#1112 at 800 the collapsed sidebar has no clipped label or sideways scroll
   await frame(...LARGE);
 });
 
-test("#1112 #1200 Launch work: facts on their own lines, a menu inside its pane, and a switcher that comes back", async () => {
+test("#1112 #1200 #1366 Launch work: facts on their own lines, a menu inside its pane, and a way back", async () => {
   await frame(...LARGE);
-  await surface("Config");
+  // Launch work's entry is on Runs since #1366, not in Settings.
+  await surface("Runs");
   await press("Launch work");
   const trigger = page.locator("button", { hasText: "Choose a workflow" }).first();
   await expect(trigger).toBeVisible({ timeout: 30_000 });
   await shot("1200-launch-work");
+
+  // At 1280x800 the page is taller than the window: it scrolls in its own pane, with the
+  // heading in view when it opens and its last row reachable by scrolling, not cut off.
+  await frame(1280, 800);
+  const route = page.getByLabel("Launch work workspace");
+  const fit = await route.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const heading = [...el.querySelectorAll("h1, h2, h3")].find((h) => h.textContent?.trim() === "Launch work");
+    const before = el.scrollTop;
+    el.scrollTop = el.scrollHeight;
+    const scrolled = el.scrollTop;
+    const last = el.lastElementChild!.getBoundingClientRect();
+    el.scrollTop = before;
+    return {
+      top: box.top,
+      bottom: box.bottom,
+      window: window.innerHeight,
+      overflow: getComputedStyle(el).overflowY,
+      headingTop: heading?.getBoundingClientRect().top ?? -1,
+      tall: el.scrollHeight > el.clientHeight,
+      scrolled,
+      lastBottom: last.bottom,
+    };
+  });
+  await shot("1366-launch-work-800");
+  expect(fit.top).toBeGreaterThanOrEqual(0);
+  expect(fit.bottom).toBeLessThanOrEqual(fit.window + 0.5);
+  expect(fit.overflow).toBe("auto");
+  expect(fit.headingTop, "heading in view when it opens").toBeGreaterThanOrEqual(fit.top - 0.5);
+  if (fit.tall) {
+    expect(fit.scrolled, "the wheel has somewhere to go").toBeGreaterThan(0);
+    expect(fit.lastBottom, "last row reachable").toBeLessThanOrEqual(fit.bottom + 0.5);
+  }
+  await frame(...LARGE);
 
   // The workflow menu opens inside the pane that scrolls it, and its long names are cut, not spilled.
   await trigger.scrollIntoViewIfNeeded();
@@ -576,10 +611,17 @@ test("#1112 #1200 Launch work: facts on their own lines, a menu inside its pane,
   );
   for (const path of paths) expect(path.lines, path.text).toBeLessThanOrEqual(1);
 
-  // The view switcher is still there after Launch work, and takes you back to Raw.
-  const raw = page.getByRole("button", { name: "Raw", exact: true }).first();
-  await expect(raw).toBeVisible();
-  await raw.click();
+  // Closing Launch work returns to Runs, where it was opened (#1366); Settings' view switcher is
+  // where it always is: Form, and Edit YAML under the form's Advanced (#1362).
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("Launch work workspace")).toHaveCount(0);
+  await expect(page.getByRole("searchbox", { name: "Filter runs" })).toBeVisible();
+  await surface("Settings");
+  const form = page.getByRole("button", { name: "Form", exact: true }).first();
+  await expect(form).toBeVisible();
+  await form.click();
+  await page.getByRole("button", { name: "Edit YAML", exact: true }).first().click();
   const editor = page.locator(".orca-config__rawview textarea").first();
   await expect(editor).toBeVisible({ timeout: 30_000 });
   await shot("1112-config-raw-after-launch-work");
@@ -587,6 +629,26 @@ test("#1112 #1200 Launch work: facts on their own lines, a menu inside its pane,
   // structured edits, so the YAML the desktop's own first run now writes (#1200) is asserted in
   // `../first-run.test.ts` instead of here.
   expect(await editor.inputValue()).toContain('"version": 1');
+});
+
+test("#1362 the settings form is short on the seeded workspace", async () => {
+  await frame(1280, 900);
+  await surface("Settings");
+  await press("Form");
+  const advanced = page.getByRole("region", { name: "Advanced" });
+  await expect(advanced).toBeVisible({ timeout: 30_000 });
+  // Every advanced group starts collapsed.
+  for (const toggle of await advanced.locator(".orca-config__disclosure").all())
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  const height = await page
+    .locator(".orca-config__body")
+    .first()
+    .evaluate((el) => el.scrollHeight);
+  test.info().annotations.push({ type: "config-form-height", description: `${height} px at 1280×900` });
+  // 0.8.1 drew this seed's form 85,515 px tall at 1280×900, key by key (#1362). The short view
+  // measured 20,831 px; the bound leaves room for copy, not for a group drawn open.
+  expect(height).toBeLessThan(30_000);
+  await shot("1362-config-short-view");
 });
 
 test("#1194 permission cards name their run and show how long they have waited", async () => {
@@ -686,7 +748,7 @@ test("#1112 #1559 every surface at a large window and 800×600 at 100%, 125% and
   for (const [width, height, zoom] of frames) {
     {
       await frame(width, height, zoom);
-      for (const name of ["Attention", "Runs", "Plan", "Workflows", "Agents", "Config", "Machines"]) {
+      for (const name of ["Attention", "Runs", "Plan", "Workflows", "Agents", "Settings", "Machines"]) {
         await surface(name);
         const found = await page.evaluate(() => {
           /* What of an element the window can show: its box cut by every ancestor that clips,

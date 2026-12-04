@@ -266,7 +266,7 @@ describe("reviewed template publication", () => {
     );
     expect(Object.isFrozen(publish.mock.calls[0]?.[0])).toBe(true);
     expect(controller.getSnapshot().edits).toEqual([]);
-    expect(controller.getSnapshot().message).toContain("Apply is a separate");
+    expect(controller.getSnapshot().message).toContain("Revision saved.");
   });
 
   it.each(["front-matter", "reference", "duplicate-id"] as const)(

@@ -248,6 +248,9 @@ test("the window comes up on the built renderer with a bridge in it", async () =
   expect(bridge.methods).toEqual([
     // Durable #331 palette intents expose only start/list/confirmed abandon, never credentials or keys.
     "admissionIntents",
+    // #1371's "Connect an agent": whether a command resolves on this computer, read without
+    // running it. It takes one command string and answers a state and the path it found.
+    "agentConnect",
     "agents",
     "alerts",
     "artifacts",
@@ -258,6 +261,9 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     "config",
     "connection",
     "daemonConnection",
+    // #1368's "Restart daemon now": read, subscribe, dismiss, and a restart that carries only an
+    // opaque confirmation token main issued. Main alone decides whether and what it restarts.
+    "daemonRestart",
     "deepLink",
     // The seven keys below that no comment introduces — `diagnostics`, `firstRun`,
     // `guidedLaunch`, `macUpdates`, `operator`, `templates` and `workflowDrafts` — were
@@ -307,6 +313,9 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     // draft challenge. No feed URL, credential or install command crosses it.
     "updates",
     "workflowDrafts",
+    // #1378's workflow Rename and Delete (PR 1601): a review held in main, bound to its target,
+    // and an act that names only that review id. Added to `src/bridge.ts` there; recorded with #1606.
+    "workflowManage",
     "workflows",
     "workspace",
   ]);
@@ -1056,4 +1065,122 @@ test("a mounted live step keeps tool disclosures and focus through live update b
   } finally {
     await live.cancel();
   }
+});
+
+/* #1366: the surface is called Settings in the rail, and starting work is Runs' entry rather than
+   a button inside Settings. Closing Launch work returns to the surface it was opened from. */
+test("Settings is the rail's word, and Launch work opens from Runs and returns there (#1366)", async () => {
+  const rail = page.getByRole("navigation", { name: "Surfaces" });
+  await expect(rail.getByRole("button", { name: "Settings" })).toBeVisible();
+  await expect(rail.getByRole("button", { name: "Config", exact: true })).toHaveCount(0);
+  const settings = await gotoSurface("config");
+  await expect(settings.getByRole("button", { name: "Launch work" })).toHaveCount(0);
+  const runs = await gotoSurface("runs");
+  const entry = runs.getByRole("button", { name: "Launch work" });
+  await entry.click();
+  const workspace = page.getByLabel("Launch work workspace");
+  await expect(workspace).toBeVisible();
+  await expect(rail.getByRole("button", { name: "Runs" })).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Escape");
+  await expect(workspace).toHaveCount(0);
+  await expect(runs.getByRole("searchbox", { name: "Filter runs" })).toBeVisible();
+  await expect(entry).toBeFocused();
+});
+
+/* Last, because it adds a workflow to the fixture daemon (#1373): from the Workflows list, a
+   person creates a blank workflow, publishes it as v1 and opens Launch work on it, with no file
+   edited by hand. The daemon's half (collisions, exclusive create) is its own test. */
+test("a new workflow is created, published as v1 and offered to Launch work (#1373)", async () => {
+  /* With the docked panel open, the editor's column is narrow: the draft bar must keep to it
+     (rule 15), with the actions that no longer fit in More, and More's list usable. */
+  const plan = await gotoSurface("plan");
+  await plan.locator('[role="grid"] [role="row"]').first().click();
+  await expect(page.locator(".orca-panel")).toBeVisible();
+  const pane = await gotoSurface("workflows");
+  await expect(page.locator(".orca-wflist__table tbody tr").first()).toBeVisible();
+  await pane.getByRole("button", { name: "New workflow" }).click();
+  const sheet = page.getByRole("dialog", { name: "New workflow" });
+  await sheet.getByRole("textbox", { name: /Name/ }).fill("Smoke created");
+  await expect(sheet.getByRole("textbox", { name: /Id/ })).toHaveValue("smoke-created");
+  await sheet.getByRole("button", { name: "Create draft" }).click();
+
+  const bar = page.getByRole("group", { name: "Workflow draft" });
+  await expect(bar).toContainText("New workflow smoke-created, not published");
+  const dock = page.locator(".orca-panel");
+  await expect(dock).toBeVisible();
+  const [barBox, dockBox] = [await bar.boundingBox(), await dock.boundingBox()];
+  expect(barBox!.x + barBox!.width).toBeLessThanOrEqual(dockBox!.x + 1);
+  await expect(bar.getByRole("button", { name: "Tidy layout" })).toBeHidden();
+  // A moved action is usable from More: its list opens in full and choosing it works.
+  await bar.getByRole("button", { name: "More draft actions" }).click();
+  const dry = page.getByRole("menuitem", { name: "Dry run" });
+  await expect(page.getByRole("menuitem", { name: "Tidy layout" })).toBeInViewport({ ratio: 1 });
+  await expect(dry).toBeInViewport({ ratio: 1 });
+  const panel = page.getByRole("region", { name: "Dry run" });
+  await expect(panel).toHaveCount(0);
+  await dry.click();
+  await expect(panel).toBeAttached();
+  await bar.getByRole("button", { name: "More draft actions" }).click();
+  await page.getByRole("menuitem", { name: "Close the dry run" }).click();
+  await expect(panel).toHaveCount(0);
+  await bar.getByRole("button", { name: "Review and publish" }).click();
+  await page.locator(".orca-wfedit__review-head").getByRole("button", { name: "Publish v1" }).click();
+
+  const launch = page.getByRole("button", { name: "Launch this workflow" });
+  await expect(launch).toBeVisible();
+  await expect(page.getByText("smoke-created v1")).toBeVisible();
+  await launch.click();
+  const workspace = page.getByLabel("Launch work workspace");
+  await expect(workspace).toBeVisible();
+  // Chosen once the launch context lists the workflow the publish registered.
+  await expect(workspace).toContainText("Smoke created (1)");
+});
+
+/* Also last, because it adds a prompt template to the fixture daemon (#1379): on the Prompts
+   tab a person creates a template, saves it and applies the catalog, with no file edited by
+   hand. Collisions and the exclusive create are the daemon's own tests. */
+test("a new prompt template is created, saved and applied from the Prompts tab (#1379)", async () => {
+  const pane = await gotoSurface("workflows");
+  await pane.getByRole("group", { name: "Workflows view" }).getByRole("button", { name: "Prompts" }).click();
+  await page.getByRole("button", { name: "New prompt template" }).first().click();
+  const sheet = page.getByRole("dialog", { name: "New prompt template" });
+  await sheet.getByRole("textbox", { name: /Name/ }).fill("Smoke prompt");
+  await expect(sheet.getByRole("textbox", { name: /Id/ })).toHaveValue("smoke-prompt");
+  await expect(sheet).toContainText("Saved as smoke-templates/smoke-prompt.md");
+  await sheet.getByRole("button", { name: "Create prompt template" }).click();
+  await expect(sheet).toBeHidden();
+
+  const list = page.getByRole("navigation", { name: "Prompt templates" });
+  await expect(list.getByRole("button", { name: /^smoke-prompt/ })).toContainText("draft");
+  const source = page.getByRole("textbox", { name: /^Prompt template text/ });
+  await expect(source).toHaveValue(/id: "smoke-prompt"/);
+  await source.fill((await source.inputValue()) + "Smoke instruction.\n");
+  await page.getByRole("button", { name: "Validate and review" }).click();
+  await page.getByRole("button", { name: "Save and apply" }).click();
+  await expect(list.getByRole("button", { name: /^smoke-prompt/ })).toContainText("unused");
+  await expect(
+    page.getByRole("status").filter({ hasText: /^Saved\. Applied: future launches use it\./ }),
+  ).toBeVisible();
+});
+
+/* After the two above (#1373's workflow, #1379's templates path): an agent step's inline prompt
+   becomes a template the step then names, and the draft still publishes. */
+test("an agent step's prompt is saved as a template and the step uses it (#1379)", async () => {
+  const pane = await gotoSurface("workflows");
+  await pane.getByRole("group", { name: "Workflows view" }).getByRole("button", { name: "Workflows" }).click();
+  const row = page.locator(".orca-wflist__table tbody tr", { hasText: "smoke-created" });
+  await row.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("list", { name: "Nodes, in file order" }).getByRole("button", { name: /work/ }).click();
+  await page.getByRole("button", { name: "Save as prompt template…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Save as prompt template" });
+  await dialog.getByRole("textbox", { name: /Name/ }).fill("Smoke step prompt");
+  await expect(dialog).toContainText("Saved as smoke-templates/smoke-step-prompt.md");
+  await dialog.getByRole("button", { name: "Save as prompt template" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("textbox", { name: /^Prompt template/ })).toHaveValue("smoke-step-prompt");
+
+  const bar = page.getByRole("group", { name: "Workflow draft" });
+  await bar.getByRole("button", { name: "Review and publish" }).click();
+  await page.locator(".orca-wfedit__review-head").getByRole("button", { name: "Publish v2" }).click();
+  await expect(page.getByText("smoke-created v2")).toBeVisible();
 });

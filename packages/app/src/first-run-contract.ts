@@ -4,14 +4,18 @@ import type { BridgeResult } from "./bridge.js";
 /** Observations only. Neither a command name nor readable bytes attest installed provider compatibility. */
 export interface FirstRunAgentCheck {
   readonly agentId: string;
-  readonly state: "missing" | "unavailable" | "architecture" | "handshake-required";
+  /** `unsupported`: the configured driver does not run on this computer at all (#1131). */
+  readonly state: "missing" | "unavailable" | "architecture" | "handshake-required" | "unsupported";
   readonly evidence: {
     readonly configuredRoute:
       | "claude-code-acp-candidate"
+      | "claude-agent-sdk-candidate"
       | "codex-acp-candidate"
       | "copilot-cli-acp-candidate"
       | "opencode-acp-candidate"
       | "cline-acp-candidate"
+      /** The agent names `driver: codex-app-server` (#1167): experimental, refused for sessions until qualified. */
+      | "codex-app-server-candidate"
       | "unverified";
     readonly support: "unknown";
     readonly version: "unknown";
@@ -19,8 +23,24 @@ export interface FirstRunAgentCheck {
     readonly acp: "not-checked";
     readonly signIn: "unknown";
     readonly exactCommand: "unsupported";
+    /**
+     * For `driver: codex-app-server` only (#1167): whether the executable's bytes are a Codex
+     * native build ORCA pinned for this platform, by digest; nothing is executed. `unreadable`
+     * when its bytes could not be read to the end within the check's bounds, or changed while
+     * read; `no-platform-pin` when ORCA pinned no build for this platform (nothing is read).
+     */
+    readonly codexPin?:
+      | { readonly state: "pinned"; readonly version: string }
+      | { readonly state: "unpinned" | "unreadable" | "no-platform-pin" };
   };
 }
+/**
+ * The Claude agent first run may write into the new configuration (#1131), as the person picks
+ * it: the ACP adapter (`claude-agent-acp`), the person's own `claude` through the Claude Agent
+ * SDK (experimental, offered only when `claude` is found on PATH on a computer the driver runs
+ * on), or none yet. Finding `claude` runs nothing: its sign-in is checked when a session opens.
+ */
+export type FirstRunAgentChoice = "claude-acp" | "claude-sdk" | "none";
 export interface FirstRunReview {
   readonly id: string;
   readonly project: string;
@@ -29,6 +49,8 @@ export interface FirstRunReview {
   readonly baseCommit: string;
   readonly creation?: { parent: string; kind: "private-child" };
   readonly sample: { id: string; version: string; revision: string };
+  /** What the person can pick, in order; the screen selects `claude-acp` first. */
+  readonly agentChoices: readonly FirstRunAgentChoice[];
 }
 export type FirstRunStatus =
   | {
@@ -58,7 +80,8 @@ export type FirstRunStatus =
 export interface FirstRunBridge {
   status(): Promise<BridgeResult<FirstRunStatus>>;
   choose(): Promise<BridgeResult<FirstRunStatus>>;
-  prepare(id: string): Promise<BridgeResult<FirstRunStatus>>;
+  /** `agent` left out writes no agent, as before #1131. */
+  prepare(id: string, agent?: FirstRunAgentChoice): Promise<BridgeResult<FirstRunStatus>>;
   prepareRecovery?(): Promise<BridgeResult<FirstRunStatus>>;
   reconcileRecovery?(id: string): Promise<BridgeResult<FirstRunStatus>>;
   endPreviousSession?(attemptId: string): Promise<BridgeResult<FirstRunStatus>>;

@@ -1,0 +1,1 @@
+- **app, daemon:** the run tree shows a step that forked an earlier step's Claude session right after that step, marked as its fork and from which end (#1140, held). `runs.get` reports it as the step's `forkedFrom` (protocol 2.66).

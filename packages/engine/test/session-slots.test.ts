@@ -613,7 +613,16 @@ edges: [{ from: first, to: child }, { from: child, to: done }]
       };
     };
     // Each parent pins one of the two slots and its child needs one: neither can ever end.
-    const stuck = fake({ agents, maxAgentSessions: 2, agentSlotWaitMs: 100, workflow: nested, turn: bothFirstTurns() });
+    // A failed parent's process outlives its close by more than the wait, so a child whose wait
+    // the runner's scheduling delayed cannot take the slot the other parent's failure frees.
+    const stuck = fake({
+      agents,
+      maxAgentSessions: 2,
+      agentSlotWaitMs: 100,
+      workflow: nested,
+      turn: bothFirstTurns(),
+      process: { cleanupMs: 400 },
+    });
     const runs = await Promise.all([
       stuck.orchestrator.startAndRun({ workflowId: "nested" }),
       stuck.orchestrator.startAndRun({ workflowId: "nested" }),

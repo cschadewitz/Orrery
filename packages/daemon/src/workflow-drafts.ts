@@ -28,7 +28,7 @@
  */
 import { readdir, lstat, mkdir, readFile, realpath, unlink } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import {
   isAlias,
   isMap,
@@ -47,12 +47,22 @@ import {
   expandPatterns,
   OrcaError,
   parseOrcaConfig,
+  parsePromptTemplate,
   parseWorkflow,
   type WorkflowDefinition,
   sha256,
   systemClock,
   validateWorkflow,
   WorkflowDefinitionSchema,
+  AgentNodeSchema,
+  DecisionNodeSchema,
+  EndNodeSchema,
+  GateNodeSchema,
+  LoopNodeSchema,
+  ParallelNodeSchema,
+  SetNodeSchema,
+  StartNodeSchema,
+  SubworkflowNodeSchema,
   type Clock,
   type ValidationContext,
   type WorkflowGraph,
@@ -71,8 +81,16 @@ import {
   type DraftOperation,
   type WorkflowDraftGetResult,
   type WorkflowDraftPublishResult,
+  type NewWorkflowDraftSummary,
+  type WorkflowCreateTarget,
+  type WorkflowDraftCreateParams,
+  type WorkflowDraftListNewResult,
   type WorkflowDraftReview,
   type WorkflowDraftView,
+  type WorkflowDeleteParams,
+  type WorkflowDeleteResult,
+  type WorkflowRenameParams,
+  type WorkflowRenameResult,
 } from "@orca/protocol";
 import { withFileLock } from "@orca/store";
 import { atomicSource } from "./template-authoring.js";
@@ -82,8 +100,24 @@ const MAX_TEXT = 262_144;
 /** Undo steps kept per draft, and the most bytes of history the draft file carries. */
 const MAX_HISTORY = 100;
 const MAX_HISTORY_BYTES = 4 * 1024 * 1024;
+/**
+ * The most UTF-8 bytes one serialized draft file may hold: what the draft readers accept. A
+ * write over it is refused, so no draft is ever saved that cannot be opened again.
+ */
+const MAX_DRAFT_BYTES = MAX_HISTORY_BYTES * 2;
 const DRAFTS_DIR = ".drafts";
 const LAYOUT_DIR = ".layout";
+/**
+ * Drafts of workflows that do not exist yet (#1373) live in one place under the configuration
+ * directory, `.drafts/new/`, so they are found by id without a workflow file to sit beside.
+ */
+const NEW_DIR = "new";
+/** A never-published draft's base: no file, no text, a version publish counts up from to 1. */
+const NEW_BASE_VERSION = "0";
+const NEW_BASE_REVISION = sha256("");
+/** The folder a new workflow goes in when no configured pattern takes one. */
+const DEFAULT_NEW_FOLDER = "workflows";
+const GLOB_CHARS = /[*?[{]/;
 
 export interface WorkflowDraftOptions {
   baseDir: string;
@@ -96,6 +130,11 @@ export interface WorkflowDraftOptions {
   ): Promise<ConfigApplyResult>;
   /** The active generation's references; absent before a generation exists. */
   validationContext(): ValidationContext | undefined;
+  /**
+   * The `custom:*` node types the active generation has an executor for (#1376), for the
+   * editor's palette. Absent, or undefined before a generation exists: the view leaves them out.
+   */
+  customNodeTypes?(): readonly string[] | undefined;
   clock?: Clock;
 }
 
@@ -126,6 +165,13 @@ const DraftRecordSchema = z.object({
   layout: DraftLayoutSchema,
   past: z.array(SnapshotSchema),
   future: z.array(SnapshotSchema),
+  /** A workflow that does not exist yet (#1373): where publish creates it, relative to the configuration directory. */
+  created: z.object({ path: z.string() }).optional(),
+  /**
+   * A starter's prompt templates (#1377), relative paths. `text` is absent on one that was
+   * already in the workspace when the draft was made: it is kept, never written.
+   */
+  templates: z.array(z.object({ id: z.string(), path: z.string(), text: z.string().optional() })).optional(),
 });
 type DraftRecord = z.infer<typeof DraftRecordSchema>;
 type Snapshot = z.infer<typeof SnapshotSchema>;
@@ -134,8 +180,27 @@ const LayoutFileSchema = z.object({ v: z.literal(1), workflowId: z.string(), gra
 interface WorkflowSource {
   path: string;
   text: string;
+  /** sha256 of `text`; for a new workflow, the empty base's, or `exists` once a file is at its path. */
   revision: string;
   version: string;
+  /** A workflow that does not exist yet (#1373). */
+  created?: {
+    path: string;
+    covered: boolean;
+    pattern?: string;
+    /** A starter's templates (#1377), with whether each is kept and covered as of now. */
+    templates?: { id: string; path: string; kept: boolean; covered: boolean }[];
+    templatePattern?: string;
+  };
+}
+
+/** A registered workflow file, as the registry would load it. */
+interface ScannedWorkflow {
+  path: string;
+  text: string;
+  id: string;
+  version: string;
+  name: string;
 }
 
 const emptyLayout = (): DraftLayout => ({ graphs: {} });
@@ -166,7 +231,7 @@ export class WorkflowDraftService {
       return { draft: null, layout: emptyLayout(), editable: false, reason: located.reason };
     }
     const layout = await this.publishedLayout(located.source.path, workflowId);
-    const record = await this.findDraft(located.source.path, workflowId);
+    const record = await this.findDraft(located.source, workflowId);
     const draft = record ? this.view(record, located.source, caller.principalId) : null;
     await caller.read();
     return {
@@ -183,9 +248,11 @@ export class WorkflowDraftService {
   async open(workflowId: string, caller: DraftCaller): Promise<WorkflowDraftView> {
     await caller.write();
     const source = await this.editable(workflowId);
-    return this.locked(source.path, workflowId, async () => {
-      const existing = await this.findDraft(source.path, workflowId);
+    return this.locked(source, workflowId, async () => {
+      const existing = await this.findDraft(source, workflowId);
       if (existing) return this.view(existing, source, caller.principalId);
+      // A new workflow's draft is made by create; with it gone there is nothing to open.
+      if (source.created) refuse("This draft no longer exists. Create the workflow again.");
       const now = this.clock.isoNow();
       const layout = await this.publishedLayout(source.path, workflowId);
       const record: DraftRecord = {
@@ -202,7 +269,7 @@ export class WorkflowDraftService {
         future: [],
       };
       await caller.write();
-      await this.writeDraft(source.path, record, true);
+      await this.writeDraft(source, record, true);
       return this.view(record, source, caller.principalId);
     });
   }
@@ -256,8 +323,10 @@ export class WorkflowDraftService {
   ): Promise<{ definition: WorkflowDefinition; revision: number }> {
     await caller.write();
     const source = await this.editable(params.workflowId);
-    const record = await this.locked(source.path, params.workflowId, () => this.ownDraft(source, params, caller));
-    const errors = this.issues(record.text, record.workflowId).filter((issue) => issue.severity === "error").length;
+    const record = await this.locked(source, params.workflowId, () => this.ownDraft(source, params, caller));
+    const errors = this.issues(record.text, record.workflowId, pendingTemplates(record)).filter(
+      (issue) => issue.severity === "error",
+    ).length;
     if (errors) invalid(`${plural(errors, "validation error")} to fix before a dry run.`);
     const definition = parseWorkflow(record.text, `${params.workflowId} (draft revision ${record.revision})`);
     if (definition.id !== params.workflowId) invalid("The draft's id is not the workflow's.");
@@ -272,7 +341,7 @@ export class WorkflowDraftService {
     await caller.write();
     const source = await this.editable(params.workflowId);
     const record = await this.ownDraft(source, params, caller);
-    const review = this.prepareReview(record, source);
+    const review = this.prepareReview(record, source, await this.templatePlan(record, source));
     await caller.write();
     return review;
   }
@@ -284,29 +353,100 @@ export class WorkflowDraftService {
     return this.options.exclusive(async () => {
       await caller.write();
       const source = await this.editable(params.workflowId);
-      return this.locked(source.path, params.workflowId, async () => {
+      return this.locked(source, params.workflowId, async () => {
         const record = await this.ownDraft(source, params, caller);
-        const review = this.prepareReview(record, source);
+        const review = this.prepareReview(record, source, await this.templatePlan(record, source));
         if (review.reviewToken !== params.reviewToken)
-          refuse("The draft or the workflow changed after review. Review the new diff before publishing.");
-        const errors = this.issues(review.text, params.workflowId).filter((issue) => issue.severity === "error");
+          refuse(
+            "The draft, the workflow or the templates it brings changed after review. Review the new diff before publishing.",
+          );
+        const errors = this.issues(review.text, params.workflowId, pendingTemplates(record)).filter(
+          (issue) => issue.severity === "error",
+        );
         if (errors.length) invalid(`Fix ${plural(errors.length, "validation error")} before publishing.`);
         const config = await this.options.readConfig();
         if (!config.generation) throw new OrcaError("NOT_SUPPORTED", "Publishing needs configuration generations.");
+        const created = source.created;
+        if (created && !created.covered) invalid(uncovered(created.path, created.pattern));
+        if (created && uncoveredTemplate(created)) invalid(uncoveredTemplate(created)!);
+        /* A starter's templates still to write (#1377): every one not kept, and not since
+           appeared - a template already in the workspace is never overwritten. */
+        const toWrite = (record.templates ?? []).filter(
+          (template) =>
+            template.text !== undefined && created?.templates?.find((t) => t.id === template.id)?.kept === false,
+        );
+        const templatePaths = toWrite.map((template) => resolve(this.options.baseDir, ...template.path.split("/")));
+        // Every path publish writes, the workflow file, its `.layout` sidecar and a starter's
+        // templates, may not exist yet: each is verified to be inside the configuration
+        // directory, reached without a symlink, before anything is created, so a refusal changes nothing.
+        const layoutPath = this.layoutPath(source.path, params.workflowId);
+        await this.contained(source.path, "The workflow");
+        await this.contained(layoutPath, "The workflow's layout file");
+        for (const path of templatePaths) await this.contained(path, "A starter's template");
+        if (created) await mkdir(dirname(source.path), { recursive: true });
         await this.writable(source.path);
         await caller.write();
 
-        const layoutPath = this.layoutPath(source.path, params.workflowId);
         const previousLayout = await readBounded(layoutPath).catch(missingAsUndefined);
-        await atomicSource(source.path, review.text, false);
-        await this.writeLayout(layoutPath, params.workflowId, record.layout, previousLayout === undefined);
-        const restore = async () => {
-          await atomicSource(source.path, source.text, false);
-          if (previousLayout === undefined) await unlink(layoutPath).catch(() => {});
-          else await atomicSource(layoutPath, previousLayout, false);
+        const layoutText = layoutFileText(params.workflowId, record.layout);
+        /* What this attempt has written, so a failure at any later step undoes exactly that,
+           and only while the bytes on disk are still the ones it wrote: a file somebody else
+           has replaced since is theirs. The draft is kept until activation succeeds, so a
+           failed publish can be retried from it. */
+        let wroteFile = false;
+        let wroteLayout = false;
+        const wroteTemplates: { path: string; text: string }[] = [];
+        const owned = async (path: string, text: string) =>
+          (await readBounded(path).catch(missingAsUndefined)) === text;
+        /* Undo one write. A step that cannot be undone is not swallowed: the refusal says which
+           file is left behind, so nobody mistakes a half-published workflow for a clean one. */
+        const left: string[] = [];
+        const undo = async (path: string, text: string, previous: string | undefined) => {
+          try {
+            if (!(await owned(path, text))) return;
+            if (previous === undefined) await unlink(path);
+            else await atomicSource(path, previous, false);
+          } catch (error) {
+            left.push(`${this.shown(path)} (${error instanceof Error ? error.message : String(error)})`);
+          }
+        };
+        const restore = async (cause: unknown): Promise<never> => {
+          for (const template of wroteTemplates) await undo(template.path, template.text, undefined);
+          if (wroteFile) await undo(source.path, review.text, created ? undefined : source.text);
+          if (wroteLayout) await undo(layoutPath, layoutText, previousLayout);
+          if (left.length)
+            throw new OrcaError(
+              "CONFIG_INVALID",
+              `Publishing failed (${cause instanceof Error ? cause.message : String(cause)}) and could not undo its own writes: ${left.join("; ")}. Put ${left.length === 1 ? "that file" : "those files"} right by hand before publishing again.`,
+            );
+          throw cause;
         };
         let apply: ConfigApplyResult;
         try {
+          // A new workflow is an exclusive create: a file that appeared at its path is never replaced.
+          await atomicSource(source.path, review.text, created !== undefined).catch((error: unknown) => {
+            if (created && (error as { code?: string }).code === "EEXIST") invalid(fileExists(created.path));
+            throw error;
+          });
+          wroteFile = true;
+          for (const [index, template] of toWrite.entries()) {
+            const path = templatePaths[index]!;
+            await mkdir(dirname(path), { recursive: true });
+            await this.writable(path);
+            // Exclusive: one that appeared since review is somebody's. It is never overwritten,
+            // and publish stops for a new review rather than keep it on a plan nobody saw.
+            await atomicSource(path, template.text!, true).catch((error: unknown) => {
+              if ((error as { code?: string }).code === "EEXIST")
+                refuse(
+                  `The template '${template.id}' appeared at ${template.path} after review. Review the workflow again.`,
+                );
+              throw error;
+            });
+            wroteTemplates.push({ path, text: template.text! });
+          }
+          await mkdir(dirname(layoutPath), { recursive: true });
+          await atomicSource(layoutPath, layoutText, previousLayout === undefined);
+          wroteLayout = true;
           apply = await this.options.applyLocked(
             {
               expectedRevision: config.config.revision,
@@ -320,19 +460,20 @@ export class WorkflowDraftService {
             },
           );
         } catch (error) {
-          await restore();
-          throw error;
+          return restore(error);
         }
         if (apply.outcome === "invalid") {
-          await restore();
           const first = apply.validation.errors[0];
-          invalid(
-            first
-              ? `Activation refused the published workflow: ${first.path}: ${first.message}`
-              : "Activation refused the published workflow.",
+          return restore(
+            new OrcaError(
+              "CONFIG_INVALID",
+              first
+                ? `Activation refused the published workflow: ${first.path}: ${first.message}`
+                : "Activation refused the published workflow.",
+            ),
           );
         }
-        await unlink(this.draftPath(source.path, params.workflowId, record.owner)).catch(() => {});
+        await unlink(this.draftPath(source, params.workflowId, record.owner)).catch(() => {});
         return { workflowId: params.workflowId, version: review.nextVersion, apply };
       });
     });
@@ -341,12 +482,531 @@ export class WorkflowDraftService {
   async discard(params: { workflowId: string; expectedRevision: number }, caller: DraftCaller) {
     await caller.write();
     const source = await this.editable(params.workflowId);
-    return this.locked(source.path, params.workflowId, async () => {
+    return this.locked(source, params.workflowId, async () => {
       const record = await this.ownDraft(source, params, caller);
       await caller.write();
-      await unlink(this.draftPath(source.path, params.workflowId, record.owner));
+      await unlink(this.draftPath(source, params.workflowId, record.owner));
       return { discarded: true as const };
     });
+  }
+
+  /* ---------- delete (#1378) ---------- */
+
+  /**
+   * Delete a published workflow's file and its layout sidecar, then activate a generation
+   * without it (#1378). `validateOnly` is the review. Refused, with the uses named, while the
+   * program settings or a step in another workflow refer to it, while a configured workflow
+   * cannot be parsed to check, while any unpublished draft of it exists, or while another file
+   * registers the same id: a delete never leaves a reference dangling and never rewrites one.
+   * Past runs keep reading the definition their store recorded when they started (#330).
+   */
+  async deleteWorkflow(params: WorkflowDeleteParams, caller: DraftCaller): Promise<WorkflowDeleteResult> {
+    return this.options.exclusive(async () => {
+      await caller.write();
+      const source = await this.editable(params.workflowId);
+      if (source.created)
+        invalid(`The workflow '${params.workflowId}' was never published. Discard its draft instead.`);
+      return this.locked(source, params.workflowId, async () => {
+        const { review } = await this.deleteReview(source, params.workflowId);
+        if (params.validateOnly) {
+          await caller.read();
+          return review;
+        }
+        if (review.sourceRevision !== params.expectedSourceRevision)
+          refuse("The workflow changed since it was reviewed. Review the delete again.");
+        deletable(params.workflowId, review);
+        const config = await this.options.readConfig();
+        if (!config.generation)
+          throw new OrcaError("NOT_SUPPORTED", "Deleting a workflow needs configuration generations.");
+        const layoutPath = this.layoutPath(source.path, params.workflowId);
+        await this.contained(source.path, "The workflow");
+        await this.contained(layoutPath, "The workflow's layout file");
+        await this.writable(source.path);
+        const reviewed = await lstat(source.path, { bigint: true });
+        if (!reviewed.isFile() || reviewed.isSymbolicLink()) invalid("The workflow is no longer a regular file.");
+        const layoutText = await readBounded(layoutPath).catch(missingAsUndefined);
+        await caller.write();
+        // The final guard: the same bytes, the same file, and still nothing that refers to it.
+        const { review: current, text: checked } = await this.deleteReview(source, params.workflowId);
+        if (current.sourceRevision !== params.expectedSourceRevision)
+          refuse("The workflow changed since it was reviewed. Review the delete again.");
+        deletable(params.workflowId, current);
+        const now = await lstat(source.path, { bigint: true });
+        if (!now.isFile() || now.isSymbolicLink() || now.dev !== reviewed.dev || now.ino !== reviewed.ino)
+          refuse("The workflow file was replaced since it was reviewed. Review the delete again.");
+        await unlink(source.path);
+        let removedLayout = false;
+        /* Put back what this delete removed - the bytes the final check read - unless something
+           has since been written there. */
+        const restore = async (cause: unknown): Promise<never> => {
+          const left: string[] = [];
+          for (const [path, text] of [
+            [source.path, checked],
+            ...(removedLayout && layoutText !== undefined ? [[layoutPath, layoutText] as const] : []),
+          ] as const) {
+            try {
+              await atomicSource(path, text, true);
+            } catch (error) {
+              if ((error as { code?: string }).code !== "EEXIST")
+                left.push(`${this.shown(path)} (${error instanceof Error ? error.message : String(error)})`);
+            }
+          }
+          if (left.length)
+            throw new OrcaError(
+              "CONFIG_INVALID",
+              `Deleting failed (${cause instanceof Error ? cause.message : String(cause)}) and could not put back ${left.join("; ")}. Restore ${left.length === 1 ? "that file" : "those files"} by hand.`,
+            );
+          throw cause;
+        };
+        let apply: ConfigApplyResult;
+        try {
+          if (layoutText !== undefined) {
+            await unlink(layoutPath);
+            removedLayout = true;
+          }
+          apply = await this.options.applyLocked(
+            {
+              expectedRevision: config.config.revision,
+              expectedGeneration: config.generation.activeGeneration,
+              validateOnly: false,
+            },
+            async () => {
+              await caller.write();
+              if (await this.present(this.shown(source.path)))
+                refuse("A workflow file appeared at the deleted path during activation.");
+            },
+          );
+        } catch (error) {
+          return restore(error);
+        }
+        if (apply.outcome === "invalid") {
+          const first = apply.validation.errors[0];
+          return restore(
+            new OrcaError(
+              "CONFIG_INVALID",
+              first
+                ? `Activation refused the configuration without this workflow: ${first.path}: ${first.message}`
+                : "Activation refused the configuration without this workflow.",
+            ),
+          );
+        }
+        return { ...review, deleted: true, apply };
+      });
+    });
+  }
+
+  /**
+   * Rename a published workflow's id (#1378), rewriting every reference to it in the same
+   * reviewed change: the program settings in the configuration file, and each step in another
+   * workflow that runs it by name, which is published at its next version. The file moves to
+   * `<newId>.yaml` beside it when it was named for its id, with its layout. `validateOnly` is the
+   * review; the rename names its `reviewToken`, which binds every file read or written. Refused
+   * while a reference cannot be checked or rewritten, while any draft of it exists, or while the
+   * new id or path is taken. Every file is put back if activation refuses the result.
+   */
+  async renameWorkflow(params: WorkflowRenameParams, caller: DraftCaller): Promise<WorkflowRenameResult> {
+    return this.options.exclusive(async () => {
+      await caller.write();
+      const { workflowId, newId } = params;
+      if (newId === workflowId) invalid("The new id is the same as the old one.");
+      const source = await this.editable(workflowId);
+      if (source.created) invalid(`The workflow '${workflowId}' was never published. Rename its draft instead.`);
+      return this.locked(source, workflowId, async () => {
+        const plan = await this.renamePlan(source, workflowId, newId);
+        if (params.validateOnly) {
+          await caller.read();
+          return plan.review;
+        }
+        if (plan.review.reviewToken !== params.reviewToken)
+          refuse("The workflow, a file it updates or the configuration changed since review. Review the rename again.");
+        renamable(workflowId, plan.review);
+        const config = await this.options.readConfig();
+        if (!config.generation)
+          throw new OrcaError("NOT_SUPPORTED", "Renaming a workflow needs configuration generations.");
+        const newPath = resolve(this.options.baseDir, ...plan.review.newPath.split("/"));
+        const oldLayout = this.layoutPath(source.path, workflowId);
+        const newLayout = this.layoutPath(newPath, newId);
+        for (const [path, what] of [
+          [source.path, "The workflow"],
+          [newPath, "The renamed workflow"],
+          [oldLayout, "The workflow's layout file"],
+          [newLayout, "The renamed workflow's layout file"],
+          ...plan.files.map((file) => [file.path, "A workflow that refers to it"] as const),
+          ...(plan.config ? [[plan.config.path, "The configuration file"] as const] : []),
+        ] as const)
+          await this.contained(path, what);
+        for (const file of plan.files) await this.writable(file.path);
+        await this.writable(source.path);
+        await caller.write();
+        // The final guard: the same token over the same bytes, still nothing unchecked or drafted.
+        const current = await this.renamePlan(source, workflowId, newId);
+        if (current.review.reviewToken !== params.reviewToken)
+          refuse("The workflow, a file it updates or the configuration changed since review. Review the rename again.");
+        renamable(workflowId, current.review);
+
+        // The layout as the token bound it: generated from and restored to this one snapshot.
+        const layoutText = current.layout;
+        const moved = newPath !== source.path;
+        /* Every write, with what was there before (undefined: nothing), undone newest first and
+           only while the bytes on disk are still the ones this rename wrote. */
+        const written: { path: string; text: string; previous: string | undefined }[] = [];
+        const removed: { path: string; text: string }[] = [];
+        const write = async (path: string, text: string, previous: string | undefined) => {
+          await atomicSource(path, text, previous === undefined);
+          written.push({ path, text, previous });
+        };
+        const restore = async (cause: unknown): Promise<never> => {
+          const left: string[] = [];
+          for (const item of removed.reverse()) {
+            try {
+              await atomicSource(item.path, item.text, true);
+            } catch (error) {
+              if ((error as { code?: string }).code !== "EEXIST")
+                left.push(`${this.shown(item.path)} (${error instanceof Error ? error.message : String(error)})`);
+            }
+          }
+          for (const item of written.reverse()) {
+            try {
+              if ((await readBounded(item.path).catch(missingAsUndefined)) !== item.text) continue;
+              if (item.previous === undefined) await unlink(item.path);
+              else await atomicSource(item.path, item.previous, false);
+            } catch (error) {
+              left.push(`${this.shown(item.path)} (${error instanceof Error ? error.message : String(error)})`);
+            }
+          }
+          if (left.length)
+            throw new OrcaError(
+              "CONFIG_INVALID",
+              `Renaming failed (${cause instanceof Error ? cause.message : String(cause)}) and could not put back ${left.join("; ")}. Restore ${left.length === 1 ? "that file" : "those files"} by hand.`,
+            );
+          throw cause;
+        };
+        let apply: ConfigApplyResult;
+        try {
+          for (const file of current.files) await write(file.path, file.next, file.text);
+          if (current.config) await write(current.config.path, current.config.next, current.config.text);
+          if (moved) {
+            await write(newPath, current.next, undefined).catch((error: unknown) => {
+              if ((error as { code?: string }).code === "EEXIST") invalid(fileExists(plan.review.newPath));
+              throw error;
+            });
+            await unlink(source.path);
+            removed.push({ path: source.path, text: current.text });
+          } else await write(source.path, current.next, current.text);
+          if (layoutText !== undefined) {
+            const parsed = LayoutFileSchema.safeParse(safeJson(layoutText));
+            const relaid = layoutFileText(newId, parsed.success ? { graphs: parsed.data.graphs } : emptyLayout());
+            await mkdir(dirname(newLayout), { recursive: true });
+            await write(newLayout, relaid, undefined);
+            await unlink(oldLayout);
+            removed.push({ path: oldLayout, text: layoutText });
+          }
+          const saved = await this.options.readConfig();
+          apply = await this.options.applyLocked(
+            {
+              expectedRevision: saved.config.revision,
+              expectedGeneration: config.generation.activeGeneration,
+              validateOnly: false,
+            },
+            async () => {
+              await caller.write();
+              for (const item of written)
+                if ((await readBounded(item.path).catch(missingAsUndefined)) !== item.text)
+                  refuse(`${this.shown(item.path)} changed during activation.`);
+            },
+          );
+        } catch (error) {
+          return restore(error);
+        }
+        if (apply.outcome === "invalid") {
+          const first = apply.validation.errors[0];
+          return restore(
+            new OrcaError(
+              "CONFIG_INVALID",
+              first
+                ? `Activation refused the renamed workflow: ${first.path}: ${first.message}`
+                : "Activation refused the renamed workflow.",
+            ),
+          );
+        }
+        return { ...current.review, renamed: true, apply };
+      });
+    });
+  }
+
+  /** The rename's review and every file it would write, with the bytes each was read as. */
+  private async renamePlan(
+    source: WorkflowSource,
+    workflowId: string,
+    newId: string,
+  ): Promise<{
+    review: WorkflowRenameResult;
+    text: string;
+    next: string;
+    files: { path: string; text: string; next: string }[];
+    config?: { path: string; text: string; next: string };
+    layout: string | undefined;
+  }> {
+    const view = await this.options.readConfig();
+    const config = parseOrcaConfig(view.config.parsed);
+    const text = await readBounded(source.path);
+    const unchecked: string[] = [];
+    const updates: string[] = [];
+    const files: { path: string; text: string; next: string }[] = [];
+    const paths = await expandPatterns(config.workflows, this.options.baseDir);
+    if (paths.length > 500) invalid("Too many workflow files to search.");
+    const name = basename(source.path);
+    const ext = name.endsWith(".yml") ? ".yml" : ".yaml";
+    // Moved to `<newId>.yaml` only when it was named for its id and a configured pattern still
+    // registers the new path; an exact entry or a narrow glob keeps the file where it is.
+    const moveTo = join(dirname(source.path), `${newId}${ext}`);
+    const newPath =
+      name === `${workflowId}${ext}` && coveredBy(config.workflows, this.shown(moveTo), this.options.baseDir)
+        ? moveTo
+        : source.path;
+    const reads: [string, string][] = [];
+    for (const path of paths) {
+      if (resolve(path) === resolve(source.path)) continue;
+      let otherText: string, other: WorkflowDefinition;
+      try {
+        otherText = await readBounded(path);
+        other = parseWorkflow(otherText, path);
+      } catch {
+        unchecked.push(this.shown(path));
+        continue;
+      }
+      if (other.id === workflowId)
+        invalid(
+          `Another file also registers the workflow '${workflowId}' (${this.shown(path)}). Remove the duplicate by hand first.`,
+        );
+      if (other.id === newId) invalid(`A workflow with the id '${newId}' already exists. Choose another id.`);
+      const refs = workflowRefs(other, workflowId);
+      for (const node of refs.dynamic) unchecked.push(`workflow:${other.id}:${node}`);
+      if (!refs.uses.length) continue;
+      for (const node of refs.uses) updates.push(`workflow:${other.id}:${node}`);
+      reads.push([path, otherText]);
+    }
+    if (newPath !== source.path && (await this.present(this.shown(newPath)))) invalid(fileExists(this.shown(newPath)));
+    let configPlan: { path: string; text: string; next: string } | undefined;
+    const settings = (["workflow", "itemWorkflow"] as const).filter((key) => config.program[key] === workflowId);
+    if (settings.length) {
+      const path = view.config.path;
+      const configText = await readBounded(path);
+      const document = parseDocument(configText);
+      if (document.errors.length) invalid("The configuration file does not parse.");
+      for (const key of settings) {
+        // A default the file does not write is still a reference: write the new id explicitly.
+        document.setIn(["program", key], newId);
+        updates.unshift(`setting:program.${key}`);
+      }
+      configPlan = { path, text: configText, next: document.toString() };
+    }
+    const dir = this.draftsDir(source);
+    const names = await readdir(dir).catch((error: unknown) => {
+      if ((error as { code?: string }).code === "ENOENT") return [] as string[];
+      throw error;
+    });
+    const drafts = names.filter((entry) => entry.startsWith(`${workflowId}@`) && entry.endsWith(".json")).length;
+    // Rewrites are only worked out once nothing is unchecked; the refusal names what is.
+    if (!unchecked.length)
+      for (const [path, otherText] of reads)
+        files.push({ path, text: otherText, next: rewriteRefs(otherText, workflowId, newId, this.shown(path)) });
+    const document = parseDocument(text);
+    if (document.errors.length) invalid("The workflow does not parse.");
+    document.set("id", newId);
+    const next = document.toString();
+    const layout = await readBounded(this.layoutPath(source.path, workflowId)).catch(missingAsUndefined);
+    const newLayout = this.layoutPath(newPath, newId);
+    if (layout !== undefined && (await this.present(this.shown(newLayout))))
+      invalid(`A layout file is already at ${this.shown(newLayout)}. Remove it by hand first.`);
+    const reviewToken = sha256(
+      JSON.stringify([
+        workflowId,
+        newId,
+        this.shown(source.path),
+        sha256(text),
+        view.config.revision,
+        reads.map(([path, otherText]) => [this.shown(path), sha256(otherText)]),
+        unchecked,
+        drafts,
+        layout === undefined ? null : sha256(layout),
+      ]),
+    );
+    return {
+      review: {
+        renamed: false,
+        path: this.shown(source.path),
+        newPath: this.shown(newPath),
+        updates,
+        unchecked,
+        drafts,
+        reviewToken,
+      },
+      text,
+      next,
+      files,
+      ...(configPlan ? { config: configPlan } : {}),
+      layout,
+    };
+  }
+
+  /** What refers to a published workflow, and the revision of the file read for it. */
+  private async deleteReview(
+    source: WorkflowSource,
+    workflowId: string,
+  ): Promise<{ review: WorkflowDeleteResult; text: string }> {
+    const view = await this.options.readConfig();
+    const config = parseOrcaConfig(view.config.parsed);
+    const text = await readBounded(source.path);
+    const usedBy: string[] = [];
+    if (config.program.workflow === workflowId) usedBy.push("setting:program.workflow");
+    if (config.program.itemWorkflow === workflowId) usedBy.push("setting:program.itemWorkflow");
+    const unchecked: string[] = [];
+    const paths = await expandPatterns(config.workflows, this.options.baseDir);
+    if (paths.length > 500) invalid("Too many workflow files to search.");
+    for (const path of paths) {
+      if (resolve(path) === resolve(source.path)) continue;
+      let other: WorkflowDefinition;
+      try {
+        other = parseWorkflow(await readBounded(path), path);
+      } catch {
+        unchecked.push(this.shown(path));
+        continue;
+      }
+      if (other.id === workflowId) {
+        usedBy.push(`file:${this.shown(path)}`);
+        continue;
+      }
+      const refs = workflowRefs(other, workflowId);
+      for (const node of refs.uses) usedBy.push(`workflow:${other.id}:${node}`);
+      // A workflow chosen at run time may be this one: unchecked, not unused.
+      for (const node of refs.dynamic) unchecked.push(`workflow:${other.id}:${node}`);
+    }
+    const dir = this.draftsDir(source);
+    const names = await readdir(dir).catch((error: unknown) => {
+      if ((error as { code?: string }).code === "ENOENT") return [] as string[];
+      throw error;
+    });
+    const drafts = names.filter((name) => name.startsWith(`${workflowId}@`) && name.endsWith(".json")).length;
+    return {
+      review: {
+        deleted: false,
+        path: this.shown(source.path),
+        sourceRevision: sha256(text),
+        usedBy,
+        unchecked,
+        drafts,
+      },
+      text,
+    };
+  }
+
+  /* ---------- new workflows (#1373) ---------- */
+
+  /**
+   * A draft of a workflow that does not exist yet: blank (start, one agent step, end) or a copy
+   * of a registered workflow under the new id and name. Its base is empty, so it is dirty from
+   * the start; publish creates the file with an exclusive create. Refused when the id is taken
+   * by a registered workflow, by another never-published draft, or by a file at the target.
+   */
+  async create(params: WorkflowDraftCreateParams, caller: DraftCaller): Promise<WorkflowDraftView> {
+    await caller.write();
+    const { workflowId } = params;
+    const view = await this.options.readConfig();
+    const config = parseOrcaConfig(view.config.parsed);
+    const target = createTarget(config.workflows, this.options.baseDir);
+    if ("reason" in target) invalid(target.reason);
+    const registered = await this.scan(config.workflows);
+    if (registered.some((file) => file.id === workflowId))
+      invalid(`A workflow with the id '${workflowId}' already exists. Choose another id.`);
+    const from = params.from ?? { kind: "blank" as const };
+    let text: string, layout: DraftLayout;
+    let templates: DraftRecord["templates"];
+    if (from.kind === "starter") {
+      text = copyWorkflow(from.text, workflowId, params.name);
+      layout = emptyLayout();
+      templates = await this.starterTemplates(from.templates, config.templates);
+    } else if (from.kind === "workflow") {
+      const copied = await this.locate(from.workflowId);
+      if (!copied.source || copied.source.created) invalid(`There is no workflow '${from.workflowId}' to copy.`);
+      text = copyWorkflow(copied.source.text, workflowId, params.name);
+      layout = await this.publishedLayout(copied.source.path, from.workflowId);
+    } else {
+      text = blankWorkflow(workflowId, params.name, config.agents[0]?.id);
+      layout = emptyLayout();
+    }
+    if (text.length > MAX_TEXT) invalid("The workflow would exceed the editing bound.");
+    const source = await this.newSource(
+      posix.join(target.folder, `${workflowId}.yaml`),
+      config.workflows,
+      templates,
+      config.templates,
+    );
+    if (source.revision !== NEW_BASE_REVISION) invalid(fileExists(source.created!.path));
+    return this.locked(source, workflowId, async () => {
+      const existing = await this.findDraft(source, workflowId);
+      if (existing)
+        invalid(
+          existing.owner === caller.principalId
+            ? `You already have a new workflow '${workflowId}' in draft. Open it, or choose another id.`
+            : `Someone else is already drafting a new workflow '${workflowId}'. Choose another id.`,
+        );
+      const now = this.clock.isoNow();
+      const record: DraftRecord = {
+        v: 1,
+        workflowId,
+        owner: caller.principalId,
+        createdAt: now,
+        updatedAt: now,
+        revision: 0,
+        base: { version: NEW_BASE_VERSION, revision: NEW_BASE_REVISION, text: "", layout: emptyLayout() },
+        text,
+        layout,
+        past: [],
+        future: [],
+        created: { path: source.created!.path },
+        ...(templates ? { templates } : {}),
+      };
+      await caller.write();
+      await this.writeDraft(source, record, true);
+      return this.view(record, source, caller.principalId);
+    });
+  }
+
+  /** Where a new workflow goes, and every never-published draft, for the Workflows list. */
+  async listNew(caller: DraftCaller): Promise<WorkflowDraftListNewResult> {
+    await caller.read();
+    const view = await this.options.readConfig();
+    const config = parseOrcaConfig(view.config.parsed);
+    const target = createTarget(config.workflows, this.options.baseDir);
+    const dir = await this.verifiedDrafts(this.newHome());
+    const names = await readdir(dir).catch((error: unknown) => {
+      if ((error as { code?: string }).code === "ENOENT") return [] as string[];
+      throw error;
+    });
+    const drafts: NewWorkflowDraftSummary[] = [];
+    for (const name of names.filter((entry) => entry.endsWith(".json")).sort()) {
+      const parsed = DraftRecordSchema.safeParse(
+        safeJson(await readBounded(join(dir, name), MAX_DRAFT_BYTES).catch(() => "")),
+      );
+      if (!parsed.success || !parsed.data.created) continue;
+      const record = parsed.data;
+      const document = toDocument(record.text);
+      const title =
+        document && typeof document === "object" && typeof (document as { name?: unknown }).name === "string"
+          ? (document as { name: string }).name
+          : record.workflowId;
+      drafts.push({
+        workflowId: record.workflowId,
+        name: title,
+        path: record.created!.path,
+        covered: coveredBy(config.workflows, record.created!.path, this.options.baseDir),
+        owner: { principalId: record.owner, you: record.owner === caller.principalId },
+        updatedAt: record.updatedAt,
+      });
+    }
+    await caller.read();
+    return { ...("reason" in target ? { reason: target.reason } : { target }), drafts };
   }
 
   /* ---------- the draft record ---------- */
@@ -358,7 +1018,7 @@ export class WorkflowDraftService {
   ): Promise<WorkflowDraftView> {
     await caller.write();
     const source = await this.editable(params.workflowId);
-    return this.locked(source.path, params.workflowId, async () => {
+    return this.locked(source, params.workflowId, async () => {
       const record = await this.ownDraft(source, params, caller);
       const next = change(record);
       if (!next) return this.view(record, source, caller.principalId);
@@ -372,7 +1032,7 @@ export class WorkflowDraftService {
         updatedAt: this.clock.isoNow(),
       };
       await caller.write();
-      await this.writeDraft(source.path, updated, false);
+      await this.writeDraft(source, updated, false);
       return this.view(updated, source, caller.principalId);
     });
   }
@@ -383,7 +1043,7 @@ export class WorkflowDraftService {
     params: { workflowId: string; expectedRevision: number },
     caller: DraftCaller,
   ): Promise<DraftRecord> {
-    const record = await this.findDraft(source.path, params.workflowId);
+    const record = await this.findDraft(source, params.workflowId);
     if (!record) refuse("This draft no longer exists. Open the workflow again.");
     if (record.owner !== caller.principalId)
       invalid("This draft belongs to someone else. It can be read here, not changed.");
@@ -392,9 +1052,48 @@ export class WorkflowDraftService {
     return record;
   }
 
-  private prepareReview(record: DraftRecord, source: WorkflowSource): WorkflowDraftReview {
-    if (sha256(source.text) !== record.base.revision)
-      refuse("The workflow file changed since this draft was taken. Discard the draft and start again.");
+  /**
+   * What a starter's publish will do with each template (#1377), bound into the review token:
+   * its path, whether it is written or kept, and the bytes concerned - the text to write, or
+   * the file already there. A template that appears, changes or goes between review and
+   * publish changes the plan, so publish asks for a new review instead of quietly doing
+   * something other than what was reviewed.
+   */
+  private async templatePlan(record: DraftRecord, source: WorkflowSource): Promise<string[][]> {
+    const rows = source.created?.templates ?? [];
+    return Promise.all(
+      (record.templates ?? []).map(async (template) => {
+        const kept = rows.find((row) => row.id === template.id)?.kept !== false;
+        if (!kept) return [template.id, template.path, "write", sha256(template.text ?? "")];
+        // A kept template's bytes are read only once its path has passed the same containment
+        // as a written one, and bytes that cannot be verified refuse the review outright.
+        const path = resolve(this.options.baseDir, ...template.path.split("/"));
+        await this.contained(path, `The template '${template.id}'`);
+        const there = await readBounded(path).catch((error: unknown) => {
+          if (error instanceof OrcaError)
+            invalid(
+              `The template '${template.id}' at ${template.path} cannot be verified: it is not a bounded regular file.`,
+            );
+          return missingAsUndefined(error);
+        });
+        if (there !== undefined) return [template.id, template.path, "keep", sha256(there)];
+        // No file at its path: kept because the active catalog registers that id elsewhere.
+        // The catalog's own revision is its generation, which changes whenever it does.
+        const generation = (await this.options.readConfig()).generation?.activeGeneration;
+        if (generation === undefined)
+          invalid(`The template '${template.id}' cannot be verified: there is no active configuration generation.`);
+        return [template.id, template.path, "keep", `registered@${generation}`];
+      }),
+    );
+  }
+
+  private prepareReview(record: DraftRecord, source: WorkflowSource, plan: string[][] = []): WorkflowDraftReview {
+    if (source.revision !== record.base.revision)
+      refuse(
+        source.created
+          ? fileExists(source.created.path)
+          : "The workflow file changed since this draft was taken. Discard the draft and start again.",
+      );
     const nextVersion = nextWorkflowVersion(record.base.version);
     const document = parseDocument(record.text);
     if (document.errors.length) invalid("The draft's YAML does not parse.");
@@ -406,26 +1105,42 @@ export class WorkflowDraftService {
       nextVersion,
       baseText: source.text,
       text,
-      reviewToken: sha256(JSON.stringify([record.workflowId, record.revision, record.base.revision, sha256(text)])),
+      reviewToken: sha256(
+        JSON.stringify([
+          record.workflowId,
+          record.revision,
+          record.base.revision,
+          sha256(text),
+          ...(plan.length ? [plan] : []),
+        ]),
+      ),
     };
   }
 
   private view(record: DraftRecord, source: WorkflowSource, principalId: string): WorkflowDraftView {
-    const issues = this.issues(record.text, record.workflowId);
-    const current = sha256(source.text) === record.base.revision;
+    const issues = this.issues(record.text, record.workflowId, pendingTemplates(record));
+    const current = source.revision === record.base.revision;
     const dirty = record.text !== record.base.text || !isDeepStrictEqual(record.layout, record.base.layout);
     const errors = issues.filter((issue) => issue.severity === "error").length;
     const you = record.owner === principalId;
+    const created = source.created;
     const publishBlocked = !you
       ? "Only the person who opened this draft can publish it."
       : !current
-        ? "The workflow file changed since this draft was taken. Discard the draft and start again."
-        : !dirty
-          ? "Nothing has changed yet."
-          : errors
-            ? `${plural(errors, "validation error")} to fix before publishing.`
-            : undefined;
+        ? created
+          ? fileExists(created.path)
+          : "The workflow file changed since this draft was taken. Discard the draft and start again."
+        : created && !created.covered
+          ? uncovered(created.path, created.pattern)
+          : created && uncoveredTemplate(created)
+            ? uncoveredTemplate(created)
+            : !dirty
+              ? "Nothing has changed yet."
+              : errors
+                ? `${plural(errors, "validation error")} to fix before publishing.`
+                : undefined;
     const document = toDocument(record.text);
+    const customNodeTypes = this.customNodeTypes();
     return {
       workflowId: record.workflowId,
       owner: { principalId: record.owner, you },
@@ -447,7 +1162,21 @@ export class WorkflowDraftService {
       canUndo: you && record.past.length > 0,
       canRedo: you && record.future.length > 0,
       ...(publishBlocked !== undefined ? { publishBlocked } : {}),
+      ...(customNodeTypes ? { customNodeTypes } : {}),
+      ...(created ? { created } : {}),
     };
+  }
+
+  /** Sorted and de-duplicated; a provider that throws (no generation yet) offers none. */
+  private customNodeTypes(): string[] | undefined {
+    let types: readonly string[] | undefined;
+    try {
+      types = this.options.customNodeTypes?.();
+    } catch {
+      return undefined;
+    }
+    if (!types) return undefined;
+    return [...new Set(types.filter((type) => /^custom:[a-z0-9][a-z0-9-]*$/.test(type)))].sort();
   }
 
   /**
@@ -456,9 +1185,15 @@ export class WorkflowDraftService {
    * findings still show, and one whole-workflow error says why the draft is not validated,
    * which keeps it from publishing.
    */
-  private issues(text: string, workflowId: string): DraftIssue[] {
+  private issues(text: string, workflowId: string, pending: readonly string[] = []): DraftIssue[] {
     const context = this.options.validationContext();
-    const issues = validateDraft(text, workflowId, context ?? {});
+    // A starter's templates (#1377) are written when the draft publishes: until then they
+    // count as present, or the draft could never validate and so never publish.
+    const withPending =
+      context && pending.length
+        ? { ...context, hasTemplate: (id: string) => pending.includes(id) || (context.hasTemplate?.(id) ?? true) }
+        : context;
+    const issues = validateDraft(text, workflowId, withPending ?? {});
     if (context) return issues;
     return [{ severity: "error", message: UNVALIDATED, path: "", graph: [] }, ...issues];
   }
@@ -469,28 +1204,17 @@ export class WorkflowDraftService {
   private async locate(workflowId: string): Promise<{ source?: WorkflowSource; reason?: string }> {
     const view = await this.options.readConfig();
     const config = parseOrcaConfig(view.config.parsed);
-    if (config.workflows.some((pattern) => pattern.includes("${")))
-      return { reason: "Workflows from a managed release are read-only here." };
-    const paths = await expandPatterns(config.workflows, this.options.baseDir);
-    if (paths.length > 500) invalid("Too many workflow files to search.");
+    if (managed(config.workflows)) return { reason: "Workflows from a managed release are read-only here." };
     let found: WorkflowSource | undefined;
-    for (const path of paths) {
-      let text: string;
-      try {
-        text = await readBounded(path);
-      } catch {
-        continue;
-      }
-      let id: string, version: string;
-      try {
-        ({ id, version } = parseWorkflow(text, path));
-      } catch {
-        continue;
-      }
-      // The last file wins on a duplicate id, as the registry does when it loads them.
-      if (id === workflowId) found = { path, text, revision: sha256(text), version };
+    // The last file wins on a duplicate id, as the registry does when it loads them.
+    for (const file of await this.scan(config.workflows))
+      if (file.id === workflowId)
+        found = { path: file.path, text: file.text, revision: sha256(file.text), version: file.version };
+    if (!found) {
+      const created = await this.locateNew(workflowId, config.workflows, config.templates);
+      if (created) return { source: created };
+      throw new OrcaError("WORKFLOW_NOT_FOUND", `workflow '${workflowId}' is not configured`);
     }
-    if (!found) throw new OrcaError("WORKFLOW_NOT_FOUND", `workflow '${workflowId}' is not configured`);
     if (found.path.endsWith(".json")) return { source: found, reason: "JSON workflows are read-only here." };
     try {
       await this.writable(found.path);
@@ -500,10 +1224,168 @@ export class WorkflowDraftService {
     return { source: found };
   }
 
+  /** Every registered workflow file that parses, in the registry's order. */
+  private async scan(patterns: string[]): Promise<ScannedWorkflow[]> {
+    const paths = await expandPatterns(patterns, this.options.baseDir);
+    if (paths.length > 500) invalid("Too many workflow files to search.");
+    const files: ScannedWorkflow[] = [];
+    for (const path of paths) {
+      let text: string;
+      try {
+        text = await readBounded(path);
+      } catch {
+        continue;
+      }
+      try {
+        const { id, version, name } = parseWorkflow(text, path);
+        files.push({ path, text, id, version, name });
+      } catch {
+        continue;
+      }
+    }
+    return files;
+  }
+
+  /** A never-published draft's pseudo-source: no file yet, an empty base. */
+  private async locateNew(
+    workflowId: string,
+    patterns: string[],
+    templatePatterns: string[],
+  ): Promise<WorkflowSource | undefined> {
+    const record = await this.findDraft(this.newHome(), workflowId);
+    if (!record?.created) return undefined;
+    return this.newSource(record.created.path, patterns, record.templates, templatePatterns);
+  }
+
+  private async newSource(
+    rel: string,
+    patterns: string[],
+    templates: DraftRecord["templates"] = undefined,
+    templatePatterns: string[] = [],
+  ): Promise<WorkflowSource> {
+    const path = resolve(this.options.baseDir, ...rel.split("/"));
+    const exists = await this.present(rel);
+    const covered = coveredBy(patterns, rel, this.options.baseDir);
+    let starter: Pick<NonNullable<WorkflowSource["created"]>, "templates" | "templatePattern"> = {};
+    if (templates) {
+      const rows = await Promise.all(
+        templates.map(async (template) => ({
+          id: template.id,
+          path: template.path,
+          // Kept when it was there at creation, or appeared since: a template is never overwritten.
+          kept: template.text === undefined || (await this.present(template.path)),
+          covered: coveredBy(templatePatterns, template.path, this.options.baseDir),
+        })),
+      );
+      const uncovered = rows.find((row) => !row.kept && !row.covered);
+      starter = {
+        templates: rows,
+        ...(uncovered ? { templatePattern: `${uncovered.path.split("/")[0]}/**/*.md` } : {}),
+      };
+    }
+    return {
+      path,
+      text: "",
+      revision: exists ? "exists" : NEW_BASE_REVISION,
+      version: NEW_BASE_VERSION,
+      created: { path: rel, covered, ...(covered ? {} : { pattern: `${posix.dirname(rel)}/*.yaml` }), ...starter },
+    };
+  }
+
+  /** Whether anything is at a path relative to the configuration directory. */
+  private async present(rel: string): Promise<boolean> {
+    return lstat(resolve(this.options.baseDir, ...rel.split("/"))).then(
+      () => true,
+      (error: unknown) => {
+        const code = (error as { code?: string }).code;
+        if (code === "ENOENT" || code === "ENOTDIR") return false;
+        throw error;
+      },
+    );
+  }
+
+  /**
+   * A starter's templates (#1377), each checked to parse with the id it is sent under, placed
+   * in the templates folder, and marked kept - no text - when the workspace already has it,
+   * as a file at that path or a registered template with that id.
+   */
+  private async starterTemplates(
+    sent: readonly { id: string; text: string }[],
+    templatePatterns: string[],
+  ): Promise<NonNullable<DraftRecord["templates"]>> {
+    const target = createTarget(templatePatterns, this.options.baseDir, TEMPLATE_KIND);
+    if ("reason" in target) invalid("Templates from a managed release are read-only here.");
+    const registered = this.options.validationContext()?.hasTemplate;
+    const seen = new Set<string>();
+    const out: NonNullable<DraftRecord["templates"]> = [];
+    for (const template of sent) {
+      if (seen.has(template.id)) invalid(`The starter sends the template '${template.id}' twice.`);
+      seen.add(template.id);
+      let parsed;
+      try {
+        parsed = parsePromptTemplate(template.text, template.id);
+      } catch {
+        invalid(`The starter's template '${template.id}' does not parse.`);
+      }
+      if (parsed.id !== template.id) invalid(`The starter's template '${template.id}' names itself '${parsed.id}'.`);
+      if (template.text.length > MAX_TEXT) invalid(`The starter's template '${template.id}' is too large.`);
+      const path = posix.join(target.folder, `${template.id}.md`);
+      const kept = registered?.(template.id) === true || (await this.present(path));
+      out.push(kept ? { id: template.id, path } : { id: template.id, path, text: template.text });
+    }
+    return out;
+  }
+
+  /** Where the never-published drafts live; a pseudo-source so the draft helpers take it. */
+  private newHome(): WorkflowSource {
+    return {
+      path: join(this.options.baseDir, DRAFTS_DIR, NEW_DIR, "_"),
+      text: "",
+      revision: NEW_BASE_REVISION,
+      version: NEW_BASE_VERSION,
+      created: { path: "", covered: false },
+    };
+  }
+
   private async editable(workflowId: string): Promise<WorkflowSource> {
     const located = await this.locate(workflowId);
     if (!located.source || located.reason !== undefined) invalid(located.reason ?? "This workflow cannot be edited.");
     return located.source;
+  }
+
+  /**
+   * A path publish or a new draft writes, which may not exist yet (#1373): the workflow file,
+   * its `.layout` sidecar, or the never-published drafts folder. The path itself, or else its
+   * nearest existing ancestor, must resolve to the same place inside the configuration
+   * directory as it names, so no symlink on the way is followed. Checked before any directory
+   * is made or anything read, so a refusal has no side effects.
+   */
+  private async contained(path: string, what: string): Promise<void> {
+    const root = resolve(this.options.baseDir);
+    const base = await realpath(root);
+    const target = resolve(path);
+    const inside = (rel: string) => rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+    // An absolute pattern may name the configuration directory by either spelling.
+    const from = inside(relative(root, target)) ? root : inside(relative(base, target)) ? base : undefined;
+    const refused = () => invalid(`${what} must live inside the configuration directory, reached without a symlink.`);
+    if (from === undefined) refused();
+    let ancestor = target;
+    for (;;) {
+      const real = await realpath(ancestor).catch(missingAsUndefined);
+      if (real !== undefined) {
+        if (ancestor !== from && relative(base, real) !== relative(from!, ancestor)) refused();
+        return;
+      }
+      const parent = dirname(ancestor);
+      if (parent === ancestor) invalid(`${what} cannot be verified.`);
+      ancestor = parent;
+    }
+  }
+
+  /** A path for a refusal: relative to the configuration directory where it is inside it. */
+  private shown(path: string): string {
+    const rel = relative(this.options.baseDir, path);
+    return rel.startsWith("..") || isAbsolute(rel) ? path : rel.split(sep).join("/");
   }
 
   private async writable(path: string): Promise<void> {
@@ -515,42 +1397,60 @@ export class WorkflowDraftService {
     if (parent !== resolve(dirname(path))) invalid("The workflow directory traverses a symlink.");
   }
 
-  private draftsDir(sourcePath: string): string {
-    return join(dirname(sourcePath), DRAFTS_DIR);
+  private draftsDir(source: WorkflowSource): string {
+    return source.created ? join(this.options.baseDir, DRAFTS_DIR, NEW_DIR) : join(dirname(source.path), DRAFTS_DIR);
   }
-  private draftPath(sourcePath: string, workflowId: string, owner: string): string {
+  private draftPath(source: WorkflowSource, workflowId: string, owner: string): string {
     // A principal id is the daemon's, but it is not a filename: hash it.
-    return join(this.draftsDir(sourcePath), `${workflowId}@${sha256(owner).slice(0, 16)}.json`);
+    return join(this.draftsDir(source), `${workflowId}@${sha256(owner).slice(0, 16)}.json`);
   }
   private layoutPath(sourcePath: string, workflowId: string): string {
     return join(dirname(sourcePath), LAYOUT_DIR, `${workflowId}.json`);
   }
 
   /** One lock per workflow: the draft's revision check and its write happen inside it. */
-  private async locked<T>(sourcePath: string, workflowId: string, command: () => Promise<T>): Promise<T> {
-    const dir = this.draftsDir(sourcePath);
+  private async locked<T>(source: WorkflowSource, workflowId: string, command: () => Promise<T>): Promise<T> {
+    const dir = await this.verifiedDrafts(source);
     await mkdir(dir, { recursive: true });
     return withFileLock(join(dir, `${workflowId}.lock`), command);
   }
 
-  private async findDraft(sourcePath: string, workflowId: string): Promise<DraftRecord | undefined> {
-    const dir = this.draftsDir(sourcePath);
+  /**
+   * The drafts folder, verified first for a never-published workflow (#1373): `.drafts/new` is
+   * not beside a file publish already checked, so it is held to the same containment before
+   * it is read, made or written.
+   */
+  private async verifiedDrafts(source: WorkflowSource): Promise<string> {
+    const dir = this.draftsDir(source);
+    if (source.created) await this.contained(dir, "The new-workflow drafts folder");
+    return dir;
+  }
+
+  private async findDraft(source: WorkflowSource, workflowId: string): Promise<DraftRecord | undefined> {
+    const dir = await this.verifiedDrafts(source);
     const names = await readdir(dir).catch((error: unknown) => {
       if ((error as { code?: string }).code === "ENOENT") return [] as string[];
       throw error;
     });
     const mine = names.filter((name) => name.startsWith(`${workflowId}@`) && name.endsWith(".json")).sort();
     for (const name of mine) {
-      const parsed = DraftRecordSchema.safeParse(JSON.parse(await readBounded(join(dir, name), MAX_HISTORY_BYTES * 2)));
+      const parsed = DraftRecordSchema.safeParse(JSON.parse(await readBounded(join(dir, name), MAX_DRAFT_BYTES)));
       if (parsed.success && parsed.data.workflowId === workflowId) return parsed.data;
     }
     return undefined;
   }
 
-  private async writeDraft(sourcePath: string, record: DraftRecord, create: boolean): Promise<void> {
-    const path = this.draftPath(sourcePath, record.workflowId, record.owner);
+  private async writeDraft(source: WorkflowSource, record: DraftRecord, create: boolean): Promise<void> {
+    const path = this.draftPath(source, record.workflowId, record.owner);
     if (basename(path) !== basename(path).replace(/[\\/]/g, "")) invalid("Draft name is invalid.");
-    await atomicSource(path, JSON.stringify(record) + "\n", create);
+    const text = JSON.stringify(record) + "\n";
+    if (Buffer.byteLength(text, "utf8") > MAX_DRAFT_BYTES)
+      invalid(
+        record.templates?.some((template) => template.text !== undefined)
+          ? "The draft with this starter's templates would be too large to save. Start from a smaller starter."
+          : "The draft would be too large to save. Undo history is kept within a bound; make a smaller change.",
+      );
+    await atomicSource(path, text, create);
   }
 
   private async publishedLayout(sourcePath: string, workflowId: string): Promise<DraftLayout> {
@@ -558,11 +1458,6 @@ export class WorkflowDraftService {
     if (text === undefined) return emptyLayout();
     const parsed = LayoutFileSchema.safeParse(safeJson(text));
     return parsed.success && parsed.data.workflowId === workflowId ? { graphs: parsed.data.graphs } : emptyLayout();
-  }
-
-  private async writeLayout(path: string, workflowId: string, layout: DraftLayout, create: boolean): Promise<void> {
-    await mkdir(dirname(path), { recursive: true });
-    await atomicSource(path, JSON.stringify({ v: 1, workflowId, graphs: layout.graphs }, null, 2) + "\n", create);
   }
 }
 
@@ -608,6 +1503,18 @@ function applyOne(document: Document, graphs: DraftLayout["graphs"], op: DraftOp
       deletePreserving(document, [], "capabilities", "The workflow's capabilities");
     else if (op.capabilities !== undefined)
       setPreserving(document, [], "capabilities", op.capabilities, "The workflow's capabilities");
+    // What Launch work asks for (#1376). Merged, so a comment beside an input that did not
+    // change survives; an empty map is no map, as with capabilities.
+    for (const [key, where] of [
+      ["vars", "The workflow's variables"],
+      ["inputs", "The workflow's input descriptions"],
+      ["inputSchema", "The workflow's launch inputs"],
+    ] as const) {
+      const value = op[key];
+      if (value === undefined) continue;
+      if (value === null || Object.keys(value).length === 0) deletePreserving(document, [], key, where);
+      else setPreserving(document, [], key, value, where);
+    }
     return;
   }
   const prefix = graphPrefix(document, op.graph);
@@ -994,7 +1901,7 @@ export function validateDraft(text: string, workflowId: string, context: Validat
     issues.push({ severity: "error", message: "A draft cannot change the workflow's id.", path: "id", graph: [] });
   const parsed = WorkflowDefinitionSchema.safeParse(raw);
   if (!parsed.success) {
-    for (const issue of parsed.error.issues.slice(0, 200))
+    for (const issue of fieldIssues(raw, parsed.error.issues).slice(0, 200))
       issues.push({
         severity: "error",
         message: schemaMessage(issue.path, issue.message),
@@ -1167,6 +2074,82 @@ function fromValidatorPath(path: string): { path: string; graph: DraftGraphPath;
   return { path: body, ...locate(tokens) };
 }
 
+/** The schema of each built-in node type, to say which of a node's own fields is wrong (#1376). */
+const BUILTIN_NODE_SCHEMAS: ReadonlyMap<string, z.ZodType> = new Map<string, z.ZodType>([
+  ["start", StartNodeSchema],
+  ["end", EndNodeSchema],
+  ["agent", AgentNodeSchema],
+  ["decision", DecisionNodeSchema],
+  ["gate", GateNodeSchema],
+  ["set", SetNodeSchema],
+  ["loop", LoopNodeSchema],
+  ["parallel", ParallelNodeSchema],
+  ["subworkflow", SubworkflowNodeSchema],
+]);
+
+/**
+ * A node is one of several types, so when a field of a built-in node is wrong the union reports
+ * it against the node's `type` - "must match pattern /^custom:…/", the last type it tried. That
+ * names neither the field nor the problem. A node whose `type` is a built-in one is parsed again
+ * with that type's own schema, and its issues replace the union's, on the field they belong to
+ * (`nodes.build.produces`), so the editor shows each beside the box it is about (#1376).
+ */
+function fieldIssues(
+  raw: unknown,
+  issues: readonly { path: PropertyKey[]; message: string }[],
+): { path: PropertyKey[]; message: string }[] {
+  const out: { path: PropertyKey[]; message: string; own?: true }[] = [];
+  const seen = new Set<string>();
+  const push = (issue: { path: PropertyKey[]; message: string; own?: true }) => {
+    const key = `${issue.path.map(String).join("\0")}\0${issue.message}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(issue);
+  };
+  const expanded = new Set<string>();
+  for (const issue of issues) {
+    // The union names the node itself (`nodes.loop`) or its `type` (`nodes.build.type`).
+    const n = issue.path.length;
+    const prefix =
+      issue.path[n - 1] === "type" && issue.path[n - 3] === "nodes"
+        ? issue.path.slice(0, n - 1)
+        : issue.path[n - 2] === "nodes"
+          ? issue.path
+          : undefined;
+    let node: unknown = raw;
+    for (const step of prefix ?? []) node = isPlainObject(node) ? node[step as string] : undefined;
+    const schema =
+      isPlainObject(node) && typeof node.type === "string" ? BUILTIN_NODE_SCHEMAS.get(node.type) : undefined;
+    const own = prefix && schema?.safeParse(node);
+    if (!prefix || !own || own.success) {
+      const type = isPlainObject(node) ? node.type : undefined;
+      // Neither built in nor `custom:<name>`: say that, rather than which pattern it missed.
+      if (prefix && typeof type === "string" && !schema && !/^custom:[a-z0-9][a-z0-9-]*$/.test(type))
+        push({
+          path: [...prefix, "type"],
+          message: `'${type}' is not a node type. Use a built-in type or a registered custom:<name>.`,
+        });
+      else push(issue);
+      continue;
+    }
+    const key = prefix.map(String).join("\0");
+    if (expanded.has(key)) continue;
+    expanded.add(key);
+    // A container's inner graph goes through the same union, so its nodes are placed the same way.
+    for (const inner of fieldIssues(node, own.error.issues))
+      push({ path: [...prefix, ...inner.path], message: inner.message, own: true });
+  }
+  // The union's own issues about a node it has now explained are echoes of the ones above.
+  return out
+    .filter(
+      (issue) =>
+        issue.own ||
+        (!(issue.path.at(-1) === "type" && expanded.has(issue.path.slice(0, -1).map(String).join("\0"))) &&
+          !expanded.has(issue.path.map(String).join("\0"))),
+    )
+    .map(({ path, message }) => ({ path, message }));
+}
+
 function schemaMessage(path: readonly PropertyKey[], message: string): string {
   const where = path.length ? path.map(String).join(".") : "workflow";
   return `${where}: ${message}`;
@@ -1186,7 +2169,9 @@ async function readBounded(path: string, max = MAX_TEXT): Promise<string> {
 }
 
 function missingAsUndefined(error: unknown): undefined {
-  if ((error as { code?: string }).code === "ENOENT") return undefined;
+  // ENOTDIR: a file where a folder on the path should be, so nothing is at the path either.
+  const code = (error as { code?: string }).code;
+  if (code === "ENOENT" || code === "ENOTDIR") return undefined;
   throw error;
 }
 
@@ -1200,4 +2185,289 @@ function safeJson(text: string): unknown {
 
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/* ---------- new workflows (#1373) ---------- */
+
+/** The starter templates a draft still brings, which validation counts as present (#1377). */
+function pendingTemplates(record: DraftRecord): string[] {
+  return (record.templates ?? []).filter((template) => template.text !== undefined).map((template) => template.id);
+}
+
+/** Why a starter's template to write cannot be, when no configured `templates` pattern covers it. */
+function uncoveredTemplate(created: NonNullable<WorkflowSource["created"]>): string | undefined {
+  const row = created.templates?.find((template) => !template.kept && !template.covered);
+  if (!row) return undefined;
+  return `${row.path} is not in the configuration's templates paths${created.templatePattern ? `: add ${created.templatePattern} to the configuration` : ""} before publishing.`;
+}
+
+/** The published layout record's bytes. */
+function layoutFileText(workflowId: string, layout: DraftLayout): string {
+  return JSON.stringify({ v: 1, workflowId, graphs: layout.graphs }, null, 2) + "\n";
+}
+
+const managed = (patterns: readonly string[]): boolean => patterns.some((pattern) => pattern.includes("${"));
+
+function fileExists(path: string): string {
+  return `A file already exists at ${path}, and it is never overwritten. Discard this draft, or create the workflow under another id.`;
+}
+
+function uncovered(path: string, pattern: string | undefined): string {
+  return `${path} is not in the configuration's workflows paths${pattern ? `: add ${pattern} to the configuration` : ""} before publishing.`;
+}
+
+/** A configured pattern, relative to the configuration directory and `/`-separated; undefined when it points outside it. */
+function relativePattern(pattern: string, baseDir: string): string | undefined {
+  const rel = isAbsolute(pattern) ? relative(baseDir, pattern).split(sep).join("/") : pattern.replace(/\\/g, "/");
+  const normal = posix.normalize(rel).replace(/^\.\//, "");
+  if (normal === ".." || normal.startsWith("../") || posix.isAbsolute(normal)) return undefined;
+  return normal;
+}
+
+/** Whether a configured pattern registers the file at `path` (relative, `/`-separated). */
+export function coveredBy(patterns: readonly string[], path: string, baseDir: string): boolean {
+  return patterns.some((pattern) => {
+    const rel = relativePattern(pattern, resolve(baseDir));
+    if (rel === undefined) return false;
+    return GLOB_CHARS.test(rel) ? posix.matchesGlob(path, rel) : rel === path;
+  });
+}
+
+/**
+ * The folder a new workflow is saved in: the literal folder of the first configured pattern
+ * that takes a new `.yaml` file there, or `workflows` with the pattern to add when none does.
+ */
+interface TargetKind {
+  probe: string;
+  folder: string;
+  pattern: string;
+}
+const WORKFLOW_KIND: TargetKind = {
+  probe: "new-workflow.yaml",
+  folder: DEFAULT_NEW_FOLDER,
+  pattern: "workflows/*.yaml",
+};
+/** Templates (#1377): ids are nested paths, so the probe is nested and the pattern recursive. */
+const TEMPLATE_KIND: TargetKind = {
+  probe: "starter/new-template.md",
+  folder: "templates",
+  pattern: "templates/**/*.md",
+};
+
+/** Where a new prompt template goes (#1379): the same rule as a starter's templates. */
+export function templateCreateTarget(patterns: readonly string[], baseDir: string) {
+  return createTarget(patterns, baseDir, TEMPLATE_KIND);
+}
+
+export function createTarget(
+  patterns: readonly string[],
+  baseDir: string,
+  kind: TargetKind = WORKFLOW_KIND,
+): WorkflowCreateTarget | { reason: string } {
+  if (managed(patterns)) return { reason: "Workflows from a managed release are read-only here." };
+  for (const pattern of patterns) {
+    const rel = relativePattern(pattern, baseDir);
+    if (rel === undefined || !GLOB_CHARS.test(rel)) continue;
+    const literal: string[] = [];
+    for (const segment of rel.split("/")) {
+      if (GLOB_CHARS.test(segment)) break;
+      literal.push(segment);
+    }
+    const folder = literal.join("/") || ".";
+    if (posix.matchesGlob(posix.join(folder, kind.probe), rel)) return { folder, covered: true };
+  }
+  const probe = `${kind.folder}/${kind.probe}`;
+  return coveredBy(patterns, probe, baseDir)
+    ? { folder: kind.folder, covered: true }
+    : { folder: kind.folder, covered: false, pattern: kind.pattern };
+}
+
+/** A blank workflow: start, one agent step, end. The agent is the first configured one, else a role validation names. */
+export function blankWorkflow(workflowId: string, name: string, agentId: string | undefined): string {
+  const agent = agentId !== undefined ? `{ id: ${JSON.stringify(agentId)} }` : "{ role: builder }";
+  return [
+    `id: ${workflowId}`,
+    `name: ${JSON.stringify(name)}`,
+    `version: "${NEW_BASE_VERSION}"`,
+    "start: start",
+    "nodes:",
+    "  start: { type: start }",
+    "  work:",
+    "    type: agent",
+    '    name: "Do the work"',
+    `    agent: ${agent}`,
+    '    prompt: "Describe what this step should do."',
+    "  done: { type: end, outcome: success }",
+    "edges:",
+    "  - { from: start, to: work }",
+    "  - { from: work, to: done }",
+    "",
+  ].join("\n");
+}
+
+/** A copy of a workflow under a new id and name, comments and all, at the version a publish counts up to 1 from. */
+export function copyWorkflow(text: string, workflowId: string, name: string): string {
+  const document = parseDocument(text);
+  if (document.errors.length) invalid("The workflow to copy does not parse.");
+  document.set("id", workflowId);
+  document.set("name", name);
+  document.set("version", NEW_BASE_VERSION);
+  return document.toString();
+}
+
+/**
+ * The nodes of `workflow` that may run `target` (#1378): `uses` name it - a `subworkflow` step,
+ * or a loop or parallel body or branch, in inline graphs too; `dynamic` choose a workflow per
+ * item at run time (`forEach.workflow`, an expression), so they may name it and cannot be ruled
+ * out, unless the expression is a quoted string literal.
+ */
+export function workflowRefs(
+  workflow: WorkflowDefinition,
+  target: string,
+  edits?: RefEdit[],
+): { uses: string[]; dynamic: string[] } {
+  const uses: string[] = [];
+  const dynamic: string[] = [];
+  const walk = (graph: WorkflowGraph, prefix: string, yamlPath: (string | number)[]) => {
+    for (const [id, node] of Object.entries<NodeDef>(graph.nodes)) {
+      const at = prefix ? `${prefix}::${id}` : id;
+      const here = [...yamlPath, "nodes", id];
+      // An inline graph is addressed as the engine names it: `parent::node`, `parent::node::branch`.
+      const ref = (value: unknown, path: (string | number)[], branch?: string) => {
+        if (!value || typeof value !== "object") return false;
+        if ("workflow" in value) {
+          if (value.workflow !== target) return false;
+          edits?.push({ node: at, path: [...path, "workflow"] });
+          return true;
+        }
+        if ("graph" in value) walk(value.graph as WorkflowGraph, branch ? `${at}::${branch}` : at, [...path, "graph"]);
+        return false;
+      };
+      let hit = false;
+      if (node.type === "subworkflow") {
+        hit = node.workflow === target;
+        if (hit) edits?.push({ node: at, path: [...here, "workflow"] });
+      } else if (node.type === "loop") hit = ref(node.body, [...here, "body"]);
+      else if (node.type === "parallel") {
+        for (const [key, branch] of Object.entries(node.branches ?? {}))
+          hit = ref(branch, [...here, "branches", key], key) || hit;
+        if (node.forEach) {
+          hit = ref(node.forEach.body, [...here, "forEach", "body"]) || hit;
+          const chosen = node.forEach.workflow;
+          if (chosen !== undefined) {
+            // No backslash: the expression lexer decodes escapes, so only a plain literal is decided here.
+            const literal = /^\s*(['"])([^'"\\]*)\1\s*$/.exec(chosen);
+            // Recorded whether or not the node also names the target elsewhere: a rename that
+            // rewrote the known reference would otherwise leave this choice behind.
+            if (!literal) dynamic.push(at);
+            else if (literal[2] === target) {
+              hit = true;
+              edits?.push({ node: at, path: [...here, "forEach", "workflow"], quote: literal[1]! });
+            }
+          }
+        }
+      }
+      if (hit) uses.push(at);
+    }
+  };
+  walk(workflow, "", []);
+  return { uses, dynamic };
+}
+
+/** Where one reference to a workflow sits in its file, for a rename to rewrite (#1378). */
+export interface RefEdit {
+  node: string;
+  path: (string | number)[];
+  /** Set on a quoted `forEach.workflow` literal: the quote it is written with. */
+  quote?: string;
+}
+
+/**
+ * `text` with each reference rewritten to `newId` and the version counted up, comments kept.
+ * Refused unless the result parses and names `newId` exactly where `text` named the old id.
+ */
+export function rewriteRefs(text: string, oldId: string, newId: string, path: string): string {
+  const before = parseWorkflow(text, path);
+  const already: RefEdit[] = [];
+  workflowRefs(before, newId, already);
+  const edits: RefEdit[] = [];
+  workflowRefs(before, oldId, edits);
+  const document = parseDocument(text);
+  if (document.errors.length) invalid(`${path} does not parse.`);
+  for (const edit of edits) {
+    // An alias would rewrite every place sharing that node; refuse rather than guess.
+    if (isAlias(document.getIn(edit.path, true)))
+      invalid(`${path} refers to '${oldId}' through a YAML alias at step ${edit.node}. Change it by hand first.`);
+    document.setIn(edit.path, edit.quote ? `${edit.quote}${newId}${edit.quote}` : newId);
+  }
+  document.set("version", nextWorkflowVersion(before.version));
+  const next = document.toString();
+  const after = parseWorkflow(next, path);
+  // Field by field: every rewritten path names the new id now, no field names the old one, and
+  // the fields naming the new id are exactly the ones that did before plus the rewritten ones.
+  const reparsed = parseDocument(next);
+  const left: RefEdit[] = [];
+  const named: RefEdit[] = [];
+  workflowRefs(after, oldId, left);
+  workflowRefs(after, newId, named);
+  if (
+    left.length ||
+    named.length !== already.length + edits.length ||
+    edits.some((edit) => reparsed.getIn(edit.path) !== (edit.quote ? `${edit.quote}${newId}${edit.quote}` : newId))
+  )
+    invalid(`Could not rewrite the references to '${oldId}' in ${path}. Change them by hand first.`);
+  return next;
+}
+
+function renamable(workflowId: string, review: WorkflowRenameResult): void {
+  const chosen = review.unchecked.filter((entry) => entry.startsWith("workflow:"));
+  const unparsed = review.unchecked.filter((entry) => !entry.startsWith("workflow:"));
+  if (chosen.length)
+    invalid(
+      `Could not rule out a use of '${workflowId}' by ${chosen.map(useLabel).join(", ")}, which ${chosen.length === 1 ? "chooses its workflow" : "choose their workflows"} at run time, so it cannot be updated. Change ${chosen.length === 1 ? "it" : "them"} first, then rename.`,
+    );
+  if (unparsed.length)
+    invalid(
+      `Could not check ${unparsed.join(", ")} for uses of this workflow, because ${unparsed.length === 1 ? "it does" : "they do"} not parse. Repair ${unparsed.length === 1 ? "it" : "them"} first, then rename.`,
+    );
+  if (review.drafts)
+    invalid(
+      `${review.drafts === 1 ? "An unpublished draft" : `${review.drafts} unpublished drafts`} of this workflow exist${review.drafts === 1 ? "s" : ""}. Publish or discard ${review.drafts === 1 ? "it" : "them"} first.`,
+    );
+}
+
+function deletable(workflowId: string, review: WorkflowDeleteResult): void {
+  const uses = review.usedBy.filter((use) => !use.startsWith("file:"));
+  const files = review.usedBy.filter((use) => use.startsWith("file:")).map((use) => use.slice(5));
+  if (files.length)
+    invalid(
+      `Another file also registers the workflow '${workflowId}' (${files.join(", ")}). Remove the duplicate by hand first.`,
+    );
+  if (uses.length)
+    invalid(
+      `The workflow '${workflowId}' is used by ${uses.map(useLabel).join(", ")}. Point ${uses.length === 1 ? "it" : "them"} at another workflow first, then delete it.`,
+    );
+  const chosen = review.unchecked.filter((entry) => entry.startsWith("workflow:"));
+  const unparsed = review.unchecked.filter((entry) => !entry.startsWith("workflow:"));
+  if (chosen.length)
+    invalid(
+      `Could not rule out a use of '${workflowId}' by ${chosen.map(useLabel).join(", ")}, which ${chosen.length === 1 ? "chooses its workflow" : "choose their workflows"} at run time. Change ${chosen.length === 1 ? "it" : "them"} first, then delete it.`,
+    );
+  if (unparsed.length)
+    invalid(
+      `Could not check ${unparsed.join(", ")} for uses of this workflow, because ${unparsed.length === 1 ? "it does" : "they do"} not parse. Repair ${unparsed.length === 1 ? "it" : "them"} first, then delete it.`,
+    );
+  if (review.drafts)
+    invalid(
+      `${review.drafts === 1 ? "An unpublished draft" : `${review.drafts} unpublished drafts`} of this workflow exist${review.drafts === 1 ? "s" : ""}. Publish or discard ${review.drafts === 1 ? "it" : "them"} first.`,
+    );
+}
+
+function useLabel(use: string): string {
+  if (use.startsWith("setting:")) return `the ${use.slice(8)} setting`;
+  if (use.startsWith("workflow:")) {
+    const [, id, ...node] = use.split(":");
+    return `step ${node.join(":")} of ${id}`;
+  }
+  return use;
 }

@@ -1,62 +1,93 @@
-/** Fixed recovery and evidence boundaries for a read-only local tool observation. */
+/**
+ * The reopening review's agent check (#386, #1370): one line per configured agent saying what
+ * was found and the next step. It used to print five caption paragraphs per agent, three of
+ * them constants ("Sign-in: unknown", "ACP: not checked", "Exact-command approval:
+ * unsupported"); a line now says only what the look-up knows. Nothing here starts an agent.
+ *
+ * The experimental drivers add their own notes under the line: the Claude Agent SDK route says
+ * whose sign-in and subscription it uses (#1131), and the Codex app-server route shows its pin
+ * check and what it does not cover (#1066, #1167). On Windows the SDK route is unsupported, and
+ * its line is only the way out.
+ */
 import type { JSX } from "react";
 import type { FirstRunAgentCheck } from "../../../src/first-run-contract.js";
-import { Text, Well } from "../ui/index.js";
+import { Text } from "../ui/index.js";
 
-const recovery: Record<FirstRunAgentCheck["state"], string> = {
-  missing:
-    "Executable missing from the app PATH. In Config, set the approved executable to an absolute path, Save, then review again. Finder may not inherit your terminal PATH. Setup installs nothing.",
-  unavailable:
-    "Executable access or header could not be read. Check the configured path, file access and runtime prerequisites with an operator, then Save and review again. Setup does not change permissions.",
-  architecture:
-    "Executable architecture differs from the app runtime. Select an approved matching build in Config, Save, then review again. Physical CPU, translation and native execution remain unverified.",
-  "handshake-required":
-    "Executable file observed. Its contents, runtime prerequisites and compatibility remain unverified; no agent was started.",
+/** What the look-up found, and what to do about it, in one sentence. */
+export function agentCheckLine(check: FirstRunAgentCheck): string {
+  switch (check.state) {
+    case "handshake-required":
+      return "Found. Executable file observed; Test connection on Agents checks that it starts.";
+    case "missing":
+      return "Not found. Executable missing from the app PATH: in Settings, set its command to an absolute path, save, then review again. Setup installs nothing.";
+    case "architecture":
+      return "Found, but built for another processor. Choose a build for this computer in Settings, save, then review again.";
+    case "unavailable":
+      return "Something is there that could not be read as a program. Check the command's path and file access, save, then review again.";
+    case "unsupported":
+      return "This agent's driver does not run on this computer: Claude through the Claude Agent SDK is not available on Windows, and ORCA refuses it before starting anything. Use the ACP route (claude-agent-acp) here instead: in Settings, remove driver: claude-agent-sdk and set the command to the adapter, save, then review again.";
+  }
+}
+
+/** The experimental drivers' own notes; the other routes have none here. */
+const routeNote: Partial<Record<FirstRunAgentCheck["evidence"]["configuredRoute"], string>> = {
+  "claude-agent-sdk-candidate":
+    "Configured for Claude through the Claude Agent SDK (experimental). It runs your own claude with your own sign-in: bring your own Claude subscription or API key, one subscription per person. ORCA never signs you in; sign in with `claude auth login` yourself. ORCA checks the sign-in when a session opens, not here. Work through the SDK draws from your plan's usage limits. See docs/agents/claude-agent-sdk.md.",
+  "codex-app-server-candidate":
+    "Configured with driver: codex-app-server, an experimental route that is off by default and not the default way to run Codex. With the codex-app-server experimental feature turned on (a daemon restart applies it), ORCA opens it on this computer only, never on an SSH or other host, and only on the native codex binary of a version ORCA pinned. It claims no support tier and is not a guard. Sign in with `codex login` yourself; this review neither checks the sign-in nor starts Codex. See docs/agents/codex-app-server.md.",
 };
-const route: Record<FirstRunAgentCheck["evidence"]["configuredRoute"], string> = {
-  "claude-code-acp-candidate":
-    "Configured command name suggests a Claude Code ACP adapter; installed identity is unverified.",
-  "codex-acp-candidate": "Configured command name suggests a Codex ACP bridge; installed identity is unverified.",
-  "cline-acp-candidate":
-    "Configured command name suggests Cline CLI. ORCA opens it only at a verified version, with --acp and its own --config directory, sessions in the agent process and auto-update off; sign in with `cline auth` yourself. See docs/agents/cline.md.",
-  "copilot-cli-acp-candidate":
-    "Configured command name suggests GitHub Copilot CLI. ORCA opens it only at a verified version, with --acp and --no-auto-update, its own COPILOT_HOME and no token in the config; sign in with `copilot login` yourself. See docs/agents/copilot-cli.md.",
-  "opencode-acp-candidate":
-    "Configured command suggests OpenCode's ACP server. ORCA opens only the exact OpenCode 1.19.4 build with an isolated profile and checks both when the agent starts; see the agent support guide.",
-  unverified:
-    "Configured agent route is unverified. Review the command and required ACP adapter in Config with an operator.",
-};
+
+const pinText = (pin: NonNullable<FirstRunAgentCheck["evidence"]["codexPin"]>): string =>
+  pin.state === "pinned"
+    ? `Its bytes match Codex ${pin.version}, a build ORCA pinned for this platform. That is not a check that it runs, or that you are signed in.`
+    : pin.state === "unpinned"
+      ? "Its bytes are not a Codex build ORCA pinned for this platform, so ORCA will not start it. An npm install's codex command is a Node script; point the command at the native codex binary of a pinned version."
+      : pin.state === "no-platform-pin"
+        ? "ORCA pinned no Codex build for this platform, so it will not start Codex with this driver here. Its bytes were not hashed."
+        : "Its bytes could not be read to the end within the check's size and time limits, or changed while being read, so whether it is a pinned Codex build is unknown, and ORCA will not start it.";
+
+/** What the experimental Codex app-server driver does not cover, shown before anyone relies on it (#1066, #1167). */
+function CodexAppServerCaveats({ pin }: { pin: FirstRunAgentCheck["evidence"]["codexPin"] }): JSX.Element {
+  return (
+    <>
+      {pin && <Text style="caption">Codex pin: {pinText(pin)}</Text>}
+      <Text style="caption">
+        Experimental. Codex decides which commands run inside its own sandbox without asking, so ORCA's rules are never
+        consulted for those. A command ORCA allows can still connect to programs on this machine (a unix socket, a local
+        port or a named pipe) and make something happen that no rule decided; ORCA has not verified that Codex's sandbox
+        prevents this. ORCA's pre-tool hook on this driver is for developers and tests only, and keeps Codex's hook
+        runner, which lets a call through when the hook fails. Cancelling a turn does not prove a running command
+        stopped: ORCA says when it could not confirm that, and then takes no further prompt on the session.
+      </Text>
+    </>
+  );
+}
+
 export function AgentPreflightReview({ checks }: { checks: readonly FirstRunAgentCheck[] }): JSX.Element {
   return (
     <>
-      {checks.length === 0 && (
+      {checks.length === 0 ? (
         <Text style="caption">No local agents configured. The harmless sample needs no provider.</Text>
+      ) : (
+        <ul className="orca-first-run__checks">
+          {checks.map((check) => {
+            const note = routeNote[check.evidence.configuredRoute];
+            return (
+              <li key={check.agentId} data-agent-check={check.state}>
+                <Text style="mono-id">{check.agentId}</Text> <Text style="caption">{agentCheckLine(check)}</Text>
+                {/* An unsupported route has no sign-in or setup to suggest: only the way out. */}
+                {check.state !== "unsupported" && note && <Text style="caption">{note}</Text>}
+                {check.state !== "unsupported" && check.evidence.configuredRoute === "codex-app-server-candidate" && (
+                  <CodexAppServerCaveats pin={check.evidence.codexPin} />
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
-      {checks.map((check) => (
-        <div key={check.agentId}>
-          <Well style="mono-id">{check.agentId}</Well>
-          <Text style="caption">{recovery[check.state]}</Text>
-          <Text style="caption">{route[check.evidence.configuredRoute]}</Text>
-          <Text style="caption">
-            Agent/version support: {check.evidence.support}. Installed version: {check.evidence.version}. Architecture:{" "}
-            {check.evidence.architecture}. No version command was run. Scripts, interpreters and universal or
-            unrecognized formats need separate runtime review.
-          </Text>
-          <Text style="caption">
-            ACP: {check.evidence.acp === "not-checked" ? "not checked" : check.evidence.acp}. Sign-in:{" "}
-            {check.evidence.signIn}. An executable or ACP handshake alone does not prove a usable signed-in session.
-          </Text>
-          <Text style="caption">
-            Exact-command approval: {check.evidence.exactCommand} (#594). This review cannot clear that hold.
-          </Text>
-        </div>
-      ))}
-      <Text style="body">
-        Before real work, hand off the selected agent to an operator to verify its installed provider/bridge versions,
-        runtime and ACP support. If sign-in is required or expired, use the provider's own sign-in flow and review its
-        subscription or quota, then obtain separate authorization for a bounded connection and real-agent check. Review
-        project, transmission, cost, permissions and stop limits in Launch work. Keep credentials out of setup and
-        support exports. Binding here only preserves configuration for reopening; it enables no provider check.
+      <Text style="caption">
+        No agent was started. Binding here only keeps the configuration for reopening; sign-in and the rest of an
+        agent&apos;s setup are on Agents.
       </Text>
     </>
   );

@@ -63,6 +63,14 @@ extraResources:
     to: daemon
     filter:
       - "**/*.mjs"
+  # Starters (#1377): the standard workflows New workflow can start from, and the prompt
+  # templates they use. This build's own files, read by the main process (workflow-starters.ts).
+  - from: ../../workflows
+    to: starters/workflows
+    filter: ["ai-sdlc.yaml", "program.yaml", "plan-resume.yaml"]
+  - from: ../../templates
+    to: starters/templates
+    filter: ["**/*.md"]
   # Server setup (#881): the app sends these to a machine it makes an ORCA server (and, for
   # agents there, #1236), so they are this build's own, never fetched. The Windows OpenSSH
   # bootstrap (#1238) is shipped for its digest: a Windows host runs it only if its download matches.

@@ -31,6 +31,12 @@
  *   link to a different object than "the configuration" — so the document is the path,
  *   defaulting to the YAML. There is no third form: a link to one *field* would be a link
  *   into a file whose keys change, and the palette's config rows name documents.
+ *   `orca://config/settings` (#1365) is the same YAML shown as the settings form, and
+ *   `orca://agent/<id>/permissions` opens that agent's permissions, where they are edited.
+ * - **`orca://config/agents/<id>`** (#1369) is the one exception: the Config form on one
+ *   agent's entry, scrolled to its command. An agent id is the key a workflow and a role name
+ *   it by, so it is stable where a field path is not. It is where an agent card's "Check its
+ *   command" goes.
  */
 import type { ConfigDocument } from "@orca/protocol";
 import type { SurfaceId } from "./chrome/surfaces.js";
@@ -61,9 +67,26 @@ export type Route =
   | { kind: "artifact"; surface: "runs"; name: string; version?: number; runId?: string }
   /** `?edit` opens the editor on the workflow's draft (#181) rather than the viewer. */
   | { kind: "workflow"; surface: "workflows"; workflowId: string; runId?: string; edit?: boolean }
-  | { kind: "agent"; surface: "agents"; agentId: string }
-  | { kind: "launch"; surface: "config" }
-  | { kind: "config"; surface: "config"; document: ConfigDocument };
+  /** `orca://workflows?new` (#1373): the Workflows list with the New workflow sheet open. */
+  | { kind: "workflows"; surface: "workflows"; create?: boolean }
+  /**
+   * `orca://prompts[/<template id>][?workflow=<id>&step=<node>]` (#1380): the Prompts tab of
+   * Workflows, a template selected, opened from a step when `fromStep` is set.
+   */
+  | { kind: "prompts"; surface: "workflows"; templateId?: string; create?: boolean; fromStep?: PromptStep }
+  /** `orca://agent/<id>/permissions` (#1365) opens that agent's permissions, where they are edited. */
+  | { kind: "agent"; surface: "agents"; agentId: string; permissions?: boolean }
+  /**
+   * `orca://launch?workflow=<id>` (#1373): Launch work with that workflow chosen. On Runs since
+   * #1366, where its entry is: starting work is not a setting.
+   */
+  | { kind: "launch"; surface: "runs"; workflowId?: string }
+  /** `orca://connect` (#1371): the Agents surface with "Connect an agent" open. */
+  | { kind: "connect"; surface: "agents" }
+  /** `orca://config/settings` (#1365) is the settings form rather than the YAML. */
+  | { kind: "config"; surface: "config"; document: ConfigDocument; form?: boolean }
+  /** `orca://config/agents/<id>` (#1369): the Config form on that agent's entry. */
+  | { kind: "agent-settings"; surface: "config"; agentId: string };
 
 /** `build.2` — the node, and the attempt when one is named. */
 function parseStep(segment: string): StepAddress {
@@ -153,15 +176,54 @@ export function resolveRoute(url: string): Route | undefined {
             ...(parsed.searchParams.has("edit") ? { edit: true } : {}),
           };
     case "agent":
-      return first === undefined ? undefined : { kind: "agent", surface: "agents", agentId: first };
-    case "launch":
-      return first === undefined ? { kind: "launch", surface: "config" } : undefined;
+      if (first === undefined) return undefined;
+      if (second === undefined) return { kind: "agent", surface: "agents", agentId: first };
+      return second === "permissions" && third === undefined
+        ? { kind: "agent", surface: "agents", agentId: first, permissions: true }
+        : undefined;
+    case "workflows":
+      return first === undefined
+        ? { kind: "workflows", surface: "workflows", ...(parsed.searchParams.has("new") ? { create: true } : {}) }
+        : undefined;
+    case "prompts": {
+      // A template id may hold a slash (`sdlc/review`, a pack variant `team/review`).
+      const templateId = segments.map(decodeURIComponent).join("/");
+      const workflowId = parsed.searchParams.get("workflow");
+      const nodeId = parsed.searchParams.get("step");
+      const fromStep =
+        workflowId && nodeId && /^[a-z0-9][a-z0-9-]*$/.test(workflowId) && /^[A-Za-z0-9_-]+$/.test(nodeId)
+          ? { workflowId, nodeId }
+          : undefined;
+      return {
+        kind: "prompts",
+        surface: "workflows",
+        ...(templateId !== "" ? { templateId } : {}),
+        // `orca://prompts?new` opens the New template sheet (#1379).
+        ...(templateId === "" && parsed.searchParams.has("new") ? { create: true } : {}),
+        // Opened from a step (#1380): Insert variable also offers that step's own context.
+        ...(templateId !== "" && fromStep ? { fromStep } : {}),
+      };
+    }
+    case "launch": {
+      if (first !== undefined) return undefined;
+      const workflowId = parsed.searchParams.get("workflow") ?? undefined;
+      return { kind: "launch", surface: "runs", ...(workflowId ? { workflowId } : {}) };
+    }
+    case "connect":
+      return first === undefined ? { kind: "connect", surface: "agents" } : undefined;
     case "config":
       /* The bare URL is the YAML, which is what "the configuration" means to everybody who
          is not thinking about ADR 0009. An unrecognised second segment resolves to nothing
          rather than silently landing on the YAML: `orca://config/agents` is somebody
          expecting a link this app does not have. */
       if (first === undefined) return { kind: "config", surface: "config", document: "config" };
+      // The settings form (#1365): where a link that means "change this setting" lands.
+      if (first === "settings" && second === undefined)
+        return { kind: "config", surface: "config", document: "config", form: true };
+      if (first === "agents")
+        return second === undefined || third !== undefined
+          ? undefined
+          : { kind: "agent-settings", surface: "config", agentId: second };
       return first === "permissions" || first === "config"
         ? { kind: "config", surface: "config", document: first }
         : undefined;
@@ -177,7 +239,36 @@ export const surfaceFor = (route: Route): SurfaceId => route.surface;
 
 const path = (type: string, id: string): string => `orca://${type}/${encodeURIComponent(id)}`;
 
-export const launchUrl = (): string => "orca://launch";
+export const launchUrl = (workflowId?: string): string =>
+  workflowId === undefined ? "orca://launch" : `orca://launch?workflow=${encodeURIComponent(workflowId)}`;
+
+/** The Workflows list; `create` opens the New workflow sheet on it (#1373). */
+export const workflowsUrl = (create = false): string => (create ? "orca://workflows?new" : "orca://workflows");
+
+/** The Prompts tab of Workflows with its New template sheet open (#1379). */
+export const newPromptUrl = (): string => "orca://prompts?new";
+
+/** A step a prompt template is opened from (#1380): a top-level node of a workflow. */
+export interface PromptStep {
+  workflowId: string;
+  nodeId: string;
+}
+
+/**
+ * The Prompts tab of Workflows (#1380), on one prompt template when `templateId` is given, and
+ * opened from `fromStep` when given.
+ */
+export const promptsUrl = (templateId?: string, fromStep?: PromptStep): string =>
+  templateId === undefined
+    ? "orca://prompts"
+    : `orca://prompts/${templateId.split("/").map(encodeURIComponent).join("/")}${
+        fromStep
+          ? `?workflow=${encodeURIComponent(fromStep.workflowId)}&step=${encodeURIComponent(fromStep.nodeId)}`
+          : ""
+      }`;
+
+/** "Connect an agent" on the Agents surface (#1371). */
+export const connectAgentUrl = (): string => "orca://connect";
 
 export const runUrl = (runId: string): string => path("run", runId);
 
@@ -198,6 +289,14 @@ export function planUrl(mode?: string, focus?: string): string {
 }
 
 export const agentUrl = (agentId: string): string => path("agent", agentId);
+
+/** One agent's permissions on the Agents surface, the one place they are edited (#1365). */
+export const agentPermissionsUrl = (agentId: string): string => `${agentUrl(agentId)}/permissions`;
+
+/** The settings form on Config, rather than the YAML the bare config URL opens (#1365). */
+export const settingsUrl = (): string => "orca://config/settings";
+/** The Config form on one agent's entry (#1369). */
+export const agentSettingsUrl = (agentId: string): string => `orca://config/agents/${encodeURIComponent(agentId)}`;
 
 /** The Config surface. The YAML is the bare URL; the ADR 0009 sidecar names itself. */
 export const configUrl = (document: ConfigDocument = "config"): string =>
@@ -314,8 +413,16 @@ export function describeRoute(route: Route): { type: string; id: string } {
       return { type: "workflow", id: route.workflowId };
     case "agent":
       return { type: "agent", id: route.agentId };
+    case "workflows":
+      return { type: "workflows", id: route.create ? "new workflow" : "list" };
+    case "prompts":
+      return { type: "prompt template", id: route.templateId ?? (route.create ? "new prompt template" : "list") };
     case "launch":
-      return { type: "launch", id: "guided launch" };
+      return { type: "launch", id: route.workflowId ?? "guided launch" };
+    case "connect":
+      return { type: "agent", id: "connect an agent" };
+    case "agent-settings":
+      return { type: "agent settings", id: route.agentId };
     case "config":
       return route.document === "permissions"
         ? { type: "document", id: "orca.permissions.json" }

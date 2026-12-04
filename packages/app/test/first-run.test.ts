@@ -5,25 +5,42 @@ import { chmod, mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parse as parseYaml } from "yaml";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { OrcaConfigSchema } from "../../core/src/config.js";
 import { PROTOCOL_VERSION, type HelloResult } from "@orca/protocol";
 import type { DaemonClient } from "../src/client/daemon-client.js";
 import { FIRST_RUN_SAMPLE, FIRST_RUN_SAMPLE_FILES } from "../src/first-run-sample.js";
 import {
   FIRST_RUN_CONFIG,
   FIRST_RUN_STORE_DIR,
+  FIRST_RUN_TEMPLATE_PATTERNS,
+  FIRST_RUN_WORKFLOW_PATTERNS,
   FirstRunSetup,
   LEGACY_FIRST_RUN_CONFIG,
   UNBOUND_CONFIGURATION,
   type FirstRunDeps,
 } from "../src/main/first-run/setup.js";
 import { ownedDirectory } from "../src/main/first-run/directories.js";
+
+// A passthrough mock: tests can run a hook just before setup re-checks a directory identity (#1375 review).
+const identityHook = vi.hoisted(() => ({ before: undefined as ((path: string) => Promise<void>) | undefined }));
+vi.mock("../src/main/first-run/directories.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/main/first-run/directories.js")>();
+  return {
+    ...real,
+    ownedDirectory: async (...args: Parameters<typeof real.ownedDirectory>) => {
+      await identityHook.before?.(args[0]);
+      return real.ownedDirectory(...args);
+    },
+  };
+});
 import { syntheticFirstRunWriter } from "./fixtures/synthetic-first-run-writer.js";
 import { FirstRunOwnershipRefusal } from "../src/main/first-run/ownership.js";
 import { selectFenceDirectory } from "../../protocol/test/fixtures/fence-ports.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
+  identityHook.before = undefined;
   vi.unstubAllEnvs();
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
@@ -213,6 +230,34 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
     expect(await readdir(f.workspace)).toEqual([]);
     expect(f.prepareConnection).not.toHaveBeenCalled();
   });
+  it.each(["first-run", "workflows", "templates"] as const)(
+    "refuses when the workspace is replaced just before creating %s and writes nothing into the replacement",
+    async (folder) => {
+      const f = await rig();
+      const created = { "first-run": [], workflows: ["first-run"], templates: ["first-run", "workflows"] }[folder];
+      const selected = await f.setup.choose(f.assertCurrent);
+      if (selected.state !== "review") throw new Error("expected review");
+      // The first workspace check in prepare is the review comparison; the next ones guard each new folder.
+      let checks = 0;
+      let swapped = false;
+      identityHook.before = async (path) => {
+        if (swapped || path !== f.workspace || ++checks === 1) return;
+        const entries = (await readdir(f.workspace)).sort();
+        if (JSON.stringify(entries) !== JSON.stringify(created)) return;
+        swapped = true;
+        await rename(f.workspace, `${f.workspace}.old`);
+        await mkdir(f.workspace);
+      };
+      await expect(f.setup.prepare(selected.review.id, f.assertCurrent)).rejects.toThrow(
+        "changed while setup was writing",
+      );
+      expect(swapped).toBe(true);
+      expect(await readdir(f.workspace)).toEqual([]);
+      expect((await readdir(`${f.workspace}.old`)).sort()).toEqual(created);
+      await expect(readFile(f.deps.receiptPath, "utf8")).rejects.toThrow();
+      expect(f.prepareConnection).not.toHaveBeenCalled();
+    },
+  );
   it("writes configuration only after reviewed-root enrollment has settled", async () => {
     const f = await rig();
     const enroll = vi.fn(async (path: string) => {
@@ -287,11 +332,14 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
       agents: [],
       roles: {},
       plugins: [],
-      templates: [],
+      templates: ["templates/**/*.md"],
       humanInput: { mode: "pause" },
       workspace: { provider: "local", root: f.project },
-      workflows: ["first-run/workflow.yaml"],
+      workflows: ["first-run/workflow.yaml", "workflows/**/*.yaml", "workflows/**/*.yml"],
     });
+    // The default folders exist, empty, so a new workflow or prompt has somewhere to go (#1375).
+    expect(await readdir(join(f.workspace, "workflows"))).toEqual([]);
+    expect(await readdir(join(f.workspace, "templates"))).toEqual([]);
     for (const [name, text] of Object.entries(FIRST_RUN_SAMPLE_FILES))
       expect(await readFile(join(f.workspace, name), "utf8")).toBe(text);
     expect(f.prepareConnection).not.toHaveBeenCalled();
@@ -308,6 +356,40 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
       sentinel: await readFile(join(f.project, "sentinel.txt"), "utf8"),
     }).toEqual(before);
     await expect(f.setup.prepare(selected.review.id, f.assertCurrent)).rejects.toThrow();
+  });
+  it("keeps the schema's default workflow and template patterns beside the sample (#1375)", async () => {
+    const schema = OrcaConfigSchema.parse({});
+    expect([...FIRST_RUN_WORKFLOW_PATTERNS]).toEqual(schema.workflows);
+    expect([...FIRST_RUN_TEMPLATE_PATTERNS]).toEqual(schema.templates);
+  });
+  it("reopens after a person adds a workflow and a prompt to the default folders (#1375)", async () => {
+    const f = await rig();
+    await f.prepare();
+    await writeFile(join(f.workspace, "workflows", "mine.yaml"), "id: mine\n");
+    await mkdir(join(f.workspace, "templates", "team"));
+    await writeFile(join(f.workspace, "templates", "team", "review.md"), "Review {{task}}\n");
+    expect((await f.setup.status()).state).toBe("prepared");
+    await new FirstRunSetup(f.deps).connect(f.assertCurrent);
+    expect(f.prepareConnection).toHaveBeenCalledExactlyOnceWith(f.workspace);
+    expect(f.activate).toHaveBeenCalledOnce();
+  });
+  it("reopens a workspace an earlier version set up with only the sample's path (#1375)", async () => {
+    const f = await rig();
+    await f.prepare();
+    // What 0.8.x wrote: the sample's path alone and no templates, and no default folders.
+    const path = join(f.workspace, "orca.config.yaml");
+    const config = parseYaml(await readFile(path, "utf8")) as Record<string, unknown>;
+    const earlier = stringifyYaml({ ...config, workflows: ["first-run/workflow.yaml"], templates: [] });
+    await writeFile(path, earlier);
+    await rm(join(f.workspace, "workflows"), { recursive: true });
+    await rm(join(f.workspace, "templates"), { recursive: true });
+    const receipt = JSON.parse(await readFile(f.deps.receiptPath, "utf8")) as { files: Record<string, string> };
+    receipt.files["orca.config.yaml"] = createHash("sha256").update(earlier).digest("hex");
+    await writeFile(f.deps.receiptPath, JSON.stringify(receipt) + "\n");
+    expect((await f.setup.status()).state).toBe("prepared");
+    await new FirstRunSetup(f.deps).connect(f.assertCurrent);
+    expect(f.activate).toHaveBeenCalledOnce();
+    expect(await readFile(path, "utf8")).toBe(earlier);
   });
   it.each(["project", "workspace"] as const)(
     "cancelling the %s picker keeps the prior review and writes nothing",
@@ -401,6 +483,80 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
       expect(f.dispose).toHaveBeenCalledTimes(1);
     },
   );
+  describe("the agent first run writes (#1131)", () => {
+    /**
+     * A PATH holding only `git` (setup's own) and, when asked, a `claude` that would mark it ran: finding it must not
+     * run it.
+     */
+    async function toolsPath(root: string, claude: boolean): Promise<{ bin: string; ran: string }> {
+      const bin = join(root, "bin");
+      const ran = join(root, "claude-ran");
+      await mkdir(bin);
+      await symlink(execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim(), join(bin, "git"));
+      if (claude) {
+        // A builtin redirection, so it leaves the marker under this same PATH if anything runs it.
+        await writeFile(join(bin, "claude"), `#!/bin/sh\n: > '${ran}'\n`);
+        await chmod(join(bin, "claude"), 0o755);
+      }
+      return { bin, ran };
+    }
+    it("offers the SDK driver when claude is on PATH, without running it, and writes the person's pick", async () => {
+      const f = await rig();
+      const { bin, ran } = await toolsPath(f.root, true);
+      vi.stubEnv("PATH", bin);
+      const selected = await f.setup.choose(f.assertCurrent);
+      if (selected.state !== "review") throw new Error("expected review");
+      expect(selected.review.agentChoices).toEqual(["claude-acp", "claude-sdk", "none"]);
+      expect(await f.setup.prepare(selected.review.id, f.assertCurrent, "claude-sdk")).toMatchObject({
+        state: "prepared",
+      });
+      const config = parseYaml(await readFile(join(f.workspace, "orca.config.yaml"), "utf8")) as Record<
+        string,
+        unknown
+      >;
+      expect(config.agents).toEqual([{ id: "claude", driver: "claude-agent-sdk" }]);
+      // Picking the experimental route, after its warning, is the owner's opt-in (#1132).
+      expect(config.experimental).toEqual({ "claude-agent-sdk": true });
+      expect((await new FirstRunSetup(f.deps).status()).state).toBe("prepared");
+      await expect(readFile(ran)).rejects.toThrow();
+      // The marker can fire: run under the same PATH, the fake leaves it.
+      execFileSync(join(bin, "claude"), { env: { PATH: bin } });
+      expect(await readFile(ran, "utf8")).toBe("");
+    });
+    it("offers ACP and none without claude, refuses a choice it did not offer, and writes the ACP adapter", async () => {
+      const f = await rig();
+      vi.stubEnv("PATH", (await toolsPath(f.root, false)).bin);
+      const selected = await f.setup.choose(f.assertCurrent);
+      if (selected.state !== "review") throw new Error("expected review");
+      expect(selected.review.agentChoices).toEqual(["claude-acp", "none"]);
+      await expect(f.setup.prepare(selected.review.id, f.assertCurrent, "claude-sdk")).rejects.toThrow(
+        /not one setup offered here/,
+      );
+      expect(await readdir(f.workspace)).toEqual([]);
+      expect(await f.setup.prepare(selected.review.id, f.assertCurrent, "claude-acp")).toMatchObject({
+        state: "prepared",
+      });
+      const config = parseYaml(await readFile(join(f.workspace, "orca.config.yaml"), "utf8")) as Record<
+        string,
+        unknown
+      >;
+      expect(config.agents).toEqual([{ id: "claude", command: "claude-agent-acp" }]);
+      expect(config.experimental).toBeUndefined();
+    });
+    it("refuses the SDK driver when claude is gone by the time setup writes", async () => {
+      const f = await rig();
+      const { bin } = await toolsPath(f.root, true);
+      vi.stubEnv("PATH", bin);
+      const selected = await f.setup.choose(f.assertCurrent);
+      if (selected.state !== "review") throw new Error("expected review");
+      await rm(join(bin, "claude"));
+      await expect(f.setup.prepare(selected.review.id, f.assertCurrent, "claude-sdk")).rejects.toThrow(
+        /no longer found on PATH/,
+      );
+      expect(await readdir(f.workspace)).toEqual([]);
+    });
+  });
+
   it("keeps the saved selection through commits, a branch switch and a detached HEAD in the project", async () => {
     const f = await rig();
     await f.prepare();

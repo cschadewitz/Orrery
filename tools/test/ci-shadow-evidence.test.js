@@ -431,22 +431,18 @@ it("rejects rerun attempts and unsupported source workflows", async () => {
   await expect(resolveSource({ ...run(), path: "untrusted.yml" }, event(), async () => pr(), repo)).rejects.toThrow();
 });
 it("resolves a main push to its exact first parent without guessing workflow_run before", async () => {
-  const r = { ...run(), event: "push", head_branch: "main" };
+  // A synthetic history, so a shallow checkout (no parent of HEAD) runs this the same way.
+  const { dir, base, merge } = pipelineHistory();
+  const r = { ...run(), event: "push", head_branch: "main", head_sha: merge };
   const result = await resolveSource(
     r,
     { ...event(), workflow_run: r },
     async () => {
       throw new Error("unexpected API");
     },
-    repo,
+    dir,
   );
-  expect(result).toEqual({
-    base: git(repo, ["rev-parse", `${candidate}^1`])
-      .toString()
-      .trim(),
-    head: candidate,
-    candidate,
-  });
+  expect(result).toEqual({ base, head: merge, candidate: merge });
 });
 
 function pipelineHistory() {

@@ -322,7 +322,7 @@ the token; do not inline the number.
 | The workflow editor: structured edits, drafts, validation, run pinning | `70-workflow-editing.md` |
 | The graph canvases: fixed node boxes, zoom, direction, the minimap | `70-workflow-editing.md`, keys in `50-accessibility-and-keyboard.md` |
 | The two dependency-graph options and the recommendation | `80-dependency-graph-options.md` |
-| Guided launch, first-run setup, diagnostics, the template studio, updates | `90-setup-launch-and-maintenance.md` |
+| Guided launch, first-run setup, diagnostics, prompt templates, updates | `90-setup-launch-and-maintenance.md` |
 | The brief the system was designed from | `claude-design-prompt.md` |
 | How closely the app matched the Claude Design artifact, and the drift still open | [`../reviews/2026-10-10-design-conformance.md`](../archive/reviews/2026-10-10-design-conformance.md) |
 

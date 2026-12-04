@@ -34,7 +34,7 @@ import { useCallback, useMemo, type CSSProperties, type JSX } from "react";
 import { CHROME_GLYPHS, STATUS_PRESENTATION } from "@orca/design";
 import { VirtualList, type MinimapKind, type VirtualListTick } from "../../list/index.js";
 import { Duration, StateView, StatusChip, Text, textClass } from "../../ui/index.js";
-import { parentIndex, treeRowId, SKIPPED_WORD, type TreeRow } from "./tree-rows.js";
+import { forkCaption, parentIndex, treeRowId, SKIPPED_WORD, type TreeRow } from "./tree-rows.js";
 import { useTreeKeys } from "./use-tree-keys.js";
 import type { RunTree as RunTreeModel } from "./use-run-tree.js";
 
@@ -300,6 +300,11 @@ function RunTreeRow({ row, live, onToggle }: RunTreeRowProps): JSX.Element {
       {row.attempt !== undefined && (
         <Text style="caption" className="orca-runs__attempt">
           {`attempt ${row.attempt.n} of ${row.attempt.of}`}
+        </Text>
+      )}
+      {row.fork !== undefined && (
+        <Text style="caption" className="orca-runs__fork">
+          {forkCaption(row.fork)}
         </Text>
       )}
       {row.note !== undefined && (
