@@ -458,7 +458,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * note's and permission event's `kind`, and an optional `advice` on an effective judged rule in `config.get`. A
  * 2.14 client strips the rule field and reads an unknown grant row or note kind as data it does not show.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 74 };
+/**
+ * 2.75 (#1382) marks the 0.9 configuration branch landing on main. Its block (2.30-2.41 above:
+ * workflow and prompt template create, rename and delete, starters, launch inputs and variables
+ * on `setWorkflow`, settings presentation, agent card fields, dry-run prompts, `allOperations`)
+ * was numbered on a held branch, while main went on to 2.74 without it. So a daemon at 2.42-2.74
+ * is main from before the landing and has none of the block, and a client gating a block feature
+ * on its version asks for 2.75: the starters and launch-input gates do (Cal on #1711). Features
+ * the block marks by a field's presence (`allOperations`, `presentation`, agent card fields, the
+ * dry-run prompt) need no gate. No message changes in 2.75 itself.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 75 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

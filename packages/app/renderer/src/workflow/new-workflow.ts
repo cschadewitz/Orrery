@@ -38,12 +38,15 @@ export function workflowIdProblem(id: string, taken: ReadonlySet<string>): strin
   return undefined;
 }
 
-/** Protocol 2.31 (#1377): a daemon that takes `from: { kind: "starter" }`. */
+/**
+ * A daemon that takes `from: { kind: "starter" }` (#1377): 2.31 on the held configuration branch,
+ * so 2.75 on main, since a 2.42-2.74 daemon is main from before that landing (Cal on #1711).
+ */
 export function startersSupported(daemon: string | undefined): boolean {
   if (daemon === undefined) return false;
   const [major, minor] = daemon.split(".").map(Number);
   if (major === undefined || minor === undefined || Number.isNaN(major) || Number.isNaN(minor)) return false;
-  return major > 2 || (major === 2 && minor >= 31);
+  return major > 2 || (major === 2 && minor >= 75);
 }
 
 export type RegisterOutcome = { ok: true; restart: boolean; message: string } | { ok: false; message: string };

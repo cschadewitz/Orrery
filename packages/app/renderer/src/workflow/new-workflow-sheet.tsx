@@ -8,7 +8,7 @@
  * until the editor's reviewed publish. On success the sheet hands the id up and the list
  * opens the editor on the new draft.
  *
- * **Starters (#1377).** Where the app ships them and the daemon takes them (protocol 2.31),
+ * **Starters (#1377).** Where the app ships them and the daemon takes them (protocol 2.75 on main; 2.31 on the held branch),
  * "Start from" also offers the standard workflows, each sent with the prompt templates it uses.
  * The sheet says which agent roles a starter asks for, and after creating it says which of its
  * templates were already in the workspace and are kept rather than replaced.
