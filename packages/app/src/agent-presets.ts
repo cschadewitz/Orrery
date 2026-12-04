@@ -131,7 +131,7 @@ const SECRET_HELP =
   "The id of a secret under secrets: in the configuration, never the key itself. Leave empty to use the agent's own sign-in.";
 
 /**
- * OpenCode's isolated profile, `docs/preparation/opencode-acp-710/orca.opencode.example.yaml`.
+ * OpenCode's isolated profile, `docs/preparation/opencode-acp-710/orca.opencode.example.yaml` (rename-keep: docs/preparation keeps its names).
  * `OPENCODE_PERMISSION` must equal `opencode.isolated.json`'s `permission`, which the fixture
  * test in `packages/agents` holds to.
  */
