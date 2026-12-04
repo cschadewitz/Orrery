@@ -368,7 +368,7 @@ test("#1559 the title bar keeps its content in its own room, and the window has 
   const min = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getMinimumSize());
   expect(min[0], "a minimum width").toBeGreaterThanOrEqual(480);
   expect(min[1], "a minimum height").toBeGreaterThanOrEqual(360);
-  await surface("Config");
+  await surface("Settings");
   for (const [width, height, zoom, name] of [
     [800, 600, 1.75, "1559-titlebar-800x600-175"],
     [min[0]!, min[1]!, 1, `1559-titlebar-min-${min[0]}x${min[1]}`],
