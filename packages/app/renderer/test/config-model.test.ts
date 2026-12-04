@@ -1,7 +1,6 @@
 /**
- * The Config surface's arithmetic, with no DOM: the schema-to-sections walk, the two
- * spellings of a path, the draft diff, where an error lands, and the effective policy's
- * order.
+ * The Config surface's arithmetic, with no DOM: the two spellings of a path, the draft diff
+ * and the effective policy's order.
  *
  * These are the claims that a screen test would make badly. "The sidecar's rules come after
  * the config's" is a sentence about a list, and asserting it through a rendered document
@@ -12,30 +11,15 @@ import { describe, expect, it } from "vitest";
 import {
   POLICY_LAYERS,
   agentPolicies,
-  buildSections,
   changeLabel,
   describeRule,
-  fieldPaths,
   lineOfPath,
   normalizePath,
   patchFrom,
-  placeErrors,
   rowsFrom,
-  sentenceCase,
   valueAt,
-  type FieldNode,
-  type FormSection,
-  type GroupNode,
-  type RawNode,
 } from "../src/config/config-model.js";
 import { CONFIG_GET, CONFIG_TEXT } from "./fixtures-config.js";
-
-const sections = (): readonly FormSection[] => buildSections(CONFIG_GET.schema, CONFIG_GET.config.parsed);
-const section = (id: string): FormSection => {
-  const found = sections().find((s) => s.id === id);
-  if (!found) throw new Error(`no section ${id}`);
-  return found;
-};
 
 describe("paths", () => {
   it("has one spelling for an index, whichever spelling arrived", () => {
@@ -52,73 +36,6 @@ describe("paths", () => {
     expect(valueAt(parsed, "agents[0].id")).toBe("claude");
     expect(valueAt(parsed, "agents[1].id")).toBeUndefined();
     expect(valueAt(parsed, "humanInput.mode")).toBeUndefined();
-  });
-
-  it("labels a key in sentence case", () => {
-    expect(sentenceCase("storeDir")).toBe("Store dir");
-    expect(sentenceCase("humanInput")).toBe("Human input");
-    expect(sentenceCase("agents")).toBe("Agents");
-  });
-});
-
-describe("the form", () => {
-  it("is one section per top-level key, in the schema's order, with the scalars gathered first", () => {
-    expect(sections().map((s) => s.id)).toEqual(["general", "agents", "humanInput"]);
-    // `version` and `storeDir` are scalars: a heading each would be a heading per row.
-    expect(section("general").nodes.map((node) => node.path)).toEqual(["version", "storeDir"]);
-  });
-
-  it("repeats the element type once per element the document holds, not once per schema entry", () => {
-    /* `agents[]` is written once and the document has one agent, so there is one card. A
-       document with three would draw three from the same description. */
-    const cards = section("agents").nodes;
-    expect(cards).toHaveLength(1);
-    const card = cards[0] as GroupNode;
-    expect(card.node).toBe("group");
-    // Headed by the agent's own id rather than by "#1": ids are what config and runs use.
-    expect(card.label).toBe("claude");
-    expect(card.children.map((child) => child.path)).toEqual([
-      "agents[0].id",
-      "agents[0].command",
-      "agents[0].driver",
-      "agents[0].roles",
-    ]);
-  });
-
-  it("draws a control per schema type, and reads the document's value into it", () => {
-    const card = section("agents").nodes[0] as GroupNode;
-    const id = card.children[0] as FieldNode;
-    expect(id.kind).toBe("text");
-    expect(id.value).toBe("claude");
-    expect(id.required).toBe(true);
-    // The schema path stays on the field: it is what says *which* description drew it.
-    expect(id.schemaPath).toBe("agents[].id");
-
-    const mode = section("humanInput").nodes[0] as FieldNode;
-    expect(mode.kind).toBe("enum");
-    expect(mode.choices).toEqual(["pause", "cli", "auto"]);
-    // The document has no `humanInput:` block at all, and the form says so by having no
-    // value rather than by pretending the default is written in the file.
-    expect(mode.value).toBeUndefined();
-  });
-
-  it("shows what the schema cannot describe as read-only JSON, and says why", () => {
-    const card = section("agents").nodes[0] as GroupNode;
-    const roles = card.children[3] as RawNode;
-    expect(roles.node).toBe("raw");
-    expect(roles.json).toBe(JSON.stringify(["developer"], null, 2));
-    expect(roles.reason).toContain("does not describe what this array holds");
-  });
-
-  it("lists every field path it drew, so an error can be told whether it has one", () => {
-    expect([...fieldPaths(sections())]).toEqual([
-      "version",
-      "storeDir",
-      "agents[0].id",
-      "agents[0].command",
-      "agents[0].driver",
-      "humanInput.mode",
-    ]);
   });
 });
 
@@ -144,27 +61,6 @@ describe("the draft", () => {
   it("counts writes, not keystrokes", () => {
     expect(changeLabel(1)).toBe("1\u00a0change");
     expect(changeLabel(3)).toBe("3\u00a0changes");
-  });
-});
-
-describe("validation errors", () => {
-  it("go on their field, whichever notation the daemon used", () => {
-    const drawn = new Set(["hosts[1].type"]);
-    const placed = placeErrors([{ path: "hosts.1.type", message: "expected local or ssh" }], drawn);
-    expect(placed.byPath.get("hosts[1].type")).toBe("expected local or ssh");
-    expect(placed.unplaced).toEqual([]);
-  });
-
-  it("are listed at the top when they belong to no field, rather than swallowed", () => {
-    const placed = placeErrors(
-      [
-        { path: "", message: "the document is not a mapping" },
-        { path: "plugins.custom", message: "unknown key" },
-      ],
-      new Set(["storeDir"]),
-    );
-    expect(placed.byPath.size).toBe(0);
-    expect(placed.unplaced.map((error) => error.message)).toEqual(["the document is not a mapping", "unknown key"]);
   });
 });
 

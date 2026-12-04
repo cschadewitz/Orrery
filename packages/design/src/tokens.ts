@@ -323,7 +323,7 @@ export const SURFACE_PRESENTATION: Record<SurfaceId, { word: string; glyph: stri
   plan: { word: 'Plan', glyph: '⬡' },
   workflows: { word: 'Workflows', glyph: '⑂' },
   agents: { word: 'Agents', glyph: '◉' },
-  config: { word: 'Config', glyph: '❋' },
+  config: { word: 'Settings', glyph: '❋' },
   machines: { word: 'Machines', glyph: '❐' },
 };
 

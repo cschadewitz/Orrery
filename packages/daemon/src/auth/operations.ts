@@ -169,6 +169,20 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "templates.validate": { permission: "config.read", resource: "none" },
   "templates.preview": { permission: "config.read", resource: "none" },
   "templates.variant": { permission: "config.write", additionalPermissions: ["config.read"], resource: "none" },
+  // A new template (#1379) derives source like a variant; templates.save writes it.
+  "templates.create": { permission: "config.write", additionalPermissions: ["config.read"], resource: "none" },
+  "templates.delete": {
+    permission: "config.write",
+    additionalPermissions: ["config.read"],
+    resource: "none",
+    audit: "mutation",
+  },
+  "templates.rename": {
+    permission: "config.write",
+    additionalPermissions: ["config.read"],
+    resource: "none",
+    audit: "mutation",
+  },
   "templates.save": {
     permission: "config.write",
     additionalPermissions: ["config.read"],
@@ -190,6 +204,14 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // Workflow drafts (#180) edit workflow files under the configuration directory: reading one
   // is a configuration read, and opening, editing and publishing one are configuration writes.
   "workflowDrafts.get": { permission: "config.read", resource: "none" },
+  // A new workflow (#1373): listing the never-published drafts is a read; creating one writes a draft.
+  "workflowDrafts.listNew": { permission: "config.read", resource: "none" },
+  "workflowDrafts.create": {
+    permission: "config.write",
+    additionalPermissions: ["config.read"],
+    resource: "none",
+    audit: "mutation",
+  },
   "workflowDrafts.open": {
     permission: "config.write",
     additionalPermissions: ["config.read"],
@@ -236,6 +258,18 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
     resource: "none",
     audit: "mutation",
   },
+  "workflowDrafts.deleteWorkflow": {
+    permission: "config.write",
+    additionalPermissions: ["config.read"],
+    resource: "none",
+    audit: "mutation",
+  },
+  "workflowDrafts.renameWorkflow": {
+    permission: "config.write",
+    additionalPermissions: ["config.read"],
+    resource: "none",
+    audit: "mutation",
+  },
   "config.get": { permission: "config.read", resource: "none" },
   "config.apply": { permission: "config.write", resource: "none", audit: "mutation" },
   // Every Save/validation receipt includes unredacted document bytes, even for an empty patch.
@@ -273,6 +307,7 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
 
   "agents.list": { permission: "agents.read", resource: "none" },
   "agents.ping": { permission: "agents.ping", resource: "none", audit: "mutation" },
+  "agents.detect": { permission: "agents.read", resource: "none" },
 
   // Secret reference metadata (#336): never a value; filtered to the caller's grant.
   "secrets.list": { permission: "secrets.read", resource: "none" },

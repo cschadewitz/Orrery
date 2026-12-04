@@ -5,8 +5,16 @@ import {
   TemplatePreviewSchema,
   TemplateSaveResultSchema,
   TemplateVariantResultSchema,
+  TemplateCreateResultSchema,
   TemplateHistoryResultSchema,
+  TemplateDeleteResultSchema,
+  TemplateRenameResultSchema,
   ConfigApplyResultSchema,
+  type ConfigApplyResult,
+  type TemplateDeleteParams,
+  type TemplateDeleteResult,
+  type TemplateRenameParams,
+  type TemplateRenameResult,
   type TemplateCatalog,
   type TemplateSourceCandidate,
   type TemplatePublicationParams,
@@ -14,7 +22,13 @@ import {
 import type { OrcaBridge } from "../../../src/bridge.js";
 import type { TemplateBridge } from "../../../src/template-bridge.js";
 import { currentEditorTarget, sameEditorTarget } from "../config/configuration-adapter.js";
-import type { AuthoringPorts, AuthoringSnapshot, AuthoringCandidate } from "./model.js";
+import {
+  CreateRefused,
+  PreviewRefusal,
+  type AuthoringPorts,
+  type AuthoringSnapshot,
+  type AuthoringCandidate,
+} from "./model.js";
 const emptyRevision = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 export class TemplateAdapter implements AuthoringPorts {
   onAuthorityRefusal?: () => void;
@@ -25,6 +39,14 @@ export class TemplateAdapter implements AuthoringPorts {
   private readSequence = 0;
   private review: { candidate: AuthoringCandidate; revision: string } | undefined;
   private publication: TemplatePublicationParams | undefined;
+  /**
+   * Deletes reviewed (#1378), by the opaque single-use handle each review returned: a delete is
+   * sent as its own review read it, or not at all. Keyed per review, so a review of another
+   * template that finishes later, or out of order, cannot stand in for this one.
+   */
+  private readonly removals = new Map<string, Omit<TemplateDeleteParams, "validateOnly">>();
+  /** Renames reviewed (#1606), held the same way: by an opaque single-use handle per review, with its token. */
+  private readonly renames = new Map<string, Omit<TemplateRenameParams, "validateOnly">>();
   constructor(
     readonly target: AuthoringSnapshot["target"],
     private readonly bridge: OrcaBridge,
@@ -45,10 +67,17 @@ export class TemplateAdapter implements AuthoringPorts {
       revision: catalog.catalogRevision,
       generation: catalog.generation,
       contextRevision: catalog.contextRevision,
+      configRevision: catalog.configRevision,
       assets: catalog.assets,
       errors: catalog.errors.map(({ key, ...error }) => ({ ...error, ...(key === undefined ? {} : { key }) })),
       ...(!this.bridge.connection.read().methods?.includes("templates.save")
-        ? { writeReason: "This daemon does not offer template source saves." }
+        ? { writeReason: "This daemon does not offer prompt template saves." }
+        : {}),
+      ...(this.bridge.connection.read().methods?.includes("templates.create")
+        ? {
+            ...(catalog.createTarget ? { createTarget: catalog.createTarget } : {}),
+            ...(catalog.createRefused !== undefined ? { createRefused: catalog.createRefused } : {}),
+          }
         : {}),
     };
   }
@@ -140,6 +169,9 @@ export class TemplateAdapter implements AuthoringPorts {
     this.assert("templates.preview");
     if (!response.ok) {
       this.authorityRefusal(response.error);
+      // An invalid template or input is the author's to fix, so its reason is shown; any other
+      // refusal (stale catalog, wrong target) stays generic.
+      if (response.error.code === "CONFIG_INVALID") throw new PreviewRefusal(response.error.message);
       throw new Error("Fixture preview refused.");
     }
     return TemplatePreviewSchema.parse(response.result);
@@ -202,9 +234,186 @@ export class TemplateAdapter implements AuthoringPorts {
     }
     return TemplateVariantResultSchema.parse(response.result);
   };
-  async reviewPublication() {
+  /** A new template (#1379): the daemon derives its source; a refusal keeps the daemon's reason. */
+  create: NonNullable<AuthoringPorts["create"]> = async (id, name, from) => {
+    this.assert("templates.create");
+    const catalog = this.catalog!;
+    const origin = from ? catalog.assets.find((item) => item.key === from.key) : undefined;
+    if (from && !origin) throw new CreateRefused("The template to copy is no longer in the catalog.");
+    const response = await this.transport.call("templates.create", {
+      target: catalog.target,
+      expectedCatalogRevision: catalog.catalogRevision,
+      expectedConfigGeneration: catalog.generation,
+      id,
+      name,
+      ...(origin ? { from: { key: origin.key, expectedSourceRevision: origin.revision } } : {}),
+    });
+    this.assert("templates.create");
+    if (!response.ok) {
+      this.authorityRefusal(response.error);
+      throw new CreateRefused(
+        response.error.code === "CONFIG_STALE"
+          ? "The prompt templates changed while this was open. Try again."
+          : response.error.message,
+      );
+    }
+    return TemplateCreateResultSchema.parse(response.result);
+  };
+  /**
+   * Review deleting a saved template's file (#1378): the daemon names its path and every step
+   * and template that uses it. The review's guards (target, catalog and source revisions,
+   * generation) are kept here, and `deleteReviewed` sends exactly them.
+   */
+  async reviewDelete(key: string): Promise<{ review: TemplateDeleteResult; handle: string | undefined }> {
+    this.assert("templates.delete");
+    const catalog = this.catalog!;
+    const asset = catalog.assets.find((item) => item.key === key);
+    if (!asset) throw new Error("The template is no longer in the catalog.");
+    const command = {
+      target: catalog.target,
+      expectedCatalogRevision: catalog.catalogRevision,
+      expectedConfigGeneration: catalog.generation,
+      key,
+      expectedSourceRevision: asset.revision,
+    };
+    const response = await this.transport.call("templates.delete", { ...command, validateOnly: true });
+    this.assert("templates.delete");
+    if (!response.ok) {
+      this.authorityRefusal(response.error);
+      throw new Error(response.error.message || "The delete review was refused.");
+    }
+    const review = TemplateDeleteResultSchema.parse(response.result);
+    // Held only while the catalog is still the one it was read against; otherwise no handle.
+    if (this.catalog?.catalogRevision !== catalog.catalogRevision || this.catalog.generation !== catalog.generation)
+      return { review, handle: undefined };
+    const handle = crypto.randomUUID();
+    this.removals.set(handle, command);
+    // A sheet holds one review; a few spare cover reviews abandoned by closed sheets.
+    while (this.removals.size > 8) this.removals.delete(this.removals.keys().next().value!);
+    return { review, handle };
+  }
+  /**
+   * Delete exactly the review `handle` names, once, and only if it is the review of `key`; the
+   * acknowledged catalog is the receipt Apply binds to.
+   */
+  async deleteReviewed(handle: string, key: string): Promise<AuthoringSnapshot> {
+    this.assert("templates.delete");
+    const command = this.removals.get(handle);
+    this.removals.delete(handle);
+    if (
+      !command ||
+      command.key !== key ||
+      command.expectedCatalogRevision !== this.catalog?.catalogRevision ||
+      command.expectedConfigGeneration !== this.catalog?.generation
+    )
+      throw new Error("The prompt templates changed since this review. Review the delete again.");
+    const response = await this.transport.call("templates.delete", command);
+    this.assert("templates.delete");
+    if (!response.ok) {
+      this.authorityRefusal(response.error);
+      throw new Error(
+        response.error.code === "CONFIG_STALE"
+          ? "The prompt templates changed since this review. Review the delete again."
+          : response.error.message || "The delete was refused.",
+      );
+    }
+    const result = TemplateDeleteResultSchema.parse(response.result);
+    if (!result.written) throw new Error("The delete was not written. Review it again.");
+    return this.snapshot(result.snapshot);
+  }
+  /**
+   * Review renaming a saved template's id (#1606): the daemon names where its file goes and every
+   * step, template and workflow text it rewrites. The review's guards and token are kept here,
+   * and `renameReviewed` sends exactly them.
+   */
+  async reviewRename(
+    key: string,
+    newId: string,
+  ): Promise<{ review: TemplateRenameResult; handle: string | undefined }> {
+    this.assert("templates.rename");
+    const catalog = this.catalog!;
+    const asset = catalog.assets.find((item) => item.key === key);
+    if (!asset) throw new Error("The template is no longer in the catalog.");
+    const command = {
+      target: catalog.target,
+      expectedCatalogRevision: catalog.catalogRevision,
+      expectedConfigGeneration: catalog.generation,
+      key,
+      expectedSourceRevision: asset.revision,
+      newId,
+    };
+    const response = await this.transport.call("templates.rename", { ...command, validateOnly: true });
+    this.assert("templates.rename");
+    if (!response.ok) {
+      this.authorityRefusal(response.error);
+      throw new Error(response.error.message || "The rename review was refused.");
+    }
+    const review = TemplateRenameResultSchema.parse(response.result);
+    if (
+      review.newId !== newId ||
+      this.catalog?.catalogRevision !== catalog.catalogRevision ||
+      this.catalog.generation !== catalog.generation
+    )
+      return { review, handle: undefined };
+    const handle = crypto.randomUUID();
+    this.renames.set(handle, { ...command, reviewToken: review.reviewToken });
+    while (this.renames.size > 8) this.renames.delete(this.renames.keys().next().value!);
+    return { review, handle };
+  }
+  /**
+   * Rename exactly the review `handle` names, once, and only if it is the review of `key` to
+   * `newId`. The daemon applies the generation itself; the acknowledged catalog is returned
+   * with that activation's outcome.
+   */
+  async renameReviewed(
+    handle: string,
+    key: string,
+    newId: string,
+  ): Promise<{ snapshot: AuthoringSnapshot; apply: ConfigApplyResult | undefined }> {
+    this.assert("templates.rename");
+    const command = this.renames.get(handle);
+    this.renames.delete(handle);
+    if (
+      !command ||
+      command.key !== key ||
+      command.newId !== newId ||
+      command.expectedCatalogRevision !== this.catalog?.catalogRevision ||
+      command.expectedConfigGeneration !== this.catalog?.generation
+    )
+      throw new Error("The prompt templates changed since this review. Review the rename again.");
+    const response = await this.transport.call("templates.rename", command);
+    this.assert("templates.rename");
+    if (!response.ok) {
+      this.authorityRefusal(response.error);
+      throw new Error(
+        response.error.code === "CONFIG_STALE"
+          ? "The prompt templates changed since this review. Review the rename again."
+          : response.error.message || "The rename was refused.",
+      );
+    }
+    const result = TemplateRenameResultSchema.parse(response.result);
+    if (!result.renamed) throw new Error("The rename was not written. Review it again.");
+    return { snapshot: this.snapshot(result.snapshot), apply: result.apply };
+  }
+  /**
+   * Validate the saved catalog for Apply. With `receipt` - the snapshot a save acknowledged - it
+   * refuses, sending nothing, unless the catalog held now is exactly that one: same target,
+   * catalog revision, configuration revision and generation (#1380 review). A refresh that
+   * replaced it in between leaves the source saved and unapplied until an explicit Apply.
+   */
+  async reviewPublication(receipt?: AuthoringSnapshot) {
     this.assert("templates.publish");
     const catalog = this.catalog!;
+    if (
+      receipt &&
+      (!sameEditorTarget(receipt.target, this.target) ||
+        catalog.target.workspaceId !== receipt.target.workspaceId ||
+        catalog.target.instanceId !== receipt.target.instanceId ||
+        catalog.catalogRevision !== receipt.revision ||
+        catalog.configRevision !== receipt.configRevision ||
+        catalog.generation !== receipt.generation)
+    )
+      throw new Error("The saved templates changed before Apply, so nothing was applied.");
     const command = {
       target: catalog.target,
       expectedCatalogRevision: catalog.catalogRevision,
@@ -218,9 +427,11 @@ export class TemplateAdapter implements AuthoringPorts {
       throw new Error("Template Apply review refused.");
     }
     const result = ConfigApplyResultSchema.parse(response.result);
+    // The daemon's own reasons, so a person sees what to fix rather than a generic refusal.
+    if (result.validation.errors.length)
+      throw new Error(result.validation.errors.map((e) => (e.path ? `${e.path}: ${e.message}` : e.message)).join("; "));
     if (
       result.outcome !== "validated" ||
-      result.validation.errors.length ||
       result.status.activeGeneration !== command.expectedConfigGeneration ||
       result.status.savedRevision !== command.expectedConfigRevision
     )

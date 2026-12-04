@@ -23,6 +23,7 @@ import type { StepFork } from "../orchestrator.js";
 import {
   checkStepOutput,
   coerceWorkflowString,
+  composeAgentPrompt,
   describeError,
   evaluateVars,
   OrcaError,
@@ -77,7 +78,7 @@ export type AgentTurnOutcome =
       retryable?: boolean;
     };
 
-interface PlannedDeliverable extends Deliverable {
+export interface PlannedDeliverable extends Deliverable {
   spec: ArtifactSpec;
 }
 
@@ -85,7 +86,8 @@ export function absolutize(cwd: string, path: string, join: (...p: string[]) => 
   return isAbsolute(path) || /^[A-Za-z]:[\\/]/.test(path) ? path : join(cwd, path);
 }
 
-async function planDeliverables(
+/** Where each deliverable of this visit goes, joined as the turn's host joins paths. */
+export async function planDeliverables(
   ctx: StepContext,
   agent: AgentSelector,
   produces: ArtifactSpec[],
@@ -373,13 +375,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
     place(await renderRaw(revision)).text;
   const renderPrompt = async (revision?: import("../revision-delivery.js").RevisionSlot) => {
     const task = place(await renderRaw(revision));
-    return (
-      (task.placed || !brief ? task.text : `${task.text}\n\n${brief.text}`) +
-      "\n\nUse only the explicitly supplied input artifacts as prior workflow context. Files in .orca/work, " +
-      ".orca/program or .orca-attempts from other runs or attempts are not inputs; do not explore or copy them. " +
-      "Write this attempt's outputs only to the exact deliverable paths below.\n\n" +
-      renderDeliverablesBlock(deliverables)
-    );
+    return composeAgentPrompt(task.placed || !brief ? task.text : `${task.text}\n\n${brief.text}`, deliverables);
   };
   const revisionHandoff = await ctx.revisionInput?.claim(renderPrompt);
   const basePrompt = revisionHandoff?.prompt ?? (await renderPrompt());

@@ -50,9 +50,11 @@ import type { ServerUpdateOutcome, ServerUpdateProgress, ServerUpdatePreview } f
 import type { MacUpdateView } from "../mac-update-contract.js";
 import type { LinuxRestartState, LinuxUpdateNotice } from "../linux-update-contract.js";
 import type { StoreSwitchState } from "../store-switch-contract.js";
+import type { DaemonRestartState } from "../daemon-restart-contract.js";
 import type { DiagnosticsResult, DiagnosticsStatus } from "../diagnostics-contract.js";
 import type { Preferences } from "../preferences/schema.js";
 import type { NotificationMessage } from "@orca/protocol";
+import type { WorkflowStarter } from "../workflow-starters.js";
 
 const { contextBridge, ipcRenderer } = electron;
 
@@ -192,6 +194,42 @@ const bridge: OrcaBridge = {
         ipcRenderer.off("orca:storeSwitch", forward);
       };
     },
+  },
+  daemonRestart: {
+    read: () => ipcRenderer.sendSync("orca:daemonRestart.read") as DaemonRestartState,
+    restart: (confirmation) => call("orca:daemonRestart.restart", confirmation),
+    dismiss: () => call("orca:daemonRestart.dismiss"),
+    subscribe: (listener) => {
+      const forward = (_event: unknown, state: DaemonRestartState) => listener(state);
+      ipcRenderer.on("orca:daemonRestart", forward);
+      return () => {
+        ipcRenderer.off("orca:daemonRestart", forward);
+      };
+    },
+  },
+  agentConnect: {
+    detect: (params) => call("orca:agentConnect.detect", params),
+    // Not on Windows, where main could not end the sign-in's process tree (#1372).
+    ...(process.platform === "win32"
+      ? {}
+      : {
+          signIn: (params) => ipcRenderer.invoke("orca:agentConnect.signIn", params) as Promise<BridgeResult<null>>,
+          cancelSignIn: (kind) =>
+            ipcRenderer.invoke("orca:agentConnect.cancelSignIn", kind) as Promise<BridgeResult<null>>,
+          openSignIn: (kind, attempt) =>
+            ipcRenderer.invoke("orca:agentConnect.openSignIn", kind, attempt) as Promise<BridgeResult<null>>,
+          onSignInPrompt: (listener) => {
+            const forward = (_event: unknown, prompt: AgentSignInView) => listener(prompt);
+            ipcRenderer.on("orca:agentConnect.signInPrompt", forward);
+            return () => {
+              ipcRenderer.off("orca:agentConnect.signInPrompt", forward);
+            };
+          },
+        }),
+  },
+  workflowManage: {
+    review: (request) => call("orca:workflowManage.review", request),
+    act: (reviewId) => call("orca:workflowManage.act", reviewId),
   },
   guidedLaunch: {
     snapshot: () => call("orca:guidedLaunch.snapshot"),
@@ -446,6 +484,7 @@ const bridge: OrcaBridge = {
   agents: {
     list: (params = {}) => call("orca:agents.list", params),
     ping: (params) => call("orca:agents.ping", params),
+    detect: (params = {}) => call("orca:agents.detect", params),
   },
   scopedPermissions: { call: (method, params) => call("orca:scopedPermissions", { method, params }) },
   templates: {
@@ -453,6 +492,7 @@ const bridge: OrcaBridge = {
   },
   workflowDrafts: {
     call: (method, params) => call("orca:workflowDrafts", { method, params }),
+    starters: () => ipcRenderer.invoke("orca:workflowStarters") as Promise<readonly WorkflowStarter[]>,
   },
   config: {
     get: (params = {}) => call("orca:config.get", params),

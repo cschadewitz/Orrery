@@ -158,6 +158,22 @@ export type ConfigFieldDescription = z.infer<typeof ConfigFieldDescriptionSchema
 export const ConfigSchemaDescriptionSchema = z.array(ConfigFieldDescriptionSchema);
 export type ConfigSchemaDescription = z.infer<typeof ConfigSchemaDescriptionSchema>;
 
+/**
+ * How a client presents one key (#1367, protocol 2.35): a person's label, its tier, the group
+ * an advanced or hidden key is collected in, and a line of help. Sent on a key with an entry of
+ * its own in `CONFIG_PRESENTATION`; absent from an older daemon, whose clients fall back to
+ * that table. `group` is an open set of names, so a client draws a group it does not know by
+ * its label alone.
+ */
+export const CONFIG_PRESENTATION_TIERS = ["default", "advanced", "hidden"] as const;
+export const ConfigFieldWirePresentationSchema = z.object({
+  label: z.string().min(1).max(200),
+  tier: z.enum(CONFIG_PRESENTATION_TIERS),
+  group: z.string().min(1).max(64).optional(),
+  help: z.string().max(2000).optional(),
+});
+export type ConfigFieldWirePresentation = z.infer<typeof ConfigFieldWirePresentationSchema>;
+
 /** Rich input structure supplements the legacy flat descriptor; never infer it from required. */
 export interface ConfigFieldMetadata {
   acceptsAbsent: boolean | "metadata-unavailable";
@@ -168,6 +184,8 @@ export interface ConfigFieldMetadata {
     | { state: "available"; value: unknown }
     | { state: "withheld" }
     | { state: "metadata-unavailable" };
+  /** How a client presents this key (#1367). Absent from an older daemon and on keys with no entry. */
+  presentation?: ConfigFieldWirePresentation | undefined;
 }
 export type ConfigFieldShape = ConfigFieldMetadata &
   (
@@ -205,6 +223,7 @@ const FieldMetadataShape = {
     z.object({ state: z.literal("withheld") }),
     z.object({ state: z.literal("metadata-unavailable") }),
   ]),
+  presentation: ConfigFieldWirePresentationSchema.optional(),
 };
 export const ConfigFieldShapeSchema: z.ZodType<ConfigFieldShape> = z.lazy(() =>
   z.discriminatedUnion("kind", [
@@ -342,7 +361,14 @@ export const ConfigEffectiveCapabilitiesSchema = z.object({
 });
 export type ConfigEffectiveCapabilities = z.infer<typeof ConfigEffectiveCapabilitiesSchema>;
 
-export const ConfigGetParamsSchema = z.object({});
+export const ConfigGetParamsSchema = z.object({
+  /**
+   * `false` (protocol 2.35, #1367): leave out the flat `schema`, which only a client older than
+   * the form schema reads. A daemon older than 2.35 ignores the key and sends it anyway, and a
+   * client that does not send it gets it as before.
+   */
+  flatSchema: z.boolean().optional(),
+});
 export type ConfigGetParams = z.infer<typeof ConfigGetParamsSchema>;
 
 export const CONFIG_APPLY_METHOD = "config.apply";
@@ -372,7 +398,11 @@ export type ConfigApplyResult = z.infer<typeof ConfigApplyResultSchema>;
 export const ConfigGetResultSchema = z.object({
   config: ConfigDocumentViewSchema,
   permissions: ConfigDocumentViewSchema,
-  schema: ConfigSchemaDescriptionSchema,
+  /**
+   * The flat description, for a client older than `formSchema`. Left out when the caller asks
+   * with `flatSchema: false` (2.35, #1367); every 2.x daemon sends it to a caller that does not.
+   */
+  schema: ConfigSchemaDescriptionSchema.optional(),
   formSchema: ConfigFormSchemaSchema.optional(),
   effective: ConfigEffectivePolicySchema,
   /** The active configuration's capability sets (#335). Absent from an older daemon. */

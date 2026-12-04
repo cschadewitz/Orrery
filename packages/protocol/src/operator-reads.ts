@@ -29,11 +29,62 @@ export const OperatorDiscoverySchema = z.object({
   principalId: OperatorIdSchema,
   authentication: z.literal("credential"),
   scope: OperatorScopeSchema,
+  /**
+   * The methods this principal may call, as a client before 2.37 knows them: every permitted
+   * method except those added after 2.36 (`DISCOVERY_ADDED_AFTER_2_36`), so the list stays within
+   * the 100 an earlier client's schema accepts. A complete, authorized set, never a truncation.
+   */
   operations: z.array(z.string().max(80)).max(100),
+  /**
+   * Every method this principal may call (2.37, #1378). Absent from an older daemon. A client
+   * reads it through `discoveredOperations`, which falls back to `operations`.
+   */
+  allOperations: z.array(z.string().max(80)).max(256).optional(),
   collections: z.array(z.string().max(80)).max(20),
   asOf: z.iso.datetime(),
 });
 export type OperatorDiscovery = z.infer<typeof OperatorDiscoverySchema>;
+
+/**
+ * Methods added after protocol 2.36, which `operations` leaves out so a client from before 2.37
+ * can still parse discovery for a full grant (its schema caps the list at 100). Every new method
+ * goes here; a test fails when the legacy list for a full grant would pass 100.
+ */
+export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
+  "templates.delete",
+  "workflowDrafts.deleteWorkflow",
+  "workflowDrafts.renameWorkflow",
+  "templates.rename",
+  // Main's 2.15-2.21 methods, merged into this branch after its 2.36: a 2.36 client of the held
+  // config branch knows none of them, and with them `operations` passes 100 for a full grant.
+  "memory.list",
+  "memory.get",
+  "memory.add",
+  "memory.supersede",
+  "memory.pin",
+  "memory.unpin",
+  "memory.forget",
+  "memory.digest",
+  "memory.accept",
+  "memory.reject",
+  "memory.undo",
+  "memory.declinePin",
+  "remotes.binding",
+  "remotes.tailnetBinding",
+  // Main's live session controls (2.70, #1144, #1181) and Claude file restore (#1139), merged
+  // into this branch with the Codex app-server and Claude Agent SDK landings.
+  "runs.liveSession",
+  "runs.controlSession",
+  "runs.restoreFiles",
+];
+/** The legacy `operations` field: the permitted methods an earlier client knows. */
+export function legacyOperations(all: readonly string[]): string[] {
+  return all.filter((method) => !DISCOVERY_ADDED_AFTER_2_36.includes(method));
+}
+/** What a discovering client may call: `allOperations` from 2.37 on, else `operations`. */
+export function discoveredOperations(discovery: Pick<OperatorDiscovery, "operations" | "allOperations">): string[] {
+  return discovery.allOperations ?? discovery.operations;
+}
 export type OperatorTarget = z.infer<typeof OperatorTargetSchema>;
 export const OperatorCollectionSchema = z.enum([
   "runs",

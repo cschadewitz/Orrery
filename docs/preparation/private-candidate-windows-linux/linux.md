@@ -143,7 +143,7 @@ Keep the throwaway folders for this test in your home directory. Don't use a syn
    - the ORCA window opens
    - the status bar at the bottom reads **◷ disconnected**, because no workspace has been
      chosen yet
-   - the **Config** surface contains a **Dedicated project setup** card
+   - the **Settings** surface contains a **Dedicated project setup** card
 
    If you see something else, such as **● connected** before you have chosen any
    folders, write it down. Then continue with the [first-success

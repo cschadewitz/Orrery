@@ -1,4 +1,4 @@
-/** Setup/navigation stays available before a handshake; authoritative launch controls live in Config. */
+/** Launch work from anywhere (#1366: its entry is on Runs, not in Settings); available before a handshake. */
 import { useEffect } from "react";
 import { useKeyboard } from "../keyboard-context.js";
 import { launchUrl } from "../route-table.js";

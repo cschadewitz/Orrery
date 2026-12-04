@@ -73,9 +73,9 @@ describe("authoritative rich configuration metadata", () => {
       calls += 1;
       return "secret";
     });
-    expect(describeFormNode(schema, "agents[].env.<key>").default).toEqual({ state: "withheld" });
+    expect(describeFormNode(schema, "agents[].args[]").default).toEqual({ state: "withheld" });
     expect(calls).toBe(0);
-    const shape = describeFormNode(z.enum(["secret"]).describe("secret"), "agents[].env.<key>");
+    const shape = describeFormNode(z.enum(["secret"]).describe("secret"), "agents[].args[]");
     expect(shape.visibility).toBe("withheld");
     expect(JSON.stringify(shape)).not.toContain("secret");
     expect(describeFormNode(z.string(), "agents[].command").visibility).toBe("non-secret");
@@ -100,7 +100,7 @@ describe("authoritative rich configuration metadata", () => {
       z.record(z.string().regex(/^allowed$/i), z.string()),
       // A regex the daemon has no name for is never sent for a client to evaluate.
       z.record(z.string().regex(/^allowed$/), z.string()),
-      z.record(z.string().regex(/^(a+)+$/), z.string()),
+      z.record(z.string().regex(/^a+b$/), z.string()),
     ])
       expect(describeFormNode(schema)).toMatchObject({ kind: "unsupported", visibility: "metadata-unavailable" });
     expect(describeFormNode(z.string().catch("fallback")).acceptsAbsent).toBe("metadata-unavailable");
@@ -144,9 +144,16 @@ describe("authoritative rich configuration metadata", () => {
       valueKind: "env",
       value: { kind: "unsupported", visibility: "metadata-unavailable" },
     });
-    // Agent environments keep their withheld classification.
+    // An agent's environment is described the same way (#1364): names shown, values opaque.
+    // Its arguments stay withheld; the app edits them with a write-only control.
     const agent = (root.fields.agents as { item: { fields: Record<string, { visibility: string }> } }).item.fields;
-    expect(agent.env!.visibility).toBe("withheld");
+    expect(agent.env).toMatchObject({
+      kind: "record",
+      visibility: "non-secret",
+      valueKind: "env",
+      value: { kind: "unsupported", visibility: "metadata-unavailable" },
+    });
+    expect(agent.args).toMatchObject({ kind: "array", visibility: "withheld", item: { visibility: "withheld" } });
     // Only the audited environment value schema carries the hint.
     expect(
       describeFormNode(z.record(z.string(), z.union([z.string(), z.object({ secret: z.string() })]))),

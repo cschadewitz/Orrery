@@ -136,7 +136,7 @@ export function RequestOverrides({
         choose={(selected) => change("itemWorkflow", selected)}
       />
       <Choice
-        label="Template pack"
+        label="Prompt template pack"
         path="overrides.templatePack"
         choices={choices.templatePacks}
         value={value?.templatePack}

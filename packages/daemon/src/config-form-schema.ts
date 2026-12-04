@@ -1,8 +1,10 @@
 /** Authoritative rich form metadata; no renderer schema copy and no plugin execution. */
 import { EnvValueSchema, OrcaConfigSchema } from "@orca/core";
 import type { ConfigFieldMetadata, ConfigFieldShape, ConfigFormSchema, ConfigFieldType } from "@orca/protocol";
+import { withConfigPresentation } from "@orca/protocol";
 import type { z } from "zod";
 import { configFieldVisibility } from "./config-form-visibility.js";
+import { auditedConfigDefault } from "./config-form-defaults.js";
 
 interface Node {
   def: {
@@ -26,7 +28,8 @@ const unknown = "metadata-unavailable";
 
 /** Only audited core schemas enter this walker; callbacks/plugins are not discovered. */
 export function describeConfigFormSchema(): ConfigFormSchema {
-  return { version: 1, root: describeFormNode(OrcaConfigSchema) };
+  // Each key's label, tier, group and help ride on the schema (#1367), so no client keeps a table.
+  return { version: 1, root: withConfigPresentation(describeFormNode(OrcaConfigSchema)) };
 }
 
 /** Exported for focused schema input-semantics tests; callers supply trusted Zod nodes. */
@@ -78,10 +81,11 @@ function walk(source: Node, path: string, seen: Set<Node>): ConfigFieldShape {
     if (wrappers.has(node)) break;
     wrappers.add(node);
     if (node.def.type === "default" && defaultState.state === "none") {
-      // Factory defaults are withheld: reading Zod's getter would execute the factory.
-      // Literal defaults have the same getter, so conservatively withhold both until
-      // an audited pure value source exists. Presence remains distinct from no default.
-      defaultState = { state: "withheld" };
+      // Zod's getter is never read: it would execute a factory default, and a literal one has
+      // the same getter. A non-secret field's literal comes from the audited table (#1363);
+      // every other default stays withheld. Presence remains distinct from no default.
+      const audited = configFieldVisibility(path) === "non-secret" ? auditedConfigDefault(path) : undefined;
+      defaultState = audited ? { state: "available", value: audited.value } : { state: "withheld" };
     }
     node = node.def.innerType;
   }

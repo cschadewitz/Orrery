@@ -28,6 +28,7 @@ import {
   OPERATOR_ROW_BYTES,
   ProtocolFault,
   displayStatusForRun,
+  legacyOperations,
   type ArtifactsGetResult,
 } from "@orca/protocol";
 import {
@@ -140,6 +141,7 @@ export class OperatorReadModel {
   }
   async discover(): Promise<OperatorDiscovery> {
     const p = await this.principal();
+    const all = this.options.operations(p);
     return OperatorDiscoverySchema.parse({
       target: this.options.target,
       protocol: this.options.protocol,
@@ -147,7 +149,9 @@ export class OperatorReadModel {
       principalId: p.id,
       authentication: "credential",
       scope: { ...p.scope, permissions: [...p.permissions].filter((x) => holds(p, x)) },
-      operations: this.options.operations(p),
+      // A complete legacy set for clients before 2.37, and the full set beside it (#1378).
+      operations: legacyOperations(all),
+      allOperations: all,
       asOf: this.stamp(),
       collections: Object.keys(this.options.collections).filter(
         (c) => holds(p, permissions[c as OperatorCollection]) && (c !== "artifacts" || holds(p, "runs.read")),

@@ -65,6 +65,10 @@ function mount(
     workflow?: { name?: string; description?: string; capabilities?: unknown } | undefined;
     apply?: boolean;
     capabilityChoices?: { mcpServers: string[]; skills: string[] };
+    agentChoices?: { roles: string[]; agents: string[] };
+    templateIds?: string[];
+    onOpenConfig?: () => void;
+    onOpenTemplate?: (templateId: string, nodeId: string) => void;
     workflowScope?: boolean;
   } = {},
 ) {
@@ -96,6 +100,10 @@ function mount(
         workflows={["other", "triage"]}
         {...(options.capabilityChoices ? { capabilityChoices: options.capabilityChoices } : {})}
         {...(options.workflowScope === undefined ? {} : { workflowScope: options.workflowScope })}
+        {...(options.agentChoices ? { agentChoices: options.agentChoices } : {})}
+        {...(options.templateIds ? { templateIds: options.templateIds } : {})}
+        {...(options.onOpenConfig ? { onOpenConfig: options.onOpenConfig } : {})}
+        {...(options.onOpenTemplate ? { onOpenTemplate: options.onOpenTemplate } : {})}
         onApply={onApply}
         onSelect={onSelect}
         onOpenNested={onOpenNested}
@@ -197,8 +205,11 @@ describe("a node", () => {
     const { onApply } = node("plan");
     enter(field("Display name"), "Planner");
     expect(onApply).toHaveBeenLastCalledWith([{ op: "updateNode", id: "plan", set: { name: "Planner" } }]);
-    enter(field("Template"), "plan-template");
-    expect(onApply).toHaveBeenLastCalledWith([{ op: "updateNode", id: "plan", set: { template: "plan-template" } }]);
+    // A step takes a template or a prompt: setting the template drops the prompt in the same operation.
+    enter(field("Prompt template"), "plan-template");
+    expect(onApply).toHaveBeenLastCalledWith([
+      { op: "updateNode", id: "plan", set: { template: "plan-template" }, unset: ["prompt"] },
+    ]);
     const prompt = field("Prompt");
     fireEvent.change(prompt, { target: { value: "" } });
     fireEvent.keyDown(prompt, { key: "Enter", ctrlKey: true });
@@ -208,6 +219,63 @@ describe("a node", () => {
     fireEvent.keyDown(description, { key: "Escape" });
     fireEvent.blur(description);
     expect(onApply).toHaveBeenCalledTimes(3);
+  });
+
+  it("picks the agent from the configured roles and agent ids, and still takes a typed one (#1374)", () => {
+    const { onApply } = node("plan", { agentChoices: { roles: ["planner", "reviewer"], agents: ["claude", "codex"] } });
+    choose("Choose an agent", "reviewer role");
+    expect(onApply).toHaveBeenLastCalledWith([{ op: "updateNode", id: "plan", set: { agent: { role: "reviewer" } } }]);
+    choose("Choose an agent", "codex agent");
+    expect(onApply).toHaveBeenLastCalledWith([{ op: "updateNode", id: "plan", set: { agent: { id: "codex" } } }]);
+    // Choosing what the step already names is not an edit.
+    onApply.mockClear();
+    choose("Choose an agent", "planner role");
+    expect(onApply).not.toHaveBeenCalled();
+    enter(field("Agent"), "typed-role");
+    expect(onApply).toHaveBeenLastCalledWith([
+      { op: "updateNode", id: "plan", set: { agent: { role: "typed-role" } } },
+    ]);
+  });
+
+  it("says when no agent is configured, opens Config to add one, and offers no list without the configuration", () => {
+    const onOpenConfig = vi.fn();
+    const { onApply } = node("plan", { agentChoices: { roles: [], agents: [] }, onOpenConfig });
+    expect(screen.getByText(/^No agents are configured yet/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Choose an agent" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
+    expect(onOpenConfig).toHaveBeenCalledTimes(1);
+    // Leaving for Config changes nothing in the draft, which the daemon keeps.
+    expect(onApply).not.toHaveBeenCalled();
+    cleanup();
+    // Where the editor cannot navigate, the sentence stands alone.
+    node("plan", { agentChoices: { roles: [], agents: [] } });
+    expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull();
+    cleanup();
+    node("plan");
+    expect(screen.queryByText(/^No agents are configured yet/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Choose an agent" })).toBeNull();
+  });
+
+  it("picks a template from the catalog and clears the inline prompt in one operation (#1374)", () => {
+    const { onApply } = node("plan", { templateIds: ["sdlc/plan", "sdlc/review"] });
+    choose("Choose a prompt template", "sdlc/review");
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onApply).toHaveBeenLastCalledWith([
+      { op: "updateNode", id: "plan", set: { template: "sdlc/review" }, unset: ["prompt"] },
+    ]);
+  });
+
+  it("sets a template alone on a step with no prompt, and says when the catalog is empty", () => {
+    const graph = editorGraph(
+      { ...draft, nodes: { ...draft.nodes, plan: { type: "agent", agent: { role: "planner" }, template: "a" } } },
+      published,
+      [],
+    )!;
+    const { onApply } = node("plan", { graph, templateIds: [] });
+    expect(screen.getByText("No prompt templates are registered yet.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Choose a prompt template" })).toBeNull();
+    enter(field("Prompt template"), "b");
+    expect(onApply).toHaveBeenLastCalledWith([{ op: "updateNode", id: "plan", set: { template: "b" } }]);
   });
 
   it("parses a number, refuses text that is not one, and unsets an empty one", () => {
@@ -225,7 +293,7 @@ describe("a node", () => {
 
   it("edits structured values as YAML, and keeps text that does not parse in the field", () => {
     const { onApply } = node("plan");
-    const inputs = field("Inputs");
+    const inputs = field("Step inputs");
     leave(inputs, "- design\n- notes");
     expect(onApply).toHaveBeenLastCalledWith([{ op: "updateNode", id: "plan", set: { inputs: ["design", "notes"] } }]);
     leave(inputs, "key: [unclosed");
@@ -279,7 +347,7 @@ describe("a node", () => {
     expect(problems.textContent).toContain("Error: unknown template");
     expect(problems.textContent).toContain("Warning: prompt is long");
     expect(problems.textContent).toContain("Note: custom is ignored");
-    expect(field("Template").getAttribute("aria-invalid")).toBe("true");
+    expect(field("Prompt template").getAttribute("aria-invalid")).toBe("true");
     expect(field("Prompt").getAttribute("aria-invalid")).toBeNull();
   });
 
@@ -568,5 +636,28 @@ describe("an edge", () => {
   it("falls back to the workflow when the selection names nothing in this graph", () => {
     const { inspector } = mount({ selection: { kind: "edge", index: 99 } });
     expect(within(inspector).getByText("workflow")).toBeTruthy();
+  });
+});
+
+describe("Edit prompt template (#1380)", () => {
+  const withTemplate = editorGraph(
+    { ...draft, nodes: { ...draft.nodes, plan: { type: "agent", agent: { role: "planner" }, template: "sdlc/plan" } } },
+    published,
+    [],
+  )!;
+
+  it("opens the step's prompt template from that step", () => {
+    const onOpenTemplate = vi.fn();
+    const { inspector } = node("plan", { graph: withTemplate, onOpenTemplate });
+    fireEvent.click(within(inspector).getByRole("button", { name: "Edit prompt template" }));
+    expect(onOpenTemplate).toHaveBeenCalledWith("sdlc/plan", "plan");
+  });
+
+  it("is not offered for an inline prompt, or without a way to open it", () => {
+    const { inspector } = node("plan", { onOpenTemplate: vi.fn() });
+    expect(within(inspector).queryByRole("button", { name: "Edit prompt template" })).toBeNull();
+    cleanup();
+    const second = node("plan", { graph: withTemplate });
+    expect(within(second.inspector).queryByRole("button", { name: "Edit prompt template" })).toBeNull();
   });
 });

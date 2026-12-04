@@ -9,6 +9,49 @@
   flex-direction: column;
   min-height: 0;
   height: 100%;
+  /* The draft bar answers to the editor's column, not the window: a docked panel narrows it. */
+  container-type: inline-size;
+}
+
+/* The draft bar is one line inside its column (RULES.md rule 15). Its name and the two long
+   "Add … to the configuration" actions give way, cut at their end and whole in their title;
+   in a narrow column Undo, Redo, Tidy layout and Dry run move into More. Anything still
+   wider than the column scrolls inside the action strip rather than running under a docked
+   panel. Only the strip scrolls: More stays outside it, so its list is never clipped. */
+.orca-draftbar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+}
+.orca-draftbar__name {
+  flex: 0 1 auto;
+  min-width: 4em;
+}
+.orca-draftbar__long {
+  min-width: 6em;
+  max-width: 18em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.orca-draftbar__actions > .orca-btn {
+  flex-shrink: 0;
+}
+.orca-draftbar__actions > .orca-draftbar__long {
+  flex-shrink: 1;
+}
+.orca-draftbar__more {
+  display: none;
+}
+@container (max-width: 64em) {
+  .orca-draftbar__secondary {
+    display: none;
+  }
+  .orca-draftbar__more {
+    display: inline-flex;
+  }
 }
 
 .orca-wfedit__body {
@@ -208,6 +251,11 @@
   width: var(--pane-panel, var(--panel-width));
   border-left: 0;
 }
+/* One launch input or variable (#1376): its fields, set apart from the next one's by a rule. */
+.orca-wfedit__launch-input {
+  padding: var(--space-2) 0;
+  border-top: var(--stroke-hairline) solid var(--border-hairline);
+}
 .orca-wfedit__row {
   display: flex;
   flex-wrap: wrap;
@@ -306,4 +354,30 @@
 }
 .orca-wfedit__dryrun-group h3 {
   margin: var(--space-2) 0 0;
+}
+/* A dry run's prompts (#1380): collapsed by default; an open one wraps and scrolls on its own. */
+.orca-wfedit__dryrun-prompt {
+  padding: 0 var(--space-3);
+}
+.orca-wfedit__dryrun-prompt summary {
+  cursor: pointer;
+}
+.orca-wfedit__dryrun-prompt .orca-well {
+  max-height: var(--palette-max-height);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The prompt an agent step sends, from the latest dry run (#1380). */
+.orca-inspector__step-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.orca-inspector__step-prompt .orca-well {
+  max-height: var(--palette-max-height);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

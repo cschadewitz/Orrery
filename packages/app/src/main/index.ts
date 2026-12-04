@@ -33,6 +33,8 @@ import type { DiagnosticsResult } from "../diagnostics-contract.js";
 import { AdmissionIntents, AdmissionIntentController, protectedStorageBridgeError } from "./admission-intents.js";
 import { RecoveryIntentController, RecoveryIntents, recoveryTarget } from "./recovery-intents.js";
 import { GuidedLaunchAdapter } from "./guided-launch-adapter.js";
+import { WorkflowManage } from "./workflow-manage.js";
+import { WorkflowLaunchFence } from "./workflow-launch-fence.js";
 import type { LaunchReview, PreflightParams } from "../configuration-launch-contract.js";
 import {
   ConfigGetResultSchema,
@@ -40,6 +42,7 @@ import {
   ServerPathSchema,
   TemplateCatalogSchema,
   WorkflowsListResultSchema,
+  discoveredOperations,
 } from "@orca/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
 import { RemoteProfiles } from "./remote-profiles.js";
@@ -85,6 +88,7 @@ import { callTemplate } from "../client/template-client.js";
 import type { TemplateMethod } from "../template-bridge.js";
 import type { WorkflowDraftMethodName } from "../workflow-draft-bridge.js";
 import { callWorkflowDraft } from "../client/workflow-draft-client.js";
+import { loadStarters } from "../workflow-starters.js";
 import {
   daemonEndpoint,
   type DaemonConnectionRequest,
@@ -104,6 +108,10 @@ import { createAlerts, type AlertTier } from "./alerts.js";
 import { ConnectionMachine } from "./connection-state.js";
 import { DeepLinkQueue, ORCA_SCHEME, protocolClientArgs, urlFromArgv } from "./deep-link.js";
 import { findBundledDaemon, startBundledDaemon } from "./daemon-process.js";
+import { DaemonRestart, readRestartWork } from "./daemon-restart.js";
+import { locateLocalCommand } from "./first-run/agent-preflight.js";
+import { AGENT_PRESETS, type AgentCommandLookup } from "../agent-presets.js";
+import { parseLocalSignInRequest, signInLocalAgent, type LocalSignInPlan } from "./local-agent-sign-in.js";
 import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } from "./store-switch.js";
 import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
@@ -147,6 +155,7 @@ const drainCompletionChannels = new Set([
   "orca:artifacts.get",
   "orca:search",
   "orca:agents.list",
+  "orca:agents.detect",
   "orca:workflows.list",
   "orca:workflows.get",
   "orca:config.get",
@@ -235,6 +244,10 @@ setProcessOptIns(preferences.read().experimental ?? {});
 const loginApprovals = new Map<string, string>();
 /** Agent sign-ins on managed servers (#1236), each bound to the window that started it. */
 const agentSignIns = new AgentSignIns();
+/** Local agents' sign-ins from "Connect an agent" (#1372), on a channel of their own. */
+const LOCAL_SIGN_IN_CHANNEL = "orca:agentConnect.signInPrompt";
+const LOCAL_SIGN_IN_PROFILE = "local";
+const localSignIns = new AgentSignIns(LOCAL_SIGN_IN_CHANNEL);
 const remoteProfiles = new RemoteProfiles({
   dir: join(app.getPath("userData"), "remote-daemons"),
   cipher: safeStorage,
@@ -456,39 +469,54 @@ const intentDiscovery = z.object({
   operations: z.array(z.string()),
 });
 const intentJournal = new AdmissionIntents(join(app.getPath("userData"), "admission-intents.enc"), safeStorage);
-const intents = new AdmissionIntentController(intentJournal, async () => {
-  const captured = client();
-  const target = workspace.connectionTarget;
-  const found = await captured.call("operator.discover", {}, intentDiscovery);
-  workspace.assertEpoch(target.epoch);
-  if (
-    !found.operations.includes("runs.admit") ||
-    !target.identity ||
-    found.target.workspaceId !== target.identity.workspaceId ||
-    found.target.instanceId !== target.identity.instanceId
-  )
-    throw new Error(
-      "The authenticated daemon target changed or retry admission is unavailable. Refresh before retrying.",
-    );
-  return {
-    scope: {
-      target: target.source === "bundled" ? `bundled:${workspace.snapshot.path}` : daemonEndpoint(target.url),
-      principalId: found.principalId,
-      workspaceId: found.target.workspaceId,
-    },
-    assertCurrent: () => workspace.assertEpoch(target.epoch),
-    admit: (params) => captured.call("runs.admit", params, RunsAdmitResultSchema),
-  };
-});
-const guided = new GuidedLaunchAdapter(intentJournal, () => {
-  const target = workspace.connectionTarget;
-  return {
-    client: client(),
-    target,
-    workspace: workspace.snapshot,
-    assertCurrent: () => workspace.assertEpoch(target.epoch),
-  };
-});
+// Launches from Launch work and from the palette, and a workflow rename or delete, exclude each other (#1378).
+const launchFence = new WorkflowLaunchFence();
+const intents = new AdmissionIntentController(
+  intentJournal,
+  async () => {
+    const captured = client();
+    const target = workspace.connectionTarget;
+    const found = await captured.call("operator.discover", {}, intentDiscovery);
+    workspace.assertEpoch(target.epoch);
+    if (
+      !discoveredOperations(found).includes("runs.admit") ||
+      !target.identity ||
+      found.target.workspaceId !== target.identity.workspaceId ||
+      found.target.instanceId !== target.identity.instanceId
+    )
+      throw new Error(
+        "The authenticated daemon target changed or retry admission is unavailable. Refresh before retrying.",
+      );
+    return {
+      scope: {
+        target: target.source === "bundled" ? `bundled:${workspace.snapshot.path}` : daemonEndpoint(target.url),
+        principalId: found.principalId,
+        workspaceId: found.target.workspaceId,
+      },
+      assertCurrent: () => workspace.assertEpoch(target.epoch),
+      admit: (params) => captured.call("runs.admit", params, RunsAdmitResultSchema),
+    };
+  },
+  launchFence,
+);
+const guided = new GuidedLaunchAdapter(
+  intentJournal,
+  () => {
+    const target = workspace.connectionTarget;
+    return {
+      client: client(),
+      target,
+      workspace: workspace.snapshot,
+      assertCurrent: () => workspace.assertEpoch(target.epoch),
+    };
+  },
+  launchFence,
+);
+// Workflow rename and delete (#1378): reviewed and sent on the guided launch's verified target,
+// with the final check of both kinds of retained launch fenced against launches of the workflow.
+const workflowManage = new WorkflowManage(() => guided.manageConnection(), intentJournal, launchFence);
+handle("orca:workflowManage.review", (request: unknown) => workflowManage.review(request));
+handle("orca:workflowManage.act", (reviewId: unknown) => workflowManage.act(reviewId));
 handle("orca:guidedLaunch.snapshot", () => guided.snapshot());
 handle("orca:guidedLaunch.preflight", (params: PreflightParams) => guided.preflight(params));
 handle("orca:guidedLaunch.submit", (review: LaunchReview) => guided.controller.submit(review));
@@ -525,7 +553,7 @@ const recoveryIntents = new RecoveryIntentController(
     const found = await captured.call("operator.discover", {}, intentDiscovery);
     workspace.assertEpoch(target.epoch);
     if (
-      !found.operations.includes("runs.recover") ||
+      !discoveredOperations(found).includes("runs.recover") ||
       !target.identity ||
       found.target.workspaceId !== target.identity.workspaceId ||
       found.target.instanceId !== target.identity.instanceId
@@ -604,6 +632,8 @@ handle("orca:agents.list", (params: Parameters<DaemonClient["agentsList"]>[0]) =
 // Test connection on an agent card (#1361): spawns the agent for a handshake and closes it, so
 // it is not in the drain set above; it starts no run.
 handle("orca:agents.ping", (params: Parameters<DaemonClient["agentsPing"]>[0]) => client().agentsPing(params));
+// Which agent commands the daemon's own machine has (#1370): a look, never a run, so a read.
+handle("orca:agents.detect", (params: Parameters<DaemonClient["agentsDetect"]>[0]) => client().agentsDetect(params));
 // The workflow viewer's two reads (#174, for #177). Reads like the ones above: a
 // `--read-only` daemon answers both, because a workflow is a file and not a run.
 handle("orca:workflows.list", (params: Parameters<DaemonClient["workflowsList"]>[0]) => client().workflowsList(params));
@@ -618,6 +648,14 @@ handle("orca:templates", (command: { method: TemplateMethod; params: unknown }) 
 handle("orca:workflowDrafts", (command: { method: WorkflowDraftMethodName; params: unknown }) =>
   callWorkflowDraft(client(), command.method, command.params),
 );
+// The starters (#1377) are this build's own files, read here rather than asked of a daemon.
+ipcMain.handle("orca:workflowStarters", async () => {
+  try {
+    return await loadStarters(starterRoot());
+  } catch {
+    return [];
+  }
+});
 handle("orca:config.get", (params: Parameters<DaemonClient["configGet"]>[0]) => client().configGet(params));
 handle("orca:config.apply", (params: Parameters<DaemonClient["configApply"]>[0]) => client().configApply(params));
 handle("orca:workflows.validateInputs", (params: Parameters<DaemonClient["workflowsValidateInputs"]>[0]) =>
@@ -987,6 +1025,8 @@ let alertsEpoch = 0;
  */
 /** "Switch to SQLite" and back for the app's own workspace (#339); created with the update guards below. */
 const storeSwitchRef: { current?: StoreSwitchRestart } = {};
+/** "Restart daemon now" (#1368); created with the update guards below. */
+const daemonRestartRef: { current?: DaemonRestart } = {};
 const storeSwitchRequestFile = join(app.getPath("userData"), "store-switch", "request.json");
 // Offered to people only after the native signed/installed switch and rollback acceptance
 // (#339); until then only that acceptance turns it on.
@@ -1107,6 +1147,7 @@ const workspace = new Workspace({
   onSnapshot: (snapshot) => {
     send("orca:workspace", snapshot);
     storeSwitchRef.current?.refresh();
+    daemonRestartRef.current?.refresh();
   },
   // A chosen store whose daemon would not start is not connected to anything (#269). The
   // machine's own input for "there is no daemon" is the one to use, so the status bar reads
@@ -1115,6 +1156,7 @@ const workspace = new Workspace({
   onDaemonGone: () => {
     connection.daemonExited();
     storeSwitchRef.current?.refresh();
+    daemonRestartRef.current?.refresh();
   },
   onError: (message, cause) => {
     // The window still opens, on a status bar that reads disconnected. A desktop app that
@@ -1141,6 +1183,7 @@ const workspace = new Workspace({
     }
     send("orca:daemon.target", target);
     syncFocus();
+    daemonRestartRef.current?.refresh();
   },
   explicitUrl: process.env.ORCA_DAEMON_URL,
   defaultUrl: DEFAULT_DAEMON_URL,
@@ -1580,6 +1623,12 @@ ipcMain.handle("orca:profiles.useAutomaticSignIn", (_event, id: unknown) =>
  * setup and the adapter it installs are this build's own files: shipped beside app.asar, or
  * read from the checkout in development.
  */
+/** Where the starters (#1377) are: beside app.asar, or the checkout's root in development. */
+function starterRoot(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, "starters")
+    : fileURLToPath(new URL("../../../../", import.meta.url));
+}
 function serverSetupScripts(): string {
   return app.isPackaged
     ? join(process.resourcesPath, "server-setup")
@@ -1884,6 +1933,164 @@ ipcMain.handle("orca:storeSwitch.restart", async (event) => {
     };
   return { ok: true, result: await storeSwitch.restart() };
 });
+/* "Restart daemon now" after a change that needs a restart, such as an agent change (#1368). */
+/** The exact daemon a restart confirmation is bound to: this connection epoch and its verified instance. */
+function connectedDaemonKey(): string | undefined {
+  const target = workspace.connectionTarget;
+  const identity = target.identity;
+  return identity?.instanceId ? `${target.epoch}:${identity.workspaceId}:${identity.instanceId}` : undefined;
+}
+const daemonRestart = new DaemonRestart({
+  guards: updateGuards,
+  target: () => {
+    const kind = workspace.restartTarget;
+    if (kind === "owned") {
+      const key = connectedDaemonKey();
+      return key ? { kind, key } : undefined;
+    }
+    if (kind === "relaunch")
+      return { kind: "external", command: "Quit and reopen ORCA to restart the daemon it started." };
+    if (kind !== "external") return undefined;
+    const profile = workspace.connectionTarget.profile;
+    return {
+      kind: "external",
+      command: profile
+        ? `ORCA did not start this daemon. On ${profile.destination}, stop \`orca serve\` and start it again.`
+        : "ORCA did not start this daemon. Where it runs, stop `orca serve` and start it again in the same workspace.",
+    };
+  },
+  connected: connectedDaemonKey,
+  activity: async () => {
+    await workspace.ready();
+    return readRestartWork(workspace.client);
+  },
+  changed: (state) => send("orca:daemonRestart", state),
+});
+daemonRestartRef.current = daemonRestart;
+daemonRestart.refresh();
+ipcMain.on("orca:daemonRestart.read", (event) => {
+  event.returnValue = daemonRestart.state;
+});
+ipcMain.handle("orca:daemonRestart.restart", async (event, confirmation: unknown) => {
+  if (
+    updates.state.phase === "restarting" ||
+    linuxRestart?.state?.phase === "restarting" ||
+    storeSwitch.state.phase === "restarting" ||
+    macUpdateWindows.active ||
+    firstRun.isBusy ||
+    !BrowserWindow.getAllWindows().some((win) => win.webContents === event.sender) ||
+    event.senderFrame !== event.sender.mainFrame ||
+    (confirmation !== undefined &&
+      confirmation !== null &&
+      (typeof confirmation !== "string" || confirmation.length === 0 || confirmation.length > 64))
+  )
+    return {
+      ok: false,
+      error: { code: "UPDATE", message: "Restarting the daemon is not available right now" },
+    };
+  return {
+    ok: true,
+    result: await daemonRestart.restart(typeof confirmation === "string" ? confirmation : undefined),
+  };
+});
+ipcMain.handle("orca:daemonRestart.dismiss", (event) => {
+  if (event.senderFrame !== event.sender.mainFrame)
+    return { ok: false, error: { code: "UPDATE", message: "Invalid request" } };
+  return { ok: true, result: daemonRestart.dismiss() };
+});
+ipcMain.handle(
+  "orca:agentConnect.detect",
+  async (event, params: unknown): Promise<BridgeResult<AgentCommandLookup>> => {
+    const command = (params as { command?: unknown } | null)?.command;
+    if (
+      event.senderFrame !== event.sender.mainFrame ||
+      typeof command !== "string" ||
+      command.trim() === "" ||
+      command.length > 4096 ||
+      command.includes("\0")
+    )
+      return { ok: false, error: { code: "CONFIG_INVALID", message: "Give a command to look for." } };
+    const found = await locateLocalCommand(command.trim());
+    return {
+      ok: true,
+      result:
+        found.state === "handshake-required" && found.path
+          ? { state: "found", path: found.path }
+          : {
+              state:
+                found.state === "architecture" ? "architecture" : found.state === "missing" ? "missing" : "unavailable",
+            },
+    };
+  },
+);
+/** A preset that offers the app's sign-in, named by the renderer; anything else is refused. */
+function deviceSignInPreset(kind: unknown) {
+  const preset = AGENT_PRESETS.find((candidate) => candidate.kind === kind);
+  return preset?.deviceSignIn ? preset : undefined;
+}
+const signInRefused = (message: string): BridgeResult<null> => ({
+  ok: false,
+  error: { code: "AGENT_SIGN_IN", message },
+});
+ipcMain.handle("orca:agentConnect.signIn", async (event, params: unknown): Promise<BridgeResult<null>> => {
+  const request = parseLocalSignInRequest(params);
+  if (event.senderFrame !== event.sender.mainFrame || "refused" in request)
+    return signInRefused("refused" in request ? request.refused : "This agent cannot be signed in from the app.");
+  const { preset } = request;
+  const owner = BrowserWindow.fromWebContents(event.sender);
+  // The person's yes to this very executable, in a dialog the renderer cannot answer.
+  const confirm = async (plan: LocalSignInPlan) => {
+    const options = {
+      type: "question" as const,
+      buttons: ["Cancel", "Run sign-in"],
+      defaultId: 1,
+      cancelId: 0,
+      noLink: true,
+      message: `Run ${plan.label}'s sign-in on this computer?`,
+      detail: `The app will run the ${plan.label} build it verified, from:\n\n${plan.program} ${plan.args.join(" ")}\n\nIt signs in to this profile, and only this one:\n\n${plan.profile.variable}=${plan.profile.path}\n\nIt shows a code to enter on ${plan.label}'s sign-in page. ${plan.label} keeps what it signs in with in that profile; the app stores none of it.`,
+    };
+    const { response } = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options);
+    return response === 1;
+  };
+  try {
+    // The prompt goes only to this window; the page stays here and opens only on its click.
+    await localSignIns.run(event.sender, LOCAL_SIGN_IN_PROFILE, preset.kind, (onPrompt, signal) =>
+      signInLocalAgent(request, onPrompt, signal, {
+        confirm,
+        // A private copy of the verified build runs from here, and is removed when it ends.
+        stageRoot: join(app.getPath("userData"), "agent-sign-in"),
+      }),
+    );
+    return { ok: true, result: null };
+  } catch (error) {
+    return signInRefused(
+      error instanceof ConnectionRefusal ? error.message : `${preset.label} was not signed in. Try again.`,
+    );
+  }
+});
+ipcMain.handle("orca:agentConnect.cancelSignIn", (event, kind: unknown): BridgeResult<null> => {
+  const preset = deviceSignInPreset(kind);
+  if (preset && event.senderFrame === event.sender.mainFrame)
+    localSignIns.cancel(event.sender, LOCAL_SIGN_IN_PROFILE, preset.kind);
+  return { ok: true, result: null };
+});
+ipcMain.handle(
+  "orca:agentConnect.openSignIn",
+  async (event, kind: unknown, attempt: unknown): Promise<BridgeResult<null>> => {
+    const preset = deviceSignInPreset(kind);
+    const id = z.uuid().safeParse(attempt);
+    if (!preset || !id.success || event.senderFrame !== event.sender.mainFrame)
+      return signInRefused("That sign-in is not waiting for you.");
+    try {
+      await shell.openExternal(localSignIns.url(event.sender, LOCAL_SIGN_IN_PROFILE, preset.kind, id.data));
+      return { ok: true, result: null };
+    } catch (error) {
+      return signInRefused(
+        error instanceof ConnectionRefusal ? error.message : "The sign-in page could not be opened.",
+      );
+    }
+  },
+);
 ipcMain.on("orca:update.read", (event) => {
   event.returnValue = updates.state;
 });
@@ -2305,7 +2512,7 @@ if (!primary) {
       )
       .catch(() =>
         console.error(
-          "The selected first-run workspace could not be verified or connected. Open Config to review setup.",
+          "The selected first-run workspace could not be verified or connected. Open Settings to review setup.",
         ),
       );
     createWindow();
@@ -2366,6 +2573,7 @@ app.on("will-quit", (event) => {
   );
   // Tunnels close after the workspace has let go of its client; nothing waits on them.
   agentSignIns.close();
+  localSignIns.close();
   tailnetPresence.close();
   void Promise.allSettled([workspaceClosed, fleet.close()]).finally(() =>
     remoteProfiles.close().catch(() => undefined),

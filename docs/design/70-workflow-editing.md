@@ -35,7 +35,7 @@ YAML by hand. The editor keeps both protections:
 
 | Operation | Pointer | Keyboard | Result |
 | --- | --- | --- | --- |
-| Add node | Drag a palette item onto the canvas | Press a palette item, or `⌘⏎` on the canvas to reach the palette | Node added with a generated id (`gate-1`) and placed where it was dropped. Pressed, it is inserted after the selected node |
+| Add node | Drag a palette item onto the canvas | Press a palette item, or `⌘⏎` on the canvas to reach the palette | Node added with a generated id (`gate-1`) and placed where it was dropped. Pressed, it is inserted after the selected node. A new agent step names the configuration's first role, else its first agent, else none, so it never names a role nothing fills |
 | Insert on an edge | Drag a palette item onto an edge | — | `from → new → to`; the edge's condition stays on its first half |
 | Move | Drag a node | — | Layout only; the workflow text is unchanged |
 | Connect | Drag from a node's port onto another node | `C` with a node selected, then pick a target | Edge added |
@@ -46,6 +46,9 @@ YAML by hand. The editor keeps both protections:
 | Delete with its connections | Inspector | `⇧Delete` | The node and every edge into or out of it |
 | Delete an edge | Inspector's **Delete edge** | `⌫` or `Delete` with the edge selected | The edge goes; the selection moves to the node it left from |
 | Change type | Inspector's **Type** | — | Fields the new type does not use are kept in the draft and flagged, not dropped |
+| Choose an agent | Inspector's **Agent**, then **Choose** | — | Lists the configured roles, then the agent ids; a typed role or id still works. With no agent configured the field says so, and **Open Config** goes to where one is added; the draft stays on the daemon |
+| Choose a template | Inspector's **Template**, then **Choose** | — | Lists the template catalog. Setting a template, chosen or typed, removes the inline prompt in the same operation, so the step never holds both; one undo brings the prompt back |
+| Save a prompt as a template | Inspector's **Save as prompt template…** on an agent step with an inline prompt | — | Names a new template (#1379) whose body is the prompt; saves it into the configured templates folder, which must exist, without overwriting a file, and applies exactly the catalog that save acknowledged (the receipt-bound path of #1465), so the draft validates; only then sets the step's template and removes the prompt in one operation (one undo brings it back). The prompt is the body byte for byte. If another catalog arrived after the save, or Apply fails, it says saved but not applied and the step keeps its prompt |
 | Open a container | Double-click a `loop` or `parallel` | `Enter` | The canvas shows the inline graph; the trail above it leads back out |
 | Undo, redo | Draft bar | `⌘Z`, `⌘⇧Z` | One step per batch of operations, kept in the draft so it survives closing the app |
 
@@ -106,6 +109,31 @@ app closing.
 
 **One draft per workflow.** If somebody else's draft exists when you open the editor, you get
 theirs read-only rather than a competing one: no palette, no keys that write, no publish.
+
+### A new workflow (#1373)
+
+A workflow is created from the Workflows list: **New workflow** in its header, the empty
+list's action and a palette command (`orca://workflows?new`), or **Duplicate** on a row. The
+sheet asks for a name, derives the id from it (checked against the id pattern and every id
+already taken, and again by the daemon), and offers blank (start, one agent step on the first
+configured agent, end) or a copy of a registered workflow. It says where the file will be
+saved, and when no configured `workflows` path covers that folder it offers to add one, a
+`config.set` insert and an Apply that says when a restart is needed.
+
+Creating writes a draft only (`workflowDrafts.create`), kept in `.drafts/new/` under the
+configuration directory; the list shows it as "Draft, not published" and discarding it removes
+the row. Its base is empty, so the editor opens on it as a new workflow and review publishes
+it as **v1**, with an exclusive create that never overwrites a file. After publishing, the
+viewer's **Launch this workflow** opens Launch work with it chosen
+(`orca://launch?workflow=<id>`).
+
+**Starters (#1377).** Where the daemon takes them (protocol 2.75 on main; numbered 2.31 on the configuration branch, so a 2.42-2.74 daemon from before it landed does not), "Start from" also offers the
+standard workflows the app ships (`ai-sdlc`, `program`, `plan-resume`), read from the app's
+own resources and sent with the prompt templates they use. The sheet names the agent roles a
+starter's steps ask for, since each needs an agent in the configuration, and after creating it
+lists any of its templates that were already in the workspace and are kept rather than
+replaced. When no `templates` path covers the new templates, the editor offers to add one
+before publishing.
 
 ## Validation and dry run
 

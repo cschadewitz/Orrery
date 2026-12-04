@@ -1,11 +1,12 @@
-/** Actual Config route over the shared feed and merged #333 controls; Save and Apply stay separate. */
-import { Fragment, useCallback, useEffect, useId, useRef, useState, type JSX, type ReactNode } from "react";
+/** Actual Config route over the shared feed and merged #333 controls; one Save and apply after one review (#1363). */
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type JSX } from "react";
 import type { ConfigDocument, ConfigGenerationStatus } from "@orca/protocol";
 import type { ConnectionState } from "@orca/design";
 import { useSurfaceDensity } from "../appearance-context.js";
 import { useKeyboard } from "../keyboard-context.js";
 import { scopeProps } from "../keyboard-map.js";
 import { Button, ObjectHeader, StateView, Text, textClass } from "../ui/index.js";
+import type { DocumentPath } from "../../../src/configuration-launch-contract.js";
 import { ConnectionSource } from "../daemon-connection/source.js";
 import { SURFACES } from "../chrome/surfaces.js";
 import { useSidebarCollapsed } from "../chrome/use-breakpoints.js";
@@ -13,22 +14,24 @@ import { useConfig } from "./config-context.js";
 import { sameEditorTarget } from "./configuration-adapter.js";
 import { useConfigurationStudio } from "./configuration-studio-context.js";
 import { StructuredForm } from "./structured-form/structured-form.js";
+import { PRESENTATION } from "./structured-form/presentation.js";
 import { pathLabel } from "./structured-form/collection-model.js";
 import { RawView } from "./raw-view.js";
 import { CapabilityPreview } from "./capability-preview-view.js";
-import { PermissionsView } from "./permissions-view.js";
+import { PermissionsLinks } from "./permissions-links.js";
+import { agentPermissionsUrl } from "../route-table.js";
 import { PreferencesSection } from "./preferences-section.js";
 import { RemotesSection } from "./remotes-section.js";
 import { HostAgentsSection } from "./host-agents-section.js";
 import { HostRepositoriesSection } from "./host-repositories-section.js";
 import { HostWorkflowsSection } from "./host-workflows-section.js";
 import { StorageSection } from "./storage-section.js";
+import { DaemonRestartOffer } from "./daemon-restart-offer.js";
 import { JudgeSetup } from "./judge-setup.js";
 import { agentPolicies } from "./config-model.js";
 import { ConfigDiagnostics } from "../diagnostics/diagnostics-section.js";
 import { FirstRunSection } from "../first-run/first-run-section.js";
 import type { ReopenBinding } from "../first-run/reopen-binding.js";
-import { TemplateStudioSurface } from "../template-authoring/surface.js";
 import { useTemplateStudio } from "../template-authoring/context.js";
 import { configurationReferenceChoices } from "./reference-choices.js";
 
@@ -44,18 +47,23 @@ export function ConfigurationStudioSurface({
   connection,
   open,
   openRequest,
-  launch,
-  onLaunch,
-  onCloseLaunch,
+  openForm,
+  onOpen,
+  onConnectAgent,
+  showForm,
 }: {
   connection: ConnectionState;
+  /** Open an `orca://` URL: an agent's permissions, which are edited on Agents (#1365). */
+  onOpen?: (url: string) => void;
   open?: ConfigDocument;
   /** A new object per delivered link, so a repeated `orca://config/permissions` lands again. */
   openRequest?: object;
-  launch?: ReactNode;
-  onLaunch?: () => void;
-  /** Leaves Launch work for the configuration; the header's views call it first (#1112). */
-  onCloseLaunch?: () => void;
+  /** `orca://config/settings` (#1365): the link means the settings form, not the YAML. */
+  openForm?: boolean;
+  /** "Connect an agent" (#1371), offered beside the agents list's add action. */
+  onConnectAgent?: () => void;
+  /** A link into the form (`orca://config/agents/<id>`, #1369): a new value each navigation. */
+  showForm?: object;
 }): JSX.Element {
   useSurfaceDensity();
   const narrow = useSidebarCollapsed();
@@ -66,7 +74,6 @@ export function ConfigurationStudioSurface({
   const [replace, setReplace] = useState<"form" | "raw">();
   const [privatePreview, setPrivatePreview] = useState(false);
   const [policyConfirmed, setPolicyConfirmed] = useState(false);
-  const [templates, showTemplates] = useState(false);
   const sequence = studio?.state.sequence;
   useEffect(() => {
     setPolicyConfirmed(false);
@@ -74,40 +81,41 @@ export function ConfigurationStudioSurface({
   }, [sequence]);
   const switchMode = useCallback(
     (mode: "form" | "raw") => {
-      showTemplates(false);
       if (studio && !studio.switchMode(mode)) setReplace(mode);
     },
     [studio],
   );
   useEffect(() => {
-    if (open === "config") switchMode("raw");
-    // The permissions file lives under Form and Raw (#1356): its link leaves Templates for the
-    // view the person was in, which keeps any unsaved configuration draft as it is.
-    if (open === "permissions") showTemplates(false);
-    // A repeated identical link is a new request: it lands again after the person chose Templates.
-  }, [open, openRequest, switchMode]);
+    if (open === "config") switchMode(openForm ? "form" : "raw");
+    // A repeated identical link is a new request: it lands again.
+  }, [open, openForm, openRequest, switchMode]);
+  useEffect(() => {
+    if (showForm !== undefined) switchMode("form");
+  }, [showForm, switchMode]);
   const save = useRef(() => {
-    void studio?.save(policyConfirmed);
+    void studio?.saveAndApply(policyConfirmed);
   });
   save.current = () => {
-    void studio?.save(policyConfirmed);
+    void studio?.saveAndApply(policyConfirmed);
   };
+  const [details, setDetails] = useState(false);
+  const detailsId = useId();
   // Every disabled state of Apply names its own reason, never a stale "save first" (#1210).
   const applyBlocked = studio ? (studio.busyReason ?? studio.reason("apply")) : undefined;
-  const canSave = !launch && studio?.review !== undefined && !studio.busy && studio.reason("save") === undefined;
+  const canSave = studio?.review !== undefined && !studio.busy && studio.reason("save") === undefined;
   // Turning on an experimental flag that carries a warning (the Claude Agent SDK route) needs the
   // person to accept it for this exact review; the studio holds that choice, bound to the review.
   const warnings = studio?.experimentalWarnings() ?? [];
   const risksAccepted = studio?.experimentalWarningsAccepted() ?? false;
   useEffect(() => {
-    if (!canSave || templates) return;
+    if (!canSave) return;
     return keyboard.register({
       scope: "config",
       key: "Mod+S",
-      label: "Save reviewed configuration",
+      label: "Save and apply configuration",
       action: () => save.current(),
     });
-  }, [canSave, templates, keyboard]);
+  }, [canSave, keyboard]);
   const sourceAuthorized = studio?.readable ?? true;
   const data = sourceAuthorized
     ? (studio?.source ?? (feed.state.phase === "ready" ? feed.state.data : undefined))
@@ -120,8 +128,6 @@ export function ConfigurationStudioSurface({
   const state = studio?.state;
   const review = studio?.review;
   const generation = data?.generation;
-  // Form and Raw are the configuration; Templates and Launch work show only themselves (#1356).
-  const settings = !launch && !templates;
   // Setup done and a configuration to read: the form comes first and setup folds below it.
   const [done, setDone] = useState(false);
   const configured = done && data !== undefined;
@@ -134,42 +140,18 @@ export function ConfigurationStudioSurface({
     >
       {window.orca.daemonConnection && <ConnectionSource bridge={window.orca.daemonConnection} />}
       <ObjectHeader
-        crumbs={[{ type: "config", id: data?.config.path ?? "config", label: "Configuration", current: true }]}
+        crumbs={[{ type: "config", id: data?.config.path ?? "config", label: "Settings", current: true }]}
         actions={
           <div className="orca-seg" role="group" aria-label="View">
-            {onLaunch && !launch && (
-              <Button onClick={onLaunch} data-launch-entry>
-                Launch work
-              </Button>
-            )}
-            {/* The views stay in the header while Launch work is open, so there is a way back
-                to the configuration from where a person looks for one (#1112). Choosing one
-                leaves Launch work first; none of them is pressed while it is open. */}
+            {/* Edit YAML is under the form's Advanced (#1362); Form is the way back from it. */}
             <button
               type="button"
               className={`orca-seg__btn ${textClass("label")}`}
-              aria-pressed={!launch && templates}
-              onClick={() => {
-                onCloseLaunch?.();
-                showTemplates(true);
-              }}
+              aria-pressed={(studio?.mode ?? "form") === "form"}
+              onClick={() => switchMode("form")}
             >
-              Templates
+              Form
             </button>
-            {(["form", "raw"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                className={`orca-seg__btn ${textClass("label")}`}
-                aria-pressed={!launch && !templates && (studio?.mode ?? "form") === mode}
-                onClick={() => {
-                  onCloseLaunch?.();
-                  switchMode(mode);
-                }}
-              >
-                {mode === "form" ? "Form" : "Raw"}
-              </button>
-            ))}
           </div>
         }
       />
@@ -179,11 +161,7 @@ export function ConfigurationStudioSurface({
         {/* Not drawn while this build cannot collect diagnostics: a setting that does nothing is noise (#1356). */}
         <ConfigDiagnostics key="diagnostics" />
         <Fragment key="view">
-          {launch ? (
-            launch
-          ) : templates ? (
-            <TemplateStudioSurface />
-          ) : !sourceAuthorized ? (
+          {!sourceAuthorized ? (
             <StateView
               kind="disconnected"
               title="Configuration source withheld"
@@ -211,7 +189,7 @@ export function ConfigurationStudioSurface({
               {replace && (
                 <section aria-label="Replace configuration draft">
                   <Text style="body">
-                    Switching to {replace === "raw" ? "Raw" : "Form"} replaces the unsaved draft. Keep editing or
+                    Switching to {replace === "raw" ? "Edit YAML" : "Form"} replaces the unsaved draft. Keep editing or
                     explicitly discard it.
                   </Text>
                   <Button
@@ -243,12 +221,26 @@ export function ConfigurationStudioSurface({
                       configurationReferenceChoices(studio.value, templateStudio?.adapter.current, path)
                     }
                     onShowRaw={() => switchMode("raw")}
+                    {...(onOpen
+                      ? { onOpenPermissions: (agentId: string) => onOpen(agentPermissionsUrl(agentId)) }
+                      : {})}
+                    presentation={PRESENTATION}
+                    spelling=""
+                    {...(onConnectAgent
+                      ? {
+                          addAction: (path: DocumentPath) =>
+                            path.length === 1 && path[0] === "agents" ? (
+                              <Button onClick={onConnectAgent}>Connect an agent</Button>
+                            ) : null,
+                        }
+                      : {})}
                   />
                 ) : (
                   <StateView
                     kind="empty"
                     title="Structured metadata unavailable"
                     body="Use the authorized raw editor; values are not inferred from the legacy schema."
+                    action={{ label: "Edit YAML", onClick: () => switchMode("raw") }}
                   />
                 )
               ) : (
@@ -256,7 +248,7 @@ export function ConfigurationStudioSurface({
                   path={data.config.path}
                   text={studio.raw}
                   label="orca.config.yaml"
-                  autoFocus={open === "config"}
+                  autoFocus={open === "config" && !openForm}
                   {...(!studio.reason("validate") ? { onChange: (text: string) => studio.editRaw(text) } : {})}
                 />
               )}
@@ -266,9 +258,7 @@ export function ConfigurationStudioSurface({
                   {state.message && (
                     <Text style="body">
                       {state.message}
-                      {studio.reopenBinding?.state === "refused" &&
-                      state.applyOutcome !== undefined &&
-                      state.message === studio.applyMessage(state.applyOutcome)
+                      {studio.reopenBinding?.state === "refused" && state.applyOutcome !== undefined
                         ? " The saved configuration is not bound for reopening, so a restart will not open this workspace until it is."
                         : ""}
                     </Text>
@@ -291,7 +281,7 @@ export function ConfigurationStudioSurface({
                         Review configuration changes
                       </Text>
                       <Text style="caption">
-                        Values are withheld from this summary. Save uses these exact reviewed candidate bytes.
+                        Save and apply writes exactly what was reviewed here, then makes it active for new launches.
                       </Text>
                       <ul>
                         {review.changes.map((change, index) => (
@@ -367,22 +357,25 @@ export function ConfigurationStudioSurface({
                         }
                         disabledReason={
                           studio.reason("save") ??
-                          (canSave && warnings.length > 0 && !risksAccepted
-                            ? "Accept the experimental feature warning before saving."
-                            : "Validate and review this draft before saving.")
+                          (review && studio.policyChange() && !policyConfirmed
+                            ? "Confirm the reviewed permission-policy changes first."
+                            : canSave && warnings.length > 0 && !risksAccepted
+                              ? "Accept the experimental feature warning before saving."
+                              : "Validate and review this draft first.")
                         }
                         onClick={() => {
-                          void studio.save(policyConfirmed);
+                          void studio.saveAndApply(policyConfirmed);
                         }}
                       >
-                        Save reviewed changes
+                        Save and apply
                       </Button>
                       <Button disabled={studio.busy} onClick={() => studio.discard()}>
                         Discard draft
                       </Button>
                     </div>
                   )}
-                  {state.phase === "saved" && (
+                  {/* Only when something saved is not active yet: Save and apply did both otherwise (#1363). */}
+                  {studio.applyPending && !studio.dirty && (
                     <Button
                       disabled={applyBlocked !== undefined}
                       {...(applyBlocked ? { disabledReason: applyBlocked } : {})}
@@ -393,6 +386,8 @@ export function ConfigurationStudioSurface({
                       Apply saved configuration
                     </Button>
                   )}
+                  {/* Saved elsewhere and not active: this window offers no Apply for bytes it did not review. */}
+                  {studio.pendingUnreviewed && <Text style="caption">{studio.reason("apply")}</Text>}
                   <Button
                     disabled={studio.busy}
                     onClick={() => {
@@ -417,59 +412,71 @@ export function ConfigurationStudioSurface({
                       </Button>
                     </>
                   )}
-                  {generation ? (
-                    <>
-                      <Text style="caption">
-                        Saved source state: {GENERATION_STATE[generation.state]}. Apply is separate from Save; existing
-                        runs retain admitted configuration.
-                      </Text>
-                      <Text style="mono-id">Saved revision: {generation.savedRevision}</Text>
-                      <Text style="mono-id">Active generation: {generation.activeGeneration}</Text>
-                    </>
-                  ) : (
-                    <Text style="caption">
-                      Active generation status is unavailable. Saving never claims activation.
-                    </Text>
-                  )}
+                  {/* Revision and generation ids are for diagnosis, folded under Details (#1363). */}
+                  <Button
+                    tone="ghost"
+                    size="sm"
+                    className="orca-config__disclosure"
+                    aria-expanded={details}
+                    aria-controls={detailsId}
+                    onClick={() => setDetails((was) => !was)}
+                  >
+                    {details ? "Hide details" : "Details"}
+                  </Button>
+                  <div id={detailsId} hidden={!details}>
+                    {details &&
+                      (generation ? (
+                        <>
+                          <Text style="caption">
+                            Saved configuration: {GENERATION_STATE[generation.state]}. Runs already started keep the
+                            configuration they were admitted with.
+                          </Text>
+                          <Text style="mono-id">Saved revision: {generation.savedRevision}</Text>
+                          <Text style="mono-id">Active generation: {generation.activeGeneration}</Text>
+                        </>
+                      ) : (
+                        <Text style="caption">
+                          Active generation status is unavailable. Saving never claims activation.
+                        </Text>
+                      ))}
+                  </div>
                 </section>
               )}
+              {/* Restart daemon now, while an applied change waits for a restart (#1368). */}
+              <DaemonRestartOffer generation={generation} />
             </>
           )}
         </Fragment>
-        {configured && settings && <FirstRunSection key="first-run" collapsed onDone={setDone} />}
-        {/* Everything below belongs to the configuration views, never to Templates or Launch work (#1356). */}
-        {settings && (
-          <Fragment key="settings">
-            {permissions && (
-              <>
-                <PermissionsView
-                  policies={agentPolicies(permissions.effective)}
-                  live={connection === "live"}
-                  path={permissions.permissions.path}
-                  exists={permissions.permissions.exists}
-                />
-                <PermissionsFile
-                  path={permissions.permissions.path}
-                  text={permissions.permissions.text}
-                  open={open === "permissions"}
-                  request={openRequest}
-                />
-              </>
-            )}
-            {/* Where the plain-language rule judge's setup stands (#701); offered only by a daemon that lists it. */}
-            <JudgeSetup />
-            {/* Delegation remotes this daemon enrolls (#1206); offered only by a daemon that lists them. */}
-            <RemotesSection />
-            {/* Agents installed on this managed server (#1235); only while connected to its profile. */}
-            <HostAgentsSection />
-            {/* Repositories pushed to this managed server (#1235); only while connected to its profile. */}
-            <HostRepositoriesSection />
-            {/* This computer's workflows, to copy to this managed server (#1235); only while connected to its profile. */}
-            <HostWorkflowsSection />
-            <StorageSection />
-            <PreferencesSection surfaces={SURFACES.map((surface) => ({ id: surface.id, label: surface.label }))} />
-          </Fragment>
-        )}
+        {configured && <FirstRunSection key="first-run" collapsed onDone={setDone} />}
+        <Fragment key="settings">
+          {permissions && (
+            <>
+              {/* Edited on Agents › Permissions (#1365); here, where they are and a link there. */}
+              <PermissionsLinks
+                policies={agentPolicies(permissions.effective)}
+                {...(onOpen ? { onOpen: (agentId: string) => onOpen(agentPermissionsUrl(agentId)) } : {})}
+              />
+              <PermissionsFile
+                path={permissions.permissions.path}
+                text={permissions.permissions.text}
+                open={open === "permissions"}
+                request={openRequest}
+              />
+            </>
+          )}
+          {/* Where the plain-language rule judge's setup stands (#701); offered only by a daemon that lists it. */}
+          <JudgeSetup />
+          {/* Delegation remotes this daemon enrolls (#1206); offered only by a daemon that lists them. */}
+          <RemotesSection />
+          {/* Agents installed on this managed server (#1235); only while connected to its profile. */}
+          <HostAgentsSection />
+          {/* Repositories pushed to this managed server (#1235); only while connected to its profile. */}
+          <HostRepositoriesSection />
+          {/* This computer's workflows, to copy to this managed server (#1235); only while connected to its profile. */}
+          <HostWorkflowsSection />
+          <StorageSection />
+          <PreferencesSection surfaces={SURFACES.map((surface) => ({ id: surface.id, label: surface.label }))} />
+        </Fragment>
       </div>
     </div>
   );

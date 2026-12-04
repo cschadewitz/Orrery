@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** Directory review controls and safe refusal handling, with no automatic setup, provider or launch. */
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   FirstRunAgentCheck,
@@ -419,20 +419,25 @@ function pendingStatus() {
   return { promise, resolve };
 }
 it.each([
-  ["missing", /set the approved executable to an absolute path/],
-  ["unavailable", /Check the configured path, file access and runtime prerequisites/],
-  ["architecture", /Select an approved matching build in Config/],
-  ["handshake-required", /Executable file observed/],
+  ["missing", "Not found. Executable missing from the app PATH"],
+  ["unavailable", "Something is there that could not be read as a program."],
+  ["architecture", "Found, but built for another processor."],
+  ["handshake-required", "Found. Executable file observed"],
 ] as const)(
-  "shows actionable %s recovery while retaining unknown compatibility and the exact-command hold",
-  async (state, recovery) => {
+  "says the %s check in one line per agent, with no line that is always the same (#1370)",
+  async (state, line) => {
     setup({ status: async () => ({ ok: true, result: configReview(state) }), bindConfiguration: vi.fn() });
-    await screen.findByText(recovery);
-    expect(screen.getByText(/Agent\/version support: unknown. Installed version: unknown/)).toBeTruthy();
-    expect(screen.getByText(/ACP: not checked. Sign-in: unknown/)).toBeTruthy();
-    expect(screen.getByText(/Exact-command approval: unsupported \(#594\)/)).toBeTruthy();
-    expect(screen.getByText(/If sign-in is required or expired, use the provider's own sign-in flow/)).toBeTruthy();
-    expect(screen.getByText(/installed identity is unverified/)).toBeTruthy();
+    const item = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(`[data-agent-check="${state}"]`);
+      if (!found) throw new Error("no check line yet");
+      return found;
+    });
+    expect(item.textContent).toContain("local");
+    expect(item.textContent).toContain(line);
+    expect(document.querySelectorAll("[data-agent-check]")).toHaveLength(1);
+    // The constants are gone: they said the same thing for every agent on every computer.
+    for (const constant of [/Agent\/version support/, /ACP: not checked/, /Sign-in: unknown/, /Exact-command approval/])
+      expect(screen.queryByText(constant)).toBeNull();
   },
 );
 it("shows a Claude Agent SDK agent on Windows as unsupported, pointing to ACP, with no sign-in or handshake advice (#1320 review)", async () => {
@@ -465,14 +470,19 @@ it.each([
     { ...check, evidence: { ...check.evidence, configuredRoute: "codex-app-server-candidate", codexPin: pin } },
   ];
   setup({ status: async () => ({ ok: true, result: review }), bindConfiguration: vi.fn() });
-  await screen.findByText(/driver: codex-app-server, which is experimental and not yet available/);
-  expect(screen.getByText(/ORCA refuses to open a session on it until the route is qualified/)).toBeTruthy();
-  expect(screen.getByText(/sign in with `codex login` yourself/)).toBeTruthy();
+  const note = await screen.findByText(/driver: codex-app-server, an experimental route that is off by default/);
+  // the merged #1703 behaviour: a default-off, local-only experiment on a pinned build, not "not yet available"
+  expect(note.textContent).toMatch(/opens it on this computer only, never on an SSH or other host/);
+  expect(note.textContent).toMatch(/native codex binary of a version ORCA pinned/);
+  expect(note.textContent).toMatch(/claims no support tier and is not a guard/);
+  expect(note.textContent).toMatch(/neither checks the sign-in nor starts Codex/);
+  expect(note.textContent).not.toMatch(/not yet available|until the route is qualified/);
+  expect(note.textContent).toMatch(/Sign in with `codex login` yourself/);
   expect(screen.getByText(pinText)).toBeTruthy();
   // the caveats come with the driver, before anyone relies on it
   const caveats = screen.getByText(/^Experimental\./);
   expect(caveats.textContent).toMatch(/a unix socket, a local\s+port or a named pipe/);
-  expect(caveats.textContent).toMatch(/lets a call through\s+when the hook fails/);
+  expect(caveats.textContent).toMatch(/for developers and tests only[\s\S]*lets a call through when the hook fails/);
   expect(caveats.textContent).toMatch(/Cancelling a turn does not prove a running command stopped/);
 });
 it.each(["missing", "unavailable", "architecture"] as const)(
@@ -485,10 +495,10 @@ it.each(["missing", "unavailable", "architecture"] as const)(
       { ...check, evidence: { ...check.evidence, configuredRoute: "codex-app-server-candidate" } },
     ];
     setup({ status: async () => ({ ok: true, result: review }), bindConfiguration: vi.fn() });
-    await screen.findByText(/driver: codex-app-server, which is experimental and not yet available/);
+    await screen.findByText(/driver: codex-app-server, an experimental route that is off by default/);
     const caveats = screen.getByText(/^Experimental\./);
     expect(caveats.textContent).toMatch(/a unix socket, a local\s+port or a named pipe/);
-    expect(caveats.textContent).toMatch(/lets a call through\s+when the hook fails/);
+    expect(caveats.textContent).toMatch(/for developers and tests only[\s\S]*lets a call through when the hook fails/);
     expect(caveats.textContent).toMatch(/Cancelling a turn does not prove a running command stopped/);
     expect(screen.queryByText(/Codex pin:/)).toBeNull();
   },

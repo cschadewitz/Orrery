@@ -5,7 +5,10 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  agentPermissionsUrl,
+  settingsUrl,
   agentUrl,
+  connectAgentUrl,
   artifactUrl,
   configUrl,
   counterpartUrl,
@@ -88,6 +91,12 @@ describe("resolveRoute", () => {
     });
   });
 
+  it("opens Connect an agent on the Agents surface (#1371), and nothing under it", () => {
+    expect(resolveRoute(connectAgentUrl())).toEqual({ kind: "connect", surface: "agents" });
+    expect(resolveRoute("orca://connect/claude")).toBeUndefined();
+    expect(describeRoute(resolveRoute("orca://connect")!)).toEqual({ type: "agent", id: "connect an agent" });
+  });
+
   it("resolves the Config surface's two documents, the YAML being the bare URL", () => {
     // "The configuration" means the YAML to everybody not thinking about ADR 0009; the
     // sidecar is a different object and names itself (#175, #266).
@@ -99,6 +108,18 @@ describe("resolveRoute", () => {
     });
     // Not a document: somebody expecting a link into the file, which this app does not have.
     expect(resolveRoute("orca://config/agents")).toBeUndefined();
+  });
+
+  it("resolves the settings form and an agent's permissions, the places a setting is changed (#1365)", () => {
+    expect(resolveRoute(settingsUrl())).toEqual({ kind: "config", surface: "config", document: "config", form: true });
+    expect(resolveRoute(agentPermissionsUrl("claude local"))).toEqual({
+      kind: "agent",
+      surface: "agents",
+      agentId: "claude local",
+      permissions: true,
+    });
+    expect(resolveRoute("orca://agent/claude/claims")).toBeUndefined();
+    expect(resolveRoute("orca://config/settings/agents")).toBeUndefined();
   });
 
   it("answers nothing for a URL it does not know, rather than guessing a surface", () => {

@@ -120,6 +120,17 @@
   border-radius: var(--radius-sm);
 }
 
+/* The reopening review's agent check (#1370): one line per configured agent. */
+.orca-first-run__checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
 /* The agent choice (#1131): one option per row, its note under its label. */
 .orca-first-run__choice {
   display: flex;

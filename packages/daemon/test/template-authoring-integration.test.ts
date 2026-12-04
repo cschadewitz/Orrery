@@ -1,11 +1,17 @@
 /** Production authoring contracts over a disposable authenticated daemon and the actual renderer adapter. */
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadTemplates, loadWorkflows, parseOrcaConfig, sha256 } from "@orca/core";
 import { InMemoryWorkflowVersionStore } from "@orca/store";
-import { TemplateCatalogSchema, TemplateAssignmentResultSchema, type TemplateSourceCandidate } from "@orca/protocol";
+import {
+  TemplateCatalogSchema,
+  TemplateAssignmentResultSchema,
+  TemplateCreateResultSchema,
+  type TemplateCatalog,
+  type TemplateSourceCandidate,
+} from "@orca/protocol";
 import { ConfigurationGenerations, type GenerationSnapshot } from "../../engine/src/configuration-generation.js";
 import { launchProvenance } from "../../engine/src/configuration-provenance.js";
 import { ConfigModel } from "../src/config-model.js";
@@ -385,12 +391,34 @@ describe("production template authoring", () => {
     expect(result.text).not.toMatch(/configured-secret-canary|sk-abcdefghijklmnopqrstuvwxyz/);
     expect(result.text).toContain("[REDACTED]");
   });
+  it("a preview the renderer refuses says why (#1380)", async () => {
+    const f = await fixture();
+    const preview = (body: string) =>
+      f.model.templates.preview(
+        {
+          candidate: f.candidate(f.sourceText + body),
+          target,
+          expectedCatalogRevision: f.catalog.catalogRevision,
+          expectedConfigGeneration: f.catalog.generation,
+          id: "sdlc/review",
+          fixtures: { values: { secretValue: "fixture-canary" }, artifacts: {} },
+        },
+        authorize,
+      );
+    await expect(preview("\n{{ shout(secretValue) }}\n")).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message: "Preview could not render: unknown function shout()",
+    });
+    const refused = await preview("\n{{ shout(secretValue) }}\n").catch((error: Error) => error.message);
+    expect(refused).not.toContain("fixture-canary");
+  });
   it("authenticated discovery withholds methods from viewers and read-only mode omits mutations", async () => {
     const f = await fixture(true, true);
     const hello = await f.client!.hello("test");
     expect(hello.methods).toContain("templates.get");
     expect(hello.methods).toContain("templates.preview");
     expect(hello.methods).not.toContain("templates.save");
+    expect(hello.methods).not.toContain("templates.create");
     f.setToken!(f.viewer!.token);
     const viewer = await f.client!.hello("viewer");
     expect(viewer.methods).not.toContain("templates.get");
@@ -482,7 +510,7 @@ describe("production template authoring", () => {
       .catch((error: unknown) => error);
     expect(result).toMatchObject({
       code: "CONFIG_INVALID",
-      message: expect.stringContaining("Fixture preview refused"),
+      message: `Preview could not render: preview ${kind === "output" ? "output" : "operation"} bound exceeded`,
     });
     expect(String(result)).not.toContain("configured-secret-canary");
   });
@@ -514,6 +542,247 @@ describe("production template authoring", () => {
       role: "reviewer",
       agent: { value: "worker" },
       template: { value: "sdlc/review", revision: expect.stringMatching(/^[a-f0-9]{64}$/) },
+    });
+  });
+});
+
+describe("a new prompt template (#1379)", () => {
+  type Fixture = Awaited<ReturnType<typeof fixture>>;
+  const create = (f: Fixture, catalog: TemplateCatalog, id: string, extra: object = {}) =>
+    f.model.templates.create(
+      {
+        target,
+        expectedCatalogRevision: catalog.catalogRevision,
+        expectedConfigGeneration: catalog.generation,
+        id,
+        name: "Security review",
+        ...extra,
+      },
+      authorize,
+    );
+  const save = async (f: Fixture, catalog: TemplateCatalog, made: { key: string; text: string }, text = made.text) => {
+    const candidate: TemplateSourceCandidate = {
+      target,
+      key: made.key,
+      expectedSourceRevision: sha256(""),
+      expectedCatalogRevision: catalog.catalogRevision,
+      expectedConfigGeneration: catalog.generation,
+      draftSequence: 1,
+      text,
+    };
+    const review = await f.model.templates.validate(candidate, authorize);
+    return { review, save: () => f.model.templates.save(candidate, review.candidateRevision, authorize) };
+  };
+  const absent = (path: string) =>
+    lstat(path).then(
+      () => false,
+      () => true,
+    );
+
+  it("on a workspace with no template paths, names the pattern to add, then creates, saves and assigns one", async () => {
+    const f = await fixture();
+    const configPath = join(f.dir, "orca.config.yaml");
+    const configText = await readFile(configPath, "utf8");
+    await writeFile(configPath, configText + "templates: []\n");
+    const empty = await f.model.templates.read(target, authorize);
+    expect(empty.assets).toEqual([]);
+    expect(empty.createTarget).toEqual({ folder: "templates", covered: false, pattern: "templates/**/*.md" });
+    await expect(create(f, empty, "review/security")).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message:
+        "templates/review/security.md is not in the configuration's templates paths: add templates/**/*.md to the configuration first.",
+    });
+
+    // What the app's "Add templates/**/*.md to the configuration" does, as config.set would.
+    await writeFile(configPath, configText + "templates: ['templates/**/*.md']\n");
+    const catalog = await f.model.templates.read(target, authorize);
+    expect(catalog.createTarget).toEqual({ folder: "templates", covered: true });
+    // A nested id saves into a folder that already exists; none is made (see below).
+    await mkdir(join(f.dir, "templates", "review"));
+    const made = await create(f, catalog, "review/security");
+    expect(made.path).toBe("templates/review/security.md");
+    expect(made.text).toMatch(/^---\nid: "review\/security"\nname: "Security review"\nversion: "1"\n/);
+    // Nothing is written until Save, and the catalog has not moved.
+    expect(await absent(join(f.dir, "templates", "review", "security.md"))).toBe(true);
+    expect((await f.model.templates.read(target, authorize)).catalogRevision).toBe(catalog.catalogRevision);
+
+    const body = made.text + "Check {{ workItem.title }} for injection and secrets.\n";
+    const { review, save: commit } = await save(f, catalog, made, body);
+    expect(review.errors).toEqual([]);
+    expect(review.changes[0]).toBe("One new prompt template will be created at templates/review/security.md.");
+    const saved = await commit();
+    expect(await readFile(join(f.dir, "templates", "review", "security.md"), "utf8")).toBe(body);
+    const asset = saved.snapshot.assets.find((item) => item.id === "review/security")!;
+    expect(asset).toMatchObject({ key: made.key, version: "1" });
+
+    // Selected on a step: assignment validates against the saved catalog.
+    const choice = saved.snapshot.assignments.find((item) => item.nodeId === "review")!;
+    const assign = {
+      target,
+      expectedCatalogRevision: saved.snapshot.catalogRevision,
+      expectedConfigGeneration: saved.snapshot.generation,
+      key: choice.key,
+      expectedSourceRevision: choice.revision,
+      templateId: "review/security",
+      version: "2",
+    };
+    const checked = await f.model.templates.assign({ ...assign, validateOnly: true }, authorize);
+    const written = await f.model.templates.assign(
+      { ...assign, candidateRevision: checked.candidateRevision },
+      authorize,
+    );
+    expect(written.snapshot.assignments.find((item) => item.key === choice.key)?.templateId).toBe("review/security");
+  });
+
+  it("refuses an id in the catalog or a file at the path, naming which, and overwrites nothing", async () => {
+    const f = await fixture();
+    await expect(create(f, f.catalog, "sdlc/review")).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message: "Template ID sdlc/review already exists in templates/review.md. Choose another ID.",
+    });
+    const catalog = await f.model.templates.read(target, authorize);
+    await writeFile(join(f.dir, "templates", "taken.md"), "---\nid: other\n---\nKeep me\n");
+    const moved = await f.model.templates.read(target, authorize);
+    expect(moved.catalogRevision).not.toBe(catalog.catalogRevision);
+    await expect(create(f, moved, "other")).rejects.toMatchObject({
+      message: "Template ID other already exists in templates/taken.md. Choose another ID.",
+    });
+    // A flat pattern takes a flat id; a nested one names the recursive pattern to add.
+    await writeFile(
+      join(f.dir, "orca.config.yaml"),
+      (await readFile(join(f.dir, "orca.config.yaml"), "utf8")) + "templates: ['templates/*.md']\n",
+    );
+    const narrow = await f.model.templates.read(target, authorize);
+    expect(narrow.createTarget).toEqual({ folder: "templates", covered: true });
+    expect((await create(f, narrow, "flat")).path).toBe("templates/flat.md");
+    await expect(create(f, narrow, "nested/one")).rejects.toMatchObject({
+      message:
+        "templates/nested/one.md is not in the configuration's templates paths: add templates/**/*.md to the configuration first.",
+    });
+  });
+
+  it("refuses a file that appears at the path, at create and at save", async () => {
+    const f = await fixture();
+    const made = await create(f, f.catalog, "fresh");
+    const { save: commit } = await save(f, f.catalog, made);
+    // A file the catalog does not list (wrong extension for the pattern is not possible here, so
+    // the race is a file written straight to the path): the catalog moves and the save is stale.
+    await writeFile(join(f.dir, "templates", "fresh.md"), "---\nid: someone-else\n---\nTheirs\n");
+    await expect(commit()).rejects.toMatchObject({ code: "CONFIG_STALE" });
+    expect(await readFile(join(f.dir, "templates", "fresh.md"), "utf8")).toContain("Theirs");
+    const current = await f.model.templates.read(target, authorize);
+    await expect(create(f, current, "fresh")).rejects.toMatchObject({
+      message: "A file already exists at templates/fresh.md, and it is never overwritten. Choose another ID.",
+    });
+  });
+
+  it("copies a template under the new id and name, keeping comments, metadata and body", async () => {
+    const f = await fixture();
+    const text =
+      "---\nid: sdlc/review # keep this comment\nrequires: [spec]\ncustom: {nested: kept}\n---\nReview the spec.\n";
+    await writeFile(join(f.dir, "templates", "review.md"), text);
+    const catalog = await f.model.templates.read(target, authorize);
+    const source = catalog.assets.find((item) => item.id === "sdlc/review")!;
+    await mkdir(join(f.dir, "templates", "team"));
+    const made = await create(f, catalog, "team/review", {
+      name: "Team review",
+      from: { key: source.key, expectedSourceRevision: source.revision },
+    });
+    expect(made.text).toBe(
+      "---\nid: team/review # keep this comment\nrequires: [ spec ]\ncustom: { nested: kept }\nname: Team review\n---\nReview the spec.\n",
+    );
+    const { review, save: commit } = await save(f, catalog, made);
+    expect(review.errors).toEqual([]);
+    const saved = await commit();
+    expect(saved.snapshot.assets.find((item) => item.id === "team/review")).toMatchObject({ requires: ["spec"] });
+    await expect(
+      create(f, saved.snapshot, "again", { from: { key: source.key, expectedSourceRevision: sha256("old") } }),
+    ).rejects.toMatchObject({ code: "CONFIG_STALE" });
+  });
+
+  it("keeps the created id, and lapses when the catalog moves", async () => {
+    const f = await fixture();
+    const made = await create(f, f.catalog, "kept");
+    const renamed = await save(f, f.catalog, made, made.text.replace('id: "kept"', "id: renamed"));
+    expect(renamed.review.errors).toContainEqual(
+      expect.objectContaining({ code: "invalid", message: expect.stringContaining("Keep the template ID kept") }),
+    );
+    await expect(renamed.save()).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+    expect(await absent(join(f.dir, "templates", "kept.md"))).toBe(true);
+    await writeFile(join(f.dir, "templates", "other.md"), "---\nid: other\n---\nMoves the catalog\n");
+    const moved = await f.model.templates.read(target, authorize);
+    await expect(
+      f.model.templates.validate(
+        {
+          target,
+          key: made.key,
+          expectedSourceRevision: sha256(""),
+          expectedCatalogRevision: moved.catalogRevision,
+          expectedConfigGeneration: moved.generation,
+          draftSequence: 1,
+          text: made.text,
+        },
+        authorize,
+      ),
+    ).rejects.toMatchObject({
+      code: "CONFIG_STALE",
+      message: "The new prompt template is no longer current. Create it again from the current catalog.",
+    });
+  });
+
+  it("needs the folder to exist, real and inside, and never makes one", async () => {
+    const f = await fixture();
+    await expect(create(f, f.catalog, "deep/inner/one")).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message:
+        "The folder templates/deep/inner/ does not exist. Create it in the workspace first, or choose an id that does not need it.",
+    });
+    expect(await absent(join(f.dir, "templates", "deep"))).toBe(true);
+    const outside = await mkdtemp(join(tmpdir(), "orca-template-outside-"));
+    dirs.push(outside);
+    await symlink(outside, join(f.dir, "templates", "linked"));
+    await expect(create(f, f.catalog, "linked/escape")).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+      message: "The folder templates/linked/ is a symlink. Choose an id in a real folder of the workspace.",
+    });
+    await writeFile(join(f.dir, "templates", "blocker"), "a file, not a folder\n");
+    await expect(create(f, await f.model.templates.read(target, authorize), "blocker/inside")).rejects.toMatchObject({
+      message: "templates/blocker is a file, not a folder.",
+    });
+  });
+
+  it("refuses a save whose folder was swapped for a symlink after create, writing nothing through it", async () => {
+    const f = await fixture();
+    await mkdir(join(f.dir, "templates", "team"));
+    const made = await create(f, f.catalog, "team/one");
+    const { save: commit } = await save(f, f.catalog, made);
+    await rm(join(f.dir, "templates", "team"), { recursive: true });
+    const outside = await mkdtemp(join(tmpdir(), "orca-template-outside-"));
+    dirs.push(outside);
+    await symlink(outside, join(f.dir, "templates", "team"));
+    await expect(commit()).rejects.toMatchObject({ code: expect.stringMatching(/^CONFIG_(INVALID|STALE)$/) });
+    expect(await absent(join(outside, "one.md"))).toBe(true);
+  });
+
+  it("is a write over the transport: owners call it, viewers are refused", async () => {
+    const f = await fixture(true);
+    const hello = await f.client!.hello("test");
+    expect(hello.methods).toContain("templates.create");
+    const params = {
+      target,
+      expectedCatalogRevision: f.catalog.catalogRevision,
+      expectedConfigGeneration: f.catalog.generation,
+      id: "over-the-wire",
+      name: "Over the wire",
+    };
+    const made = await f.client!.call("templates.create", params, TemplateCreateResultSchema);
+    expect(made.path).toBe("templates/over-the-wire.md");
+    await expect(
+      f.client!.call("templates.create", { ...params, id: "../escape" }, TemplateCreateResultSchema),
+    ).rejects.toMatchObject({ error: { code: "PROTOCOL_MESSAGE" } });
+    f.setToken!(f.viewer!.token);
+    await expect(f.client!.call("templates.create", params, TemplateCreateResultSchema)).rejects.toMatchObject({
+      error: { code: "AUTH_FORBIDDEN" },
     });
   });
 });

@@ -53,6 +53,9 @@ interface Attempt {
 export class AgentSignIns {
   private readonly attempts = new Map<string, Attempt>();
 
+  /** `channel`: where prompts go; a local agent's sign-in (#1372) has its own. */
+  constructor(private readonly channel: string = AGENT_SIGN_IN_CHANNEL) {}
+
   /**
    * Run one sign-in for `sender`. Refused while another for the same agent on the same machine is
    * waiting. `signIn` gets where to report the prompt and a signal that ends it.
@@ -84,7 +87,7 @@ export class AgentSignIns {
           attempt.url = prompt.url;
           host = new URL(prompt.url).host;
         }
-        sender.send(AGENT_SIGN_IN_CHANNEL, {
+        sender.send(this.channel, {
           profileId,
           agent,
           attempt: attempt.id,
@@ -113,6 +116,12 @@ export class AgentSignIns {
     )
       throw new ConnectionRefusal("That agent's sign-in is not waiting for you.");
     return attempt.url;
+  }
+
+  /** End the sign-in `sender` started for this agent, if it is still waiting. Another window's is left alone. */
+  cancel(sender: SignInSender, profileId: string, agent: string): void {
+    const attempt = this.attempts.get(`${profileId} ${agent}`);
+    if (attempt?.sender.id === sender.id) attempt.controller.abort();
   }
 
   /** Quit: end every sign-in. */

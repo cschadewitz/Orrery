@@ -1032,7 +1032,7 @@ describe("the workflow, config and start methods", () => {
     // Two documents, each with its own revision: the YAML and the ADR 0009 sidecar beside it.
     const config = await client.configGet();
     expect([config.config.document, config.permissions.document]).toEqual(["config", "permissions"]);
-    expect(config.schema.length).toBeGreaterThan(0);
+    expect(config.schema?.length).toBeGreaterThan(0);
     expect(config.effective.agents.claude?.rules.map((r) => r.source)).toContain("permissions");
 
     // A field edit goes as a `patch`, which is what keeps the file's comments; the revision

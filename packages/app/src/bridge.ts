@@ -19,12 +19,14 @@ import type { TemplateBridge } from "./template-bridge.js";
 import type { WorkflowDraftBridge } from "./workflow-draft-bridge.js";
 import type { DiagnosticsBridge } from "./diagnostics-contract.js";
 import type { FirstRunBridge } from "./first-run-contract.js";
-import type { DaemonConnectionBridge } from "./daemon-connection.js";
+import type { AgentSignInView, DaemonConnectionBridge } from "./daemon-connection.js";
 import type { ManagedServerView, ServerUpdateBridge } from "./server-update.js";
 import type { UpdateAction, UpdateSnapshot } from "./update-contract.js";
 import type { MacUpdateCommand, MacUpdateView } from "./mac-update-contract.js";
 import type { LinuxRestartState, LinuxUpdateAction, LinuxUpdateNotice } from "./linux-update-contract.js";
 import type { StoreSwitchState } from "./store-switch-contract.js";
+import type { AgentCommandLookup } from "./agent-presets.js";
+import type { DaemonRestartState } from "./daemon-restart-contract.js";
 import type {
   CheckoutEvidence,
   LaunchReview,
@@ -42,6 +44,8 @@ import type {
   AgentsListResult,
   AgentsPingParams,
   AgentsPingResult,
+  AgentsDetectParams,
+  AgentsDetectResult,
   ArtifactsGetParams,
   ArtifactsGetResult,
   ArtifactsListParams,
@@ -298,6 +302,7 @@ export interface AlertActivation {
 }
 
 import type { GuidedLaunchSnapshot, ProtectedGuidedLaunch } from "./guided-launch-bridge.js";
+import type { WorkflowManageOutcome, WorkflowManageRequest, WorkflowManageReview } from "./workflow-manage-contract.js";
 export interface OrcaBridge {
   firstRun?: FirstRunBridge;
   macUpdates?: {
@@ -326,6 +331,41 @@ export interface OrcaBridge {
     restart(): Promise<BridgeResult<StoreSwitchState>>;
     subscribe(listener: (state: StoreSwitchState) => void): () => void;
   };
+  /**
+   * "Restart daemon now" after a change that needs a restart (#1368): main decides whether the
+   * connected daemon is the app's to restart and runs it. `restart` takes only the opaque token of
+   * a `confirm` main issued; main keeps what it was bound to (the exact daemon and the work).
+   */
+  daemonRestart?: {
+    read(): DaemonRestartState;
+    restart(confirmation?: string): Promise<BridgeResult<DaemonRestartState>>;
+    dismiss(): Promise<BridgeResult<DaemonRestartState>>;
+    subscribe(listener: (state: DaemonRestartState) => void): () => void;
+  };
+  /**
+   * "Connect an agent" (#1371): whether a command resolves on this computer, read without running
+   * it. A hint for the person; the daemon's own Test connection is the check that counts.
+   */
+  agentConnect?: {
+    detect(params: { command: string }): Promise<BridgeResult<AgentCommandLookup>>;
+    /**
+     * Run the agent's own device-code sign-in on this computer (#1372), for a preset that offers
+     * one. Answers once the agent reports success, or with why it did not. Main builds the command
+     * from the preset; the prompt arrives through `onSignInPrompt`, and the page opens only through
+     * `openSignIn` with that prompt's attempt.
+     */
+    signIn?(params: {
+      kind: string;
+      command: string;
+      values: Readonly<Record<string, string>>;
+    }): Promise<BridgeResult<null>>;
+    /** Stop this window's sign-in for that preset, if one is waiting. */
+    cancelSignIn?(kind: string): Promise<BridgeResult<null>>;
+    /** Open the sign-in page of this window's waiting attempt. */
+    openSignIn?(kind: string, attempt: string): Promise<BridgeResult<null>>;
+    /** The sign-in page's host and the code to enter, for this window's sign-ins only. */
+    onSignInPrompt?(listener: (prompt: AgentSignInView) => void): () => void;
+  };
   guidedLaunch?: {
     snapshot(): Promise<BridgeResult<GuidedLaunchSnapshot>>;
     preflight(
@@ -337,6 +377,14 @@ export interface OrcaBridge {
     resolve(review: LaunchReview): Promise<BridgeResult<RetainedLaunch | undefined>>;
     recover(params: { id: string; action: "inspect" | "reconcile" }): Promise<BridgeResult<LaunchResponse>>;
     abandon(id: string): Promise<BridgeResult<{ abandoned: boolean }>>;
+  };
+  /**
+   * Rename or delete a workflow (#1378): a review held in main, bound to the target it was read
+   * on, and an act that names only that review. Absent where this app cannot bind one.
+   */
+  workflowManage?: {
+    review(request: WorkflowManageRequest): Promise<BridgeResult<WorkflowManageReview>>;
+    act(reviewId: string): Promise<BridgeResult<WorkflowManageOutcome>>;
   };
   diagnostics?: DiagnosticsBridge;
   /** Coherent launch reads; absence is an ordinary unavailable app seam. */
@@ -570,6 +618,13 @@ export interface OrcaBridge {
      * `hello.methods` for `agents.ping` as well.
      */
     ping?: (params: AgentsPingParams) => Promise<BridgeResult<AgentsPingResult>>;
+    /**
+     * Whether a preset's or a configured agent's command resolves on the daemon's machine (#1370),
+     * by id and never by path, looked at and never run, so a
+     * remote daemon answers for its own host rather than this computer. Optional like `ping`;
+     * callers ask `hello.methods` for `agents.detect` as well.
+     */
+    detect?: (params?: AgentsDetectParams) => Promise<BridgeResult<AgentsDetectResult>>;
   };
   /**
    * The workspace's configuration, as two documents: `orca.config.yaml` and the ADR 0009

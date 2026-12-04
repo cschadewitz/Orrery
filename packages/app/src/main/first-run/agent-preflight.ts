@@ -37,6 +37,59 @@ export function machOArchitectureMismatch(header: Buffer, platform: string, arch
   const cpu = header.readUInt32LE(4);
   return cpu !== (arch === "arm64" ? 0x100000c : 0x1000007);
 }
+/**
+ * Where `command` resolves on this computer, as the first-run check sees it: an absolute path
+ * as given, a bare name through `PATH` (the first 64 absolute entries), anything else nowhere.
+ * Reads at most a file's first eight bytes; never runs it.
+ */
+export async function locateLocalCommand(
+  command: string,
+  pathVariable: string | undefined = process.env.PATH,
+): Promise<{ state: FirstRunAgentCheck["state"]; path?: string }> {
+  const candidates = isAbsolute(command)
+    ? [command]
+    : command.includes("/") || command.includes("\\")
+      ? []
+      : (pathVariable ?? "")
+          .split(delimiter)
+          .filter(isAbsolute)
+          .slice(0, 64)
+          .map((path) => join(path, command));
+  let state: FirstRunAgentCheck["state"] = "missing";
+  for (const candidate of candidates) {
+    try {
+      await access(candidate, constants.X_OK);
+      const path = await realpath(candidate);
+      if (!(await lstat(path)).isFile()) {
+        state = "unavailable";
+        continue;
+      }
+      const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        const info = await file.stat();
+        if (!info.isFile()) {
+          state = "unavailable";
+          continue;
+        }
+        const header = Buffer.alloc(8);
+        const { bytesRead } = await file.read(header, 0, 8, 0);
+        if (bytesRead < 4) {
+          state = "unavailable";
+          continue;
+        }
+        if (machOArchitectureMismatch(header.subarray(0, bytesRead), process.platform, process.arch))
+          return { state: "architecture", path: candidate };
+        return { state: "handshake-required", path: candidate };
+      } finally {
+        await file.close();
+      }
+    } catch (error) {
+      if (!(typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT"))
+        state = "unavailable";
+    }
+  }
+  return { state };
+}
 /** The most bytes the pin check reads: well above any pinned build, so it never reads without bound. */
 export const CODEX_PIN_MAX_BYTES = 512 * 1024 * 1024;
 /** How long the pin check may take before it gives up: it is advisory and must not hold the review. */

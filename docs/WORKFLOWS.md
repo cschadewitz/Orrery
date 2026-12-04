@@ -770,12 +770,14 @@ agents:
 Both go to Claude Code in `session/new`, so ORCA refuses the session if the agent turns out
 not to be the Claude adapter, rather than run it without them.
 
-#### Claude through the Claude Agent SDK (`driver: claude-agent-sdk`, in progress, read-only for now)
+#### Claude through the Claude Agent SDK (`driver: claude-agent-sdk`, experimental, off by default)
 
-A second way to run Claude (#1118, tracking #1153), on the `feature/claude-agent-sdk` branch
-only: ORCA drives the Claude Agent SDK itself against your own installed, unmodified `claude`,
-signed in with your own `claude auth login`. ORCA offers no login and never reads Claude's
-credentials. Setup and limits: [docs/agents/claude-agent-sdk.md](agents/claude-agent-sdk.md).
+A second way to run Claude (#1118, tracking #1153), behind the experimental `claude-agent-sdk`
+feature: turn it on with `experimental: { claude-agent-sdk: true }`. The integration is not
+officially approved by Anthropic and is used at your own risk (#1132). ORCA drives the Claude
+Agent SDK itself against your own installed, unmodified `claude`, signed in with your own
+`claude auth login`. ORCA offers no login and never reads Claude's credentials. Setup and
+limits: [docs/agents/claude-agent-sdk.md](agents/claude-agent-sdk.md).
 
 ```yaml
   - id: claude
@@ -783,12 +785,10 @@ credentials. Setup and limits: [docs/agents/claude-agent-sdk.md](agents/claude-a
     # command: /path/to/claude   # optional; `claude` on PATH when left out
 ```
 
-ORCA checks the executable and the login (two short local `claude` processes), then runs the
-session through the SDK (#1120): one Claude Code process per session, with no settings files
-(unless `claudeCode.settingSources` lists some; `claudeCode.sandbox` applies here too, see
-above), no MCP servers and no session files. Until ORCA answers Claude's permission asks (#1122), only
-`Read` (of a file ORCA does not protect) and `TodoWrite` run; every other tool call, searches
-included, and every ask is denied. Linux and macOS only for now; Windows is refused. Leave `driver` out to run Claude over ACP as before.
+ORCA checks the executable and the login, then runs the session through the SDK (#1120): one
+Claude Code process per session, with no settings files unless `claudeCode.settingSources`
+lists some (`claudeCode.sandbox` applies here too, see above). Linux and macOS only; Windows is
+refused. Leave `driver` out to run Claude over ACP as before.
 
 #### The agent's own memory (`ownMemory`, incubating)
 
@@ -1690,9 +1690,26 @@ nodes:
   `NOT_SUPPORTED` before anything starts. Each role is defined once per step; names are letters,
   digits, `-` and `_`.
 
-## Templates
+## Prompt templates
 
-Markdown files with front matter (`id`, `name`, `description`, `version`, `requires`,
+A **prompt template** is the reusable prompt an agent step sends: its `template:` names one
+by id. The text written directly on a step, `prompt:`, is that step's **prompt**. The app
+uses the same two words: the Prompts tab of Workflows lists prompt templates, and a step's
+inspector has a Prompt template field and a Prompt field.
+
+Three words come with them:
+
+- A **partial** is a prompt template that other prompt templates include by exact id
+  (`{{> partials/… }}`). No step uses it directly.
+- A **pack** is a named set of variants a run can select (below).
+- A **variant** is a pack's version of one prompt template, with the id `<pack>/<id>`.
+
+Two kinds of input are easy to confuse. A step's **inputs** (`inputs:`, "Step inputs" in the
+app) are the artifacts it reads. A workflow's **launch inputs** (`inputSchema`, "Launch
+inputs" in Launch work) are the values asked for when it is launched. A prompt template's
+`requires` is neither: it lists the run context it reads.
+
+Prompt templates are Markdown files with front matter (`id`, `name`, `description`, `version`, `requires`,
 `produces`; anything else lands in `meta`), rendered with
 `{{ expr }}`, `{{#if}}…{{else}}…{{/if}}`, `{{#each xs as x, i}}…{{/each}}`,
 `{{> partial-id}}` and `{{!-- comments --}}`. The expression language is documented in
@@ -1701,10 +1718,10 @@ Markdown files with front matter (`id`, `name`, `description`, `version`, `requi
 ORCA appends the **deliverables block** to the rendered prompt of every node that declares
 `produces`; do not repeat the file list by hand. Tell the agent *what good looks like* (sections, front‑matter fields).
 
-### Template packs
+### Prompt template packs
 
-A workflow names its templates by literal id (`template: sdlc/review`), and a **template
-pack** lets a run swap some of them without editing the YAML (#191). A pack is a directory
+A workflow names its prompt templates by literal id (`template: sdlc/review`), and a **prompt
+template pack** lets a run swap some of them without editing the YAML (#191). A pack is a directory
 under `templates/<pack>/` whose files carry the front‑matter id `<pack>/<id>`; the default
 `templates` glob loads it with everything else. When a run selects a pack — `--template-pack
 <name>` on the CLI, `orca/template-pack` in an ACP session, `overrides.templatePack` on the

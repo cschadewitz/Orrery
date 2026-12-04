@@ -127,7 +127,7 @@ const QUOTED = [
       "Local startup ownership requires reconciliation",
       "Project setup could not verify its saved selection. Choose directories again.",
       "Sample files prepared. Connect the selected local workspace when ready.",
-      "Selected workspace connected. Open Launch work and choose the harmless sample; review permissions before launching.",
+      "Selected workspace connected. Open Launch work from Runs and choose the harmless sample; review permissions before launching.",
       "Create the displayed new private folder and sample files. Existing parent and project permissions stay unchanged.",
       "The last session ended without closing cleanly, before this computer restarted.",
       "Setup was refused",
@@ -142,7 +142,7 @@ const QUOTED = [
       "Choose folder",
     ],
   ],
-  ["packages/app/renderer/src/config/configuration-studio-surface.tsx", ["Launch work"]],
+  ["packages/app/renderer/src/runs/runs-surface.tsx", ["Launch work"]],
   ["packages/app/renderer/src/guided-launch/launch-route.tsx", ["Choose harmless launch smoke check"]],
   [
     "packages/app/renderer/src/guided-launch/controller.ts",
@@ -433,7 +433,7 @@ describe.skipIf(process.platform === "win32" || typeof process.getuid !== "funct
       const prepared = await setup.prepare(review.review.id, current);
       expect(prepared).toEqual({ state: "prepared", project, workspace, sample: FIRST_RUN_SAMPLE });
       expect(prepareConnection).not.toHaveBeenCalled();
-      expect((await readdir(workspace)).sort()).toEqual(["first-run", "orca.config.yaml"]);
+      expect((await readdir(workspace)).sort()).toEqual(["first-run", "orca.config.yaml", "templates", "workflows"]);
       const assets = (await readdir(join(workspace, "first-run"))).sort();
       expect(assets).toEqual(["instruction.md", "result.json", "task.json", "workflow.yaml"]);
       let bytes = (await stat(join(workspace, "orca.config.yaml"))).size;

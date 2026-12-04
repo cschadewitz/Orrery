@@ -1729,6 +1729,17 @@
   gap: var(--space-1);
   min-width: 0;
 }
+/* type: body. A boolean setting (#1363): a native switch and its On or Off beside it. */
+.orca-field__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-primary);
+}
+.orca-field__switch > input {
+  margin: 0;
+  accent-color: var(--accent);
+}
 /* type: mono-body */
 .orca-input {
   height: var(--control-md);

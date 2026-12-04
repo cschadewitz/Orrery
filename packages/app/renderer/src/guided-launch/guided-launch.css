@@ -1,9 +1,10 @@
+/* Not a scroller of its own: it scrolls with the route around it, which holds the setup text
+   and the sample's controls above it. A second scroller here shrank to what was left of the
+   window and scrolled the form inside a strip, with the heading above out of reach. */
 .orca-guided-launch {
   display: flex;
-  flex: 1;
-  min-height: 0;
+  flex: none;
   flex-direction: column;
-  overflow-y: auto;
   gap: var(--space-3);
   padding: var(--space-4);
 }
@@ -17,10 +18,17 @@
    two sample buttons are separate blocks with the page's gap between them. Left as inline
    spans in a bare div, two sentences ran together ("…unavailable.Harmless…") and the two
    buttons touched (#1200, #1112). */
+/* Launch work is its own surface on Runs since #1366, so it scrolls at its root, the way
+   Attention does: `flex: 1` takes the pane's height and `min-height: 0` keeps a long review
+   from stretching the pane past the window, where `body` clips it with no way down. In 0.8 it
+   sat inside Config's scrolling pane and needed neither. */
 .orca-launch-route {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--space-3);
+  min-height: 0;
+  overflow-y: auto;
 }
 .orca-launch-route > p {
   margin: 0;
