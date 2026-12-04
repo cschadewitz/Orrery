@@ -71,6 +71,11 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "memory.declinePin",
   "remotes.binding",
   "remotes.tailnetBinding",
+  // Main's live session controls (2.70, #1144, #1181) and Claude file restore (#1139), merged
+  // into this branch with the Codex app-server and Claude Agent SDK landings.
+  "runs.liveSession",
+  "runs.controlSession",
+  "runs.restoreFiles",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {
