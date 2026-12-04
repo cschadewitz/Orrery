@@ -180,12 +180,8 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "agents[].claudeCode": advanced("agent-extras", "Claude Code options"),
   "agents[].claudeCode.settingSources": advanced("agent-extras", "Claude Code settings files"),
   "agents[].claudeCode.sandbox": advanced("agent-extras", "Claude Code sandbox"),
-  "agents[].claudeCode.modelFallbackOffer": advanced(
-    "agent-extras",
-    "Offer a retry after a refusal",
-    "Claude Agent SDK only: asks once whether to retry a turn Claude refused on its fallback model. Off when not set.",
-    { choices: { off: "Off", on: "On" } },
-  ),
+  // Kept in the file only (Cal on #1710): the form offers no control for retrying a refused turn on another model.
+  "agents[].claudeCode.modelFallbackOffer": hidden("Retry offer after a refusal", "agent-extras"),
   "agents[].claudeCode.maxTurns": advanced(
     "agent-extras",
     "Turn limit per session",
@@ -216,7 +212,8 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "agents[].driver": advanced(
     "agent-extras",
     "Driver",
-    "How ORCA talks to this agent. The ACP adapter when not set; the other two are experimental, run on this computer only, and are refused until their experimental feature is turned on.",
+    "How ORCA talks to this agent. The ACP adapter when not set. The other two are experimental and refused until their experimental feature is turned on: the Claude Agent SDK runs on this computer or an SSH host, not on Windows; the Codex app-server runs on this computer only.",
+
     {
       choices: {
         acp: "ACP adapter",
