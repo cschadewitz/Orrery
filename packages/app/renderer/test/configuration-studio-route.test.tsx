@@ -471,14 +471,14 @@ it("shows the warning of an experimental flag a change turns on and saves only o
   expect(warning.textContent).toContain(
     "claude-agent-sdk is experimental. The Claude Agent SDK integration is not officially approved by Anthropic. Use it at your own risk.",
   );
-  const save = screen.getByRole("button", { name: "Save reviewed changes" });
+  const save = screen.getByRole("button", { name: "Save and apply" });
   expect(save.getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(save);
   expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(0);
   fireEvent.click(screen.getByRole("checkbox", { name: "I understand, and turn it on at my own risk" }));
   expect(save.getAttribute("aria-disabled")).not.toBe("true");
   fireEvent.click(save);
-  await screen.findByRole("button", { name: "Apply saved configuration" });
+  await screen.findByText(/^Saved and applied\./);
   expect(f.writes.filter((write) => !write.validateOnly)).toHaveLength(1);
 });
 it("binds an accepted warning to the exact review: a new review of the same draft needs a fresh choice", async () => {
@@ -502,7 +502,7 @@ it("binds an accepted warning to the exact review: a new review of the same draf
   await waitFor(() => expect(f.writes.length).toBeGreaterThan(reviews));
   await screen.findByText("Review configuration changes");
   await waitFor(() => expect(accept().checked).toBe(false));
-  const save = screen.getByRole("button", { name: "Save reviewed changes" });
+  const save = screen.getByRole("button", { name: "Save and apply" });
   expect(save.getAttribute("aria-disabled")).toBe("true");
   // The keyboard path is refused the same way.
   fireEvent.keyDown(window, { key: "s", ctrlKey: true, metaKey: true });
