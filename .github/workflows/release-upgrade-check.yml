@@ -108,8 +108,12 @@ jobs:
             > "installers/to/Orrery-$VERSION-win-x64.exe"
           [[ "sha256:$(sha256sum "installers/to/Orrery-$VERSION-win-x64.exe" | cut -d' ' -f1)" == "$EXE" ]] ||
             { echo "::error::the downloaded installer is not the draft's $EXE"; exit 1; }
-          gh release download "v$FROM" --repo "$REPO" --pattern "Orrery-$FROM-win-x64.exe" --dir installers/from
-          [[ "sha256:$(sha256sum "installers/from/Orrery-$FROM-win-x64.exe" | cut -d' ' -f1)" == "$FROM_EXE" ]] ||
+          # The Latest may predate the Orrery rename and name its installer the old way: take the
+          # one x64 installer it has, whatever the product name, and hold it to the digest.
+          gh release download "v$FROM" --repo "$REPO" --pattern "*-$FROM-win-x64.exe" --dir installers/from
+          from_files=(installers/from/*-"$FROM"-win-x64.exe)
+          [[ ${#from_files[@]} -eq 1 && -f "${from_files[0]}" ]] || { echo "::error::v$FROM has no single x64 installer"; exit 1; }
+          [[ "sha256:$(sha256sum "${from_files[0]}" | cut -d' ' -f1)" == "$FROM_EXE" ]] ||
             { echo "::error::the downloaded v$FROM installer is not the Latest's $FROM_EXE"; exit 1; }
           ls -l installers/*
 
@@ -250,9 +254,13 @@ jobs:
           $tag = gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName
           if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "Latest is '$tag', not a final" }
           $from = $tag.Substring(1)
-          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern "Orrery-$from-win-x64.exe" --dir installers/from
-          $file = "installers/from/Orrery-$from-win-x64.exe"
-          $digest = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" --jq ".assets[] | select(.name == ""Orrery-$from-win-x64.exe"") | .digest"
+          # The Latest may predate the Orrery rename and name its installer the old way: take the
+          # one x64 installer it has, whatever the product name, and hold it to its digest.
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern "*-$from-win-x64.exe" --dir installers/from
+          $found = @(Get-ChildItem installers/from -Filter "*-$from-win-x64.exe")
+          if ($found.Count -ne 1) { throw "$tag has no single x64 installer" }
+          $file = "installers/from/$($found[0].Name)"
+          $digest = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" --jq ".assets[] | select(.name == ""$($found[0].Name)"") | .digest"
           if ("sha256:$((Get-FileHash -Algorithm SHA256 $file).Hash.ToLower())" -ne $digest) { throw "$file is not the release's $digest" }
           $commit = gh api "repos/$env:GITHUB_REPOSITORY/commits/$tag" --jq .sha
           if ($commit -notmatch '^[0-9a-f]{40}$') { throw "$tag does not resolve to a commit" }

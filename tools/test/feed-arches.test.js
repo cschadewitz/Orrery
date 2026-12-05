@@ -134,6 +134,21 @@ describe("baseline", () => {
     );
   });
 
+  it("reads a baseline published before the Orrery rename, under its old names", () => {
+    // rename-keep-start: v0.8 releases name their installers and records the old way
+    const legacy = (r) => ({
+      ...r,
+      body: r.body.replaceAll("<!-- orrery-", "<!-- orca-"),
+      assets: r.assets.map((a) => ({ ...a, name: a.name.replace(/^Orrery-/, "ORCA-") })),
+    });
+    const old = legacy(accepted06("0.8.2", X64));
+    expect(old.assets.some((a) => a.name === "ORCA-0.8.2-win-arm64.exe")).toBe(true);
+    // rename-keep-end
+    expect(baselineRun("0.9.0", [old])).toBe("6");
+    const oldRun = run({ id: 6, jobs: [receiptJob("0.8.2", X64)] });
+    expect(baseline("0.9.0", [old], { repo: REPO, run: oldRun })).toEqual({ version: "0.8.2", digest: X64, asset: 3 });
+  });
+
   it("skips releases marked x64-only", () => {
     const releases = [accepted06("0.8.9", X64), published("0.9.0", ARM, { body: "<!-- orrery-x64-only -->" })];
     expect(baseline("0.9.1", releases, { repo: REPO, run: prior })).toEqual({

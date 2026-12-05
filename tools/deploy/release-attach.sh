@@ -188,7 +188,10 @@ latest_baseline() {
   [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Latest is '$tag', not a final"
   base_sha=$(gh api "repos/$REPO/commits/$tag" --jq .sha) || fail "could not resolve $tag to a commit"
   [[ "$base_sha" =~ ^[0-9a-f]{40}$ ]] || fail "$tag resolves to '$base_sha', not a commit"
-  base_exe=$(jq -r --arg e "Orrery-${tag#v}-win-x64.exe" '[.assets[] | select(.name == $e) | .digest] | .[0] // ""' <<<"$json")
+  # A Latest from before the Orrery rename (v0.8 and older) carries its installer under the old name.
+  local old_exe="ORCA-${tag#v}-win-x64.exe" # rename-keep: v0.8 asset name
+  base_exe=$(jq -r --arg e "Orrery-${tag#v}-win-x64.exe" --arg old "$old_exe" \
+    '[.assets[] | select(.name == $e or .name == $old) | .digest] | if length == 1 then .[0] else "" end' <<<"$json")
   [[ "$base_exe" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "Latest $tag has no Windows x64 installer to upgrade from"
   echo "$(jq -r .id <<<"$json") ${tag#v} $base_sha $base_exe"
 }

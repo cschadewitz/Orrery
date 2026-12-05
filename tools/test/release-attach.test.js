@@ -802,6 +802,17 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
     expect(f.writes()).toHaveLength(3);
   });
 
+  it("names a Latest published before the Orrery rename, under its old installer name", () => {
+    const f = withLatest();
+    f.edit((st) => {
+      const latest = st.releases.find((r) => r.id === 5);
+      latest.assets = [{ id: 50, name: "ORCA-0.7.9-win-x64.exe", digest: BASE_EXE }]; // rename-keep: a v0.8 asset name
+    });
+    const result = f.run(ATTACH, ["upgrade-target", "7"]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(`from=0.7.9\nfrom_id=5\nfrom_sha=${BASE_SHA}\nfrom_exe=${BASE_EXE}\n`);
+  });
+
   it.each([
     ["before its installer is attached", (f) => f, "no single signing record"],
     [
