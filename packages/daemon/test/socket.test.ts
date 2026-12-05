@@ -41,7 +41,8 @@ class Client {
         params?: unknown;
       };
       if (msg.kind === "response" && msg.id !== undefined) {
-        this.pending.get(msg.id)?.({ ok: Boolean(msg.ok), result: msg.result, error: msg.error });
+        const settle = this.pending.get(msg.id);
+        if (typeof settle === "function") settle({ ok: Boolean(msg.ok), result: msg.result, error: msg.error });
         this.pending.delete(msg.id);
         return;
       }

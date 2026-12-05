@@ -291,15 +291,15 @@ describe("guarded launcher", () => {
     const p = profile();
     const paths = files(p);
     const fixture = join(resolve(paths.profile, ".."), "discovery-fixture.mjs");
-    // Explicit synthetic fetch fixture; runtime executable paths intentionally do not exist.
+    // Explicit synthetic fetch fixture; runtime executable paths intentionally do not exist. The
+    // response travels as base64 so no part of it is ever read as code.
+    const response = Buffer.from(
+      JSON.stringify({ kind: "response", id: "service-preflight", ok: true, result: discovery(p) }),
+    ).toString("base64");
     writeFileSync(
       fixture,
-      `globalThis.fetch = async () => ({ ok: true, json: async () => (${JSON.stringify({
-        kind: "response",
-        id: "service-preflight",
-        ok: true,
-        result: discovery(p),
-      })}) });`,
+      `const response = JSON.parse(Buffer.from("${response}", "base64").toString("utf8"));\n` +
+        "globalThis.fetch = async () => ({ ok: true, json: async () => response });",
     );
     const result = spawnSync(
       process.execPath,

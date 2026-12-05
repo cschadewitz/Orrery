@@ -462,7 +462,7 @@ describe("the lane policy", () => {
       [
         "a receipt with an extra field",
         checkRun,
-        [{ ...receipt()[0], message: receipt()[0].message.replace("}", ',"x":1}') }],
+        [{ ...receipt()[0], message: `${receipt()[0].message.slice(0, -1)},"x":1}` }],
         "unbound",
       ],
       [

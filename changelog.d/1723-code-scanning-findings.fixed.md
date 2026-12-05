@@ -1,0 +1,1 @@
+- **security:** code scanning findings fixed in code: slug and profile-id trimming and the typed sidecar's duplicate-key check no longer use regexes that can backtrack, keychain slot ids are drawn without modulo bias, host configuration edits refuse prototype keys at every step, and the Linux server bundle build no longer uses a dependency cache.

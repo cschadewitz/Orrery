@@ -398,7 +398,7 @@ export function graph(snapshot, manifest) {
       let exported =
         typeof pkg.exports === "string" ? pkg.exports : (pkg.exports?.[exportKey] ?? pkg.exports?.[wildcard]);
       if (wildcard && typeof exported === "string")
-        exported = exported.replace("*", exportKey.slice(wildcard.length - 1));
+        exported = exported.replaceAll("*", exportKey.slice(wildcard.length - 1));
       const exportedPath = typeof exported === "string" ? exported : (exported?.import ?? exported?.default);
       target =
         exportedPath && typeof exportedPath === "string"

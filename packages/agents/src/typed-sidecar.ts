@@ -220,7 +220,7 @@ export function parseTypedSidecar(raw: unknown): TypedSidecar {
 /** JSON.parse normally discards earlier duplicate names, including escaped aliases. */
 function refuseDuplicateKeys(bytes: string): void {
   const stack: ({ keys: Set<string>; key: boolean } | null)[] = [];
-  for (const [token] of bytes.matchAll(/"(?:\\[\s\S]|[^"\\])*"|[{}[\],:]/g)) {
+  for (const token of jsonTokens(bytes)) {
     const frame = stack.at(-1);
     if (token === "{") stack.push({ keys: new Set(), key: true });
     else if (token === "[") stack.push(null);
@@ -233,6 +233,19 @@ function refuseDuplicateKeys(bytes: string): void {
       frame.keys.add(name);
       frame.key = false;
     }
+  }
+}
+
+/** Strings (with their quotes) and structural punctuation of JSON text, scanned once, left to right. */
+function* jsonTokens(text: string): Generator<string> {
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === '"') {
+      let end = i + 1;
+      while (end < text.length && text[end] !== '"') end += text[end] === "\\" ? 2 : 1;
+      yield text.slice(i, end + 1);
+      i = end;
+    } else if ("{}[],:".includes(c)) yield c;
   }
 }
 

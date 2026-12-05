@@ -132,8 +132,10 @@ async function client(url: string, token: string) {
       ok: boolean;
       result?: unknown;
     };
-    if (message.kind === "response") responses.get(message.id)?.(message);
-    else {
+    if (message.kind === "response") {
+      const settle = responses.get(message.id);
+      if (typeof settle === "function") settle(message);
+    } else {
       const parsed = parseNotification(message);
       if (parsed) notifications.push(parsed);
     }
