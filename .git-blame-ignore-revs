@@ -7,8 +7,6 @@
 # style: reformat with Prettier (#43)
 40aa54615b532486b02b21da501c9a047a5faa44
 
-# rename: ORCA is now Orrery (codemod over the final tree)
-4572fcab5a9ee585d4144684b51d2b03c37fd216
-
-# rename: reformat after the codemod
-7ed3b0546f95e21d22968b8b33b793fdc7a9e081
+# rename: ORCA is now Orrery (#1722, squash-merged: the codemod, the reformat and the hand
+# layer landed as one commit; nearly all of its 3,212 files are the mechanical rename)
+051065c71f7fe2b622b9f934baad28410dc39b81
