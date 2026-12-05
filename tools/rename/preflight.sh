@@ -81,7 +81,8 @@ if [[ -n "$rings" ]]; then
   # `done` line, so a validator that fails or stops early is never read as a pass.
   for channel in desktop server; do
     if ! verdicts=$(node --input-type=module -e '
-      const { compareVersions } = await import(process.argv[1]);
+      const { pathToFileURL } = await import("node:url");
+      const { compareVersions } = await import(pathToFileURL(process.argv[1]).href);
       const rings = JSON.parse(process.argv[2]);
       const [channel, bridge] = [process.argv[3], process.argv[4]];
       const table = (channel === "desktop" ? rings.rings : rings.server) ?? {};
