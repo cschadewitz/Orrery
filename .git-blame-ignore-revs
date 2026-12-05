@@ -6,3 +6,6 @@
 
 # style: reformat with Prettier (#43)
 40aa54615b532486b02b21da501c9a047a5faa44
+
+# rename: ORCA is now Orrery (codemod over the final tree)
+4572fcab5a9ee585d4144684b51d2b03c37fd216
