@@ -582,7 +582,8 @@ No change.
   The app, the desktop packages, the command line and the documentation use the new name: the
   desktop CLI on `PATH` is `orrery` on Windows and Ubuntu, the Linux package is
   `orrery-desktop`, and the macOS bundle id is `com.schadewitz.orrery`. Installs of 0.8.1 and
-  later accept Orrery releases from the update feed (#1311).
+  later accept Orrery-named releases (#1311); the update feed offers this candidate only after
+  its feed host has been redeployed to serve the renamed downloads (#1312).
 
 #### app
 
