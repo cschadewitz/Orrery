@@ -103,7 +103,7 @@ function buildCss() {
 /* ---------- tokens.ts ---------- */
 
 const union = (keys) => keys.map((k) => `'${k}'`).join(" | ");
-const quote = (s) => `'${String(s).replace(/'/g, "\\'")}'`;
+const quote = (s) => `'${String(s).replace(/[\\']/g, "\\$&")}'`;
 
 /**
  * The size tokens the graph canvases do arithmetic with (#177): the box and the two gaps the

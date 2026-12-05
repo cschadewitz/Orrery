@@ -11,7 +11,7 @@
  * workspace config), so every one of them is revoked where it came from, or kept on the list
  * until it can be.
  */
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import {
   closeSync,
   fsyncSync,
@@ -296,7 +296,8 @@ export type CredentialEntry = z.infer<typeof CredentialEntrySchema>;
  */
 const SLOT = /^[a-z0-9]{20}$/;
 export function newSlotId(): string {
-  return [...randomBytes(20)].map((byte) => "abcdefghijklmnopqrstuvwxyz0123456789"[byte % 36]).join("");
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  return Array.from({ length: 20 }, () => alphabet[randomInt(alphabet.length)]).join("");
 }
 
 const IssuedEntrySchema = CredentialEntrySchema.extend({

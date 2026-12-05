@@ -103,7 +103,8 @@ describe("the token's box", () => {
   it("never truncates and never wraps, and a name before it is the part that gives way", () => {
     const bare = componentsCssSource.replace(/\/\*[\s\S]*?\*\//g, "");
     const rule = (selector: string): string =>
-      new RegExp(`(?:^|\\})\\s*${selector.replace(/[.]/g, "\\.")}\\s*\\{([^}]*)\\}`).exec(bare)?.[1] ?? "";
+      new RegExp(`(?:^|\\})\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(bare)?.[1] ??
+      "";
     expect(rule(".orrery-objid")).toMatch(/white-space:\s*nowrap/);
     expect(rule(".orrery-objid")).toMatch(/flex:\s*none/);
     expect(rule(".orrery-objid")).not.toMatch(/overflow|text-overflow/);

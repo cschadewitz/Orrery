@@ -39,7 +39,7 @@ export function segmentsOf(path: string): readonly (string | number)[] {
     const [name, ...indices] = part.split("[");
     if (name !== undefined && name !== "") segments.push(name);
     for (const index of indices) {
-      const digits = index.replace("]", "");
+      const digits = index.replaceAll("]", "");
       // `[]` is the schema's "one element of this array" and addresses nothing in a
       // document, so it contributes no segment.
       if (digits !== "") segments.push(Number(digits));

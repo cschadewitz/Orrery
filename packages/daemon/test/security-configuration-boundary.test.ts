@@ -111,7 +111,8 @@ async function fixture(
     socket.on("message", (bytes: Buffer) => {
       const reply = JSON.parse(bytes.toString("utf8")) as Reply & { id?: number };
       frames.push(reply);
-      if (reply.id !== undefined) waiting.get(reply.id)?.(reply);
+      const settle = reply.id === undefined ? undefined : waiting.get(reply.id);
+      if (typeof settle === "function") settle(reply);
     });
     socket.on("close", () => {
       for (const resolve of waiting.values())

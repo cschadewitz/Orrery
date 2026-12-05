@@ -143,7 +143,8 @@ export function profileIdFor(name: string, taken: ReadonlySet<string>): string {
     name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
+      // Dash runs are already one long, so trimming one dash at each end is enough.
+      .replace(/^-|-$/g, "")
       .slice(0, 48) || "daemon";
   let id = /^[a-z0-9]/.test(base) ? base : `p-${base}`;
   for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
