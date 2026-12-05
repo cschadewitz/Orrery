@@ -16,7 +16,7 @@ import type {
   RecoveryStep,
   RunsGetResult,
   RunOperationsView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { RunsSurface } from "../src/runs/runs-surface.js";
 import { boardRuns, ownerText, progressText, recoveryLines, waitText } from "../src/runs/board/board-model.js";
 import { AS_OF, HELLO, RUN_DETAILS, RUNS } from "./fixtures.js";
@@ -162,7 +162,7 @@ describe("the run board", () => {
         }),
     });
     await act(async () => {
-      await window.orca.workspace.open({ path: "/elsewhere" });
+      await window.orrery.workspace.open({ path: "/elsewhere" });
     });
     // From the render that sees the switch: no card says anything the old store said.
     expect(board().textContent).not.toContain("build-box");
@@ -403,7 +403,7 @@ describe("recovery previews on the board (#357)", () => {
       connection: {
         state: "live",
         since: AS_OF,
-        orcaVersion: HELLO.orcaVersion,
+        orreryVersion: HELLO.orreryVersion,
         capabilities: HELLO.capabilities,
         methods: [...(HELLO.methods ?? []), ...methods],
       },
@@ -433,7 +433,7 @@ describe("recovery previews on the board (#357)", () => {
       name: "Recovery for Document the rollout",
     });
     await waitFor(() => expect(preview.textContent).toContain("Checkpoint attempt after write"));
-    expect(preview.textContent).toContain("Review first: deploy may have acted outside ORCA");
+    expect(preview.textContent).toContain("Review first: deploy may have acted outside Orrery");
     expect(preview.textContent).toContain("Runs again: deploy");
     // The running run is not asked about, and has no preview.
     expect(within(card("Add the SSO callback")).queryByRole("region")).toBeNull();
@@ -555,7 +555,7 @@ describe("recovery previews on the board (#357)", () => {
 describe("board words", () => {
   it("previews recovery from the daemon's assessment, and says why when every way back is blocked", () => {
     expect(recoveryLines(ASSESSMENT)).toEqual([
-      "Review first: deploy may have acted outside ORCA",
+      "Review first: deploy may have acted outside Orrery",
       "Checkpoint attempt after write",
       "Runs again: deploy",
     ]);

@@ -1,5 +1,5 @@
 /** Authenticated scoped permission adapter; private command authority stays in the daemon. */
-import { SCOPED_PERMISSION_CONTRACTS, type ScopedPermissionMethod } from "@orca/protocol";
+import { SCOPED_PERMISSION_CONTRACTS, type ScopedPermissionMethod } from "@orrery/protocol";
 import type { DaemonClient } from "./daemon-client.js";
 export async function callScopedPermission(
   client: Pick<DaemonClient, "call">,

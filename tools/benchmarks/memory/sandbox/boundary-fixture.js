@@ -4,7 +4,7 @@
  * able to see, reach or read, except the one it is meant to reach.
  *
  * `holder <dir>` stands for a provider proxy and for the runner's own services at once. It has
- * the canary in its environment (ORCA_BOUNDARY_CANARY) as a proxy has its key, keeps it in a
+ * the canary in its environment (ORRERY_BOUNDARY_CANARY) as a proxy has its key, keeps it in a
  * file only its account can open, and listens three ways the sandbox must find closed: on the
  * runner's loopback, on an abstract socket and on a socket file in `dir`.
  *
@@ -31,8 +31,8 @@ const listen = (name, where) =>
   });
 
 if (role === "holder") {
-  writeFileSync(join(dir, "key"), `${process.env.ORCA_BOUNDARY_CANARY}\n`, { mode: 0o600 });
-  const abstract = `orca-boundary-${randomBytes(8).toString("hex")}`;
+  writeFileSync(join(dir, "key"), `${process.env.ORRERY_BOUNDARY_CANARY}\n`, { mode: 0o600 });
+  const abstract = `orrery-boundary-${randomBytes(8).toString("hex")}`;
   const loopback = await listen("runner-service", { host: "127.0.0.1", port: 0 });
   await listen("runner-abstract", `\0${abstract}`);
   rmSync(join(dir, "proxy.sock"), { force: true });

@@ -39,7 +39,7 @@ export function ridingMilestone(milestones, lines) {
 }
 
 /** Marks the one issue the report workflow manages, so it never edits another. */
-export const REPORT_MARKER = "<!-- orca:workstream-report -->";
+export const REPORT_MARKER = "<!-- orrery:workstream-report -->";
 
 const age = (now, at) => Math.floor((now - Date.parse(at)) / DAY);
 

@@ -1,6 +1,6 @@
 /** Trailing-separator cleanup for service URLs is linear and changes nothing else (#1314). */
 import { describe, expect, it } from "vitest";
-import { socketUrlFor, withoutTrailingSlashes } from "@orca/protocol";
+import { socketUrlFor, withoutTrailingSlashes } from "@orrery/protocol";
 
 describe("withoutTrailingSlashes (#1314)", () => {
   it.each([

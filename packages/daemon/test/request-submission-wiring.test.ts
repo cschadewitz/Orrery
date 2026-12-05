@@ -7,9 +7,9 @@ import {
   orchestratorResolver,
   ReadModel,
   startDaemon,
-} from "@orca/daemon";
-import type { ResponseMessage } from "@orca/protocol";
-import type { SubmissionResult } from "@orca/core";
+} from "@orrery/daemon";
+import type { ResponseMessage } from "@orrery/protocol";
+import type { SubmissionResult } from "@orrery/core";
 import { submissionFixture } from "../../engine/test/request-submission-fixture.js";
 import { RequestSubmissionModel } from "../src/request-submission.js";
 
@@ -26,7 +26,7 @@ it("wires authenticated HTTP and socket admission, denies before validation, and
   const reads = new ReadModel({ orchestrator: f.orc });
   const execute = vi.fn(async () => {});
   const daemon = await startDaemon({
-    orcaVersion: "test",
+    orreryVersion: "test",
     capabilities: ["runs.read", "runs.control", "runs.subscribe"],
     reads,
     control: new ControlModel({ orchestrator: f.orc, reads }),
@@ -69,7 +69,7 @@ it("wires authenticated HTTP and socket admission, denies before validation, and
     ok: true,
     result: admitted,
   });
-  const socket = new WebSocket(daemon.socketUrl!, ["orca.v1", `orca.bearer.${owner.token}`]);
+  const socket = new WebSocket(daemon.socketUrl!, ["orrery.v1", `orrery.bearer.${owner.token}`]);
   await new Promise<void>((resolve, reject) => {
     socket.addEventListener("open", () => resolve(), { once: true });
     socket.addEventListener("error", () => reject(new Error("socket failed")), { once: true });

@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { fileStores, FileExecutionStore } from "@orca/store";
-import * as agents from "@orca/agents";
-import type { ActionEvidenceV1, PolicyEvaluationV1, StrictPermissionRule } from "@orca/core";
+import { fileStores, FileExecutionStore } from "@orrery/store";
+import * as agents from "@orrery/agents";
+import type { ActionEvidenceV1, PolicyEvaluationV1, StrictPermissionRule } from "@orrery/core";
 import { runControlledOwnedReadTest } from "./producer.js";
 import { bootstrap, cleanup, digest, supervisor } from "./fixture.js";
 
@@ -22,8 +22,8 @@ it.each(["policy", "lease"] as const)(
       original(name, async () => {
         await work();
         if (name !== "save") return;
-        if (fault === "policy") await fs.promises.appendFile(join(c.base, "workspace/orca.permissions.json"), "\n");
-        else await fileStores(join(c.base, "workspace/.orca")).leases.forceRelease("run:controlled");
+        if (fault === "policy") await fs.promises.appendFile(join(c.base, "workspace/orrery.permissions.json"), "\n");
+        else await fileStores(join(c.base, "workspace/.orrery")).leases.forceRelease("run:controlled");
       });
     await expect(runControlledOwnedReadTest(c.base, "connected", c.options)).rejects.toThrow();
     expect(c.observed).toEqual([]);
@@ -58,7 +58,7 @@ it("genuinely revokes the saved rule before the fresh canonical evaluation refus
     phase(name, async () => {
       await work();
       completed.push(name);
-      if (name === "save") approvedRevision = digest(await readFile(join(c.base, "workspace/orca.permissions.json")));
+      if (name === "save") approvedRevision = digest(await readFile(join(c.base, "workspace/orrery.permissions.json")));
     });
   const error: unknown = await runControlledOwnedReadTest(c.base, "connected", c.options).then(
     () => {
@@ -68,7 +68,7 @@ it("genuinely revokes the saved rule before the fresh canonical evaluation refus
   );
   // Pin the origin before accepting refusal: the former error was the writer's
   // sidecar-lock exception and left an approved rule without a fresh evaluation.
-  const sidecarBytes = await readFile(join(c.base, "workspace/orca.permissions.json"));
+  const sidecarBytes = await readFile(join(c.base, "workspace/orrery.permissions.json"));
   const sidecar = JSON.parse(sidecarBytes.toString("utf8")) as {
     scopedRules: { records: { rule: StrictPermissionRule; approvalRecordRef: string }[] };
   };
@@ -87,7 +87,7 @@ it("genuinely revokes the saved rule before the fresh canonical evaluation refus
   expect(c.phases).toEqual(["save", "human-read", "rule-read"]);
   expect(completed).toEqual(["save", "human-read"]);
   expect(c.observed).toEqual([{ phase: "human-read", offset: 2, length: 4, bytes: "spos" }]);
-  const stores = fileStores(join(c.base, "workspace/.orca"));
+  const stores = fileStores(join(c.base, "workspace/.orrery"));
   const answers = await stores.events.readTypes("controlled", ["human.answered"]);
   expect(answers).toHaveLength(1);
   const approvals = await stores.events.readTypes("controlled", ["agent.permission"]);
@@ -115,7 +115,7 @@ it("genuinely revokes the saved rule before the fresh canonical evaluation refus
     },
   });
   const authorizationKinds: string[] = [];
-  for (const name of await fs.promises.readdir(join(c.base, "workspace/.orca/private-execution"))) {
+  for (const name of await fs.promises.readdir(join(c.base, "workspace/.orrery/private-execution"))) {
     if (!name.startsWith("synthetic-read%3A") || !name.endsWith("%3Aevidence.payload.json")) continue;
     const ref = decodeURIComponent(name.slice(0, -".payload.json".length));
     const payload = (await stores.execution.getPayload("controlled", ref, "agent.update")) as {
@@ -154,7 +154,7 @@ it.each(["credential", "lease"] as const)(
       expect(injected).toBe(false);
       injected = true;
       if (fault === "lease") {
-        expect(await fileStores(join(c.base, "workspace/.orca")).leases.forceRelease("run:controlled")).toBeDefined();
+        expect(await fileStores(join(c.base, "workspace/.orrery")).leases.forceRelease("run:controlled")).toBeDefined();
       } else {
         const { CredentialStore } = await import("../../../daemon/src/auth/credentials.js");
         const credentials = new CredentialStore({ file: join(c.base, "credentials.json") });
@@ -179,9 +179,9 @@ it.each(["credential", "lease"] as const)(
       expect(credentials.current(actor.id)).toMatchObject({ ok: false, reason: "revoked" });
     } else {
       expect(error).toMatchObject({ code: "RUN_LEASED" });
-      expect(await fileStores(join(c.base, "workspace/.orca")).leases.get("run:controlled")).toBeUndefined();
+      expect(await fileStores(join(c.base, "workspace/.orrery")).leases.get("run:controlled")).toBeUndefined();
     }
-    const sidecar = JSON.parse(await readFile(join(c.base, "workspace/orca.permissions.json"), "utf8")) as {
+    const sidecar = JSON.parse(await readFile(join(c.base, "workspace/orrery.permissions.json"), "utf8")) as {
       scopedRules: { records: { rule: { status: string } }[] };
     };
     expect(sidecar.scopedRules.records.map((r) => r.rule.status)).toEqual(["approved"]);

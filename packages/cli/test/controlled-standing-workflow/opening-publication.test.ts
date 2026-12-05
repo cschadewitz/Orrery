@@ -3,8 +3,8 @@
  */
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { fileStores, FileExecutionStore, ProtectedEventStore } from "@orca/store";
-import { LiveHumanInput } from "@orca/engine";
+import { fileStores, FileExecutionStore, ProtectedEventStore } from "@orrery/store";
+import { LiveHumanInput } from "@orrery/engine";
 import { runControlledOwnedReadTest } from "../controlled-owned-read/producer-expanded.js";
 import { bootstrap, supervisor } from "./fixture.js";
 
@@ -165,7 +165,7 @@ it.each([
       release();
       await expect(running).rejects.toThrow();
       expect(settled).toBe(true);
-      const events = await fileStores(join(c.base, "workspace/.orca")).events.readTypes("controlled", [
+      const events = await fileStores(join(c.base, "workspace/.orrery")).events.readTypes("controlled", [
         "human.answered",
       ]);
       expect(events.length).toBe(0);
@@ -199,7 +199,7 @@ it("saves the same pending grant after original action expiry using fresh bounde
     expect(result.receipts.length).toBe(2);
     expect(c.phases).toEqual(["save", "human-read", "rule-read"]);
     expect(c.observed.map((item) => item.phase)).toEqual(["human-read", "rule-read"]);
-    const stores = fileStores(join(c.base, "workspace/.orca"));
+    const stores = fileStores(join(c.base, "workspace/.orrery"));
     const events = await stores.events.readTypes("controlled", ["agent.permission"]);
     const marker = events.find((event) => event.type === "agent.permission" && event.payload.scopedApprovalRef);
     expect(Boolean(marker?.executionPayloadRef)).toBe(true);

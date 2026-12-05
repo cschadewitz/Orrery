@@ -3,13 +3,13 @@
  *
  * A `driver: claude-agent-sdk` agent runs Claude through the Claude Agent SDK against the
  * person's own installed, unmodified `claude`, signed in with their own `claude auth login`,
- * the way T3 Code does it. Everything here runs before a session is given work, on ORCA's own
+ * the way T3 Code does it. Everything here runs before a session is given work, on Orrery's own
  * machine, and refuses rather than guesses:
  *
  * - **Executable.** `command` (or `claude` on PATH) is resolved to the file that would run, by
  *   its real path. One inside an `@anthropic-ai/claude-agent-sdk*` package is the SDK's bundled
  *   CLI, not the person's install, and is refused.
- * - **Credentials and overrides.** ORCA offers no login and never opens anything under Claude's
+ * - **Credentials and overrides.** Orrery offers no login and never opens anything under Claude's
  *   config directory, keychain or token files. The child's environment is the daemon's with
  *   every Anthropic and Claude variable taken out but `CLAUDE_CONFIG_DIR` (the person's choice
  *   of login), and every variable a secret is read from withheld (`claudeSdkEnvironment`); then
@@ -18,7 +18,7 @@
  *   from the agent's config or from the login Claude keeps itself.
  * - **Login.** `claude auth status --json`, under a deadline, must say `loggedIn: true`. Not
  *   signed in is a session-open error that says to run `claude auth login` on that machine; no
- *   answer, a timeout or an answer ORCA cannot read is a failure too, never a pass.
+ *   answer, a timeout or an answer Orrery cannot read is a failure too, never a pass.
  *
  * Nothing here reads, stores or forwards a token. What it learns (version, auth method and
  * provider) is what `claude` printed about itself.
@@ -29,14 +29,14 @@ import { access, realpath, stat } from "node:fs/promises";
 import { delimiter, isAbsolute, join, resolve as resolvePath, sep } from "node:path";
 import {
   CLAUDE_SDK_DEFAULT_COMMAND,
-  OrcaError,
+  OrreryError,
   featureWarning,
   isSecretRef,
   literalEnv,
   type AgentSpec,
-} from "@orca/core";
+} from "@orrery/core";
 
-/** True for an agent ORCA drives through the Claude Agent SDK rather than ACP. */
+/** True for an agent Orrery drives through the Claude Agent SDK rather than ACP. */
 export function claudeSdkRequested(agent: Pick<AgentSpec, "type" | "driver">): boolean {
   return agent.type === "acp" && agent.driver === "claude-agent-sdk";
 }
@@ -48,21 +48,21 @@ export const CLAUDE_SDK_FLAG = "claude-agent-sdk";
  * The refusal for a `driver: claude-agent-sdk` agent while the experimental `claude-agent-sdk`
  * flag is off (the default): nothing is looked up, started or read before it.
  */
-export function claudeSdkNotEnabled(agentId: string): OrcaError {
-  return new OrcaError(
+export function claudeSdkNotEnabled(agentId: string): OrreryError {
+  return new OrreryError(
     "NOT_SUPPORTED",
     `agent ${agentId} has driver: claude-agent-sdk, which is experimental and off. ` +
-      `To turn it on, set experimental: { ${CLAUDE_SDK_FLAG}: true } in orca.config.yaml. ` +
+      `To turn it on, set experimental: { ${CLAUDE_SDK_FLAG}: true } in orrery.config.yaml. ` +
       featureWarning(CLAUDE_SDK_FLAG),
     { agentId, feature: CLAUDE_SDK_FLAG },
   );
 }
 
 /** The refusal for a `driver: claude-agent-sdk` agent that reached the ACP session opener. */
-export function claudeSdkNotAcp(agentId: string): OrcaError {
-  return new OrcaError(
+export function claudeSdkNotAcp(agentId: string): OrreryError {
+  return new OrreryError(
     "NOT_SUPPORTED",
-    `agent ${agentId} has driver: claude-agent-sdk, which ORCA drives through the Claude Agent SDK, not ACP; ` +
+    `agent ${agentId} has driver: claude-agent-sdk, which Orrery drives through the Claude Agent SDK, not ACP; ` +
       `only the daemon's session factory opens it.`,
     { agentId },
   );
@@ -72,8 +72,8 @@ export function claudeSdkNotAcp(agentId: string): OrcaError {
  * Inherited variables that choose Claude's account, credential or provider, change what Claude
  * runs or loads (`CLAUDE_*` overrides such as an env file or a second config), or mark the
  * process as running inside another Claude Code (#1126). None of them comes from the daemon's
- * environment: the agent's own `env` is the only place ORCA takes one from. `CLAUDE_CONFIG_DIR`
- * is kept: it is where the person's own login and settings live, and ORCA writes nothing there.
+ * environment: the agent's own `env` is the only place Orrery takes one from. `CLAUDE_CONFIG_DIR`
+ * is kept: it is where the person's own login and settings live, and Orrery writes nothing there.
  */
 export function isClaudeCredentialVariable(name: string): boolean {
   const upper = name.toUpperCase();
@@ -94,22 +94,22 @@ export interface ClaudeSdkDeliveredSecrets {
 
 /**
  * The environment the SDK's `claude` runs with: `base` (the daemon's) without any Claude or
- * Anthropic variable and without what `delivered` withholds, then `orcaEnv` (what ORCA itself
- * adds to a session, filtered the same way and withheld the same way, so ORCA never sets a
+ * Anthropic variable and without what `delivered` withholds, then `orreryEnv` (what Orrery itself
+ * adds to a session, filtered the same way and withheld the same way, so Orrery never sets a
  * variable the agent's config did not), the agent's literal `env`, and last the variables its secret references fill. A secret
  * reference that was not delivered is refused: it never falls back to anything inherited.
  */
 export function claudeSdkEnvironment(
   agent: Pick<AgentSpec, "id" | "env">,
   base: Readonly<Record<string, string | undefined>>,
-  orcaEnv: Readonly<Record<string, string>> = {},
+  orreryEnv: Readonly<Record<string, string>> = {},
   delivered: ClaudeSdkDeliveredSecrets = { env: {}, withheld: [] },
 ): Record<string, string> {
   const missing = Object.entries(agent.env)
     .filter(([k, v]) => isSecretRef(v) && delivered.env[k] === undefined)
     .map(([k]) => k);
   if (missing.length > 0)
-    throw new OrcaError(
+    throw new OrreryError(
       "INTERNAL",
       `agent ${agent.id} takes ${missing.join(", ")} from a secret reference that was not delivered to this session.`,
       { agentId: agent.id, variables: missing },
@@ -118,7 +118,7 @@ export function claudeSdkEnvironment(
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(base))
     if (v !== undefined && !isClaudeCredentialVariable(k) && !withheld.has(k.toUpperCase())) env[k] = v;
-  for (const [k, v] of Object.entries(orcaEnv))
+  for (const [k, v] of Object.entries(orreryEnv))
     if (!isClaudeCredentialVariable(k) && !withheld.has(k.toUpperCase())) env[k] = v;
   const filled: Record<string, string> = {};
   for (const [k, v] of Object.entries(agent.env)) if (isSecretRef(v)) filled[k] = delivered.env[k]!;
@@ -145,7 +145,7 @@ export async function resolveClaudeExecutable(
     const real = await executableFile(candidate, platform);
     if (real === undefined) continue;
     if (SDK_PACKAGE_SEGMENT.test(real + sep))
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
         `agent ${agent.id} would run ${real}, the Claude Agent SDK's bundled CLI. driver: claude-agent-sdk runs only your own installed, ` +
           `unmodified \`claude\`: install Claude Code and point command at it.`,
@@ -153,7 +153,7 @@ export async function resolveClaudeExecutable(
       );
     return real;
   }
-  throw new OrcaError(
+  throw new OrreryError(
     "AGENT_TRANSPORT",
     `agent ${agent.id} has driver: claude-agent-sdk, but ${command} is not an executable ${isPathLike(command) ? "file" : "on PATH"}. ` +
       `Install Claude Code on this machine and sign in with \`claude auth login\`, or set command to its path.`,
@@ -177,7 +177,7 @@ function commandCandidates(
       ? ["", ...(env["PATHEXT"] ?? ".COM;.EXE;.BAT;.CMD").split(";").filter((e) => e.length > 0)]
       : [""];
   const dirs = (env["PATH"] ?? env["Path"] ?? "").split(platform === "win32" ? ";" : delimiter);
-  // An empty PATH entry means the current directory to a shell; ORCA does not search it.
+  // An empty PATH entry means the current directory to a shell; Orrery does not search it.
   return dirs.filter((d) => d.length > 0 && isAbsolute(d)).flatMap((d) => exts.map((e) => join(d, command + e)));
 }
 
@@ -212,8 +212,8 @@ export interface ClaudeSdkPreflightOptions {
   cwd: string;
   /** The daemon's environment; `process.env` unless given. */
   baseEnv?: Readonly<Record<string, string | undefined>>;
-  /** What ORCA adds to the session's environment (filtered like `baseEnv`). */
-  orcaEnv?: Readonly<Record<string, string>>;
+  /** What Orrery adds to the session's environment (filtered like `baseEnv`). */
+  orreryEnv?: Readonly<Record<string, string>>;
   /** What the agent's secret references were delivered (`claudeSdkSecrets`). */
   secrets?: ClaudeSdkDeliveredSecrets | undefined;
   /** Each of `claude --version` and `claude auth status` gets this long. Default 20 s. */
@@ -221,9 +221,9 @@ export interface ClaudeSdkPreflightOptions {
   signal?: AbortSignal | undefined;
   platform?: NodeJS.Platform | undefined;
   /**
-   * Checked on the resolved `claude` before ORCA runs it at all, even for `--version` (#1124):
+   * Checked on the resolved `claude` before Orrery runs it at all, even for `--version` (#1124):
    * throws to refuse it. A returned `claudeCode` is the version it must then report, and a
-   * returned `executable` is the file ORCA runs instead of the resolved one (its own copy of
+   * returned `executable` is the file Orrery runs instead of the resolved one (its own copy of
    * the verified bytes). It gets `verifyTimeoutMs` and the preflight's cancellation through
    * `signal`; once either ends it, the preflight fails and no probe is started, whenever the
    * check itself returns.
@@ -243,11 +243,11 @@ const MAX_OUTPUT_BYTES = 64 * 1024;
 
 /**
  * Resolve the person's `claude`, build its environment, and check it is signed in. Throws an
- * `OrcaError` naming what to do for every way that can fail.
+ * `OrreryError` naming what to do for every way that can fail.
  */
 export async function claudeSdkPreflight(options: ClaudeSdkPreflightOptions): Promise<ClaudeSdkPreflight> {
   const { agent, cwd } = options;
-  const env = claudeSdkEnvironment(agent, options.baseEnv ?? process.env, options.orcaEnv, options.secrets);
+  const env = claudeSdkEnvironment(agent, options.baseEnv ?? process.env, options.orreryEnv, options.secrets);
   const resolved = await resolveClaudeExecutable(agent, env, cwd, options.platform);
   // Before it is run with the session's environment, credentials included.
   const expected = options.verifyInstall
@@ -291,16 +291,16 @@ export async function probeClaude(
   const versionOk = completed(version) && version.code === 0;
   const versionNumber = versionOk ? CLI_VERSION.exec(version.stdout.trim())?.[0] : undefined;
   if (versionNumber === undefined)
-    throw new OrcaError(
+    throw new OrreryError(
       "AGENT_TRANSPORT",
       `agent ${agent.id}: ${executable} --version${at} ${versionOk ? "printed no Claude Code version" : describeFailure(version)}; ` +
-        `it is not a Claude Code ORCA can run.`,
+        `it is not a Claude Code Orrery can run.`,
       { agentId: agent.id, executable, ...failureDetails(version) },
     );
   if (expectedVersion !== undefined && versionNumber !== expectedVersion)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      `agent ${agent.id}: ${executable} is the image ORCA verified for Claude Code ${expectedVersion}, but it reports ${versionNumber}; ORCA refuses it.`,
+      `agent ${agent.id}: ${executable} is the image Orrery verified for Claude Code ${expectedVersion}, but it reports ${versionNumber}; Orrery refuses it.`,
       { agentId: agent.id, executable, expected: expectedVersion, reported: versionNumber },
     );
 
@@ -309,26 +309,26 @@ export async function probeClaude(
   // start) says nothing, whatever it printed first.
   const answer = completed(status) ? parseAuthStatus(status.stdout) : undefined;
   if (answer === undefined)
-    throw new OrcaError(
+    throw new OrreryError(
       "AGENT_TRANSPORT",
-      `agent ${agent.id}: ${executable} auth status ${completed(status) ? "gave no answer ORCA can read" : describeFailure(status)}, ` +
-        `so ORCA cannot tell whether it is signed in. Check \`claude auth status\` ${place.where}.`,
+      `agent ${agent.id}: ${executable} auth status ${completed(status) ? "gave no answer Orrery can read" : describeFailure(status)}, ` +
+        `so Orrery cannot tell whether it is signed in. Check \`claude auth status\` ${place.where}.`,
       { agentId: agent.id, executable, ...failureDetails(status) },
     );
   // The known signed-out answer, which the CLI may give with a nonzero exit.
   if (answer.loggedIn === false)
-    throw new OrcaError(
+    throw new OrreryError(
       "AGENT_TRANSPORT",
       `agent ${agent.id}: Claude Code is not signed in ${place.where}. Run \`claude auth login\` ${place.there} as the person whose ` +
-        `account this agent uses (ORCA offers no login)${at ? "." : ", or give the agent its own API key in env."}`,
+        `account this agent uses (Orrery offers no login)${at ? "." : ", or give the agent its own API key in env."}`,
       { agentId: agent.id, executable, reason: "claude-not-logged-in" },
     );
   // Signed in counts only from a probe that finished and exited 0.
   if (status.code !== 0)
-    throw new OrcaError(
+    throw new OrreryError(
       "AGENT_TRANSPORT",
       `agent ${agent.id}: ${executable} auth status said signed in but ${describeFailure(status)}, ` +
-        `so ORCA does not take it as signed in. Check \`claude auth status\` ${place.where}.`,
+        `so Orrery does not take it as signed in. Check \`claude auth status\` ${place.where}.`,
       { agentId: agent.id, executable, ...failureDetails(status) },
     );
   return {
@@ -352,16 +352,16 @@ async function verifyBounded(
   outer: AbortSignal | undefined,
 ): Promise<{ claudeCode: string; executable?: string } | undefined> {
   const cancelled = () =>
-    new OrcaError("CANCELLED", `checking ${resolved} for agent ${agentId} was cancelled`, {
+    new OrreryError("CANCELLED", `checking ${resolved} for agent ${agentId} was cancelled`, {
       agentId,
       executable: resolved,
     });
   if (outer?.aborted) throw cancelled();
   const controller = new AbortController();
-  let ended: OrcaError | undefined;
-  let fail: (error: OrcaError) => void = () => undefined;
+  let ended: OrreryError | undefined;
+  let fail: (error: OrreryError) => void = () => undefined;
   const stopped = new Promise<never>((_, reject) => (fail = reject));
-  const end = (error: OrcaError) => {
+  const end = (error: OrreryError) => {
     if (ended) return;
     ended = error;
     controller.abort();
@@ -370,9 +370,9 @@ async function verifyBounded(
   const timer = setTimeout(
     () =>
       end(
-        new OrcaError(
+        new OrreryError(
           "AGENT_TRANSPORT",
-          `agent ${agentId}: checking ${resolved} against ORCA's verified Claude Code took longer than ${Math.round(timeoutMs / 1000)} s; ORCA does not run it.`,
+          `agent ${agentId}: checking ${resolved} against Orrery's verified Claude Code took longer than ${Math.round(timeoutMs / 1000)} s; Orrery does not run it.`,
           { agentId, executable: resolved, reason: "verify-timeout" },
         ),
       ),
@@ -441,7 +441,7 @@ export interface BoundedResult {
 }
 
 /**
- * After ORCA kills a probe, how long it waits for the pipe to close before settling anyway. A
+ * After Orrery kills a probe, how long it waits for the pipe to close before settling anyway. A
  * descendant that inherited standard output can hold the pipe open after the probe is gone.
  */
 export const PROBE_KILL_SETTLE_MS = 1_000;
@@ -556,7 +556,7 @@ export function runBounded(
 function describeFailure(r: BoundedResult): string {
   if (r.aborted) return "was cancelled";
   if (r.timedOut) return "did not answer in time";
-  if (r.overLimit) return "printed more than ORCA reads";
+  if (r.overLimit) return "printed more than Orrery reads";
   if (r.spawnError) return `could not start (${r.spawnError})`;
   if (r.signal) return `was ended by ${r.signal}`;
   return `exited with ${r.code ?? "no code"}`;

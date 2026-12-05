@@ -11,8 +11,8 @@
  * two cannot drift - the guard throws these for both cases rather than letting the
  * underlying model answer one and the guard answer the other.
  */
-import { OrcaError } from "@orca/core";
-import { ProtocolFault, protocolError, type ProtocolError } from "@orca/protocol";
+import { OrreryError } from "@orrery/core";
+import { ProtocolFault, protocolError, type ProtocolError } from "@orrery/protocol";
 
 export const AUTH_REQUIRED_MESSAGE = "authentication required";
 export const AUTH_INVALID_MESSAGE = "invalid credentials";
@@ -35,16 +35,16 @@ export function authError(code: AuthFailureCode): ProtocolError {
 // ----------------------------------------------------------- the not-founds
 
 /** What `runs.events` (and the engine's `getState`) say for a run with no log. */
-export function runNotFound(runId: string): OrcaError {
-  return new OrcaError("RUN_NOT_FOUND", `run ${runId} not found`, { runId });
+export function runNotFound(runId: string): OrreryError {
+  return new OrreryError("RUN_NOT_FOUND", `run ${runId} not found`, { runId });
 }
 
 /**
  * What the registry says for an id it has not got - minus `known`, the list of every
  * registered id, which is exactly what a workflow allowlist exists to hide.
  */
-export function workflowNotFound(workflowId: string): OrcaError {
-  return new OrcaError("WORKFLOW_NOT_FOUND", `workflow '${workflowId}' not registered`);
+export function workflowNotFound(workflowId: string): OrreryError {
+  return new OrreryError("WORKFLOW_NOT_FOUND", `workflow '${workflowId}' not registered`);
 }
 
 /** What `artifacts.get` says for an address that names nothing - the same address, the same details. */
@@ -53,12 +53,12 @@ export function artifactNotFound(params: {
   runId?: string | undefined;
   name?: string | undefined;
   version?: number | undefined;
-}): OrcaError {
+}): OrreryError {
   const address =
     params.artifactId !== undefined
       ? params.artifactId
       : `${params.name}${params.version === undefined ? "" : `@v${params.version}`} in run ${params.runId}`;
-  return new OrcaError("ARTIFACT_MISSING", `artifact ${address} not found`, {
+  return new OrreryError("ARTIFACT_MISSING", `artifact ${address} not found`, {
     ...(params.artifactId === undefined
       ? {
           runId: params.runId,
@@ -70,16 +70,16 @@ export function artifactNotFound(params: {
 }
 
 /** What `inputs.answer` says for a request id it cannot find (control.ts `findInput`). */
-export function inputNotFound(requestId: string, runId: string | undefined): OrcaError {
-  return new OrcaError("RUN_STATE", `no human input '${requestId}' in this store`, { requestId, runId });
+export function inputNotFound(requestId: string, runId: string | undefined): OrreryError {
+  return new OrreryError("RUN_STATE", `no human input '${requestId}' in this store`, { requestId, runId });
 }
 
 /** What `claims.release` says for a work item nobody has claimed (engine `releaseClaim`). */
-export function claimNotFound(workItemId: string): OrcaError {
-  return new OrcaError("CLAIM_NOT_FOUND", `work item ${workItemId} is not claimed`, { workItemId });
+export function claimNotFound(workItemId: string): OrreryError {
+  return new OrreryError("CLAIM_NOT_FOUND", `work item ${workItemId} is not claimed`, { workItemId });
 }
 
 /** What `PlanService.requirePlan` says for a plan id or key that names nothing (#366). */
-export function planNotFound(idOrKey: string): OrcaError {
-  return new OrcaError("PLAN_NOT_FOUND", `plan '${idOrKey}' not found`);
+export function planNotFound(idOrKey: string): OrreryError {
+  return new OrreryError("PLAN_NOT_FOUND", `plan '${idOrKey}' not found`);
 }

@@ -11,9 +11,9 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 async function fixture(text: string) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-collection-regression-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-collection-regression-"));
   dirs.push(dir);
-  const file = join(dir, "orca.config.yaml");
+  const file = join(dir, "orrery.config.yaml");
   await writeFile(file, text, "utf8");
   const model = new ConfigModel({ configDir: dir, configFile: file });
   return { file, model, revision: (await model.get()).config.revision };

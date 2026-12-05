@@ -5,10 +5,10 @@
  * the step with `AGENT_CAP_REACHED` and is not retried.
  */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, type AgentSession, type OpenSessionOptions } from "@orca/agents";
-import { OrcaError, parseOrcaConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
+import { OrreryError, parseOrreryConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const workflow = (limits: string) => `
 id: capped
@@ -35,7 +35,7 @@ function setup(opts: {
   claudeCode?: { maxTurns?: number; maxBudgetUsd?: number };
   capHit?: boolean;
 }) {
-  const config = parseOrcaConfig({
+  const config = parseOrreryConfig({
     hosts: [{ id: "local", type: "local" }],
     agents: [
       {
@@ -75,7 +75,7 @@ function setup(opts: {
           const text = typeof input === "string" ? input : JSON.stringify(input);
           prompts.push(text);
           if (opts.capHit && text.startsWith("work"))
-            throw new OrcaError("AGENT_CAP_REACHED", "agent claude: Claude reached the turn cap (2 turns)", {
+            throw new OrreryError("AGENT_CAP_REACHED", "agent claude: Claude reached the turn cap (2 turns)", {
               agentId: "claude",
               reason: "turn-cap",
               maxTurns: 2,

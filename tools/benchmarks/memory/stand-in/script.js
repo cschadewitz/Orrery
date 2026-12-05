@@ -23,11 +23,11 @@
  * Token counts are character counts divided by four, rounded up, with the run's own directory
  * counted as a fixed name: made up, but the same wherever and whenever the run happens.
  */
-export const STAND_IN_MODEL = "orca-memory-bench-stand-in-1";
+export const STAND_IN_MODEL = "orrery-memory-bench-stand-in-1";
 
 /** A step's prompt says which step it is in a comment the templates carry. */
 const STEP = /<!-- memory-bench step=([a-z-]+) -->/;
-/** A deliverable line as ORCA renders it: `- **kind** at `path``. */
+/** A deliverable line as Orrery renders it: `- **kind** at `path``. */
 const DELIVERABLE = /^- \*\*([A-Za-z0-9_-]+)\*\* at `([^`]+)`/gm;
 /** The work and review templates name the repository the step runs in. */
 const REPOSITORY = /repository at `([^`]+)`/;
@@ -57,7 +57,7 @@ export function scriptOf({ task, seed, root }) {
     /** Whether `prompt` is a step of the benchmark's workflows, and not a call an agent makes on the side. */
     isStep: (prompt) => STEP.test(prompt),
     /**
-     * What the model does with a step. `prompt` is the step's prompt as ORCA wrote it and
+     * What the model does with a step. `prompt` is the step's prompt as Orrery wrote it and
      * `context` everything the model was shown. Returns what it says, the files it writes
      * (`[path, content]`, deliverables included), the repository the step runs in, when the
      * prompt names it, and `notes`: what it would keep in a memory of its own after this step,

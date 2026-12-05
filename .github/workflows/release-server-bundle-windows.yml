@@ -14,7 +14,7 @@
 #            line release/X.Y (release-attach.sh server-target with SERVER_PLATFORM=win-x64).
 #   build    builds SOURCE_SHA on Linux exactly as the Linux bundle does, takes Node's own
 #            Windows x64 build of the same Node version (checked against nodejs.org's
-#            SHASUMS256.txt for that version) and assembles orca-server-VERSION-win-x64.zip with
+#            SHASUMS256.txt for that version) and assembles orrery-server-VERSION-win-x64.zip with
 #            tools/deploy/server-bundle.py --platform win-x64, plus the SHA-256 manifest.
 #   sign     signs the manifest keylessly: cosign with this job's GitHub OIDC identity. Runs
 #            nothing from SOURCE_SHA. The certificate's identity is this file on refs/heads/main,
@@ -140,7 +140,7 @@ jobs:
           [ "$(git rev-parse HEAD)" = "$SHA" ] || { echo "::error::checked out $(git rev-parse HEAD), not $SHA"; exit 1; }
           [ "$(node -p 'require("./package.json").version')" = "$VERSION" ] ||
             { echo "::error::package.json at $SHA is not version $VERSION"; exit 1; }
-          node packages/app/scripts/build-daemon.js --outfile "$RUNNER_TEMP/daemon/orca-daemon.mjs" --server
+          node packages/app/scripts/build-daemon.js --outfile "$RUNNER_TEMP/daemon/orrery-daemon.mjs" --server
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD) python3 tools/deploy/server-bundle.py assemble \
             --platform win-x64 --version "$VERSION" --sha "$SHA" --node "$NODE_EXE" --node-version "$NODE_VERSION" \
             --daemon-dir "$RUNNER_TEMP/daemon" --out "$RUNNER_TEMP/bundle"
@@ -173,13 +173,13 @@ jobs:
           SHA: ${{ inputs.source_sha }}
         run: |
           set -euo pipefail
-          stem="orca-server-$VERSION-win-x64"
+          stem="orrery-server-$VERSION-win-x64"
           manifest="bundle/$stem.manifest.json"
           [ "$(ls bundle | sort | tr '\n' ' ')" = "$stem.manifest.json $stem.zip " ] ||
             { echo "::error::unexpected files: $(ls bundle)"; exit 1; }
           jq -e --arg v "$VERSION" --arg s "$SHA" --arg a "$stem.zip" \
             --arg d "$(sha256sum "bundle/$stem.zip" | cut -d' ' -f1)" \
-            '.schema == "orca-server-bundle/1" and .platform == "win-x64" and .version == $v and .sourceSha == $s
+            '.schema == "orrery-server-bundle/1" and .platform == "win-x64" and .version == $v and .sourceSha == $s
              and .archive.name == $a and .archive.sha256 == $d' "$manifest" > /dev/null ||
             { echo "::error::the manifest does not describe $stem.zip at $SHA"; exit 1; }
 
@@ -205,7 +205,7 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          manifest="bundle/orca-server-$VERSION-win-x64.manifest.json"
+          manifest="bundle/orrery-server-$VERSION-win-x64.manifest.json"
           cosign sign-blob --yes --bundle "$manifest.sigstore.json" "$manifest"
           cosign verify-blob "$manifest" --bundle "$manifest.sigstore.json" \
             --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release-server-bundle-windows.yml@refs/heads/main" \
@@ -248,7 +248,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $bundle = Join-Path $env:RUNNER_TEMP "clean\bundle"
-          $stem = "orca-server-$env:VERSION-win-x64"
+          $stem = "orrery-server-$env:VERSION-win-x64"
           $names = (Get-ChildItem -LiteralPath $bundle -File | Sort-Object Name | ForEach-Object Name) -join " "
           if ($names -ne "$stem.manifest.json $stem.manifest.json.sigstore.json $stem.zip") { throw "unexpected files: $names" }
           $cosign = Join-Path $env:RUNNER_TEMP "cosign.exe"
@@ -264,9 +264,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "the manifest's signature is not this workflow's" }
           # Only the signed manifest is believed from here on.
           $signed = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
-          if ($signed.schema -ne "orca-server-bundle/1" -or $signed.platform -ne "win-x64" -or $signed.version -ne $env:VERSION -or
+          if ($signed.schema -ne "orrery-server-bundle/1" -or $signed.platform -ne "win-x64" -or $signed.version -ne $env:VERSION -or
               $signed.sourceSha -ne $env:SHA -or $signed.archive.name -ne "$stem.zip" -or $signed.root -ne $stem -or
-              $signed.entry -ne "orca-daemon.mjs" -or $signed.node.path -ne "runtime/node.exe") {
+              $signed.entry -ne "orrery-daemon.mjs" -or $signed.node.path -ne "runtime/node.exe") {
             throw "the signed manifest is not for $stem at $env:SHA"
           }
           $zip = Join-Path $bundle "$stem.zip"
@@ -285,14 +285,14 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $bundle = Join-Path $env:RUNNER_TEMP "clean\bundle"
-          $stem = "orca-server-$env:VERSION-win-x64"
+          $stem = "orrery-server-$env:VERSION-win-x64"
           $signed = Get-Content -LiteralPath (Join-Path $bundle "$stem.manifest.json") -Raw | ConvertFrom-Json
           $unpacked = Join-Path $env:RUNNER_TEMP "clean\unpacked"
           Expand-Archive -LiteralPath (Join-Path $bundle "$stem.zip") -DestinationPath $unpacked
           $top = (Get-ChildItem -LiteralPath $unpacked | ForEach-Object Name) -join " "
           if ($top -ne $stem) { throw "the archive's top level is '$top', not $stem" }
           $root = Join-Path $unpacked $stem
-          $inside = Get-Content -LiteralPath (Join-Path $root "orca-server.json") -Raw | ConvertFrom-Json
+          $inside = Get-Content -LiteralPath (Join-Path $root "orrery-server.json") -Raw | ConvertFrom-Json
           if ($inside.version -ne $env:VERSION -or $inside.sourceSha -ne $signed.sourceSha -or $inside.platform -ne "win-x64" -or
               $inside.entry -ne $signed.entry -or $inside.node -ne $signed.node.path) {
             throw "the unpacked bundle disagrees with its signed manifest"

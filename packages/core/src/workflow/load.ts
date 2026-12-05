@@ -2,7 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { OrcaError } from "../errors.js";
+import { OrreryError } from "../errors.js";
 import { WorkflowDefinitionSchema, type WorkflowDefinition } from "../model/workflow.js";
 import { expandPatterns } from "../util/glob.js";
 import { validateWorkflow, type ValidationContext } from "./validate.js";
@@ -12,11 +12,11 @@ export function parseWorkflow(text: string, sourceName = "<inline>"): WorkflowDe
   try {
     raw = sourceName.endsWith(".json") ? JSON.parse(text) : parseYaml(text);
   } catch (e) {
-    throw new OrcaError("WORKFLOW_INVALID", `cannot parse ${sourceName}: ${(e as Error).message}`, {}, { cause: e });
+    throw new OrreryError("WORKFLOW_INVALID", `cannot parse ${sourceName}: ${(e as Error).message}`, {}, { cause: e });
   }
   const parsed = WorkflowDefinitionSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new OrcaError("WORKFLOW_INVALID", `${sourceName} does not match the workflow schema`, {
+    throw new OrreryError("WORKFLOW_INVALID", `${sourceName} does not match the workflow schema`, {
       issues: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
     });
   }
@@ -27,7 +27,7 @@ export async function loadWorkflowFile(file: string, ctx?: ValidationContext): P
   const def = parseWorkflow(await readFile(file, "utf8"), basename(file));
   const result = validateWorkflow(def, ctx);
   if (!result.ok)
-    throw new OrcaError("WORKFLOW_INVALID", `${file} failed validation`, {
+    throw new OrreryError("WORKFLOW_INVALID", `${file} failed validation`, {
       errors: result.errors,
       warnings: result.warnings,
     });
@@ -53,7 +53,7 @@ export class WorkflowRegistry {
   get(id: string): WorkflowDefinition {
     const d = this.defs.get(id);
     if (!d)
-      throw new OrcaError("WORKFLOW_NOT_FOUND", `workflow '${id}' not registered`, { known: [...this.defs.keys()] });
+      throw new OrreryError("WORKFLOW_NOT_FOUND", `workflow '${id}' not registered`, { known: [...this.defs.keys()] });
     return d;
   }
   list(): WorkflowDefinition[] {

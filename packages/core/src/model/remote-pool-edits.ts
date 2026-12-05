@@ -2,7 +2,7 @@
  * Adding a machine to the configuration without YAML (#1233 step 6, #1229, #1237): the field
  * edits that put one `remotes[]` entry, and optionally its membership of one `pools[]` entry,
  * into a workspace's config document. Node-free, so the desktop app's renderer (through
- * `@orca/protocol`), the CLI and the daemon all plan the same edits.
+ * `@orrery/protocol`), the CLI and the daemon all plan the same edits.
  *
  * It reads the document as YAML parsed it (before schema defaults), the way a form does, and
  * answers with edits that `config.set { edits }` lowers against that exact revision, keeping
@@ -11,7 +11,7 @@
  */
 import type { RemoteDaemonSpec } from "./agent.js";
 
-/** The shape of `config.set`'s structured edits (`ConfigEditIntent` in `@orca/protocol`). */
+/** The shape of `config.set`'s structured edits (`ConfigEditIntent` in `@orrery/protocol`). */
 export type RemoteConfigEdit =
   | { kind: "set"; path: (string | number)[]; value: unknown }
   | { kind: "insert"; path: (string | number)[]; index: number; value: unknown }
@@ -265,7 +265,7 @@ export function workflowsDelegatedTo(
   return [
     ...new Set(
       config.agents.flatMap((a) =>
-        a.type === "orca-daemon" &&
+        a.type === "orrery-daemon" &&
         a.workflow !== undefined &&
         (a.profile === id || (a.pool !== undefined && pools.has(a.pool)))
           ? [a.workflow]

@@ -6,8 +6,8 @@
  */
 import type * as acp from "@agentclientprotocol/sdk";
 import { describe, expect, it } from "vitest";
-import { summarizeUpdate } from "@orca/agents";
-import { toolBodyTruncated, TOOL_BODY_MAX_CHARS } from "@orca/core";
+import { summarizeUpdate } from "@orrery/agents";
+import { toolBodyTruncated, TOOL_BODY_MAX_CHARS } from "@orrery/core";
 
 const toolCall = (over: Partial<acp.ToolCall> = {}): acp.SessionUpdate => ({
   sessionUpdate: "tool_call",

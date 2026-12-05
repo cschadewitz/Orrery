@@ -1,6 +1,6 @@
 /**
  * Memory search (#1398, incubating flag `project-memory`; ADR 0012): what an agent step finds
- * when it asks project memory a question mid-turn, through ORCA's `memory_search` tool.
+ * when it asks project memory a question mid-turn, through Orrery's `memory_search` tool.
  *
  * It searches only what the brief could draw on: the entries the scope filter (`selectMemory`)
  * let through for the step's reader and place, active ones only, and private ones only when the

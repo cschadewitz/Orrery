@@ -25,7 +25,7 @@ vi.mock("../src/durable-file.js", async (original) => {
       await real.syncDirectory(path);
       const name = basename(path);
       note(
-        `sync-dir ${name === ".orca" ? "store" : name === "format-backups" ? "backups" : name.startsWith(".partial") ? "partial" : name}`,
+        `sync-dir ${name === ".orrery" ? "store" : name === "format-backups" ? "backups" : name.startsWith(".partial") ? "partial" : name}`,
       );
     },
     syncFile: real.syncFile,
@@ -35,7 +35,7 @@ vi.mock("../src/durable-file.js", async (original) => {
 const { carryStoreForward, readStoreFormat, STORE_FORMAT_BACKUP_DIR } = await import("../src/index.js");
 
 const legacy = async () => {
-  const dir = join(await mkdtemp(join(tmpdir(), "orca-store-durable-")), ".orca");
+  const dir = join(await mkdtemp(join(tmpdir(), "orrery-store-durable-")), ".orrery");
   await mkdir(join(dir, "runs"), { recursive: true });
   await writeFile(join(dir, "runs", "run_old.jsonl"), "");
   await writeFile(join(dir, ".workspace-identified"), "1\n");

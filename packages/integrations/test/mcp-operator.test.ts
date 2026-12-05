@@ -1,6 +1,6 @@
 /** Reference MCP transport clients and frozen lifecycle consumer fixtures. */
-import { OPERATOR_ANSWER_CHARS, PROTOCOL_VERSION } from "@orca/protocol";
-import { ELICITATION_LIMITS } from "@orca/core";
+import { OPERATOR_ANSWER_CHARS, PROTOCOL_VERSION } from "@orrery/protocol";
+import { ELICITATION_LIMITS } from "@orrery/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
@@ -16,7 +16,7 @@ import {
   type McpOperation,
   type McpOutput,
 } from "../src/mcp/contracts.js";
-import type { OperatorDiscovery } from "@orca/protocol";
+import type { OperatorDiscovery } from "@orrery/protocol";
 
 const target = {
   workspaceId: "a05d4634-3cb0-451c-b0ba-6255ac03bf89",
@@ -25,7 +25,7 @@ const target = {
 const stamp = "2026-10-02T12:00:00.000Z";
 const discovery = (): OperatorDiscovery => ({
   target,
-  orcaVersion: "fixture",
+  orreryVersion: "fixture",
   protocol: PROTOCOL_VERSION,
   principalId: "verified-caller",
   authentication: "credential",
@@ -85,7 +85,7 @@ function fixture() {
 async function connect(backend: AuthenticatedOperatorBackend) {
   const [a, b] = InMemoryTransport.createLinkedPair();
   const server = createOperatorServer(backend);
-  const client = new Client({ name: "orca-reference", version: "1" });
+  const client = new Client({ name: "orrery-reference", version: "1" });
   await server.connect(a);
   await client.connect(b);
   cleanup.push(async () => {
@@ -104,7 +104,7 @@ describe("MCP operator adapter", () => {
     expect(names).toContain("get_events");
     expect(names).not.toContain("start_workflow");
     expect(names).not.toContain("get_workflow_graph");
-    expect(output(await client.callTool({ name: "discover_orca", arguments: {} }))).toContain(target.workspaceId);
+    expect(output(await client.callTool({ name: "discover_orrery", arguments: {} }))).toContain(target.workspaceId);
   });
   it("checks current revocation before invalid-argument diagnostics and removes unavailable tools on refresh", async () => {
     const f = fixture();
@@ -205,7 +205,7 @@ describe("MCP operator adapter", () => {
     });
     expect(response.isError).toBe(true);
     expect(output(response)).toContain("NOT_SUPPORTED");
-    expect(output(response)).toContain("If this is an agent question, answer it in the ORCA app");
+    expect(output(response)).toContain("If this is an agent question, answer it in the Orrery app");
     expect(f.calls.some((c) => c.operation === "answer")).toBe(false);
     // An answer at the limit still goes through.
     const fits = JSON.stringify({ action: "accept", content: { notes: "" } });
@@ -262,7 +262,7 @@ describe("MCP operator adapter", () => {
     await vi.waitFor(() => expect(text).toContain('"id":1'));
     input.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
     input.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }) + "\n");
-    await vi.waitFor(() => expect(text).toContain("discover_orca"));
+    await vi.waitFor(() => expect(text).toContain("discover_orrery"));
     expect(
       text
         .trim()
@@ -318,25 +318,26 @@ describe("authenticated HTTP backend and transport", () => {
     const fetcher = daemonFetch();
     const handler = createOperatorHttpHandler({
       daemonEndpoint: "http://127.0.0.1:9999",
-      origin: "https://orca.example",
+      origin: "https://orrery.example",
       fetch: fetcher,
     });
-    expect((await handler(new Request("https://orca.example/mcp", { method: "POST", body: "malformed" }))).status).toBe(
-      401,
-    );
-    expect((await handler(new Request("https://orca.example/mcp?token=x"))).status).toBe(403);
     expect(
-      (await handler(new Request("https://orca.example/mcp", { headers: { Origin: "https://evil.example" } }))).status,
+      (await handler(new Request("https://orrery.example/mcp", { method: "POST", body: "malformed" }))).status,
+    ).toBe(401);
+    expect((await handler(new Request("https://orrery.example/mcp?token=x"))).status).toBe(403);
+    expect(
+      (await handler(new Request("https://orrery.example/mcp", { headers: { Origin: "https://evil.example" } })))
+        .status,
     ).toBe(403);
-    const transport = new StreamableHTTPClientTransport(new URL("https://orca.example/mcp"), {
+    const transport = new StreamableHTTPClientTransport(new URL("https://orrery.example/mcp"), {
       requestInit: { headers: { Authorization: "Bearer caller-token" } },
       fetch: async (url, init) => handler(new Request(url, init)),
     });
     const client = new Client({ name: "remote-reference", version: "1" });
     cleanup.push(() => client.close());
     await client.connect(transport);
-    expect((await client.listTools()).tools.some((t) => t.name === "discover_orca")).toBe(true);
-    expect(output(await client.callTool({ name: "discover_orca", arguments: {} }))).toContain("verified-caller");
+    expect((await client.listTools()).tools.some((t) => t.name === "discover_orrery")).toBe(true);
+    expect(output(await client.callTool({ name: "discover_orrery", arguments: {} }))).toContain("verified-caller");
   });
   it("isolates repeated and overlapping HTTP requests from different bearer callers", async () => {
     const entered = new Set<string>();
@@ -359,12 +360,12 @@ describe("authenticated HTTP backend and transport", () => {
     };
     const handler = createOperatorHttpHandler({
       daemonEndpoint: "http://127.0.0.1:9999",
-      origin: "https://orca.example",
+      origin: "https://orrery.example",
       fetch: fetcher,
     });
     const clients = ["alice", "bob"].map((principalId) => {
       const client = new Client({ name: principalId, version: "1" });
-      const transport = new StreamableHTTPClientTransport(new URL("https://orca.example/mcp"), {
+      const transport = new StreamableHTTPClientTransport(new URL("https://orrery.example/mcp"), {
         requestInit: { headers: { Authorization: `Bearer ${principalId}` } },
         fetch: async (url, init) => handler(new Request(url, init)),
       });
@@ -375,12 +376,12 @@ describe("authenticated HTTP backend and transport", () => {
       for (const { client, transport, principalId } of clients) {
         await client.connect(transport);
         for (let request = 0; request < 3; request++) {
-          expect(output(await client.callTool({ name: "discover_orca", arguments: {} }))).toContain(principalId);
+          expect(output(await client.callTool({ name: "discover_orrery", arguments: {} }))).toContain(principalId);
         }
       }
       hold = true;
       const results = await Promise.all(
-        clients.map(({ client }) => client.callTool({ name: "discover_orca", arguments: {} })),
+        clients.map(({ client }) => client.callTool({ name: "discover_orrery", arguments: {} })),
       );
       expect(entered).toEqual(new Set(["alice", "bob"]));
       for (const [index, result] of results.entries()) {
@@ -390,7 +391,7 @@ describe("authenticated HTTP backend and transport", () => {
       }
       hold = false;
       const refused = await handler(
-        new Request("https://orca.example/mcp", {
+        new Request("https://orrery.example/mcp", {
           method: "POST",
           headers: { Authorization: "Bearer revoked" },
           body: "malformed",

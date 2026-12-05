@@ -1,7 +1,7 @@
 /** Fixed native source adapters; raw paths and errors stay inside the collector. */
 import { endianness } from "node:os";
 import { createNativeResourceIo, NativeIoError, type NativeResourceIo } from "./native-io.js";
-import type { ResourceReason } from "@orca/protocol";
+import type { ResourceReason } from "@orrery/protocol";
 import { cpusetCount, natural, quota, SourceError } from "./parsers.js";
 
 export interface StorageReading {

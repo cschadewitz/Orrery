@@ -123,7 +123,7 @@ export interface Shortcut {
   /**
    * The part of `label` (and of `confirm`) that is machine text — a run id, a work item
    * id, a decision key. The palette draws that substring in mono and the rest in sans,
-   * because "mono means ORCA produced it" is load-bearing (docs/design/RULES.md rule 8)
+   * because "mono means Orrery produced it" is load-bearing (docs/design/RULES.md rule 8)
    * and "Cancel run-gate — confirm" is two voices in one sentence.
    *
    * It is a substring rather than a second label so that the label stays one string: it is

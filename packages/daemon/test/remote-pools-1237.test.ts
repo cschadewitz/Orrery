@@ -1,6 +1,6 @@
 /**
  * Delegation pools in the config (#1237, experimental flag `tailnet-hosts`): `pools[]` names
- * groups of `remotes[]`, and a `type: orca-daemon` agent targets one with `pool:` instead of
+ * groups of `remotes[]`, and a `type: orrery-daemon` agent targets one with `pool:` instead of
  * `profile:`. The engine picks a member at session open (`session-slots.test.ts`); here, the
  * configuration, the delegating factory's refusal of a spec with no chosen member, and the
  * receipt lookup that sends a retried delegation back to its member.
@@ -9,8 +9,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, OrcaConfigSchema } from "@orca/core";
-import type { AgentHost } from "@orca/agents";
+import { AgentSpecSchema, OrreryConfigSchema } from "@orrery/core";
+import type { AgentHost } from "@orrery/agents";
 import { DelegationReceipts, delegatingSessionFactory, delegationKey, receiptMember } from "../src/index.js";
 
 const dirs: string[] = [];
@@ -18,22 +18,22 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
 });
 const tempDir = async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-1237-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-1237-"));
   dirs.push(dir);
   return dir;
 };
 
-const remote = (id: string) => ({ id, destination: `orca@${id}` });
-const poolAgent = { id: "worker", type: "orca-daemon", pool: "builders", workflow: "build" };
+const remote = (id: string) => ({ id, destination: `orrery@${id}` });
+const poolAgent = { id: "worker", type: "orrery-daemon", pool: "builders", workflow: "build" };
 
 function issues(raw: unknown): string[] {
-  const parsed = OrcaConfigSchema.safeParse(raw);
+  const parsed = OrreryConfigSchema.safeParse(raw);
   return parsed.success ? [] : parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
 }
 
 describe("pools in the config (#1237)", () => {
   it("accepts a pool of enrolled remotes and an agent that targets it", () => {
-    const config = OrcaConfigSchema.parse({
+    const config = OrreryConfigSchema.parse({
       remotes: [remote("box-a"), remote("box-b")],
       pools: [{ id: "builders", name: "Build boxes", remotes: ["box-a", "box-b"] }],
       agents: [poolAgent],
@@ -44,7 +44,7 @@ describe("pools in the config (#1237)", () => {
   });
 
   it("defaults to no pools", () => {
-    expect(OrcaConfigSchema.parse({}).pools).toEqual([]);
+    expect(OrreryConfigSchema.parse({}).pools).toEqual([]);
   });
 
   it("refuses a member that is not a remote, a member listed twice and a duplicate pool id", () => {
@@ -73,7 +73,7 @@ describe("pools in the config (#1237)", () => {
 
   it("takes draining members, each a member of the pool and listed once", () => {
     expect(
-      OrcaConfigSchema.parse({
+      OrreryConfigSchema.parse({
         remotes: [remote("box-a"), remote("box-b")],
         pools: [{ id: "builders", remotes: ["box-a", "box-b"], draining: ["box-a"] }],
       }).pools[0]!.draining,
@@ -99,12 +99,12 @@ describe("pools in the config (#1237)", () => {
     ]);
   });
 
-  it("takes profile or pool on an orca-daemon agent, never both and never neither", () => {
+  it("takes profile or pool on an orrery-daemon agent, never both and never neither", () => {
     expect(AgentSpecSchema.safeParse({ ...poolAgent, profile: "box-a" }).error?.issues).toMatchObject([
-      { path: ["pool"], message: "an orca-daemon agent delegates to one remote profile or one pool, not both" },
+      { path: ["pool"], message: "an orrery-daemon agent delegates to one remote profile or one pool, not both" },
     ]);
     expect(
-      AgentSpecSchema.safeParse({ id: "worker", type: "orca-daemon", workflow: "build" }).error?.issues,
+      AgentSpecSchema.safeParse({ id: "worker", type: "orrery-daemon", workflow: "build" }).error?.issues,
     ).toMatchObject([{ path: ["profile"] }]);
   });
 
@@ -116,7 +116,7 @@ describe("pools in the config (#1237)", () => {
 
   it("refuses pool on an ACP agent", () => {
     expect(AgentSpecSchema.safeParse({ id: "a", command: "agent", pool: "builders" }).error?.issues).toMatchObject([
-      { path: ["pool"], message: "pool applies only to type: orca-daemon" },
+      { path: ["pool"], message: "pool applies only to type: orrery-daemon" },
     ]);
   });
 });

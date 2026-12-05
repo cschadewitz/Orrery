@@ -36,7 +36,7 @@ export function createAcceptancePacket(source, ordinaryMac, input) {
     !input ||
     typeof input !== "object" ||
     Object.keys(input).some((key) => ![...pathKeys, "accountHome", "temporaryDirectory"].includes(key)) ||
-    !pathKeys.every((key) => path(input[key], key.endsWith("App") ? "/ORCA.app" : `.${key}`))
+    !pathKeys.every((key) => path(input[key], key.endsWith("App") ? "/Orrery.app" : `.${key}`))
   ) {
     throw new AcceptancePacketError("INPUT");
   }
@@ -92,24 +92,24 @@ export function createAcceptancePacket(source, ordinaryMac, input) {
         observe(
           `${format}-architecture`,
           "/usr/bin/lipo",
-          ["-archs", `${app}/Contents/MacOS/ORCA`],
+          ["-archs", `${app}/Contents/MacOS/Orrery`],
           "arm64 only; record actual app and owned daemon process architecture separately",
         ),
         observe(
           `${format}-identity`,
           "/usr/bin/shasum",
-          ["-a", "256", `${app}/Contents/Resources/orca-build.json`],
+          ["-a", "256", `${app}/Contents/Resources/orrery-build.json`],
           "Match trusted delivery-v1 identitySha256, then compare parsed identity/plist to selected source/build",
         ),
         observe(
           `${format}-daemon`,
           "/usr/bin/shasum",
-          ["-a", "256", `${app}/Contents/Resources/daemon/orca-daemon.mjs`],
+          ["-a", "256", `${app}/Contents/Resources/daemon/orrery-daemon.mjs`],
           "Match trusted delivery-v1 daemon.sha256; JavaScript has no separate Mach-O architecture",
         ),
       ],
       launch: {
-        command: `${app}/Contents/MacOS/ORCA`,
+        command: `${app}/Contents/MacOS/Orrery`,
         args: [],
         env: appEnvironment,
         state: "blocked",
@@ -138,7 +138,7 @@ export function createAcceptancePacket(source, ordinaryMac, input) {
       command: "pnpm",
       args: [
         "--filter",
-        "@orca/app",
+        "@orrery/app",
         "exec",
         "electron-builder",
         "--mac",

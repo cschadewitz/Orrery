@@ -1,8 +1,8 @@
 /**
  * `ScheduleBadge` — a work item's scheduler classification, which is not a run status and
- * is drawn differently on purpose (`orca-badge`, not `orca-chip`).
+ * is drawn differently on purpose (`orrery-badge`, not `orrery-chip`).
  *
- * **Every classification in ORCA can say why it is what it is**, and a badge that cannot be
+ * **Every classification in Orrery can say why it is what it is**, and a badge that cannot be
  * asked is a dead end for whoever is looking at a work item that will not start. That is
  * the rule; `onExplain` is only one of the two ways to keep it. It is *optional* because
  * the other way is the caller drawing its own disclosure — the schedule table's, which is
@@ -31,7 +31,7 @@
  * `StatusChip`'s `succeeded` and `failed` (see `plan/plan-model.ts`).
  */
 import type { JSX } from "react";
-import { SCHEDULE_PRESENTATION, type ScheduleClass } from "@orca/design";
+import { SCHEDULE_PRESENTATION, type ScheduleClass } from "@orrery/design";
 import { textClass } from "./text.js";
 
 export interface ScheduleBadgeProps {
@@ -39,7 +39,7 @@ export interface ScheduleBadgeProps {
   /**
    * Draws a **why** button beside the badge that opens the explanation. A caller that owns
    * its disclosure — the schedule table hangs the app's one `Menu` there (#170) — omits
-   * this and draws that trigger beside the badge itself, with `.orca-badge__why`, so the
+   * this and draws that trigger beside the badge itself, with `.orrery-badge__why`, so the
    * two read the same.
    */
   onExplain?: () => void;
@@ -63,17 +63,17 @@ export function ScheduleBadge({
   const badge = (
     <span
       className={[
-        "orca-badge",
+        "orrery-badge",
         textClass("caption"),
-        `orca-badge--${classification}`,
-        aligned ? "orca-badge--aligned" : "",
+        `orrery-badge--${classification}`,
+        aligned ? "orrery-badge--aligned" : "",
         className,
       ]
         .filter(Boolean)
         .join(" ")}
     >
       {/* Decorative: the word beside it is what a screen reader says (rules 3 and 4). */}
-      <span className="orca-badge__glyph" aria-hidden="true">
+      <span className="orrery-badge__glyph" aria-hidden="true">
         {glyph}
       </span>
       <span>{word}</span>
@@ -90,7 +90,7 @@ export function ScheduleBadge({
           state (rule 5). */}
       <button
         type="button"
-        className={`orca-badge__why ${textClass("caption")}`}
+        className={`orrery-badge__why ${textClass("caption")}`}
         onClick={onExplain}
         aria-label={`why ${word}`}
       >

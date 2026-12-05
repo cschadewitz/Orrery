@@ -1,5 +1,5 @@
 /** Read-only exact asset check for the reserved harmless sample; no renderer paths or repairs. */
-import { windowsRead } from "@orca/protocol/first-run-fence";
+import { windowsRead } from "@orrery/protocol/first-run-fence";
 import { createHash } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { homedir } from "node:os";

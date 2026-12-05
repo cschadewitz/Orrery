@@ -1,4 +1,4 @@
-/** Fixture-only accessibility/layout evidence. Opt into screenshot artifacts with ORCA_RESOURCE_SCREENSHOTS=1. */
+/** Fixture-only accessibility/layout evidence. Opt into screenshot artifacts with ORRERY_RESOURCE_SCREENSHOTS=1. */
 import { fileURLToPath } from "node:url";
 import { AxeBuilder } from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => errors.push(error.message));
   // Only the existing preload bootstrap consumed by main.tsx. Any RPC is a test failure.
   await page.addInitScript((preferences) => {
-    Object.defineProperty(window, "orca", {
+    Object.defineProperty(window, "orrery", {
       value: new Proxy(
         {
           platform: "linux",
@@ -38,7 +38,7 @@ test.afterEach(({ page }) => {
 });
 
 async function screenshot(page: Page, name: string) {
-  if (process.env.ORCA_RESOURCE_SCREENSHOTS !== "1") return;
+  if (process.env.ORRERY_RESOURCE_SCREENSHOTS !== "1") return;
   const height = await page.locator(".resource-preview").evaluate((node) => node.scrollHeight);
   await page.setViewportSize({ width: 1280, height });
   await page.evaluate(() => document.fonts.ready);
@@ -81,7 +81,7 @@ for (const theme of ["light", "dark"] as const) {
 }
 
 test("keyboard, reduced motion, short/narrow scrolling, target switching and reconnection", async ({ page }) => {
-  const announcer = page.locator("[data-orca-announcer]");
+  const announcer = page.locator("[data-orrery-announcer]");
   await expect(announcer).toContainText("Workstream summary permission denied");
   await page.getByRole("combobox", { name: "Shared fixture", exact: true }).focus();
   await page.keyboard.press("ArrowDown");
@@ -95,7 +95,7 @@ test("keyboard, reduced motion, short/narrow scrolling, target switching and rec
   ).not.toBe("none");
   await page.getByRole("combobox", { name: "Workstream summary", exact: true }).selectOption("partial");
   await expect(announcer).toContainText("partial coverage");
-  await expect(page.getByRole("region", { name: "Active ORCA workstreams", exact: true })).toContainText(
+  await expect(page.getByRole("region", { name: "Active Orrery workstreams", exact: true })).toContainText(
     "partial coverage",
   );
   await page.getByRole("button", { name: "Simulate disconnect", exact: true }).click();
@@ -118,7 +118,7 @@ test("keyboard, reduced motion, short/narrow scrolling, target switching and rec
     expect(await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
     expect(
       await page
-        .locator(".orca-resources *")
+        .locator(".orrery-resources *")
         .evaluateAll((els) => els.some((el) => getComputedStyle(el).animationName !== "none")),
     ).toBe(false);
   }
@@ -129,5 +129,5 @@ test("keyboard, reduced motion, short/narrow scrolling, target switching and rec
   await expect(page.getByRole("heading", { name: "Waiting for a resource observation" })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await screenshot(page, "target-switch-dark");
-  await expect(page.locator("[data-orca-announcer]")).toHaveCount(1);
+  await expect(page.locator("[data-orrery-announcer]")).toHaveCount(1);
 });

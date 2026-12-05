@@ -24,7 +24,7 @@ import {
   windowsWrite,
   fenceBoot,
   acquireFirstRunFence,
-} from "@orca/protocol/first-run-fence";
+} from "@orrery/protocol/first-run-fence";
 import { FirstRunSetup } from "../src/main/first-run/setup.js";
 import { windowsWorkspaceParent } from "../src/main/first-run/directories.js";
 import { refusalMessage } from "../src/main/first-run/ipc.js";
@@ -33,7 +33,7 @@ import { verifyFirstRunSampleAssets } from "../src/main/first-run/sample-assets.
 import { inspectFirstRunOwnership, reserveFirstRunOwnership } from "../src/main/first-run/ownership.js";
 const roots: string[] = [];
 // Test-only fixture selection: managed Temp ACLs can correctly fail safe ancestry.
-const fixtureParent = process.env.ORCA_WINDOWS_TEST_PARENT ?? tmpdir();
+const fixtureParent = process.env.ORRERY_WINDOWS_TEST_PARENT ?? tmpdir();
 /** Whether the fixture drive's root grants Authenticated Users Modify on the root itself, as Windows does for data drives. */
 const stockDataDriveRoot =
   process.platform === "win32" &&
@@ -45,7 +45,7 @@ afterEach(async () => {
 });
 async function fixture() {
   windowsDirectory(fixtureParent, "parent");
-  const root = await mkdtemp(join(fixtureParent, "orca-first-run-win-"));
+  const root = await mkdtemp(join(fixtureParent, "orrery-first-run-win-"));
   roots.push(root);
   const project = join(root, "project"),
     profile = join(root, "profile"),

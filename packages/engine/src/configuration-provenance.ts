@@ -7,7 +7,7 @@ import {
   type WorkflowDefinition,
   type PromptTemplate,
   redactCapabilityManifest,
-} from "@orca/core";
+} from "@orrery/core";
 import { workflowRevision } from "./orchestrator.js";
 import { agentInstructions, resolveNodeCapabilities } from "./capabilities.js";
 import type { GenerationMaterial } from "./configuration-generation.js";

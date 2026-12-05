@@ -6,20 +6,20 @@ import {
   withStartupTermination,
   type AgentSession,
   type OpenSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   AgentSpecSchema,
-  OrcaError,
-  parseOrcaConfig,
+  OrreryError,
+  parseOrreryConfig,
   parseWorkflow,
   reduceRun,
   silentLogger,
   TemplateRegistry,
   WorkflowRegistry,
-  type OrcaEvent,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, SessionSlots, type SessionSlotCaps } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+  type OrreryEvent,
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, SessionSlots, type SessionSlotCaps } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 // ------------------------------------------------------------------ the queue on its own
 
@@ -291,7 +291,7 @@ function fake(opts: {
       if (refused) throw refused;
       const fails = opts.openFails?.(n);
       if (fails instanceof Error) throw fails;
-      if (fails) throw new OrcaError("AGENT_TRANSPORT", "spawn refused");
+      if (fails) throw new OrreryError("AGENT_TRANSPORT", "spawn refused");
       bump(o.agent.id, o.host.id, 1);
       opened.push(o.agent.id);
       specs.push(o.agent);
@@ -321,14 +321,14 @@ function fake(opts: {
         configOptions: [],
         setConfigOption: async () => [],
         prompt: async () => {
-          if (o.agent.type === "orca-daemon") {
+          if (o.agent.type === "orrery-daemon") {
             opts.beforeAdmit?.(o.agent);
             o.origin?.checkPick?.();
             admitted.push(o.agent.profile!);
           }
           if (crashes) {
             dropConnection();
-            throw new OrcaError("AGENT_TRANSPORT", "agent connection closed");
+            throw new OrreryError("AGENT_TRANSPORT", "agent connection closed");
           }
           await (opts.turn ? opts.turn(o.agent.id) : new Promise((r) => setTimeout(r, 15)));
           if (opts.process?.dropAfterTurn?.(o.agent.id)) dropConnection();
@@ -343,7 +343,7 @@ function fake(opts: {
             if (opts.process?.exitUnobservable) unobservable(new Error("exit unobservable"));
             else setTimeout(exit, cleanupMs);
           }
-          if (opts.process?.closeFails) throw new OrcaError("AGENT_TRANSPORT", "agent cleanup incomplete");
+          if (opts.process?.closeFails) throw new OrreryError("AGENT_TRANSPORT", "agent cleanup incomplete");
           if (cleanupMs === 0 && !opts.process?.exitUnobservable) await terminated;
         },
       };
@@ -353,7 +353,7 @@ function fake(opts: {
   return { orchestrator, peak, opened, specs, attempts, admitted, stores, bump };
 }
 
-const waits = (events: OrcaEvent[]) =>
+const waits = (events: OrreryEvent[]) =>
   events.flatMap((e) => (e.type === "step.waiting" && e.payload.on === "agent-slot" ? [e.payload.detail] : []));
 
 describe("Orchestrator session slots", () => {
@@ -383,7 +383,7 @@ describe("Orchestrator session slots", () => {
   });
 
   it("never opens more delegated sessions to a remote than its cap; an uncapped remote is unlimited (#884)", async () => {
-    const delegating = { type: "orca-daemon", command: "", workflow: "remote-task" };
+    const delegating = { type: "orrery-daemon", command: "", workflow: "remote-task" };
     const caps: Record<string, number | undefined> = { "box-a": 2, "box-b": undefined };
     const { orchestrator, peak } = fake({
       agents: [
@@ -408,7 +408,7 @@ describe("Orchestrator session slots", () => {
   });
 
   it("keeps a queued delegated step on the remote its run is bound to when the agent is repointed (#884)", async () => {
-    const delegating = { type: "orca-daemon", command: "", workflow: "remote-task" };
+    const delegating = { type: "orrery-daemon", command: "", workflow: "remote-task" };
     const caps: Record<string, number | undefined> = { "box-a": 1, "box-b": undefined };
     let releaseFirst!: () => void;
     const first = new Promise<void>((r) => (releaseFirst = r));
@@ -470,7 +470,7 @@ describe("Orchestrator session slots", () => {
       waitingOn: "agent-slot",
       waitingDetail: "waiting for an agent slot: 1 of 1 in use on this daemon",
     });
-    // What `orca plan explain` and `schedule.explain` append for a dispatched item's run.
+    // What `orrery plan explain` and `schedule.explain` append for a dispatched item's run.
     expect(await orchestrator.plan.agentSlotWaits(secondId)).toEqual([
       "work: waiting for an agent slot: 1 of 1 in use on this daemon",
     ]);
@@ -647,7 +647,7 @@ edges: [{ from: first, to: child }, { from: child, to: done }]
     let exit!: () => void;
     const exited = new Promise<void>((r) => (exit = r));
     const failure = withStartupTermination(
-      new OrcaError("AGENT_PROTOCOL", "handshake failed", { cleanup: { details: { cleanupIncomplete: true } } }),
+      new OrreryError("AGENT_PROTOCOL", "handshake failed", { cleanup: { details: { cleanupIncomplete: true } } }),
       exited,
     );
     const holder: Fake = fake({
@@ -792,7 +792,7 @@ edges: [{ from: first, to: second }, { from: second, to: done }]
   it("a same-run retry after a failed startup waits for the old process instead of failing", async () => {
     let exit!: () => void;
     const exited = new Promise<void>((r) => (exit = r));
-    const failure = withStartupTermination(new OrcaError("AGENT_PROTOCOL", "handshake failed"), exited);
+    const failure = withStartupTermination(new OrreryError("AGENT_PROTOCOL", "handshake failed"), exited);
     const f: Fake = fake({
       agents: [{ id: "a", sessionMode: "per-run" }],
       maxAgentSessions: 1,
@@ -822,7 +822,7 @@ edges: [{ from: work, to: done }]
 
   it("keeps a failed open's slot when its process exit cannot be observed", async () => {
     const failure = withStartupTermination(
-      new OrcaError("AGENT_PROTOCOL", "handshake failed"),
+      new OrreryError("AGENT_PROTOCOL", "handshake failed"),
       Promise.reject(new Error("exit unobservable")),
     );
     const f = fake({ agents: [{ id: "a" }], maxAgentSessions: 1, openFails: (n) => (n === 1 ? failure : false) });
@@ -867,15 +867,15 @@ edges: [{ from: work, to: done }]
 
 describe("configuration", () => {
   it("leaves every cap out by default and rejects non-positive caps", () => {
-    const config = parseOrcaConfig({ agents: [{ id: "a", command: "x" }] });
+    const config = parseOrreryConfig({ agents: [{ id: "a", command: "x" }] });
     expect(config.limits).toBeUndefined();
     expect(config.agents[0]!.maxSessions).toBeUndefined();
     expect(config.hosts[0]).not.toHaveProperty("maxSessions");
-    expect(() => parseOrcaConfig({ limits: { maxAgentSessions: 0 } })).toThrow();
-    expect(() => parseOrcaConfig({ agents: [{ id: "a", command: "x", maxSessions: -1 }] })).toThrow();
-    expect(() => parseOrcaConfig({ hosts: [{ id: "h", type: "ssh", host: "h", maxSessions: 1.5 }] })).toThrow();
+    expect(() => parseOrreryConfig({ limits: { maxAgentSessions: 0 } })).toThrow();
+    expect(() => parseOrreryConfig({ agents: [{ id: "a", command: "x", maxSessions: -1 }] })).toThrow();
+    expect(() => parseOrreryConfig({ hosts: [{ id: "h", type: "ssh", host: "h", maxSessions: 1.5 }] })).toThrow();
     expect(
-      parseOrcaConfig({
+      parseOrreryConfig({
         limits: { maxAgentSessions: 4 },
         hosts: [{ id: "h", type: "ssh", host: "h", maxSessions: 2 }],
         agents: [{ id: "a", command: "x", maxSessions: 1 }],
@@ -902,7 +902,7 @@ describe("configuration", () => {
         type: "step.waiting",
         payload: { stepRunId: "s1", on: "agent-slot", detail: "full" },
       },
-    ] as OrcaEvent[]);
+    ] as OrreryEvent[]);
     expect(state.steps.s1).toMatchObject({ waitingOn: "agent-slot", waitingDetail: "full" });
     const moved = reduceRun([
       ...([
@@ -928,7 +928,7 @@ describe("configuration", () => {
           payload: { stepRunId: "s1", on: "agent-slot", detail: "full" },
         },
         { ...base, id: "e4", seq: 4, type: "step.waiting", payload: { stepRunId: "s1", on: "agent-turn" } },
-      ] as OrcaEvent[]),
+      ] as OrreryEvent[]),
     ]);
     expect(moved.steps.s1).toMatchObject({ waitingOn: "agent-turn" });
     expect(moved.steps.s1).not.toHaveProperty("waitingDetail");
@@ -1099,17 +1099,17 @@ describe("pools of remote daemons (#1237)", () => {
   });
 
   describe("through the orchestrator", () => {
-    const delegating = { type: "orca-daemon", command: "", workflow: "remote-task", pool: "builders" };
+    const delegating = { type: "orrery-daemon", command: "", workflow: "remote-task", pool: "builders" };
     const pools = [{ id: "builders", remotes: ["box-a", "box-b"] }];
     let saved: string | undefined;
     const flag = (on: boolean) => {
-      saved = process.env.ORCA_EXPERIMENTAL;
-      if (on) process.env.ORCA_EXPERIMENTAL = "tailnet-hosts";
-      else delete process.env.ORCA_EXPERIMENTAL;
+      saved = process.env.ORRERY_EXPERIMENTAL;
+      if (on) process.env.ORRERY_EXPERIMENTAL = "tailnet-hosts";
+      else delete process.env.ORRERY_EXPERIMENTAL;
     };
     const restore = () => {
-      if (saved === undefined) delete process.env.ORCA_EXPERIMENTAL;
-      else process.env.ORCA_EXPERIMENTAL = saved;
+      if (saved === undefined) delete process.env.ORRERY_EXPERIMENTAL;
+      else process.env.ORRERY_EXPERIMENTAL = saved;
     };
 
     it("spreads a pool agent's steps over the members with room and opens each on its member", async () => {
@@ -1177,7 +1177,7 @@ describe("pools of remote daemons (#1237)", () => {
         const { orchestrator, specs } = fake({
           agents: [
             { id: "worker", ...delegating },
-            { id: "to-b", type: "orca-daemon", command: "", workflow: "remote-task", profile: "box-b" },
+            { id: "to-b", type: "orrery-daemon", command: "", workflow: "remote-task", profile: "box-b" },
           ],
           remoteSessionCap: (id) => caps[id],
           options: {
@@ -1203,7 +1203,7 @@ describe("pools of remote daemons (#1237)", () => {
     });
 
     const refusedBy = (member: string, reason = "tunnel") =>
-      new OrcaError("DELEGATION_REFUSED", `SSH to remote ${member} was refused`, { reason, profile: member });
+      new OrreryError("DELEGATION_REFUSED", `SSH to remote ${member} was refused`, { reason, profile: member });
 
     it("tries the next member when one cannot take the step at open, and says which pool it came from", async () => {
       flag(true);
@@ -1236,7 +1236,7 @@ describe("pools of remote daemons (#1237)", () => {
           openFailsFor: (agent) =>
             agent.profile === "box-a"
               ? refusedBy("box-a")
-              : new OrcaError("AGENT_TRANSPORT", "No answer from the remote daemon (hello).", { profile: "box-b" }),
+              : new OrreryError("AGENT_TRANSPORT", "No answer from the remote daemon (hello).", { profile: "box-b" }),
         });
         const { run } = await orchestrator.startAndRun({ workflowId: "one-worker" });
         expect(run.status).toBe("failed");
@@ -1262,7 +1262,7 @@ describe("pools of remote daemons (#1237)", () => {
           options: { remotePools: () => pools },
           openFailsFor: (agent) =>
             agent.profile === "box-a"
-              ? new OrcaError("AGENT_PROTOCOL", "remote refused", { profile: "box-a" })
+              ? new OrreryError("AGENT_PROTOCOL", "remote refused", { profile: "box-a" })
               : undefined,
         });
         expect((await other.orchestrator.startAndRun({ workflowId: "one-worker" })).run.status).toBe("failed");
@@ -1449,7 +1449,7 @@ describe("pools of remote daemons (#1237)", () => {
       flag(true);
       try {
         const { orchestrator, attempts } = fake({
-          agents: [{ id: "to-a", type: "orca-daemon", command: "", workflow: "remote-task", profile: "box-a" }],
+          agents: [{ id: "to-a", type: "orrery-daemon", command: "", workflow: "remote-task", profile: "box-a" }],
         });
         expect((await orchestrator.startAndRun({ workflowId: "one-to-a" })).run.status).toBe("completed");
         expect(attempts).toEqual([{ profile: "box-a", pool: undefined }]);

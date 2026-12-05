@@ -67,7 +67,7 @@ const folded = (): HTMLElement | null => within(nav()).queryByRole("button", { n
 const shown = (): string[] =>
   levels().map((level) => {
     if (within(level).queryByRole("button", { name: /hidden levels?:/ })) return "…";
-    return level.querySelector(".orca-crumb__type")?.textContent ?? "";
+    return level.querySelector(".orrery-crumb__type")?.textContent ?? "";
   });
 
 describe("chain elision in the object header", () => {
@@ -94,7 +94,7 @@ describe("chain elision in the object header", () => {
     rerender(header({ measure: room(1) }));
     expect(shown()).toEqual(["request", "…", "step"]);
     // Still the current crumb, still not a link.
-    const current = within(trail()).getByText("design (attempt 2)").closest(".orca-crumb");
+    const current = within(trail()).getByText("design (attempt 2)").closest(".orrery-crumb");
     expect(current?.getAttribute("aria-current")).toBe("page");
     expect(current?.tagName).toBe("SPAN");
   });
@@ -124,12 +124,12 @@ describe("chain elision in the object header", () => {
     const items = within(menu).getAllByRole("menuitem");
     expect(items).toHaveLength(2);
     // Name, then the faint token, then the type as the item's hint.
-    expect(items[0]!.querySelector(".orca-objid-named__name")?.textContent).toBe("Database schema");
-    expect(items[0]!.querySelector(".orca-objid__tail")?.textContent).toBe("5M579G");
-    expect(items[0]!.querySelector(".orca-menu__type")?.textContent).toBe("item");
-    expect(items[1]!.querySelector(".orca-objid-named__name")?.textContent).toBe("Nightly build");
-    expect(items[1]!.querySelector(".orca-objid__tail")?.textContent).toBe("JH7X8P");
-    expect(items[1]!.querySelector(".orca-menu__type")?.textContent).toBe("run");
+    expect(items[0]!.querySelector(".orrery-objid-named__name")?.textContent).toBe("Database schema");
+    expect(items[0]!.querySelector(".orrery-objid__tail")?.textContent).toBe("5M579G");
+    expect(items[0]!.querySelector(".orrery-menu__type")?.textContent).toBe("item");
+    expect(items[1]!.querySelector(".orrery-objid-named__name")?.textContent).toBe("Nightly build");
+    expect(items[1]!.querySelector(".orrery-objid__tail")?.textContent).toBe("JH7X8P");
+    expect(items[1]!.querySelector(".orrery-menu__type")?.textContent).toBe("run");
     // The menu primitive's contract: focus lands on the first item.
     expect(document.activeElement).toBe(items[0]);
 
@@ -162,10 +162,10 @@ describe("chain elision in the object header", () => {
     fireEvent.click(folded()!);
     const [request] = within(screen.getByRole("menu")).getAllByRole("menuitem");
     expect(request!.textContent).not.toContain(REQUEST);
-    expect(request!.querySelector(".orca-objid__tail")?.textContent).toBe("5BNH42");
+    expect(request!.querySelector(".orrery-objid__tail")?.textContent).toBe("5BNH42");
     // The token is the label, so it is not drawn faint, and it says its kind.
-    expect(request!.querySelector(".orca-objid--faint")).toBeNull();
-    expect(request!.querySelector(".orca-visually-hidden")?.textContent).toBe("request ");
+    expect(request!.querySelector(".orrery-objid--faint")).toBeNull();
+    expect(request!.querySelector(".orrery-visually-hidden")?.textContent).toBe("request ");
   });
 
   it("is a button in the tab order that says it opens a menu", () => {
@@ -184,7 +184,7 @@ describe("chain elision in the object header", () => {
     const measure = room(500);
     mount(header({ measure }));
 
-    const unseen = nav().querySelector(".orca-objhead__measure")!;
+    const unseen = nav().querySelector(".orrery-objhead__measure")!;
     expect(unseen.getAttribute("aria-hidden")).toBe("true");
     expect(unseen.hasAttribute("inert")).toBe(true);
     expect(unseen.textContent).toContain("Database schema");
@@ -193,8 +193,8 @@ describe("chain elision in the object header", () => {
 
     // Every crumb, in chain order, wherever it is drawn: the decision is over all of them.
     const [list, crumbs, elision] = measure.mock.lastCall!;
-    expect(list).toBe(nav().querySelector(".orca-objhead__trail"));
-    expect(crumbs.map((crumb) => crumb.getAttribute("data-orca-crumb"))).toEqual(["0", "1", "2", "3"]);
+    expect(list).toBe(nav().querySelector(".orrery-objhead__trail"));
+    expect(crumbs.map((crumb) => crumb.getAttribute("data-orrery-crumb"))).toEqual(["0", "1", "2", "3"]);
     expect(unseen.contains(crumbs[1]!)).toBe(true);
     expect(unseen.contains(crumbs[2]!)).toBe(true);
     expect(trail().contains(crumbs[3]!)).toBe(true);
@@ -211,7 +211,7 @@ describe("chain elision in the object header", () => {
     fireEvent.click(within(nav()).getByRole("button", { name: "Links for design (attempt 2)" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Copy link/ }));
     expect(writeText).toHaveBeenCalledWith(
-      expect.stringMatching(/^orca:\/\/run\/run_01M4M8A1WDAQMMX98Q6KJH7X8P\/step\//),
+      expect.stringMatching(/^orrery:\/\/run\/run_01M4M8A1WDAQMMX98Q6KJH7X8P\/step\//),
     );
   });
 });
@@ -235,7 +235,7 @@ describe("the header variants, narrow", () => {
           onChange: () => {},
           label: "Plan view",
         }}
-        actions={<span className="orca-id">auth-rollout</span>}
+        actions={<span className="orrery-id">auth-rollout</span>}
       />,
     );
 
@@ -260,12 +260,12 @@ describe("the default measurer", () => {
    */
   function layOut(widths: { trail: number; crumbs: readonly number[]; elision: number }): void {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      const at = this.getAttribute("data-orca-crumb");
-      const width = this.matches(".orca-objhead__trail")
+      const at = this.getAttribute("data-orrery-crumb");
+      const width = this.matches(".orrery-objhead__trail")
         ? widths.trail
         : at !== null
           ? (widths.crumbs[Number(at)] ?? 0)
-          : this.matches(".orca-objhead__measure-row > li:last-child")
+          : this.matches(".orrery-objhead__measure-row > li:last-child")
             ? widths.elision
             : 0;
       return new DOMRect(0, 0, width, 0);
@@ -278,7 +278,7 @@ describe("the default measurer", () => {
     // again, every frame. Measured whole (684), the run folds and the name is not cut.
     layOut({ trail: 650, crumbs: [120, 220, 300, 140], elision: 24 });
     const cut = (element: Element): boolean =>
-      element.matches(".orca-crumb__name") && element.closest(".orca-objhead__crumb--current") !== null;
+      element.matches(".orrery-crumb__name") && element.closest(".orrery-objhead__crumb--current") !== null;
     /* happy-dom keeps these getters on whichever prototype it likes; stub them where they are. */
     const stub = (property: "scrollWidth" | "clientWidth", width: number): void => {
       let owner: object | null = HTMLElement.prototype;

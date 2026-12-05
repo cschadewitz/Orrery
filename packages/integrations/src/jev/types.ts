@@ -1,5 +1,5 @@
 /**
- * The TypeSafe "System One" wire shapes ORCA sends and reads (POST /v1/systemone), and the
+ * The TypeSafe "System One" wire shapes Orrery sends and reads (POST /v1/systemone), and the
  * provider port the `custom:jev-eval` executor calls so a test can script answers without a
  * network. Three question primitives - Choice, Score, Noul - evaluated in parallel against one
  * bounded `state`; the model returns typed answers, never text.
@@ -34,7 +34,7 @@ export interface JevRequest {
   questions: Record<string, JevQuestion>;
 }
 
-/** An answer after validation: the provider's fields, plus arithmetic ORCA adds deterministically. */
+/** An answer after validation: the provider's fields, plus arithmetic Orrery adds deterministically. */
 export type JevAnswer =
   | { type: "noul"; noul: number }
   | { type: "choice"; choice: string; probabilities: Record<string, number>; confidence: number }

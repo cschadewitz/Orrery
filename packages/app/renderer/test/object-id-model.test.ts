@@ -5,7 +5,7 @@
  * characters, and only the tail tells them apart.
  */
 import { describe, expect, it } from "vitest";
-import { OBJECT_KIND_PRESENTATION, OBJECT_KINDS } from "@orca/design";
+import { OBJECT_KIND_PRESENTATION, OBJECT_KINDS } from "@orrery/design";
 import {
   OPAQUE_WHOLE,
   TAIL_LENGTH,
@@ -52,7 +52,7 @@ describe("parseId", () => {
     expect(fixture.prefix).toBeUndefined();
     expect(fixture.kind).toBeUndefined();
     expect(fixture.format).toBe("opaque");
-    // Nothing says which end of a string in no ORCA format identifies it, so a short one is
+    // Nothing says which end of a string in no Orrery format identifies it, so a short one is
     // drawn whole — up to `OPAQUE_WHOLE` characters — and a long one gives its last six.
     expect(fixture.tail()).toBe("run-metrics");
     expect(parseId("req-1").tail()).toBe("req-1");

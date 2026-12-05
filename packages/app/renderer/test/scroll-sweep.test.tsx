@@ -6,7 +6,7 @@
  *
  * It is one file rather than an assertion on each surface's own test for the reason the
  * a11y sweep is: the claim is about the app, not about a component. `body` is
- * `overflow: hidden` and `.orca-window` is a fixed three-row grid, so a surface that
+ * `overflow: hidden` and `.orrery-window` is a fixed three-row grid, so a surface that
  * declares no scroller does not get a scrollbar — it gets content below the fold that has
  * no wheel, no scrollbar and no keyboard way down. Nothing fails; the content is simply not
  * there. That is a failure mode no per-surface test would ever notice, because each
@@ -22,7 +22,7 @@
  *   under a parent that grew to its content scrolls nothing, which is exactly what the Plan
  *   inspector's own scroller was doing before this change.
  * - **It does not name the surfaces.** The sidebar is walked from `SURFACES`, which is
- *   `@orca/design`'s list, so the sixth surface is swept the day it is added.
+ *   `@orrery/design`'s list, so the sixth surface is swept the day it is added.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -91,7 +91,7 @@ function bounded(element: Element): boolean {
   return height !== "" && height !== "auto";
 }
 
-const pane = (): HTMLElement => document.querySelector<HTMLElement>(".orca-main")!;
+const pane = (): HTMLElement => document.querySelector<HTMLElement>(".orrery-main")!;
 
 /** What the pane renders below the optional object header: the surface's own root. */
 const surfaceRoot = (): HTMLElement => pane().lastElementChild as HTMLElement;
@@ -115,7 +115,7 @@ describe("the shell is bounded, so a scroller has something to scroll against", 
 
     fireEvent.keyDown(window, { key: "\\", code: "Backslash", metaKey: true });
     await screen.findByText("Nothing pinned");
-    const panel = document.querySelector<HTMLElement>(".orca-panel")!;
+    const panel = document.querySelector<HTMLElement>(".orrery-panel")!;
     expect(bounded(panel)).toBe(true);
   });
 
@@ -125,8 +125,8 @@ describe("the shell is bounded, so a scroller has something to scroll against", 
     fireEvent.keyDown(window, { key: "\\", code: "Backslash", metaKey: true });
     await screen.findByText("Nothing pinned");
 
-    const panel = document.querySelector<HTMLElement>(".orca-panel")!;
-    const body = panel.querySelector<HTMLElement>(".orca-panel__body")!;
+    const panel = document.querySelector<HTMLElement>(".orrery-panel")!;
+    const body = panel.querySelector<HTMLElement>(".orrery-panel__body")!;
 
     /* The panel's own `overflow: hidden` is the clip that keeps the enter animation and the
        overlay's shadow inside the column. If it were the scroller, the head would scroll
@@ -134,7 +134,7 @@ describe("the shell is bounded, so a scroller has something to scroll against", 
     expect(scrolls(panel)).toBe(false);
     expect(scrolls(body)).toBe(true);
     // And the head is outside it, which is what "the head stays put" means structurally.
-    expect(body.contains(panel.querySelector(".orca-pane__head"))).toBe(false);
+    expect(body.contains(panel.querySelector(".orrery-pane__head"))).toBe(false);
     // Whatever the dock is showing is inside the region, whichever of the three it is.
     expect(body.textContent).toContain("Nothing pinned");
   });
@@ -172,7 +172,7 @@ describe("every surface declares where it scrolls", () => {
       await goTo("Plan");
       fireEvent.click(await screen.findByRole("button", { name: mode.label }));
       const plan = await waitFor(() => {
-        const root = document.querySelector<HTMLElement>(".orca-plan__pane");
+        const root = document.querySelector<HTMLElement>(".orrery-plan__pane");
         expect(root).toBeTruthy();
         return root!;
       });
@@ -196,7 +196,7 @@ describe("every surface declares where it scrolls", () => {
        are taller than the window — and this is the one screen whose entire job is showing
        what is blocked on a person. It scrolls at the root because it is a stack of content
        rather than its own split layout. */
-    const root = document.querySelector<HTMLElement>(".orca-attn-surface")!;
+    const root = document.querySelector<HTMLElement>(".orrery-attn-surface")!;
     expect(scrolls(root)).toBe(true);
     expect(resolved(root, "flex-grow")).toBe("1");
   });
@@ -208,7 +208,7 @@ describe("one scroller per scroll", () => {
 
     for (const surface of SURFACES) {
       await goTo(surface.label);
-      for (const scroller of document.querySelectorAll(".orca-list__scroller")) {
+      for (const scroller of document.querySelectorAll(".orrery-list__scroller")) {
         /* The second-scroller trap (`components.css`, the log pane's note): the substrate
            windows rows against *its* scroller, and a scroller inside it takes the wheel,
            breaks the arithmetic and hides the rows it was supposed to show. The list's own

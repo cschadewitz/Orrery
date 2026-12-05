@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 async function fixture(adapt: (keys: DiagnosticsKeyAdapter) => DiagnosticsKeyAdapter = (keys) => keys) {
-  const parent = await mkdtemp(join(tmpdir(), "orca-maintenance-"));
+  const parent = await mkdtemp(join(tmpdir(), "orrery-maintenance-"));
   parents.push(parent);
   const root = join(parent, "owned");
   const protection = randomBytes(32);

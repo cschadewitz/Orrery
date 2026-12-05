@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { evaluateStrictPermission, type StrictPermissionRule, type ActionEvidenceV1 } from "@orca/core";
+import { evaluateStrictPermission, type StrictPermissionRule, type ActionEvidenceV1 } from "@orrery/core";
 import {
   createStrictPermissionSource,
   readLegacyStrictRuleMaterial,
@@ -13,7 +13,7 @@ import {
   strictPermissionRuleRevision,
   strictRuleProjectionDigest,
   type StrictRuleRead,
-} from "@orca/agents";
+} from "@orrery/agents";
 import { actionFixture, complete, NOW, ruleFixture, stateFixture } from "./strict-permission-fixtures.js";
 
 const signal = () => new AbortController().signal;
@@ -346,9 +346,9 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 async function sidecar() {
-  const dir = await mkdtemp(join(tmpdir(), "orca702-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery702-"));
   dirs.push(dir);
-  return join(dir, "orca.permissions.json");
+  return join(dir, "orrery.permissions.json");
 }
 const legacy = {
   version: 1,

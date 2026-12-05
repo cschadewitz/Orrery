@@ -27,7 +27,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-owner-sync-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-owner-sync-"));
   dirs.push(dir);
   const file = join(dir, "ownership.json");
   return { dir, file, ownership: new OwnershipStore(file) };

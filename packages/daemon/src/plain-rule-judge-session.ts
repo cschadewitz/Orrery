@@ -12,7 +12,7 @@
  * - Floors kept: without a judge the session opens with exactly the options it was asked for,
  *   and a session that already carries a judge is never given another.
  */
-import { sessionCancelledBeforeOpen, type SessionFactory } from "@orca/engine";
+import { sessionCancelledBeforeOpen, type SessionFactory } from "@orrery/engine";
 import type {
   PlainRuleJudgeForSession,
   PlainRuleJudgeSource,

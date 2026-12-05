@@ -57,10 +57,10 @@ export class Desktop {
     if (process.platform === "win32") {
       const env = Object.fromEntries(
         Object.entries(process.env).filter(
-          (entry): entry is [string, string] => entry[1] !== undefined && !entry[0].startsWith("ORCA_DAEMON_"),
+          (entry): entry is [string, string] => entry[1] !== undefined && !entry[0].startsWith("ORRERY_DAEMON_"),
         ),
       );
-      return new Desktop(await mkdtemp(join(tmpdir(), "orca-layout-")), env);
+      return new Desktop(await mkdtemp(join(tmpdir(), "orrery-layout-")), env);
     }
     const missing: string[] = [];
     for (const tool of TOOLS)
@@ -71,7 +71,7 @@ export class Desktop {
       throw new Error(
         `The layout spec needs ${missing.join(", ")} on PATH. On Ubuntu 24.04: sudo apt-get install xvfb dbus gnome-keyring`,
       );
-    const root = await mkdtemp(join(tmpdir(), "orca-layout-"));
+    const root = await mkdtemp(join(tmpdir(), "orrery-layout-"));
     const home = join(root, "home");
     const runtime = join(root, "runtime");
     await mkdir(home, { recursive: true });
@@ -129,7 +129,7 @@ export class Desktop {
   /** A login keyring created with a password and left unlocked, as after a desktop sign-in. */
   private async keyring(): Promise<void> {
     const keyring = this.spawn("gnome-keyring-daemon", ["--foreground", "--unlock", "--components=secrets"], "pipe");
-    keyring.stdin!.end("orca-layout-spec");
+    keyring.stdin!.end("orrery-layout-spec");
     await until("the keyring daemon to own org.freedesktop.secrets", async () => {
       const { stdout } = await execute(
         "dbus-send",

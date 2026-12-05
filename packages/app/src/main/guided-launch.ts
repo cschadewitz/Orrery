@@ -1,5 +1,5 @@
 /** Main-owned guided submission/recovery over the existing encrypted intent journal. */
-import { AdmissionRetryResultSchema, RequestsSubmitResultSchema, RunsAdmitResultSchema } from "@orca/protocol";
+import { AdmissionRetryResultSchema, RequestsSubmitResultSchema, RunsAdmitResultSchema } from "@orrery/protocol";
 import type { EditorTarget, LaunchResponse, LaunchReview, RetainedLaunch } from "../configuration-launch-contract.js";
 import {
   AdmissionIntents,

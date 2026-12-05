@@ -4,7 +4,7 @@
  * and a path), without the YAML view or a terminal. Each ends on a card that reads ok.
  *
  * The real agents need accounts, so each preset's command is given as the absolute path of a
- * stand-in that speaks ACP: ORCA's scripted agent, behind a launcher named like the real one,
+ * stand-in that speaks ACP: Orrery's scripted agent, behind a launcher named like the real one,
  * which drops the arguments the preset passes. Everything else is the product as a person uses
  * it: the four steps, Config's validate, save and apply underneath, the daemon restart the agent
  * change needs, and Test connection. The saved file holds exactly the documented entries.
@@ -84,7 +84,7 @@ test("connects Claude Code and Gemini CLI from a first-run workspace, each endin
     await openAgents(page);
     const empty = page.getByText("No agents configured");
     await expect(empty).toBeVisible({ timeout: 30_000 });
-    await page.locator(".orca-state").getByRole("button", { name: "Connect an agent" }).click();
+    await page.locator(".orrery-state").getByRole("button", { name: "Connect an agent" }).click();
     await connect(page, { choice: /^Claude Code/, command: claude, ready: /Claude Code is connected and ready/ });
 
     await page
@@ -103,12 +103,14 @@ test("connects Claude Code and Gemini CLI from a first-run workspace, each endin
     // its card reads unknown until it is tested, as a person would from the card.
     await page.getByRole("button", { name: "Test connection to claude" }).click();
     for (const id of ["claude", "gemini"]) {
-      const card = page.getByRole("article").filter({ has: page.locator(".orca-agent__name", { hasText: id }) });
+      const card = page.getByRole("article").filter({ has: page.locator(".orrery-agent__name", { hasText: id }) });
       await expect(card).toHaveAttribute("aria-label", new RegExp(`^ok, ${id}`, "i"), { timeout: 30_000 });
     }
     await test.info().attach("agents-connected", { body: await page.screenshot(), contentType: "image/png" });
 
-    const saved = parseYaml(await readFile(join(chosen.workspace, "orca.config.yaml"), "utf8")) as { agents: unknown };
+    const saved = parseYaml(await readFile(join(chosen.workspace, "orrery.config.yaml"), "utf8")) as {
+      agents: unknown;
+    };
     expect(saved.agents).toEqual([
       { id: "claude", name: "Claude Code", command: claude, roles: ["builder", "reviewer"] },
       {

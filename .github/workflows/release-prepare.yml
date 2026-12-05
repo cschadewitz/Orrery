@@ -22,7 +22,7 @@
 # milestone, open or closed, and reports it in the job summary: no branch is cut or pushed and
 # no pull request is opened.
 #
-# With the variable ORCA_RELEASE_APP_ID and the secret ORCA_RELEASE_APP_PRIVATE_KEY set in the
+# With the variable ORRERY_RELEASE_APP_ID and the secret ORRERY_RELEASE_APP_PRIVATE_KEY set in the
 # main-only `release-bot` environment (a GitHub App with contents and pull-requests write), the
 # branch and pull request are
 # made with the App's token, so CI and the release line guard run on the pull request; a line
@@ -59,10 +59,10 @@ jobs:
     steps:
       - name: Release bot token (optional)
         id: app
-        if: ${{ vars.ORCA_RELEASE_APP_ID != '' }}
+        if: ${{ (vars.ORRERY_RELEASE_APP_ID || vars.ORCA_RELEASE_APP_ID) != '' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ vars.ORCA_RELEASE_APP_ID }}
+          app-id: ${{ vars.ORRERY_RELEASE_APP_ID || vars.ORCA_RELEASE_APP_ID }}
           private-key: ${{ secrets.ORCA_RELEASE_APP_PRIVATE_KEY }}
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

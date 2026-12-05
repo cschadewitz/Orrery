@@ -1,5 +1,5 @@
 /**
- * How an ORCA id is read for a person: which kind of object it names, and the handful of
+ * How an Orrery id is read for a person: which kind of object it names, and the handful of
  * its characters that tell it apart from its neighbours. The arithmetic half of
  * `ObjectId` (`object-id.tsx`), kept plain so it has a plain test.
  *
@@ -20,12 +20,12 @@
  * object header's crumb menu copies it, the detail panes print it (`variant="full"`), and the
  * palette matches any part of it.
  */
-import { OBJECT_KIND_PRESENTATION, OBJECT_KINDS, type ObjectKind } from "@orca/design";
+import { OBJECT_KIND_PRESENTATION, OBJECT_KINDS, type ObjectKind } from "@orrery/design";
 
 /** The tail a row shows: six characters of every id format (see the file header). */
 export const TAIL_LENGTH = 6;
 
-/** An id in no format ORCA mints is drawn whole up to this length (`IdFormat`'s `opaque`). */
+/** An id in no format Orrery mints is drawn whole up to this length (`IdFormat`'s `opaque`). */
 export const OPAQUE_WHOLE = 12;
 
 /**
@@ -66,7 +66,7 @@ const CROCKFORD = /^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{26}$/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ENCODING = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/** 2000-01-01 and 2100-01-01: the window a ULID minted by ORCA lands in. */
+/** 2000-01-01 and 2100-01-01: the window a ULID minted by Orrery lands in. */
 const MINTED_FROM = Date.UTC(2000, 0, 1);
 const MINTED_UNTIL = Date.UTC(2100, 0, 1);
 

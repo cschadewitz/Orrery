@@ -7,8 +7,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { RunStatusSchema, StepStatusSchema } from "@orca/core";
-import { DISPLAY_STATUSES, displayStatusForRun, displayStatusForStep, waitKind } from "@orca/protocol";
+import { RunStatusSchema, StepStatusSchema } from "@orrery/core";
+import { DISPLAY_STATUSES, displayStatusForRun, displayStatusForStep, waitKind } from "@orrery/protocol";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 

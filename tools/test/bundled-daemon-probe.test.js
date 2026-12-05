@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, readdir, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { CLIENT_PROTOCOL, PROTOCOL_VERSION, isCompatible } from "@orca/protocol";
+import { CLIENT_PROTOCOL, PROTOCOL_VERSION, isCompatible } from "@orrery/protocol";
 import { DaemonClient } from "../../packages/app/src/client/daemon-client.js";
 import { LocalDaemonToken } from "../../packages/app/src/client/auth.js";
 import { probeBundledDaemon } from "../probe-bundled-daemon.js";
@@ -25,7 +25,7 @@ const ANSWER_TIMEOUT_MS = 1500;
 const UNANSWERED_TIMEOUT_MS = 600;
 
 async function fixture(mode = "success", timeoutMs = ANSWER_TIMEOUT_MS) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-synthetic-probe-test-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-synthetic-probe-test-"));
   fixtures.push(dir);
   const bundlePath = join(dir, "fixture.mjs");
   // This child implements only a synthetic HTTP fixture. All requests stay on loopback.
@@ -46,7 +46,7 @@ const option = (key) => args[args.indexOf(key) + 1];
 if (args[0] !== 'serve' || option('--host') !== '127.0.0.1' || option('--port') !== '0' ||
     option('--cwd') !== cwd || !readFileSync(option('--config'), 'utf8').includes('workflows: []') ||
     args.includes('--unauthenticated-loopback')) process.exit(91);
-if (Object.keys(process.env).some((key) => /^(ORCA_|NODE_OPTIONS|NODE_PATH|KEPLER_|.*_PROXY$)/i.test(key)) ||
+if (Object.keys(process.env).some((key) => /^(ORRERY_|NODE_OPTIONS|NODE_PATH|KEPLER_|.*_PROXY$)/i.test(key)) ||
     process.env.HOME !== cwd || process.env.USERPROFILE !== cwd || process.env.TMPDIR !== cwd) process.exit(92);
 if (mode === 'early-exit') { console.error('synthetic-private-output'); process.exit(17); }
 if (mode === 'silent') setInterval(() => {}, 1000);
@@ -74,10 +74,10 @@ else {
       if (mode === 'malformed') { res.end('synthetic-private-output'); return; }
       if (mode === 'oversized-response') { res.end('x'.repeat(100000)); return; }
       if (mode === 'redirect') { res.writeHead(302, { location: 'https://invalid.example/synthetic-private-output' }); res.end(); return; }
-      const result = { protocol, orcaVersion: version, processId: process.pid, storeDir: join(cwd, '.orca'),
+      const result = { protocol, orreryVersion: version, processId: process.pid, storeDir: join(cwd, '.orrery'),
         capabilities: ['runs.control'], methods: ['hello'] };
       if (mode === 'incompatible') result.protocol = { ...protocol, major: protocol.major + 1 };
-      if (mode === 'stale-release') result.orcaVersion = 'synthetic-stale-release';
+      if (mode === 'stale-release') result.orreryVersion = 'synthetic-stale-release';
       if (mode === 'other-child') result.processId++;
       if (mode === 'other-store') result.storeDir = join(cwd, 'other-store');
       if (mode === 'bad-shape') result.capabilities = 'synthetic-private-output';
@@ -89,7 +89,7 @@ else {
     const url = mode === 'remote-readiness' ? 'http://invalid.example:1234' : 'http://127.0.0.1:' + server.address().port;
     const authPath = mode === 'other-token-path' ? join(cwd, 'unowned.token') : tokenFile;
     // Deliberately split readiness chunks and use CRLF, as on Windows.
-    process.stdout.write('orca dae');
+    process.stdout.write('orrery dae');
     setTimeout(() => {
       process.stdout.write('mon fixture listening on ' + url + ' (protocol fixture)\\r\\n');
       process.stdout.write('authentication: token; local token file: ' + authPath + '\\r\\n');
@@ -114,11 +114,11 @@ it("authenticates the owned child with current hello and cleans only its workspa
   });
   vi.stubGlobal("fetch", inheritedFetch);
   for (const name of [
-    "ORCA_DAEMON_URL",
-    "ORCA_DAEMON_TOKEN",
-    "ORCA_DAEMON_TOKEN_FILE",
-    "ORCA_RELEASE",
-    "ORCA_WORKSPACE",
+    "ORRERY_DAEMON_URL",
+    "ORRERY_DAEMON_TOKEN",
+    "ORRERY_DAEMON_TOKEN_FILE",
+    "ORRERY_RELEASE",
+    "ORRERY_WORKSPACE",
     "NODE_OPTIONS",
     "NODE_PATH",
     "HTTPS_PROXY",
@@ -130,7 +130,7 @@ it("authenticates the owned child with current hello and cleans only its workspa
   await writeFile(join(options.tempParent, "keep.txt"), "synthetic sibling");
   expect(await probeBundledDaemon(options)).toEqual({
     authenticated: true,
-    orcaVersion: version,
+    orreryVersion: version,
     protocol: PROTOCOL_VERSION,
   });
   expect((await readdir(options.tempParent)).sort()).toEqual(["fixture.mjs", "keep.txt"]);

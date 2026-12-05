@@ -1,5 +1,5 @@
 /** Deterministic #701 offline doubles, retaining the reviewed preparation's synthetic method vocabulary. */
-import type { ApprovedJudgePayloadV1 } from "@orca/core";
+import type { ApprovedJudgePayloadV1 } from "@orrery/core";
 import {
   LOCAL_ADVICE_SCHEMA,
   LOCAL_EVIDENCE_SCHEMA,

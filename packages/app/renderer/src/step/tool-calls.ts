@@ -9,7 +9,7 @@
  *
  * Three things the wire decides and this module only reads:
  *
- * - **`args` and `result` are capped at write time.** `toolCallBody` in `@orca/core` cuts
+ * - **`args` and `result` are capped at write time.** `toolCallBody` in `@orrery/core` cuts
  *   both to 2,000 characters when the event is appended and records the full `length`
  *   beside the text, so a row can say "showing 2,000 of 41,318" without the renderer ever
  *   having held the rest. They have been on `AgentUpdateSummary` since #220 and are absent

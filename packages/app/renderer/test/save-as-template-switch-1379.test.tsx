@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { DraftOperation } from "@orca/protocol";
+import type { DraftOperation } from "@orrery/protocol";
 import { editorGraph, type EditorGraph } from "../src/workflow/editor/draft-model.js";
 import { EditorInspector } from "../src/workflow/editor/editor-inspector.js";
 import { fakeBridge } from "./fake-bridge.js";

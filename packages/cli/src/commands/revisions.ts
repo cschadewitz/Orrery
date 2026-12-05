@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { resolve } from "node:path";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import {
   HelloResultSchema,
   InputsListResultSchema,
@@ -20,7 +20,7 @@ import {
   RevisionResultSchema,
   daemonRelation,
   type ProtocolError,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { CommandContext } from "./index.js";
 import { RevisionInputClient } from "./revision-input.js";
 
@@ -34,7 +34,7 @@ const USAGE =
   "revisions expects discover <runId>, inspect --body-file <target.json>, or submit/replace --body-file <command.json> --idempotency-key <retained-key>";
 
 function invalid(message = USAGE): never {
-  throw new OrcaError("CONFIG_INVALID", message);
+  throw new OrreryError("CONFIG_INVALID", message);
 }
 function flag(ctx: CommandContext, name: string): string | undefined {
   const value = ctx.flags[name];
@@ -94,13 +94,13 @@ function refusal(error: ProtocolError, secrets: readonly string[]): never {
     case "NOT_SUPPORTED":
     case "STORE_WRITE":
     case "STORE_LOCK_TIMEOUT":
-      throw new OrcaError(error.code, "Daemon refused the revision operation", safeDetails);
+      throw new OrreryError(error.code, "Daemon refused the revision operation", safeDetails);
     default:
       throw new ProtocolFault("PROTOCOL_MESSAGE", "Daemon refused the revision operation", safeDetails);
   }
 }
-function responseLost(mutation: boolean): OrcaError {
-  return new OrcaError(
+function responseLost(mutation: boolean): OrreryError {
+  return new OrreryError(
     "AGENT_TRANSPORT",
     mutation
       ? "Daemon response unavailable; the mutation may have committed. Inspect or explicitly retry the unchanged command with the same retained key"
@@ -119,20 +119,20 @@ class RevisionDaemonClient {
   ) {}
   async connect(): Promise<void> {
     const hello = HelloResultSchema.safeParse(
-      await this.call("hello", { client: "orca-cli/revisions", ...helloOffer() }),
+      await this.call("hello", { client: "orrery/revisions", ...helloOffer() }),
     );
     if (!hello.success) throw new ProtocolFault("PROTOCOL_MESSAGE", "Invalid daemon handshake");
     if (daemonRelation(hello.data.protocol) === undefined)
       throw new ProtocolFault("PROTOCOL_VERSION", "Unsupported daemon protocol version");
     if (!hello.data.identity || !hello.data.methods)
-      throw new OrcaError("NOT_SUPPORTED", "Revision commands require an identified authenticated daemon");
+      throw new OrreryError("NOT_SUPPORTED", "Revision commands require an identified authenticated daemon");
     this.capabilities = hello.data.methods;
   }
   async call(method: string, params: unknown): Promise<unknown> {
     if (!METHODS.includes(method as RevisionMethod))
-      throw new OrcaError("NOT_SUPPORTED", "Unsupported revision operation");
+      throw new OrreryError("NOT_SUPPORTED", "Unsupported revision operation");
     if (method !== "hello" && !this.capabilities.includes(method))
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
         "The daemon does not offer this revision operation to the current credential",
       );
@@ -248,14 +248,14 @@ export async function revisionsCommand(ctx: CommandContext): Promise<number> {
   const allowed = new Set(["endpoint", "token-env", "body-file", "idempotency-key", "cwd", "json"]);
   if (ctx.configPath || Object.entries(ctx.flags).some(([name, value]) => value !== undefined && !allowed.has(name)))
     invalid("Unsupported revision command option");
-  const endpoint = flag(ctx, "endpoint") ?? process.env.ORCA_DAEMON_URL;
-  const tokenEnv = flag(ctx, "token-env") ?? "ORCA_DAEMON_TOKEN";
+  const endpoint = flag(ctx, "endpoint") ?? process.env.ORRERY_DAEMON_URL;
+  const tokenEnv = flag(ctx, "token-env") ?? "ORRERY_DAEMON_TOKEN";
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(tokenEnv)) invalid("Invalid credential environment variable name");
   // Capture once; environment changes between hello and the mutation cannot change identity.
   const credential = process.env[tokenEnv];
   if (!endpoint || !credential)
     invalid(
-      "revisions requires --endpoint (or ORCA_DAEMON_URL) and a credential in ORCA_DAEMON_TOKEN (or --token-env)",
+      "revisions requires --endpoint (or ORRERY_DAEMON_URL) and a credential in ORRERY_DAEMON_TOKEN (or --token-env)",
     );
   if (/\s/.test(credential)) throw new ProtocolFault("AUTH_INVALID", "Invalid daemon credential");
   const client = new RevisionDaemonClient(endpointUrl(endpoint), credential, key);
@@ -281,7 +281,7 @@ export async function revisionsCommand(ctx: CommandContext): Promise<number> {
   if (action === "discover") {
     const page = InputsListResultSchema.parse(await client.call("inputs.list", { runId, revisionRunIds: [runId] }));
     if (!page.pendingRevisions)
-      throw new OrcaError("NOT_SUPPORTED", "The daemon does not offer revision discovery to the current credential");
+      throw new OrreryError("NOT_SUPPORTED", "The daemon does not offer revision discovery to the current credential");
     ctx.out(
       JSON.stringify(
         {

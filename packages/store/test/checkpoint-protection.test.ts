@@ -3,8 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
-import { reduceRun, type OrcaEventInput } from "@orca/core";
-import { FileExecutionStore, JsonlEventStore, ProtectedEventStore, executionEvents } from "@orca/store";
+import { reduceRun, type OrreryEventInput } from "@orrery/core";
+import { FileExecutionStore, JsonlEventStore, ProtectedEventStore, executionEvents } from "@orrery/store";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -12,7 +12,7 @@ afterEach(async () => {
 });
 
 it("round-trips a checkpoint seed whose identities collide with secrets", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-checkpoint-protection-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-checkpoint-protection-"));
   directories.push(dir);
   const runId = "run-attempt";
   // Values that collide with structural fields, plus one only the data and vars carry.
@@ -40,7 +40,7 @@ it("round-trips a checkpoint seed whose identities collide with secrets", async 
     data: { note: "private-token-value" },
     createdAt: "2026-11-22T00:00:00.000Z",
   };
-  const created: OrcaEventInput = {
+  const created: OrreryEventInput = {
     type: "run.created",
     runId,
     payload: {

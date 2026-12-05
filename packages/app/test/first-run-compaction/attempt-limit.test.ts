@@ -2,7 +2,7 @@
 import { fsyncSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { enterFirstRunWriter, firstRunAttempts } from "@orca/protocol/first-run-fence";
+import { enterFirstRunWriter, firstRunAttempts } from "@orrery/protocol/first-run-fence";
 import { firstRunRequiresExplicitContinuationRecovery } from "../../../cli/src/first-run-recovery-fence.js";
 import { inspectFirstRunOwnership, reserveFirstRunOwnership } from "../../src/main/first-run/ownership.js";
 import { journal, launch, listing, selected } from "./fixture.js";
@@ -29,6 +29,6 @@ it("keeps working past the former 256-attempt limit, and the folded journal stil
   expect(firstRunRequiresExplicitContinuationRecovery(path)).toBe(false);
   // The bootstrap's own admission finds the newest attempt of a folded journal.
   const owner = reserveFirstRunOwnership(path);
-  await enterFirstRunWriter(path, join(path, ".orca"), owner.launchToken!());
+  await enterFirstRunWriter(path, join(path, ".orrery"), owner.launchToken!());
   expect(Object.keys(inspectFirstRunOwnership(path, true).latest!.texts).sort()).toEqual(["claim.json", "writer.json"]);
 }, 60000);

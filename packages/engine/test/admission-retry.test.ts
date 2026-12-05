@@ -3,8 +3,8 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { OrcaError } from "@orca/core";
-import { FileExecutionStore } from "@orca/store";
+import { OrreryError } from "@orrery/core";
+import { FileExecutionStore } from "@orrery/store";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import type { RetryContext, RetryOperation, RetryRecord } from "../../core/src/model/admission-retry.js";
 import { RegisteredRetryClaims, canonicalJson } from "../src/admission-retry.js";
@@ -19,12 +19,12 @@ afterEach(async () => {
   for (const dir of directories.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 const faults = {
-  conflict: () => new OrcaError("RUN_STATE", "conflict", { retryReason: "conflict" }),
-  limit: () => new OrcaError("RUN_STATE", "quota", { retryReason: "limit" }),
+  conflict: () => new OrreryError("RUN_STATE", "conflict", { retryReason: "conflict" }),
+  limit: () => new OrreryError("RUN_STATE", "quota", { retryReason: "limit" }),
 };
 const authority = { principalId: "alice", workspaceId: "workspace", authorize: async (_command: unknown) => {} };
 async function fixture(limit = 10_000) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-retry-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-retry-"));
   directories.push(dir);
   const execution = new FileExecutionStore(dir);
   const store = new FileRetryClaimStore({
@@ -101,7 +101,7 @@ describe("durable registered retry claims", () => {
     const revoked = {
       ...authority,
       authorize: async () => {
-        throw new OrcaError("RUN_STATE", "revoked");
+        throw new OrreryError("RUN_STATE", "revoked");
       },
     };
     await expect(claims.execute(registered, { value: "a" }, { idempotencyKey: "k" }, revoked)).rejects.toThrow(

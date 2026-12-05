@@ -11,7 +11,7 @@ import { MANIFEST, stage, stageProblems, verifyStaged } from "../guard-qualifica
 
 const build = "0123456789abcdef0123456789abcdef01234567";
 const receipt = {
-  format: "orca-enforcement-receipt/1",
+  format: "orrery-enforcement-receipt/1",
   kind: "installed",
   agent: "claude",
   route: "claude-native-hook",
@@ -61,7 +61,9 @@ describe("staging receipts to sign", () => {
     expect(stageProblems("test-claude-native-hook.json", { ...receipt, scope: "trusted" }, build)).toEqual([
       "test-claude-native-hook.json: unknown scope trusted",
     ]);
-    expect(stageProblems("x.json", { format: "other" }, build)).toEqual(["x.json: not an orca-enforcement-receipt/1"]);
+    expect(stageProblems("x.json", { format: "other" }, build)).toEqual([
+      "x.json: not an orrery-enforcement-receipt/1",
+    ]);
   });
 
   it("refuses to stage into a directory that already holds files, or nothing at all", () => {

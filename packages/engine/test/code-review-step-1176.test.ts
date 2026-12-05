@@ -5,17 +5,17 @@
  * review without findings or a session that cannot review.
  */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, type AgentSession, type OpenSessionOptions, type PromptOptions } from "@orca/agents";
+import { AgentRegistry, type AgentSession, type OpenSessionOptions, type PromptOptions } from "@orrery/agents";
 import {
   FakeClock,
-  parseOrcaConfig,
+  parseOrreryConfig,
   parseWorkflow,
   TemplateRegistry,
   validateWorkflow,
   WorkflowRegistry,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const reviewed = (review = "{ target: uncommitted-changes }") => `
 id: reviewed
@@ -47,7 +47,7 @@ function setup(
   findings: string | undefined,
   opts: { codeReview?: boolean; sessionMode?: "per-run" | "per-step"; workflow?: string } = {},
 ) {
-  const config = parseOrcaConfig({
+  const config = parseOrreryConfig({
     agents: [{ id: "codex", command: "unused", roles: ["coder"], sessionMode: opts.sessionMode ?? "per-run" }],
   });
   const workflows = new WorkflowRegistry();

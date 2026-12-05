@@ -11,7 +11,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startTestDaemon, type TestDaemon } from "@orca/testing/two-daemons";
+import { startTestDaemon, type TestDaemon } from "@orrery/testing/two-daemons";
 import type { AlertsUpdate } from "../src/bridge.js";
 import { DaemonClient, type DaemonClientOptions } from "../src/client/daemon-client.js";
 import type { FleetSnapshot } from "../src/daemon-connection.js";
@@ -33,7 +33,7 @@ let workflows: string;
 const daemons: Record<"alpha" | "beta" | "focused", TestDaemon> = {} as never;
 
 beforeAll(async () => {
-  workflows = await mkdtemp(join(tmpdir(), "orca-fleet-"));
+  workflows = await mkdtemp(join(tmpdir(), "orrery-fleet-"));
   await writeFile(join(workflows, "gated.yaml"), GATED);
   const config = `version: 1\nworkflows: [${JSON.stringify(join(workflows, "gated.yaml"))}]\ntemplates: []\n`;
   const [alpha, beta, focused] = await Promise.all(

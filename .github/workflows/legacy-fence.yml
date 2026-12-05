@@ -1,4 +1,4 @@
-# The legacy fence of `orca store sqlite convert` (#339), against the released builds themselves.
+# The legacy fence of `orrery store sqlite convert` (#339), against the released builds themselves.
 # v0.7.0 and v0.6.0 never read a store's format marker; a converted store keeps them out with
 # markers (packages/store/src/sqlite/legacy-fence.ts). This builds both releases from their tags,
 # makes workspaces with v0.7.0's demo, starts a released daemon of each version on one, converts

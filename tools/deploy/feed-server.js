@@ -5,7 +5,7 @@
  *   node tools/deploy/feed-server.js channel DIR VERSION
  *
  * DIR holds the three files of release vVERSION's signed server bundle (#876), already
- * fetched and verified with `orca-release.py fetch-bundle`. This checks that the manifest
+ * fetched and verified with `orrery-release.py fetch-bundle`. This checks that the manifest
  * describes exactly that version and archive, then writes DIR/latest-linux-x64.yml naming the
  * three files with their SHA-256 digests and sizes. feed-r2.sh uploads it in the version's
  * server snapshot; the Worker serves it as `server/latest-linux-x64.yml` per ring.
@@ -36,7 +36,7 @@ const KEYS = [
   "signatureSize",
 ];
 
-const PRODUCT = "orca";
+const PRODUCT = "orrery";
 // The Orrery rename bridge (v0.8.1): a channel may name a bundle from either side of the rename.
 const PRODUCTS = [...new Set([PRODUCT, "orca", "orrery"])]; // rename-keep: both names, one release
 
@@ -63,7 +63,7 @@ export function serverChannel(dir, version) {
   const manifest = JSON.parse(readFileSync(join(dir, names.manifest), "utf8"));
   const archive = described(dir, names.archive);
   if (
-    manifest.schema !== "orca-server-bundle/1" ||
+    manifest.schema !== "orrery-server-bundle/1" ||
     manifest.version !== version ||
     manifest.platform !== "linux-x64" ||
     !/^[0-9a-f]{40}$/.test(manifest.sourceSha ?? "") ||

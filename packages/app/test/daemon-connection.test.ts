@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION, type HelloResult } from "@orca/protocol";
+import { PROTOCOL_VERSION, type HelloResult } from "@orrery/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,7 +13,7 @@ import { DaemonSubscription } from "../src/client/subscription.js";
 
 const hello = {
   protocol: PROTOCOL_VERSION,
-  orcaVersion: "test",
+  orreryVersion: "test",
   capabilities: ["runs.read", "runs.subscribe"] as HelloResult["capabilities"],
   identity: { workspaceId: "2c7bf988-cf11-4f6d-9b36-77a4a7bf714f", instanceId: "44112345-b16c-44ba-831d-a66f44488f66" },
 };
@@ -108,7 +108,7 @@ describe("authenticated daemon connection transaction", () => {
     const r = rig();
     const manager = new ConnectionTarget({ ...r.deps, explicitUrl: "http://localhost:9" });
     for (const url of [null, "http://localhost:6722"])
-      await expect(manager.connect(url)).rejects.toThrow("ORCA_DAEMON_URL");
+      await expect(manager.connect(url)).rejects.toThrow("ORRERY_DAEMON_URL");
     expect(r.deps.prepare).not.toHaveBeenCalled();
   });
   it("authenticates the pinned environment return without saving a preference", async () => {
@@ -127,7 +127,7 @@ describe("authenticated daemon connection transaction", () => {
     expect(r.deps.prepare).not.toHaveBeenCalled();
   });
   it("round trips the saved URL through restart and clears it for bundled return", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-connection-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-connection-"));
     dirs.push(dir);
     const path = join(dir, "preferences.json");
     const prefs = new PreferencesFile(path);
@@ -160,7 +160,7 @@ describe("authenticated daemon connection transaction", () => {
       expect(parsed.error.message).not.toContain(daemonUrl);
       expect(parsed.error.message).not.toContain("private-token");
 
-      const dir = await mkdtemp(join(tmpdir(), "orca-connection-"));
+      const dir = await mkdtemp(join(tmpdir(), "orrery-connection-"));
       dirs.push(dir);
       const path = join(dir, "preferences.json");
       await writeFile(path, JSON.stringify({ daemonUrl }));
@@ -371,7 +371,7 @@ it("seeds a legacy startup once and still invalidates later unidentifiable conne
   const r = workspaceRig();
   await r.workspace.connect();
   const epoch = r.workspace.connectionTarget.epoch;
-  const legacy = { protocol: hello.protocol, orcaVersion: hello.orcaVersion, capabilities: hello.capabilities };
+  const legacy = { protocol: hello.protocol, orreryVersion: hello.orreryVersion, capabilities: hello.capabilities };
   r.workspace.observeHello(r.workspace.client, legacy);
   expect(r.workspace.connectionTarget.epoch).toBe(epoch);
   r.workspace.observeHello(r.workspace.client, legacy);
@@ -383,7 +383,7 @@ it("does not invalidate a deliberate legacy switch again on its first subscripti
   const r = workspaceRig();
   await r.workspace.connect();
   const candidate = await r.workspace.prepareConnection("http://localhost:2");
-  const legacy = { protocol: hello.protocol, orcaVersion: hello.orcaVersion, capabilities: hello.capabilities };
+  const legacy = { protocol: hello.protocol, orreryVersion: hello.orreryVersion, capabilities: hello.capabilities };
   candidate.activate(legacy);
   const epoch = r.workspace.connectionTarget.epoch;
   r.workspace.observeHello(candidate.client, legacy);

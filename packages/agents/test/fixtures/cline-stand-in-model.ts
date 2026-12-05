@@ -62,7 +62,7 @@ export class StandInModel {
     const url = req.url ?? "";
     if (req.method === "GET" && url.endsWith("/models")) {
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ object: "list", data: [{ id: STAND_IN_MODEL, object: "model", owned_by: "orca" }] }));
+      res.end(JSON.stringify({ object: "list", data: [{ id: STAND_IN_MODEL, object: "model", owned_by: "orrery" }] }));
       return;
     }
     if (req.method !== "POST" || !url.endsWith("/chat/completions")) {

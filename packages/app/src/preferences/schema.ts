@@ -1,14 +1,14 @@
 /**
  * The app's own preferences: the theme choice and the density of each surface. These are
- * about the person using the app, not about ORCA, so they live in their own file under the
- * Electron user-data directory and never in the ORCA YAML (docs/design/10-information-
+ * about the person using the app, not about Orrery, so they live in their own file under the
+ * Electron user-data directory and never in the Orrery YAML (docs/design/10-information-
  * architecture.md, "No settings screen separate from Config"). Both processes share these
  * types; the renderer imports them as types only, because it loads as a plain ES module
  * without a bundler and cannot resolve `zod`.
  */
 import { z } from "zod";
 import { daemonEndpoint } from "../daemon-connection.js";
-import type { Density, ThemeId } from "@orca/design";
+import type { Density, ThemeId } from "@orrery/design";
 
 /** `system` follows the OS; the two named themes are the ones `tokens.css` declares. */
 export const THEME_PREFERENCES = ["system", "light", "dark"] as const satisfies readonly (ThemeId | "system")[];
@@ -26,7 +26,7 @@ export const DensitySchema = z.enum(DENSITIES);
  * **Opt-in per tier, defaulting to permission asks only.** A permission ask holds an agent
  * turn open and occupies a host while it waits, which is the one thing in the app worth
  * interrupting for; a gate and a failed run are things a person comes back to. Defaulting
- * the other two on would teach people to dismiss ORCA's notifications, which costs the
+ * the other two on would teach people to dismiss Orrery's notifications, which costs the
  * first tier its meaning.
  */
 export const AlertPreferencesSchema = z.object({
@@ -62,7 +62,7 @@ export const AlertPreferencesPatchSchema = z.object({
  * The app's own opt-ins to experimental features (packages/core/src/features.ts), by flag name,
  * each off unless `true`. Only the flags the app itself checks are named. Main reads them when
  * the app starts, so a change takes effect at the next start. The daemon has its own opt-ins,
- * `experimental:` in its `orca.config.yaml`.
+ * `experimental:` in its `orrery.config.yaml`.
  */
 export const ExperimentalPreferencesSchema = z
   .object({

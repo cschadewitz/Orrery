@@ -34,7 +34,7 @@ import {
 } from "./fixtures.js";
 
 describe("containment", () => {
-  it.each(["a/b", "dir/", "ORCA-1.0.0/resources/app.asar"])("accepts %s", (name) =>
+  it.each(["a/b", "dir/", "Orrery-1.0.0/resources/app.asar"])("accepts %s", (name) =>
     expect(containedPath(name)).toBe(true),
   );
   it.each(["", "/etc/passwd", "../x", "a/../../x", "a\\b", "C:/x", "a//b", "./a", "a/./b"])("refuses %j", (name) =>
@@ -91,7 +91,7 @@ describe("tar.gz", () => {
   );
 });
 
-// The tar/PAX contract (docs/preparation/windows-linux-release-artifacts/README.md):
+// The tar/PAX contract (docs/archive/preparation/windows-linux-release-artifacts/README.md):
 // each supported form is read, everything outside it is refused with a named code.
 describe("tar.gz contract", () => {
   const read = (blocks, options) => readTarGz(tarGz(blocks, options));
@@ -399,10 +399,10 @@ describe("tar.gz contract", () => {
       refuses(blocks(), /tar_hardlink_invalid/);
     });
     it.each([
-      ["a regular file", () => tarBlock("top/orca/", "ELFBODY")],
-      ["an old NUL-type file", () => tarHeader("top/orca/", { type: "\0" })],
+      ["a regular file", () => tarBlock("top/orrery/", "ELFBODY")],
+      ["an old NUL-type file", () => tarHeader("top/orrery/", { type: "\0" })],
       ["a symlink", () => tarBlock("top/s/", "", { type: "2", linkName: "a" })],
-      ["a PAX-named file", () => Buffer.concat([paxBlock([["path", "top/orca/"]]), tarBlock("top/orca", "x")])],
+      ["a PAX-named file", () => Buffer.concat([paxBlock([["path", "top/orrery/"]]), tarBlock("top/orrery", "x")])],
     ])("refuses %s whose name ends in /", (_, block) => {
       refuses([block()], /tar_header_invalid: \w+ name ends in \//);
     });
@@ -457,7 +457,7 @@ describe("zip", () => {
     expect(() => readZip(zip)).toThrow(/zip_directory_invalid/);
   });
   it.each(["local", "central", "both"])("refuses Unicode-path overrides in %s extra fields", (location) => {
-    for (const effectiveName of ["../unicode-escape", "ORCA.exe", "safe/name"]) {
+    for (const effectiveName of ["../unicode-escape", "Orrery.exe", "safe/name"]) {
       const extra = unicodePathExtra("safe/name", effectiveName);
       const entry = { name: "safe/name", body: "x" };
       if (location !== "central") entry.localExtra = extra;
@@ -656,8 +656,8 @@ describe("update metadata and blockmap", () => {
     const installer = Buffer.from("installer bytes");
     expect(readUpdateMetadata(updateMetadata("1.2.3", "x64", installer))).toMatchObject({
       version: "1.2.3",
-      path: "ORCA-1.2.3-win-x64.exe",
-      files: [{ url: "ORCA-1.2.3-win-x64.exe", size: installer.length }],
+      path: "Orrery-1.2.3-win-x64.exe",
+      files: [{ url: "Orrery-1.2.3-win-x64.exe", size: installer.length }],
     });
   });
   it("refuses duplicated keys, CRLF and malformed entries", () => {

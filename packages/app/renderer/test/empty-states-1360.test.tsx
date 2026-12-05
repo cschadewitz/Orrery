@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The Workflows empty state (#1360): what a first-run workspace shows before anything is
- * configured. It names the real file (`orca.config.yaml`), describes a step that works today,
+ * configured. It names the real file (`orrery.config.yaml`), describes a step that works today,
  * and offers one action that opens Config, reachable by keyboard. The Agents empty state's
  * Open Config was replaced by Connect an agent (#1371), covered in connect-agent.test.tsx.
  */
@@ -50,12 +50,12 @@ describe("empty states (#1360)", () => {
 
     const body = screen.getByText(/workflow file/).textContent ?? "";
     expect(body).toBe(
-      "Add a workflow file where the workflows: patterns in orca.config.yaml look (workflows/ by default), then restart the daemon.",
+      "Add a workflow file where the workflows: patterns in orrery.config.yaml look (workflows/ by default), then restart the daemon.",
     );
     expect(body).not.toMatch(/\bApply\b/);
-    expect(body).not.toMatch(/\borca\.yaml\b/);
+    expect(body).not.toMatch(/\borrery\.yaml\b/);
 
     openConfig();
-    expect(onOpen).toHaveBeenCalledWith("orca://config");
+    expect(onOpen).toHaveBeenCalledWith("orrery://config");
   });
 });

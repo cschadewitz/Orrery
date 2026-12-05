@@ -31,7 +31,7 @@ import { CODES, Stopped, code, stoppedAt, where } from "../benchmarks/memory/san
 
 const here = dirname(fileURLToPath(import.meta.url));
 const program = (name) => join(here, "../benchmarks/memory/sandbox", name);
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-stopped-test-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-stopped-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const node = process.execPath;
 /** What a made-up failure carries wherever it can: none of it is to come out again. */
@@ -118,7 +118,7 @@ describe("memory benchmark: the sandbox programs, stopped by a failure that is m
     expect(readFileSync(report, "utf8")).not.toContain("MARKER");
     // An account of the shape of one that the system does not know: what `id` says of it names
     // it, and is not passed on.
-    expect(ran("run-inside.js", "--account", "orca-no-such-account", "--report", report, "--", "true")).toEqual([
+    expect(ran("run-inside.js", "--account", "orrery-no-such-account", "--report", report, "--", "true")).toEqual([
       125,
       "",
       `${NOT_MADE}It was stopped by an error at "setup" (OTHER).\n`,
@@ -192,7 +192,7 @@ describe("memory benchmark: the sandbox programs, stopped by a failure that is m
       return [status, stdout, stderr, readFileSync(report, "utf8")];
     };
     // An account of the shape of one that the system does not know: `id` names it in what it writes.
-    const none = "orca-none-00112233445566ff";
+    const none = "orrery-none-00112233445566ff";
     expect(stopped("--agents-account", none, "--trusted-account", "0:0")).toEqual([
       125,
       "",
@@ -206,7 +206,7 @@ describe("memory benchmark: the sandbox programs, stopped by a failure that is m
       fixture("stopped-options-report.json"),
     ]);
     for (const name of ["setup-printed.txt", "setup-report.json", "options-printed.txt", "options-report.json"])
-      expect(fixture(`stopped-${name}`)).not.toMatch(/orca-none|MARKER/);
+      expect(fixture(`stopped-${name}`)).not.toMatch(/orrery-none|MARKER/);
     // A report that was written is printed again as it was printed.
     writeFileSync(report, fixture("stopped-setup-report.json"));
     expect(ran("run-outside.js", "--render", report)).toEqual([0, fixture("stopped-setup-printed.txt"), ""]);
@@ -455,7 +455,7 @@ process.exit(end);
   it("refuses a marker that is none, or that names an account, before it starts anything", () => {
     for (const [marker, said] of [
       ["root", "the marker is not of the shape of one"],
-      ["orca-none-XYZ", "the marker is not of the shape of one"],
+      ["orrery-none-XYZ", "the marker is not of the shape of one"],
     ]) {
       const at = places(`marker-${marker}`);
       expect(stoppedControl({ ...accounts, publish: at.publish, stagingIn: at.stagingIn, marker })).toEqual({
@@ -464,7 +464,7 @@ process.exit(end);
       });
       expect([at.published(), at.staged()]).toEqual([null, []]);
     }
-    expect(newMarker()).toMatch(/^orca-none-[0-9a-f]{16}$/);
+    expect(newMarker()).toMatch(/^orrery-none-[0-9a-f]{16}$/);
     expect(newMarker()).not.toBe(newMarker());
   });
 

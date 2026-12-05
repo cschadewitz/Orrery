@@ -1,10 +1,10 @@
 /**
  * The per-agent setting for Claude Code's offers to retry a flagged turn on another model, on
- * the Claude Agent SDK route (#1135; `refusal-fallback.ts` in `@orca/agents`).
+ * the Claude Agent SDK route (#1135; `refusal-fallback.ts` in `@orrery/agents`).
  *
  * The agent's `claudeCode.modelFallbackOffer` decides when it is set: `on` or `off`. Left out,
  * the setting is off, and the first eligible offer asks a person once whether to turn retry
- * offers on. ORCA remembers that answer here, in a small file in the store, where an agent
+ * offers on. Orrery remembers that answer here, in a small file in the store, where an agent
  * cannot write: the occurrence flag (`asked`) and what the person picked (`enabled`). A config
  * value always wins over the remembered answer, and deleting an agent's entry asks again.
  *
@@ -15,8 +15,8 @@
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { withFileLock } from "@orca/store";
-import type { ClaudeSdkFallbackOfferSetting, ClaudeSdkFallbackOfferState } from "@orca/agents";
+import { withFileLock } from "@orrery/store";
+import type { ClaudeSdkFallbackOfferSetting, ClaudeSdkFallbackOfferState } from "@orrery/agents";
 
 /** The store file that remembers each agent's answer, under the store directory. */
 export const FALLBACK_OFFER_FILE = "claude-sdk-model-fallback-offer.json";
@@ -41,7 +41,7 @@ async function readRemembered(file: string): Promise<FileShape> {
   }
   const parsed = JSON.parse(text) as Partial<FileShape>;
   if (parsed.version !== 1 || typeof parsed.agents !== "object" || parsed.agents === null)
-    throw new Error(`${file} is not a retry-offer settings file ORCA wrote`);
+    throw new Error(`${file} is not a retry-offer settings file Orrery wrote`);
   const agents: Record<string, Remembered> = {};
   for (const [id, entry] of Object.entries(parsed.agents)) {
     if (entry?.asked === true && typeof entry.enabled === "boolean")

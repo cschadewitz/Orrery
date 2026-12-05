@@ -7,11 +7,11 @@
  * recovered there.
  *
  * The edits are `withDraining` and `withoutPoolMember`, the planners the CLI and the daemon
- * share (`@orca/core`, through `@orca/protocol`). Like adding a remote, nothing is written
+ * share (`@orrery/core`, through `@orrery/protocol`). Like adding a remote, nothing is written
  * until the person reviews, saves and applies the draft.
  */
 import { useEffect, useState, type JSX } from "react";
-import { withDraining, withoutPoolMember, type RemoteConfigPlan } from "@orca/protocol";
+import { withDraining, withoutPoolMember, type RemoteConfigPlan } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { Button, Chip, Text, textClass } from "../ui/index.js";
 import { useConfigurationStudio } from "./configuration-studio-context.js";
@@ -77,7 +77,7 @@ export function PoolMembersDraft(): JSX.Element | null {
   };
 
   return (
-    <div className="orca-config__pools" aria-label="Pools in the draft" role="group">
+    <div className="orrery-config__pools" aria-label="Pools in the draft" role="group">
       <Text style="label-strong" as="h3">
         Pools
       </Text>
@@ -85,13 +85,13 @@ export function PoolMembersDraft(): JSX.Element | null {
         Drain a member before it leaves a pool: the pool sends it no new step, and the steps already on it finish there.
         Machines shows the sessions still on it. Then remove it from the pool. Its remote stays configured.
       </Text>
-      <ul className="orca-config__remotes" aria-label="Pools">
+      <ul className="orrery-config__remotes" aria-label="Pools">
         {pools.map((pool) => (
-          <li key={pool.id} className="orca-config__remote" data-pool={pool.id}>
+          <li key={pool.id} className="orrery-config__remote" data-pool={pool.id}>
             <span className={pool.name === undefined ? textClass("mono-strong") : textClass("label-strong")}>
               {pool.name ?? pool.id}
             </span>
-            <ul className="orca-config__pool-members" aria-label={`Members of ${pool.name ?? pool.id}`}>
+            <ul className="orrery-config__pool-members" aria-label={`Members of ${pool.name ?? pool.id}`}>
               {pool.members.map((member) => {
                 const key = `${pool.id}/${member.id}`;
                 const drain = () => withDraining(studio.value, pool.id, member.id, !member.draining);
@@ -99,10 +99,10 @@ export function PoolMembersDraft(): JSX.Element | null {
                 const drainReason = blocked(drain());
                 const removeReason = member.draining ? blocked(remove()) : undefined;
                 return (
-                  <li key={member.id} className="orca-config__pool-member" data-member={member.id}>
+                  <li key={member.id} className="orrery-config__pool-member" data-member={member.id}>
                     <span className={textClass("mono-id")}>{member.id}</span>
                     {member.draining && <Chip>draining</Chip>}
-                    <div className="orca-config__remote-actions">
+                    <div className="orrery-config__remote-actions">
                       <Button
                         tone="ghost"
                         size="sm"
@@ -133,7 +133,7 @@ export function PoolMembersDraft(): JSX.Element | null {
                       )}
                     </div>
                     {error?.key === key && (
-                      <Text style="caption" className="orca-config__remote-error" data-remote-error="">
+                      <Text style="caption" className="orrery-config__remote-error" data-remote-error="">
                         {error.message}
                       </Text>
                     )}

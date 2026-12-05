@@ -1,13 +1,13 @@
 {
-  "name": "@orca/app",
+  "name": "@orrery/app",
   "version": "0.1.0",
   "private": true,
-  "description": "ORCA desktop app (Electron): monitoring, configuration and later orchestration over the daemon protocol.",
+  "description": "Orrery desktop app (Electron): monitoring, configuration and later orchestration over the daemon protocol.",
   "type": "module",
   "main": "./dist/main/index.js",
-  "desktopName": "orca-desktop.desktop",
-  "author": "ORCA",
-  "homepage": "https://github.com/cschadewitz/Project_Orca",
+  "desktopName": "orrery-desktop.desktop",
+  "author": "Orrery",
+  "homepage": "https://github.com/cschadewitz/Orrery",
   "scripts": {
     "dev": "node scripts/dev.js",
     "build:renderer": "vite build",
@@ -18,8 +18,9 @@
     "typecheck:renderer": "tsc -p renderer/tsconfig.json"
   },
   "dependencies": {
-    "@orca/design": "workspace:*",
-    "@orca/protocol": "workspace:*",
+    "@orrery/core": "workspace:*",
+    "@orrery/design": "workspace:*",
+    "@orrery/protocol": "workspace:*",
     "electron-updater": "^6.8.11",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -28,7 +29,7 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@orca/daemon": "workspace:*",
+    "@orrery/daemon": "workspace:*",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.2.0",

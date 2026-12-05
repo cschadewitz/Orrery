@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { RemotesListResultSchema } from "@orca/protocol";
+import { RemotesListResultSchema } from "@orrery/protocol";
 
 type Edit = { kind: string; path: (string | number)[]; index?: number; value?: unknown };
 const initial = () => ({
@@ -62,7 +62,7 @@ function show(flag: boolean) {
     connection: {
       state: "live",
       since: AS_OF,
-      orcaVersion: HELLO.orcaVersion,
+      orreryVersion: HELLO.orreryVersion,
       capabilities: HELLO.capabilities,
       methods: [...(HELLO.methods ?? []), "remotes.list", "remotes.enroll"],
     },

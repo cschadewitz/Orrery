@@ -1,4 +1,4 @@
-/** Authenticated stdio and Streamable HTTP entry points for the ORCA operator server. */
+/** Authenticated stdio and Streamable HTTP entry points for the Orrery operator server. */
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { serveStdio, type StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { createOperatorServer } from "./server.js";
@@ -11,13 +11,13 @@ export function serveOperatorStdio(backend: AuthenticatedOperatorBackend, transp
     ...(transport ? { transport } : {}),
     onerror: () => {
       // stdout belongs entirely to MCP; SDK errors can contain caller input.
-      process.stderr.write("ORCA MCP transport error\n");
+      process.stderr.write("Orrery MCP transport error\n");
     },
   });
 }
 
 /**
- * Reference remote deployment: pass each caller's ORCA bearer credential to the private
+ * Reference remote deployment: pass each caller's Orrery bearer credential to the private
  * daemon, which verifies it on every call. No shared privileged credential or OAuth guess.
  * Mount at a TLS listener or approved private bridge; public ingress is not set up here.
  */

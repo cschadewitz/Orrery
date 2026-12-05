@@ -10,8 +10,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { RequestSchema, sha256 } from "@orca/core";
-import { childBundle } from "@orca/testing/child-bundle";
+import { RequestSchema, sha256 } from "@orrery/core";
+import { childBundle } from "@orrery/testing/child-bundle";
 import {
   backupSqliteMetadata,
   enterStoreFormat,
@@ -32,7 +32,7 @@ import {
   STORE_FORMAT_EPOCH,
   switchStoreToFiles,
   switchStoreToSqlite,
-} from "@orca/store";
+} from "@orrery/store";
 import { readPrivateJson, writePrivateJson } from "../src/protected-file.js";
 import { databaseIdentity } from "../src/store-format.js";
 import {
@@ -226,7 +226,7 @@ describe("switch back to files (#339)", () => {
     );
     await expectStillOnSqlite(dir, before);
 
-    const writer = holdStoreWriter(dir, { appVersion: "0.8.0", purpose: "orca serve" });
+    const writer = holdStoreWriter(dir, { appVersion: "0.8.0", purpose: "orrery serve" });
     try {
       await expect(switchStoreToFiles(dir, { appVersion: "0.8.0" })).rejects.toMatchObject(refusal("BUSY"));
     } finally {
@@ -384,7 +384,7 @@ describe("switch back to files (#339)", () => {
     it("refuses to restore or import into the store until the switch settles, and keeps a replacement intact", async () => {
       const dir = await published();
       const file = join(dir, SQLITE_METADATA_FILE);
-      const backups = await mkdtemp(join(tmpdir(), "orca-switch-back-backup-"));
+      const backups = await mkdtemp(join(tmpdir(), "orrery-switch-back-backup-"));
       const backup = join(backups, "metadata.sqlite");
       await backupSqliteMetadata(dir, backup);
       // An earlier cleanup removed the database; the journal is still pending. A link outside the

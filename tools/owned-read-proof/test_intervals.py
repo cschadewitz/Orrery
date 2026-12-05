@@ -32,7 +32,7 @@ class IntervalTests(unittest.TestCase):
     def test_real_blocking_open_preserves_cross_creation_interval(self):
         tracer=shutil.which('strace')
         require_exitkill(tracer)
-        with tempfile.TemporaryDirectory(prefix='orca-interval-control-') as directory:
+        with tempfile.TemporaryDirectory(prefix='orrery-interval-control-') as directory:
             trace=Path(directory)/'trace'
             result=run_traced([tracer,'--kill-on-exit','-f','-q','-s','4096','-o',str(trace),
                 sys.executable,'-c',SCRIPT,directory],stdout=subprocess.PIPE,

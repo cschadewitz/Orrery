@@ -111,7 +111,7 @@ function hashes(root) {
   return Object.fromEntries(files.map((file) => [file, sha(readFileSync(join(root, "Sample α", file)))]));
 }
 function init() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "orca-beta-first-job-")));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "orrery-beta-first-job-")));
   for (const path of ["Sample α", "Other β", "hooks", "evidence"]) mkdirSync(join(root, path), { mode: 0o700 });
   writeFileSync(join(root, "owner.json"), `${JSON.stringify({ fixture, root })}\n`);
   writeFileSync(join(root, "Other β/sentinel.txt"), sentinel);

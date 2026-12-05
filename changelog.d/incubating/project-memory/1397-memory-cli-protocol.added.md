@@ -1,5 +1,5 @@
 - **cli, daemon, protocol:** Project memory from the command line and over the daemon (#1397,
-  protocol 2.15): `orca memory list | show | add | supersede | pin | unpin | forget` through the
+  protocol 2.15): `orrery memory list | show | add | supersede | pin | unpin | forget` through the
   running daemon, which decides who you are from your credential. `memory.list`, `memory.get`
   (`memory.read`), `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin` and
   `memory.forget` (`memory.write`), and a `memory.changed` notification. Forget asks first and

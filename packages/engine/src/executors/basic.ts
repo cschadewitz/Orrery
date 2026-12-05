@@ -2,14 +2,14 @@
 import {
   coerceWorkflowString,
   evaluateVars,
-  OrcaError,
+  OrreryError,
   type DecisionNode,
   type EndNode,
   type GateNode,
   type GateOptionInput,
   type SetNode,
   type StartNode,
-} from "@orca/core";
+} from "@orrery/core";
 import { askHumanInput, type HumanInputQuery } from "../human-input.js";
 import { resolveMatrixChoice } from "../plan/executors.js";
 import { runAgentTurn } from "./agent-step.js";
@@ -41,7 +41,7 @@ export const setExecutor: NodeExecutor<SetNode> = {
 /**
  * Ask a human, or reuse the answer already recorded for this node's previous
  * attempt. In pause mode the port throws HumanInputPending: the run is parked
- * with the request pending, `orca answer` appends `human.answered`, and the
+ * with the request pending, `orrery answer` appends `human.answered`, and the
  * resumed run re-schedules the node as a new attempt, which lands here and
  * picks that answer up instead of asking again.
  */
@@ -55,7 +55,7 @@ export async function askHuman(
   if (recorded !== undefined) return recorded;
   const revision = (ctx.node.type === "gate" || ctx.node.type === "decision") && ctx.node.revision;
   if (revision && !ctx.declareRevision)
-    throw new OrcaError("NOT_SUPPORTED", "revision-enabled gates require the protected revision runtime");
+    throw new OrreryError("NOT_SUPPORTED", "revision-enabled gates require the protected revision runtime");
   return askHumanInput({
     ...(revision && ctx.declareRevision ? { onRequested: ctx.declareRevision } : {}),
     port: ctx.humanInput,
@@ -103,13 +103,13 @@ async function resolveChoice(ctx: StepContext & { node: DecisionNode }): Promise
           { kind: s.artifact, required: false },
         ])
       ).find((r) => r !== undefined);
-      if (!a) throw new OrcaError("ARTIFACT_MISSING", `decision '${ctx.nodeId}' needs artifact '${s.artifact}'`);
+      if (!a) throw new OrreryError("ARTIFACT_MISSING", `decision '${ctx.nodeId}' needs artifact '${s.artifact}'`);
       return { raw: artifactFieldGet(a.data, s.field), source: `artifact:${a.name}.${s.field}` };
     }
     case "agent": {
       const produces = s.produces ?? {
         kind: "decision",
-        path: `.orca/runs/${ctx.run.id}/${ctx.nodeId}-decision.md`,
+        path: `.orrery/runs/${ctx.run.id}/${ctx.nodeId}-decision.md`,
         required: true,
       };
       const turn = await runAgentTurn(ctx, {
@@ -127,7 +127,7 @@ async function resolveChoice(ctx: StepContext & { node: DecisionNode }): Promise
         vars: { options: optionIds(ctx.node) },
       });
       if (turn.kind === "failed")
-        throw new OrcaError(turn.error.code as "INTERNAL", turn.error.message, turn.error.details);
+        throw new OrreryError(turn.error.code as "INTERNAL", turn.error.message, turn.error.details);
       const art = turn.artifacts[0];
       return { raw: art ? artifactFieldGet(art.data, s.field) : undefined, source: `agent:${art?.name ?? "decision"}` };
     }

@@ -64,7 +64,7 @@ export function useServerReport<T>(
   stillCurrent: () => boolean;
 } {
   const studio = useConfigurationStudio();
-  const connection = window.orca.daemonConnection;
+  const connection = window.orrery.daemonConnection;
   const read = connection?.profiles ? pick(connection.profiles) : undefined;
   const [snapshot, setSnapshot] = useState(() => connection?.read());
   const [report, setReport] = useState<Report<T>>();

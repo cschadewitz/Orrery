@@ -9,7 +9,7 @@
  * `request_user_input` (required fields, and a secret one).
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema, type ElicitationAnswer, type ElicitationForm } from "@orca/core";
+import { AgentSpecSchema, type ElicitationAnswer, type ElicitationForm } from "@orrery/core";
 import {
   LocalHost,
   openAcpSession,
@@ -17,7 +17,7 @@ import {
   type AgentSession,
   type OpenSessionOptions,
   type PermissionInvocation,
-} from "@orca/agents";
+} from "@orrery/agents";
 
 const askingAgent = `
 const rl = require("node:readline").createInterface({ input: process.stdin });
@@ -215,7 +215,7 @@ describe("agent questions over ACP (#1133, #1169)", () => {
       { mode: "url", message: "Sign in", url: "https://example.invalid/login", elicitationId: "e1" },
     ],
     [
-      "a field type ORCA cannot show",
+      "a field type Orrery cannot show",
       { mode: "form", message: "Shape?", requestedSchema: { type: "object", properties: { o: { type: "object" } } } },
     ],
   ])("declines %s without asking anybody", async (_, request) => {

@@ -4,7 +4,7 @@
    scrolls at its root (AGENTS.md, "Say where your screen scrolls"). Every value is a token;
    widths that are columns of text are in `ch`. */
 
-.orca-machines {
+.orrery-machines {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -12,19 +12,19 @@
   overflow-y: auto;
 }
 
-.orca-machines__summary {
+.orrery-machines__summary {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-4);
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
 }
-.orca-machines__summary > :first-child {
+.orrery-machines__summary > :first-child {
   flex: 1;
   min-width: 0;
 }
 
-.orca-machines__body {
+.orrery-machines__body {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -33,7 +33,7 @@
 
 /* ---------- one machine ---------- */
 
-.orca-machine {
+.orrery-machine {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -44,43 +44,43 @@
 }
 /* The one machine writes go to. An edge, not a fill: it is a fact about the machine, not a
    selection a person is making. */
-.orca-machine--focused {
+.orrery-machine--focused {
   border-color: var(--accent);
 }
 
-.orca-machine__head {
+.orrery-machine__head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-2) var(--space-3);
 }
 /* type: heading */
-.orca-machine__name {
+.orrery-machine__name {
   margin: 0;
   min-width: 0;
   max-width: 40ch;
 }
 /* type: caption. Where it is comes second. */
-.orca-machine__detail {
+.orrery-machine__detail {
   min-width: 0;
   max-width: 40ch;
   color: var(--ink-secondary);
 }
-.orca-machine__state {
+.orrery-machine__state {
   white-space: nowrap;
 }
 /* type: eyebrow */
-.orca-machine__focus {
+.orrery-machine__focus {
   margin-left: auto;
   color: var(--accent);
 }
-.orca-machine__actions {
+.orrery-machine__actions {
   display: flex;
   gap: var(--space-2);
   margin-left: auto;
 }
 
-.orca-machine__facts {
+.orrery-machine__facts {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-4);
@@ -88,26 +88,26 @@
 }
 
 /* type: caption */
-.orca-machine__reason,
-.orca-machine__unread,
-.orca-machine__idle,
-.orca-machine__hint {
+.orrery-machine__reason,
+.orrery-machine__unread,
+.orrery-machine__idle,
+.orrery-machine__hint {
   margin: 0;
   color: var(--ink-secondary);
 }
 
-.orca-machine__group {
+.orrery-machine__group {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
 /* type: eyebrow */
-.orca-machine__group-head {
+.orrery-machine__group-head {
   margin: 0;
   color: var(--ink-secondary);
 }
 
-.orca-machine__list {
+.orrery-machine__list {
   display: flex;
   flex-direction: column;
   margin: 0;
@@ -115,31 +115,31 @@
   list-style: none;
 }
 /* A row is one line: the chip, the run's name, and for an ask its question, which gives way. */
-.orca-machine__row {
+.orrery-machine__row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
   padding: var(--space-1) 0;
 }
-.orca-machine__row > .orca-truncate {
+.orrery-machine__row > .orrery-truncate {
   min-width: 0;
 }
 /* type: caption. A run's console line (#340): steps, wait, owner, last activity. It is the
    row's lowest-priority sentence, so it is the part that gives way (rule 15). */
-.orca-machine__console {
+.orrery-machine__console {
   flex: 1;
   color: var(--ink-tertiary);
   text-align: right;
 }
 /* type: caption */
-.orca-machine__question {
+.orrery-machine__question {
   flex: 1;
   color: var(--ink-secondary);
 }
 
 /* type: body. The name of a run on the focused machine opens it; it looks like the text it is. */
-.orca-machine__link {
+.orrery-machine__link {
   min-width: 0;
   padding: 0;
   border: none;
@@ -148,10 +148,10 @@
   text-align: start;
   cursor: pointer;
 }
-.orca-machine__link:hover {
+.orrery-machine__link:hover {
   text-decoration: underline;
 }
-.orca-machine__link:focus-visible {
+.orrery-machine__link:focus-visible {
   outline: var(--stroke-focus) solid var(--border-focus);
   outline-offset: var(--stroke-focus);
 }
@@ -159,31 +159,31 @@
 /* ---------- the agents on a managed server (#1236) ---------- */
 
 /* The group's heading and its one action, on one line. */
-.orca-machine__group-bar {
+.orrery-machine__group-bar {
   display: flex;
   align-items: center;
   gap: var(--space-2);
 }
 /* A row gives its chip a column (rule 9): wide enough for the longest state word. */
-.orca-machine__agent-state {
+.orrery-machine__agent-state {
   display: inline-flex;
   flex: none;
   width: 18ch;
 }
 /* type: label-strong or mono-strong. The card's name, as Agents shows it. */
-.orca-machine__agent-name {
+.orrery-machine__agent-name {
   flex: none;
   max-width: 24ch;
 }
 /* type: caption. Kind, id and version. */
-.orca-machine__agent-about {
+.orrery-machine__agent-about {
   flex: none;
   max-width: 32ch;
   color: var(--ink-secondary);
 }
 /* type: mono-id. The command its entry runs, verbatim: the part of the row that gives way, cut
    at its end (rule 8). */
-.orca-machine__agent-command {
+.orrery-machine__agent-command {
   flex: 1;
   min-width: 0;
   color: var(--ink-tertiary);

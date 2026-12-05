@@ -9,7 +9,7 @@ import {
   pluginRestorationRefusal,
   type PluginRestorationIdentity,
   type PluginRestorationIdentityVerifier,
-} from "@orca/engine";
+} from "@orrery/engine";
 
 /** Trusted composition supplies the pin independently of the installed manifest/plugin/config. */
 export interface InstalledPluginRelease {

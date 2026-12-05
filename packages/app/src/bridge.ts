@@ -1,5 +1,5 @@
 /**
- * The shape of `window.orca` — the only thing the sandboxed renderer can reach. Declared
+ * The shape of `window.orrery` — the only thing the sandboxed renderer can reach. Declared
  * once here so the preload that builds it and the renderer that calls it cannot drift:
  * both import these types, neither imports the other's code.
  *
@@ -36,7 +36,7 @@ import type {
   PreflightResult,
 } from "./configuration-launch-contract.js";
 
-import type { ConnectionState } from "@orca/design";
+import type { ConnectionState } from "@orrery/design";
 import type {
   SearchParams,
   SearchResult,
@@ -130,7 +130,7 @@ import type {
   WorkflowsListResult,
   WorkflowsValidateInputsParams,
   WorkflowsValidateInputsResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { Preferences, PreferencesPatch } from "./preferences/schema.js";
 
 export type BridgeResult<T> = { ok: true; result: T } | { ok: false; error: ProtocolError };
@@ -159,7 +159,7 @@ export type RecoveryIntentOutcome =
 
 /**
  * The app-local code for a fail-closed protected-storage refusal (#857): the OS keychain or
- * Linux keyring did not provide ORCA's key, or only `basic_text` is available.
+ * Linux keyring did not provide Orrery's key, or only `basic_text` is available.
  * `details.reason` is `keyring-locked`, `no-keyring` or `unavailable`, and the
  * message already names the cause and what to do. `details.stage` says what may be claimed:
  * only `before-send` means this launch was not sent and may be retried as new; `after-send`
@@ -211,7 +211,7 @@ export interface ConnectionSnapshot {
    */
   olderProtocol?: true;
   /** The daemon's own version, once it has answered `hello`. */
-  orcaVersion?: string;
+  orreryVersion?: string;
   /** What the daemon said it can do. Absent means it has not said, which is not an error. */
   capabilities?: readonly DaemonCapability[];
   /**
@@ -236,9 +236,9 @@ export interface ConnectionSnapshot {
 
 /** How the app arrived at the store it is showing. */
 export type WorkspaceSource =
-  /** `ORCA_WORKSPACE`, or the user's home directory when nothing was said. */
+  /** `ORRERY_WORKSPACE`, or the user's home directory when nothing was said. */
   | "default"
-  /** `ORCA_DAEMON_URL`: a daemon somebody else is running, over a store this app never chose. */
+  /** `ORRERY_DAEMON_URL`: a daemon somebody else is running, over a store this app never chose. */
   | "env"
   /** Chosen in the app — the File menu, or a banner. Always read-only (#164). */
   | "chosen";
@@ -249,7 +249,7 @@ export type WorkspaceSource =
  * can be disconnected from a chosen store, and the banner still has to name it.
  */
 export interface WorkspaceSnapshot {
-  /** The directory `orca serve` was pointed at; it reads `<path>/.orca`. */
+  /** The directory `orrery serve` was pointed at; it reads `<path>/.orrery`. */
   path: string;
   /** True when the daemon was started `--read-only`, which is what file mode is. */
   readOnly: boolean;
@@ -303,7 +303,7 @@ export interface AlertActivation {
 
 import type { GuidedLaunchSnapshot, ProtectedGuidedLaunch } from "./guided-launch-bridge.js";
 import type { WorkflowManageOutcome, WorkflowManageRequest, WorkflowManageReview } from "./workflow-manage-contract.js";
-export interface OrcaBridge {
+export interface OrreryBridge {
   firstRun?: FirstRunBridge;
   macUpdates?: {
     read(): MacUpdateView;
@@ -421,7 +421,7 @@ export interface OrcaBridge {
   };
   /** `process.platform` of the main process: `darwin` puts shortcuts on ⌘, everything else on Ctrl. */
   readonly platform: string;
-  /** The daemon handshake: protocol version, ORCA version and the daemon's capabilities. */
+  /** The daemon handshake: protocol version, Orrery version and the daemon's capabilities. */
   hello: () => Promise<BridgeResult<HelloResult>>;
   runs: {
     /** The run list, newest first, filtered and paged. */
@@ -440,7 +440,7 @@ export interface OrcaBridge {
      * on the workflow's own `vars`.
      *
      * It answers when the run exists rather than when it finishes, so the caller can
-     * navigate to `orca://run/<id>` and watch the rest arrive on the stream.
+     * navigate to `orrery://run/<id>` and watch the rest arrive on the stream.
      */
     start: (params: Params<RunsStartParams> & { workflowId: string }) => Promise<BridgeResult<RunsStartResult>>;
     /**
@@ -473,42 +473,42 @@ export interface OrcaBridge {
    */
   memory?: {
     digest: (
-      params?: import("@orca/protocol").MemoryDigestParams,
-    ) => Promise<BridgeResult<import("@orca/protocol").MemoryDigestResult>>;
+      params?: import("@orrery/protocol").MemoryDigestParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDigestResult>>;
     accept: (
-      params: import("@orca/protocol").MemoryAcceptParams,
-    ) => Promise<BridgeResult<import("@orca/protocol").MemoryEntryResult>>;
+      params: import("@orrery/protocol").MemoryAcceptParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryEntryResult>>;
     reject: (
-      params: import("@orca/protocol").MemoryRejectParams,
-    ) => Promise<BridgeResult<import("@orca/protocol").MemoryForgetResult>>;
+      params: import("@orrery/protocol").MemoryRejectParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryForgetResult>>;
     undo: (
-      params: import("@orca/protocol").MemoryUndoParams,
-    ) => Promise<BridgeResult<import("@orca/protocol").MemoryForgetResult>>;
+      params: import("@orrery/protocol").MemoryUndoParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryForgetResult>>;
     /** A pin suggestion's answers (#1404): pin the note, or decline the suggestion. */
     pin: (
-      params: import("@orca/protocol").MemoryPinParams,
-    ) => Promise<BridgeResult<import("@orca/protocol").MemoryEntryResult>>;
+      params: import("@orrery/protocol").MemoryPinParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryEntryResult>>;
     declinePin: (
-      params: import("@orca/protocol").MemoryDeclinePinParams,
-    ) => Promise<BridgeResult<import("@orca/protocol").MemoryDeclinePinResult>>;
+      params: import("@orrery/protocol").MemoryDeclinePinParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
   };
   inputs: {
     revise?: (
-      params: import("@orca/protocol").InputsReviseParams,
-    ) => Promise<BridgeResult<import("@orca/protocol").RevisionResult>>;
+      params: import("@orrery/protocol").InputsReviseParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").RevisionResult>>;
     revisionPending?: (
-      params: import("@orca/protocol").InputsRevisionPendingParams,
-    ) => Promise<BridgeResult<import("@orca/protocol").PendingRevisionView>>;
+      params: import("@orrery/protocol").InputsRevisionPendingParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PendingRevisionView>>;
     replaceRevision?: (
-      params: import("@orca/protocol").InputsReplaceRevisionParams,
-    ) => Promise<BridgeResult<import("@orca/protocol").RevisionResult>>;
+      params: import("@orrery/protocol").InputsReplaceRevisionParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").RevisionResult>>;
     /** The gates and permission asks waiting on a person. */
     list: (params?: Params<InputsListParams>) => Promise<BridgeResult<InputsListResult>>;
     /**
      * Answer one of them, by option *id* — a label may be reworded between the ask and the
      * answer, and the id is what the run branches on. `always` also writes the standing
      * rule the answer justifies into the workspace sidecar, and the result says exactly
-     * what was written, so a button can promise "ORCA will not ask again" honestly or not
+     * what was written, so a button can promise "Orrery will not ask again" honestly or not
      * at all (`PermissionRecordView`, ADR 0009).
      *
      * A write: absent from a daemon started `--read-only`, which is why a caller asks
@@ -586,7 +586,7 @@ export interface OrcaBridge {
      * `parent::node` id the engine addresses it by, so the viewer may draw the nested graph
      * it was given or fetch the same one again when a collapsed node is expanded.
      *
-     * `version` may only ever be the version on disk. ORCA records which version a run
+     * `version` may only ever be the version on disk. Orrery records which version a run
      * started against but keeps no copy of that definition, so asking for an older one
      * answers `WORKFLOW_NOT_FOUND` rather than a graph that is not the one that ran.
      */
@@ -627,8 +627,8 @@ export interface OrcaBridge {
     detect?: (params?: AgentsDetectParams) => Promise<BridgeResult<AgentsDetectResult>>;
   };
   /**
-   * The workspace's configuration, as two documents: `orca.config.yaml` and the ADR 0009
-   * permission sidecar `orca.permissions.json` (#174, #266). Plumbing only today — the
+   * The workspace's configuration, as two documents: `orrery.config.yaml` and the ADR 0009
+   * permission sidecar `orrery.permissions.json` (#174, #266). Plumbing only today — the
    * Configuration and Agents surfaces (#175, #176) are what call it.
    */
   config: {
@@ -701,7 +701,7 @@ export interface OrcaBridge {
      * opening and closing, and the raw log. Returns the unsubscribe — a screen that keeps
      * one past its own lifetime keeps repainting something nobody is looking at.
      *
-     * The envelope arrives unparsed. `parseNotification` in `@orca/protocol` turns it into
+     * The envelope arrives unparsed. `parseNotification` in `@orrery/protocol` turns it into
      * the discriminated union a renderer switches on; an envelope this version does not know
      * is a newer daemon's, and dropping it is the compatible thing to do.
      */
@@ -727,7 +727,7 @@ export interface OrcaBridge {
     update: (update: AlertsUpdate, authority: number | undefined) => void;
     /**
      * The person clicked a notification. Today every activation opens Attention; the
-     * `item` on it is the card's identity, which is what turns into an `orca://` route
+     * `item` on it is the card's identity, which is what turns into an `orrery://` route
      * when the route table lands (#165).
      */
     subscribe: (listener: (activation: AlertActivation) => void) => () => void;
@@ -750,7 +750,7 @@ export interface OrcaBridge {
    * Which store is on screen, and how to point the app at another one (#164).
    *
    * File mode is not a second store path — ADR 0008 forbids the renderer reading a store
-   * directly — so `open` starts `orca serve --read-only` over the chosen directory and
+   * directly — so `open` starts `orrery serve --read-only` over the chosen directory and
    * everything else carries on as it was: the same client, the same protocol, with the
    * control methods absent from `hello` and therefore from every button.
    * `src/main/workspace.ts` performs the switch.
@@ -769,7 +769,7 @@ export interface OrcaBridge {
     connectLive: () => Promise<BridgeResult<WorkspaceSnapshot>>;
   };
   /**
-   * `orca://` URLs from outside the app: a pasted link, another tool, a second launch. The
+   * `orrery://` URLs from outside the app: a pasted link, another tool, a second launch. The
    * main process folds the three ways an OS delivers one into this (`main/deep-link.ts`);
    * the renderer resolves them through its route table, which is the only resolver.
    */

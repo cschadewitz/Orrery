@@ -9,13 +9,13 @@ import {
   MEMORY_PROMOTION_DEFAULTS,
   MEMORY_PROMOTION_POLICY,
   MemoryEntrySchema,
-  OrcaError,
+  OrreryError,
   type Clock,
-} from "@orca/core";
+} from "@orrery/core";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileStores, MEMORY_JOURNAL_DIR, MEMORY_USAGE_DIR, memoryStores, type Stores } from "@orca/store";
+import { fileStores, MEMORY_JOURNAL_DIR, MEMORY_USAGE_DIR, memoryStores, type Stores } from "@orrery/store";
 import { daemonOwnerPeople, MEMORY_SUGGESTIONS_UNKNOWN, MemoryService, type MemoryWrite } from "../src/index.js";
 
 const WORKSPACE = "0b8d5c2e-5a3f-4c4e-9f1a-2d6b7e8c9a01";
@@ -41,7 +41,7 @@ const dirs: string[] = [];
 async function setup(onDisk = false): Promise<{ stores: Stores; memory: MemoryService; dir?: string }> {
   let dir: string | undefined;
   if (onDisk) {
-    dir = await mkdtemp(join(tmpdir(), "orca-promotion-"));
+    dir = await mkdtemp(join(tmpdir(), "orrery-promotion-"));
     dirs.push(dir);
   }
   const stores = dir ? fileStores(dir, clock) : memoryStores(clock);
@@ -77,7 +77,7 @@ async function setup(onDisk = false): Promise<{ stores: Stores; memory: MemorySe
 }
 
 beforeEach(() => {
-  vi.stubEnv("ORCA_INCUBATING", "project-memory");
+  vi.stubEnv("ORRERY_INCUBATING", "project-memory");
   time = START;
 });
 afterEach(async () => {
@@ -225,7 +225,7 @@ describe("the promotion pass", () => {
     const result = await memory.promote(OWNER, MEMORY_PROMOTION_DEFAULTS, {
       ...options,
       guard: () => {
-        throw new OrcaError("NOT_SUPPORTED", "memory consolidation was turned off before the write");
+        throw new OrreryError("NOT_SUPPORTED", "memory consolidation was turned off before the write");
       },
     });
     expect(result).toMatchObject({ moved: [], stopped: "memory consolidation was turned off before the write" });

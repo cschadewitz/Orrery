@@ -1,16 +1,18 @@
 #!/usr/bin/env node
-/** `orca` command line. */
+/** `orrery` command line. */
+// First, before any module that reads the environment while it loads.
+import "./legacy-env.js";
 import { parseArgs } from "node:util";
-import { consoleLogger, describeError, isOrcaError, type Logger } from "@orca/core";
-import { isProtocolFault } from "@orca/protocol";
-import { commands, ORCA_VERSION } from "./commands/index.js";
+import { consoleLogger, describeError, isOrreryError, type Logger } from "@orrery/core";
+import { isProtocolFault } from "@orrery/protocol";
+import { commands, ORRERY_VERSION } from "./commands/index.js";
 import { assertClosedUpdateCommand, enterCommandUpdateBootstrap } from "./update-bootstrap.js";
 import { dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 
-const USAGE = `orca - Orchestration Runtime for Coding Agents
+const USAGE = `orrery - orchestration for coding agents
 
-usage: orca <command> [options]
+usage: orrery <command> [options]
 
 commands:
 ${Object.values(commands)
@@ -18,10 +20,10 @@ ${Object.values(commands)
   .join("\n")}
 
 global options:
-  --config <file>    orca.config.yaml to use (default: nearest one upwards from cwd)
+  --config <file>    orrery.config.yaml to use (default: nearest one upwards from cwd)
   --cwd <dir>        working directory (default: process cwd)
   --help             show this help
-  --version          print the ORCA version and exit
+  --version          print the Orrery version and exit
 `;
 
 const OPTIONS = {
@@ -105,13 +107,13 @@ const OPTIONS = {
 } as const;
 
 /**
- * `orca auth rotate|revoke <id>` with an id that starts with `-` (ids issued before
+ * `orrery auth rotate|revoke <id>` with an id that starts with `-` (ids issued before
  * 0.8.0 could): the parser would read it as an unknown option, so move it behind a `--`.
  * The walk follows the parser: declared options are skipped with their values, and only
  * when the first two positionals are `auth` and `rotate`/`revoke` is the next token that
  * is not a declared option, and has the exact credential-id shape, moved. Anything else,
  * and argv that already has a `--`, is left alone. An old id that is itself a declared
- * option name (such as `--expires-at`) still needs the explicit `orca auth revoke -- <id>`.
+ * option name (such as `--expires-at`) still needs the explicit `orrery auth revoke -- <id>`.
  */
 export function credentialIdLast(argv: string[]): string[] {
   if (argv.includes("--")) return argv;
@@ -148,12 +150,12 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       options: OPTIONS,
     });
     const [name, ...rest] = positionals;
-    // Before the command lookup and before `--help`: `orca --version` is a question about the
+    // Before the command lookup and before `--help`: `orrery --version` is a question about the
     // installation, not about a command, and it was answered with the usage text and exit 1
     // until now — `strict: false` made an undeclared `--version` a flag nobody read (#229).
     // Only bare, though: with a command named, the flag is that command's to interpret.
     if (values.version && !name) {
-      process.stdout.write(ORCA_VERSION + "\n");
+      process.stdout.write(ORRERY_VERSION + "\n");
       return 0;
     }
     if (values.help) {
@@ -163,7 +165,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       }
       process.stdout.write(
         name
-          ? `usage: orca ${commands[name]!.help}\n\n${commands[name]!.usage ?? ""}\nGlobal options: --config <file>, --cwd <dir>, --help\n`
+          ? `usage: orrery ${commands[name]!.help}\n\n${commands[name]!.usage ?? ""}\nGlobal options: --config <file>, --cwd <dir>, --help\n`
           : USAGE,
       );
       return 0;
@@ -182,7 +184,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       values.cwd ?? process.cwd(),
       ...(values.config ? [dirname(resolve(values.config))] : []),
       ...(values.dir ? [resolve(values.dir)] : []),
-      resolve(homedir(), ".orca"),
+      resolve(homedir(), ".orrery"),
     ]);
     return await command.run({
       cwd: values.cwd ?? process.cwd(),
@@ -193,7 +195,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       err: (l) => process.stderr.write(l + "\n"),
     });
   } catch (e) {
-    if (isOrcaError(e) || isProtocolFault(e)) {
+    if (isOrreryError(e) || isProtocolFault(e)) {
       process.stderr.write(`error [${e.code}]: ${e.message}\n`);
       if (e.details) process.stderr.write(JSON.stringify(e.details, null, 2) + "\n");
     } else process.stderr.write(`error: ${e instanceof Error ? e.message : String(e)}\n\n${USAGE}`);
@@ -203,13 +205,13 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
 
 /**
  * Catch what escapes a command: a rejection nobody observed, or a throw off a callback.
- * Node's default for either is to kill the process, which for `orca serve` means one run's
+ * Node's default for either is to kill the process, which for `orrery serve` means one run's
  * failed append lapses the lease of every other run it drives (#268). So the daemon logs and
  * keeps serving, while a one-shot command logs and exits non-zero, its result no longer
  * being something to trust. Installed once, by the entry point, for every command alike.
  */
 export function installProcessErrorHandlers(options: {
-  /** True for `orca serve`: log and carry on rather than exiting. */
+  /** True for `orrery serve`: log and carry on rather than exiting. */
   keepRunning: boolean;
   logger?: Logger;
   exit?: (code: number) => void;

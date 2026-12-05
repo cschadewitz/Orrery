@@ -10,7 +10,7 @@
  *
  * Writes the JSON report to --output (refusing to overwrite) or stdout, and progress to stderr.
  * The scratch directory holds the disposable store roots and is removed per backend; it defaults
- * to the OS temp dir. Nothing here touches a real ORCA store or makes a network call.
+ * to the OS temp dir. Nothing here touches a real Orrery store or makes a network call.
  * docs/performance/store-workloads/README.md describes the workloads, scales and report.
  */
 import { execFileSync } from "node:child_process";

@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
-export const CONTRACT = "orca.command-evidence/1";
+export const CONTRACT = "orrery.command-evidence/1";
 export const ROW_BYTES = 12 * 1024;
 export const RESULT_BYTES = 256 * 1024;
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };

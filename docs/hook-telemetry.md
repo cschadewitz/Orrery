@@ -1,9 +1,9 @@
 # Tool-call telemetry from native pre-tool hooks
 
-Issue #1000. An agent whose native pre-tool hook ORCA installs (`nativeToolHook: experimental`, #704
+Issue #1000. An agent whose native pre-tool hook Orrery installs (`nativeToolHook: experimental`, #704
 for Claude Code and #705 for the rest) runs that hook on every tool call the hook covers,
-including calls the agent never asks ORCA about. With telemetry on, the hook also leaves a
-record of each call it decided, and ORCA keeps those records in the store with the run.
+including calls the agent never asks Orrery about. With telemetry on, the hook also leaves a
+record of each call it decided, and Orrery keeps those records in the store with the run.
 
 Telemetry is diagnostic. It is never an audit record, it never decides anything, and a hook's
 answer never waits for it.
@@ -23,7 +23,7 @@ agents:
 ```
 
 `toolCalls: keep` without an installed hook records no tool calls (an agent on the Codex
-app-server driver still has its own reports kept, below). An `orca-daemon` agent cannot
+app-server driver still has its own reports kept, below). An `orrery-daemon` agent cannot
 keep tool calls: its remote daemon's own agents do the work, so keep them there.
 
 ## What a record holds
@@ -32,8 +32,8 @@ One record per tool call the hook decided:
 
 | Field | Where it comes from |
 | --- | --- |
-| `runId`, `sessionId`, `stepRunId`, `agentId` | ORCA: whose spool the line came from |
-| `seq`, `receivedAt`, `expiresAt` | ORCA: ingestion order, ORCA's clock, `retainDays` after receipt |
+| `runId`, `sessionId`, `stepRunId`, `agentId` | Orrery: whose spool the line came from |
+| `seq`, `receivedAt`, `expiresAt` | Orrery: ingestion order, Orrery's clock, `retainDays` after receipt |
 | `source` | always `hook-reported` |
 | `reportedAt`, `tool`, `toolUseId`, `kind`, `title`, `input`, `decision`, `rule`, `latencyMs`, `hookError` | the hook, as reported |
 
@@ -51,7 +51,7 @@ search) has no record, and no record implies one.
 ## What an agent reports itself (Codex app-server driver)
 
 An agent on the experimental Codex app-server driver (`driver: codex-app-server`, held, #1189)
-also announces things beside its tool calls, and with `toolCalls: keep` ORCA keeps them in the
+also announces things beside its tool calls, and with `toolCalls: keep` Orrery keeps them in the
 same place (#1182). Each one is a record with `source: agent-reported` and a `report`:
 
 - `hook-run`: every hook run Codex finished (`hook/completed`), whichever hook it was: its
@@ -64,17 +64,17 @@ same place (#1182). Each one is a record with `source: agent-reported` and a `re
 - `file-diff`: one per file of a change Codex applied (a completed `fileChange` item): its
   `itemId`, `path`, `change` (`add`, `delete`, `update`) and `diff`, cut to 8,000 characters.
 
-ORCA stamps where each record belongs, as for tool calls, and its ids are
+Orrery stamps where each record belongs, as for tool calls, and its ids are
 `<sessionId>:report:<seq>`, so they never collide with the session's tool-call ids. Every text is
 redacted and cut to its bound (`AGENT_REPORT_LIMITS`). This needs no installed hook: the records
 come from Codex's own notifications. They are what Codex says, never evidence that a guard held.
-`orca-cli diagnostics tool-calls export` lists them with the tool calls.
+`orrery diagnostics tool-calls export` lists them with the tool calls.
 
 ## The audit trail of a Claude Agent SDK session
 
 An agent on the Claude Agent SDK driver (`driver: claude-agent-sdk`, held, #1153) decides tool
 calls with an in-process `PreToolUse` hook (#1123). With `toolCalls: keep` the session also
-registers observe-only hooks for the rest of what Claude Code reports, and ORCA keeps each one
+registers observe-only hooks for the rest of what Claude Code reports, and Orrery keeps each one
 as an `agent-reported` record beside the tool calls (#1145):
 
 | `report.kind` | Claude Code event | What it holds |
@@ -87,7 +87,7 @@ as an `agent-reported` record beside the tool calls (#1145):
 | `prompt-submitted` | `UserPromptSubmit` | `source`, `prompt` as a fingerprint |
 | `compaction` | `PreCompact`, `PostCompact` | `phase`, `trigger` (`manual`, `auto`), `summary` as a fingerprint |
 
-Every record carries `turnId`, ORCA's id of the turn under way. A tool call's `tool-result` has
+Every record carries `turnId`, Orrery's id of the turn under way. A tool call's `tool-result` has
 the same `toolUseId` as its pre-tool record, so the two pair up.
 
 A tool's output, a prompt and a compaction summary are kept as a fingerprint: the SHA-256 of the
@@ -109,7 +109,7 @@ every key is redacted on its own, and only then is it serialized for its fingerp
 text, so serializing (escaping a quote or a backslash, say) cannot change how a secret value is
 written before the redactor looks for it. The session also looks for each of its own secret
 values as it reads inside JSON text, for a tool that already put one into JSON itself. As
-everywhere in ORCA, other encodings, transformations and fragments of a value are not caught.
+everywhere in Orrery, other encodings, transformations and fragments of a value are not caught.
 
 **In the run's timeline.** Three of these events also reach the run itself, whether or not
 the agent keeps tool calls: a call Claude Code denied itself (`PermissionDenied`), a settings
@@ -149,27 +149,27 @@ With `toolCalls` off no audit hook is registered at all.
 
 ## How records reach the store
 
-The hook runs under the agent's runtime and has no access to ORCA's store.
+The hook runs under the agent's runtime and has no access to Orrery's store.
 
-1. Before the agent starts, ORCA creates an empty spool file, exclusively and owner-only, in
+1. Before the agent starts, Orrery creates an empty spool file, exclusively and owner-only, in
    the private directory that already holds the hook's context file, and remembers which file
-   it made. That directory must be inside ORCA's agent-denied paths (the store's
-   `private-execution`), and be a real, owner-only directory of ORCA's user; otherwise no
+   it made. That directory must be inside Orrery's agent-denied paths (the store's
+   `private-execution`), and be a real, owner-only directory of Orrery's user; otherwise no
    spool is made. The path goes into the hook's context.
 2. After the hook has decided a call and written its answer, it appends one JSON line to the
    spool (`recordHookTelemetryAsync` in the hook program, `recordHookTelemetry` where a
    synchronous call is wanted): a single append to a file that must already
    exist, never creating one and never following a link, at most 8 KiB per
    line and 4 MiB per spool. The hook's context carries the spool's path and the device and
-   inode ORCA made it with; the hook writes only if the open file is that one, a regular,
+   inode Orrery made it with; the hook writes only if the open file is that one, a regular,
    owner-only file of its user with one name. It never throws or prints, and the hook ignores whether it worked.
-3. While the session runs, ORCA drains the spool every few seconds, and once more when the
+3. While the session runs, Orrery drains the spool every few seconds, and once more when the
    session ends, after which the spool is removed.
 
-The hook runs in the agent's process tree, so the agent could write the spool as well. ORCA
+The hook runs in the agent's process tree, so the agent could write the spool as well. Orrery
 treats every line as untrusted: a line that is too long, is not JSON, or is not exactly a v1
 line (`HookTelemetryLineSchema`, which has no field for a run or session) is dropped and
-counted; a spool that is no longer the file ORCA made, is a link, has a second name, is owned
+counted; a spool that is no longer the file Orrery made, is a link, has a second name, is owned
 by another user or is open to group or others is not read again; at most 20,000 lines are
 taken from one session. A failed store write drops that batch and never fails the step.
 
@@ -181,22 +181,22 @@ sets up the hook directory, before any session opens.
 ## Where they are kept
 
 `<store>/diagnostics/tool-calls/<run>/<session>.jsonl`, on either metadata backend. It is a
-new directory: the store's format epoch does not change, an earlier ORCA ignores it, and a
+new directory: the store's format epoch does not change, an earlier Orrery ignores it, and a
 backup, carryover or SQLite conversion copies it with the rest of the store. The hook's
 per-session files (`private-execution/tool-hooks`: each session's context and spool, whose
 lines are not redacted yet) are not: every store copy leaves that directory out.
 
 `diagnostics/` is in the store's agent-denied set, beside `private-execution`: no agent tool
 may read or write it. Owner-only modes do not stop a process of the same user, so every open
-is checked as well: directories must be real, owner-only directories of ORCA's user, and
+is checked as well: directories must be real, owner-only directories of Orrery's user, and
 files are opened without following links and with `O_NONBLOCK`, so that a FIFO or device
 put in a file's place cannot hold the open; it then fails the check. (That flag only affects
 the open: reading and writing a real file is ordinary file I/O.) Files must be regular,
-owner-only files of ORCA's user with one name. Anything else is refused, not read or written through.
+owner-only files of Orrery's user with one name. Anything else is refused, not read or written through.
 
 **Linux and macOS only.** These checks rest on `O_NOFOLLOW` and POSIX owners and modes, which
-Windows does not have. On Windows ORCA keeps no tool-call diagnostics at all: no spool is
-made, the store refuses every operation, and `orca diagnostics tool-calls` says it is not
+Windows does not have. On Windows Orrery keeps no tool-call diagnostics at all: no spool is
+made, the store refuses every operation, and `orrery diagnostics tool-calls` says it is not
 supported there.
 
 Every change to a run (appending, deleting, expiring) holds that run's lock, which is kept
@@ -205,18 +205,18 @@ outside the run's directory so removing the directory never removes a held lock.
 ## Export, deletion and retention
 
 ```sh
-orca diagnostics tool-calls runs                         # runs that have records
-orca diagnostics tool-calls export <runId> [sessionId]   # one JSON record per line
-orca diagnostics tool-calls delete <runId> [sessionId]   # remove a run's or one session's
-orca diagnostics tool-calls prune                        # remove every expired record
+orrery diagnostics tool-calls runs                         # runs that have records
+orrery diagnostics tool-calls export <runId> [sessionId]   # one JSON record per line
+orrery diagnostics tool-calls delete <runId> [sessionId]   # remove a run's or one session's
+orrery diagnostics tool-calls prune                        # remove every expired record
 ```
 
 An expired record is never listed or exported, whether or not a sweep has removed it yet.
-Expired records are also removed while ORCA ingests new ones, at most once an hour.
+Expired records are also removed while Orrery ingests new ones, at most once an hour.
 
 Deleting is final for what was deleted, from the moment its marker is written. A deletion
 first writes a small marker (a new file, flushed, renamed into place, its directory flushed)
-and only then removes the records. That holds across an ORCA crash. Across a power cut it
+and only then removes the records. That holds across an Orrery crash. Across a power cut it
 holds only as far as the flushes reach: the first write under a newly made directory does
 not flush every ancestor made with it, so a power cut just after such a write can lose the
 marker. From then on the marker decides: the run's (or session's)
@@ -230,7 +230,7 @@ is a few bytes.
 
 ## The hook's side
 
-ORCA's pre-tool hook records every call it answers, for Claude Code (#704) and Codex (#705)
+Orrery's pre-tool hook records every call it answers, for Claude Code (#704) and Codex (#705)
 alike, once
 the hook itself is installed. It is still off in shipped builds (#704), so until it is turned
 on nothing is recorded, whatever `diagnostics.toolCalls` says. When it is on:
@@ -255,9 +255,9 @@ on nothing is recorded, whatever `diagnostics.toolCalls` says. When it is on:
   unreadable context, which blocks the call as any unreadable context does; a spool anywhere
   but the context's own directory records nothing.
 - A line too long for the 8 KiB limit leaves things out whole, never cut, because a cut could
-  end inside a secret ORCA would then not recognize to redact: first the input's long values,
+  end inside a secret Orrery would then not recognize to redact: first the input's long values,
   then the title, then the whole input, each replaced by a note of its length. A line whose
   bare fields still do not fit is not written.
-- ORCA's own startup probe of the Codex hook records nothing.
+- Orrery's own startup probe of the Codex hook records nothing.
 - The session factory discards spools a stopped process left behind
   (`sweepHookTelemetrySpools`) once, before the first hooked session opens.

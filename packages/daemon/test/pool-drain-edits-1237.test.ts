@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { withDraining, withoutPoolMember } from "@orca/core";
+import { withDraining, withoutPoolMember } from "@orrery/core";
 import { lowerConfigEdits } from "../src/config-collection-edits.js";
 
 const YAML = `# workspace

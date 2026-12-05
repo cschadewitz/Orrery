@@ -40,7 +40,7 @@ it("delivers real font responses before Vite's HTML fallback", async () => {
   try {
     await server.listen();
     for (const face of loaded) {
-      const response = await fetch(new URL(`__orca-type-control/${face.file}`, server.resolvedUrls.local[0]));
+      const response = await fetch(new URL(`__orrery-type-control/${face.file}`, server.resolvedUrls.local[0]));
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toBe("font/woff2");
       expect(Buffer.from(await response.arrayBuffer())).toEqual(face.bytes);
@@ -61,7 +61,7 @@ it("serves allowlisted fixture bytes from the existing origin without a CSP exce
   });
   const styles = controlStyle();
   for (const face of loaded) {
-    const url = `/__orca-type-control/${face.file}`;
+    const url = `/__orrery-type-control/${face.file}`;
     expect(styles).toContain(`url("${url}")`);
     let contentType, body;
     middleware(
@@ -83,7 +83,7 @@ it("serves allowlisted fixture bytes from the existing origin without a CSP exce
     expect(body).toEqual(face.bytes);
   }
   expect(styles).not.toMatch(/data:|https?:/);
-  for (const url of ["/__orca-type-control/../tokens.json", "/__orca-type-control/missing.woff2"]) {
+  for (const url of ["/__orrery-type-control/../tokens.json", "/__orrery-type-control/missing.woff2"]) {
     let next = false;
     middleware({ url }, {}, () => {
       next = true;
@@ -120,11 +120,11 @@ it("covers every declared glyph in both stacks without a host font", () => {
         .filter(
           (face) =>
             (face.family === family && face.weight === weight) ||
-            face.family === "Orca Proof Supplement" ||
-            (face.family === "Orca Proof Sans" && face.weight === weight),
+            face.family === "Orrery Proof Supplement" ||
+            (face.family === "Orrery Proof Sans" && face.weight === weight),
         )
         .map((face) => create(face.bytes));
-    for (const family of ["Orca Proof Sans", "Orca Proof Mono"]) {
+    for (const family of ["Orrery Proof Sans", "Orrery Proof Mono"]) {
       const fonts = select(family);
       expect(fonts.length).toBeGreaterThan(0);
       for (const cp of glyphs)
@@ -139,7 +139,7 @@ it("covers every declared glyph in both stacks without a host font", () => {
 
 it("uses DejaVu for twenty glyphs and only supplements the two known gaps", () => {
   const sans = create(loaded.find((face) => face.file === "DejaVuSans.woff2").bytes);
-  const supplement = create(loaded.find((face) => face.family === "Orca Proof Supplement").bytes);
+  const supplement = create(loaded.find((face) => face.family === "Orrery Proof Supplement").bytes);
   const gaps = [...glyphs].filter((cp) => !sans.hasGlyphForCodePoint(cp));
   expect(gaps.sort()).toEqual([0x23f8, 0x2442].sort());
   // HarfBuzz retains the cmap's U+FFFF -> .notdef sentinel; it is not a drawable glyph.

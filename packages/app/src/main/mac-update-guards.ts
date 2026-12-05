@@ -52,7 +52,7 @@ export class MacUpdateGuards {
         return { outcome: "blocked", blocker: owned.maintenanceRuntime ? "identity" : "activity" };
       }
       const rpc = owned.maintenanceRuntime;
-      const matches = (result: import("@orca/protocol").RuntimeMaintenanceResult) =>
+      const matches = (result: import("@orrery/protocol").RuntimeMaintenanceResult) =>
         result.target.workspaceId === target.workspaceId && result.target.instanceId === target.instanceId;
       const prepared = await rpc("prepare", token);
       if (!matches(prepared)) return { outcome: "unknown" };

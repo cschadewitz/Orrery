@@ -1,7 +1,7 @@
 /**
  * Project memory's review on `DaemonClient` (#1403): `memory.digest`, `accept`, `reject` and
  * `undo` send their params as given and parse the answer against the protocol's schemas. Tested
- * at the client's `call` seam: the daemon's own memory methods are tested in `@orca/daemon`.
+ * at the client's `call` seam: the daemon's own memory methods are tested in `@orrery/daemon`.
  */
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -12,7 +12,7 @@ import {
   MEMORY_REJECT_METHOD,
   MEMORY_UNDO_METHOD,
   MemoryEntryViewSchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { DaemonClient } from "../src/client/daemon-client.js";
 
 const asOf = "2026-12-03T09:00:00.000Z";

@@ -6,7 +6,7 @@
  * handed item A's review as feedback (`workflows/ai-sdlc.yaml`'s optional `review` input).
  */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
+import { AgentRegistry } from "@orrery/agents";
 import {
   FakeClock,
   parseWorkflow,
@@ -14,9 +14,9 @@ import {
   TemplateRegistry,
   WorkflowRegistry,
   WorkItemSchema,
-} from "@orca/core";
-import { builtinExecutors, completed, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { builtinExecutors, completed, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 /** The child workflow: resolve an optional `review` the way the SDLC build step does, then write one. */
 const item = `

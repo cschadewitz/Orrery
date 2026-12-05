@@ -3,7 +3,7 @@ import { mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import type { RetryContext, RetryScope } from "../../core/src/model/admission-retry.js";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import { FileExecutionStore } from "../../store/src/execution-store.js";
@@ -15,15 +15,15 @@ afterEach(async () => {
   for (const dir of directories.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 const faults = {
-  conflict: () => new OrcaError("RUN_STATE", "conflict", { retryReason: "conflict" }),
-  limit: () => new OrcaError("RUN_STATE", "limit"),
+  conflict: () => new OrreryError("RUN_STATE", "conflict", { retryReason: "conflict" }),
+  limit: () => new OrreryError("RUN_STATE", "limit"),
 };
 const scope: RetryScope = { principalId: "alice", workspaceId: "workspace", kind: "run.admit" };
 const authority = { ...scope, authorize: async (_command: unknown) => {} };
 const command = { value: "original" };
 const retry = { idempotencyKey: "same" };
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-retry-catalog-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-retry-catalog-"));
   directories.push(dir);
   const execution = new FileExecutionStore(dir);
   // Production default: neither catalog nor operation timeout is increased.
@@ -154,7 +154,7 @@ describe("accepted retry catalog contention", () => {
     authorize
       .mockImplementationOnce(async () => {})
       .mockImplementation(async () => {
-        throw new OrcaError("RUN_STATE", "revoked");
+        throw new OrreryError("RUN_STATE", "revoked");
       });
     await withCursorBarrier(f, async () => {
       await expect(f.execute(command, { ...authority, authorize })).rejects.toThrow("revoked");
@@ -167,9 +167,9 @@ describe("accepted retry catalog contention", () => {
     const f = await fixture();
     await f.execute();
     await withCursorBarrier(f, async () => {
-      f.authorize.mockRejectedValueOnce(new OrcaError("RUN_STATE", "operation revoked"));
+      f.authorize.mockRejectedValueOnce(new OrreryError("RUN_STATE", "operation revoked"));
       await expect(f.execute()).rejects.toThrow("operation revoked");
-      f.verify.mockRejectedValueOnce(new OrcaError("RUN_STATE", "receipt missing"));
+      f.verify.mockRejectedValueOnce(new OrreryError("RUN_STATE", "receipt missing"));
       await expect(f.execute()).rejects.toThrow("receipt missing");
       expect(f.verify).toHaveBeenCalledTimes(1);
       expect(f.prepare).toHaveBeenCalledTimes(1);
@@ -294,7 +294,7 @@ describe("accepted retry catalog contention", () => {
   });
   it("does not fall back for a timeout thrown inside catalog fresh validation", async () => {
     const f = await fixture();
-    const refusal = new OrcaError("STORE_LOCK_TIMEOUT", "validator timeout");
+    const refusal = new OrreryError("STORE_LOCK_TIMEOUT", "validator timeout");
     const reads = vi.spyOn(f.execution, "getGeneration");
     await expect(
       f.store.claim(scope, "same", command, JSON.stringify(command), async () => {

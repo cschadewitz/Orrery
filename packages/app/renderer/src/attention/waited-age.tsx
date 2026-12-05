@@ -10,7 +10,7 @@
  * this machine is added, which a skewed clock does not change.
  */
 import type { JSX } from "react";
-import type { OpenInputView } from "@orca/protocol";
+import type { OpenInputView } from "@orrery/protocol";
 import { textClass, useTick } from "../ui/index.js";
 import { waitedLabel } from "./card-model.js";
 
@@ -36,8 +36,8 @@ export function WaitedAge({ input }: { input: Pick<OpenInputView, "id" | "waitin
   const now = useTick(true);
   const since = waitingSince(input, now);
   return (
-    /* `.orca-attn__age` is noted `type: mono-id` in components.css: a duration is machine text
+    /* `.orrery-attn__age` is noted `type: mono-id` in components.css: a duration is machine text
        and takes tabular numerals (#211, rule 8). */
-    <span className={`orca-attn__age ${textClass("mono-id")}`}>{waitedLabel(Math.max(0, now - since))}</span>
+    <span className={`orrery-attn__age ${textClass("mono-id")}`}>{waitedLabel(Math.max(0, now - since))}</span>
   );
 }

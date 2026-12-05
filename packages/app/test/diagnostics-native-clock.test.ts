@@ -114,7 +114,7 @@ describe("private native clock boundary", () => {
 it.runIf(process.platform === "linux" || process.platform === "darwin")(
   "compiles and checks the actual C conversion at overflow/rounding boundaries",
   async () => {
-    const directory = await mkdtemp(join(tmpdir(), "orca-clock-math-"));
+    const directory = await mkdtemp(join(tmpdir(), "orrery-clock-math-"));
     try {
       const source = fileURLToPath(new URL("./recovery-preparation/clock-math-fixture.c", import.meta.url));
       const executable = join(directory, "clock-math");

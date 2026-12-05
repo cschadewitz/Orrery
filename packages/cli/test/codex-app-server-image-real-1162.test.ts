@@ -1,13 +1,13 @@
 /**
- * ORCA starts only a verified Codex build (#1162), with the real pinned `codex app-server` when
- * ORCA_CODEX_BIN names it (skipped otherwise). The pinned binary itself opens in every other
+ * Orrery starts only a verified Codex build (#1162), with the real pinned `codex app-server` when
+ * ORRERY_CODEX_BIN names it (skipped otherwise). The pinned binary itself opens in every other
  * real suite; here:
  *
- * - a copy of it with one byte appended (another build, as far as ORCA can tell) is refused,
+ * - a copy of it with one byte appended (another build, as far as Orrery can tell) is refused,
  *   with its digest, without the host being asked to start it (or to read any secret for it);
  * - npm's `codex` command, a Node script that then starts the binary, is refused the same way;
- * - a process that does not run the very file ORCA checked (here a byte-identical copy, while
- *   the check is shown the original's inode) is started but stopped before ORCA sends it
+ * - a process that does not run the very file Orrery checked (here a byte-identical copy, while
+ *   the check is shown the original's inode) is started but stopped before Orrery sends it
  *   anything;
  * - the pinned binary, with a bubblewrap it would prefer to its own on its PATH that the
  *   user's own processes could replace, is refused before it starts (#1286).
@@ -17,22 +17,22 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema, OrcaError, silentLogger } from "@orca/core";
+import { AgentSpecSchema, OrreryError, silentLogger } from "@orrery/core";
 import {
   CODEX_VERIFIED_IMAGES,
   fileImageIdentity,
   LocalHost,
   openCodexAppServerSession,
   type OpenCodexAppServerSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 
-const CODEX = process.env.ORCA_CODEX_BIN;
+const CODEX = process.env.ORRERY_CODEX_BIN;
 
-describe.skipIf(!CODEX)("the Codex image ORCA starts, against the real pinned Codex", () => {
+describe.skipIf(!CODEX)("the Codex image Orrery starts, against the real pinned Codex", () => {
   let root: string;
   let workspace: string;
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "orca-1162-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1162-")));
     workspace = join(root, "work");
     await mkdir(workspace);
     await mkdir(join(root, "codex-home"));
@@ -59,7 +59,7 @@ describe.skipIf(!CODEX)("the Codex image ORCA starts, against the real pinned Co
       ...more,
     }).then(
       () => expect.unreachable("the session opened"),
-      (error: unknown) => ({ error: error as OrcaError, spawned }),
+      (error: unknown) => ({ error: error as OrreryError, spawned }),
     );
   };
 
@@ -71,7 +71,7 @@ describe.skipIf(!CODEX)("the Codex image ORCA starts, against the real pinned Co
     const { error, spawned } = await refusal(other);
     expect(spawned).toBe(0);
     expect(error.code).toBe("NOT_SUPPORTED");
-    expect(error.message).toMatch(/the Codex at its command is not a build ORCA verified/);
+    expect(error.message).toMatch(/the Codex at its command is not a build Orrery verified/);
     expect(error.details).toMatchObject({ reason: "codex-image-unverified", platform: `linux-${process.arch}` });
     const sha256 = (error.details as { sha256: string }).sha256;
     expect(sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -89,7 +89,7 @@ describe.skipIf(!CODEX)("the Codex image ORCA starts, against the real pinned Co
     expect(error.message).toMatch(/an npm install's codex command is a Node script/);
   });
 
-  it("stops a started process that does not run the file ORCA checked, before sending it anything", async () => {
+  it("stops a started process that does not run the file Orrery checked, before sending it anything", async () => {
     // A byte-identical copy (same digest, another inode) is what starts, while the check is
     // shown the original's identity: only the inode tells them apart.
     const copy = join(root, "codex");
@@ -103,7 +103,7 @@ describe.skipIf(!CODEX)("the Codex image ORCA starts, against the real pinned Co
     });
     expect(spawned).toBe(1);
     expect(error.code).toBe("NOT_SUPPORTED");
-    expect(error.message).toMatch(/the process ORCA started does not run the Codex file ORCA checked/);
+    expect(error.message).toMatch(/the process Orrery started does not run the Codex file Orrery checked/);
     expect(error.details).toMatchObject({ reason: "codex-image-unverified" });
   });
 

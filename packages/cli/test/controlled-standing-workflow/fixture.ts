@@ -10,9 +10,9 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, vi } from "vitest";
 import { interceptReadSync } from "../intercept-read-sync.js";
-import { fileStores, FileLeaseStore } from "@orca/store";
-import { strictPermissionRuleRevision } from "@orca/agents";
-import type { StrictPermissionRule } from "@orca/core";
+import { fileStores, FileLeaseStore } from "@orrery/store";
+import { strictPermissionRuleRevision } from "@orrery/agents";
+import type { StrictPermissionRule } from "@orrery/core";
 import { CredentialStore } from "../../../daemon/src/auth/credentials.js";
 import * as protectedOwner from "../../../daemon/src/protected-scoped-permission-owner.js";
 import { resolveManagedRootBinding } from "../../src/typed-workspace-gate.js";
@@ -33,17 +33,17 @@ export async function supervisor(
   previous?: { evidenceRef: string; assertCurrent(): undefined },
   fault?: ControlledReadTestSupervisor["fault"],
 ) {
-  const base = await mkdtemp(join(tmpdir(), "orca-controlled-test-"));
+  const base = await mkdtemp(join(tmpdir(), "orrery-controlled-test-"));
   cleanup.push(() => rm(base, { recursive: true, force: true }));
-  for (const path of ["workspace", "workspace/.orca", "workspace/.orca/workspace-identity", "control", "releases"])
+  for (const path of ["workspace", "workspace/.orrery", "workspace/.orrery/workspace-identity", "control", "releases"])
     await mkdir(join(base, path), { mode: 0o700 });
-  const id = join(base, "workspace/.orca/workspace-identity/id");
+  const id = join(base, "workspace/.orrery/workspace-identity/id");
   await writeFile(id, `${randomUUID()}\n`, { mode: 0o600 });
   const binding = resolveManagedRootBinding(
     [
       { role: "config", path: join(base, "workspace") },
-      { role: "sidecar", path: join(base, "workspace/orca.permissions.json") },
-      { role: "store", path: join(base, "workspace/.orca") },
+      { role: "sidecar", path: join(base, "workspace/orrery.permissions.json") },
+      { role: "store", path: join(base, "workspace/.orrery") },
     ],
     join(base, "control"),
     join(base, "releases"),
@@ -79,12 +79,12 @@ export async function supervisor(
       base,
       ...[
         "workspace",
-        "workspace/.orca",
-        "workspace/.orca/workspace-identity",
+        "workspace/.orrery",
+        "workspace/.orrery/workspace-identity",
         "control",
         "releases",
         "lifetime.lock",
-        "workspace/.orca/workspace-identity/id",
+        "workspace/.orrery/workspace-identity/id",
       ].map((p) => join(base, p)),
     ].map((path) => [path, identity(path)]),
   );
@@ -157,7 +157,7 @@ export async function bootstrap() {
   s.restore();
   const ref = result.authorizationRefs[0]!;
   const protectedBytes = fs.readFileSync(
-    join(s.base, "workspace/.orca/private-execution", `${encodeURIComponent(ref)}.payload.json`),
+    join(s.base, "workspace/.orrery/private-execution", `${encodeURIComponent(ref)}.payload.json`),
   );
   const grant = {
     evidenceRef: `test-supervisor-bootstrap:${digest(protectedBytes)}`,
@@ -165,7 +165,9 @@ export async function bootstrap() {
       s.check();
       assert.equal(
         digest(
-          fs.readFileSync(join(s.base, "workspace/.orca/private-execution", `${encodeURIComponent(ref)}.payload.json`)),
+          fs.readFileSync(
+            join(s.base, "workspace/.orrery/private-execution", `${encodeURIComponent(ref)}.payload.json`),
+          ),
         ),
         digest(protectedBytes),
       );
@@ -245,17 +247,17 @@ export async function legacyBoundedSave(stage: LegacySaveStage, ending: LegacySa
     expect(scope?.signal?.aborted).toBe(true);
     if (ending === "credential-expiry") expect(Date.now()).toBeGreaterThanOrEqual(Date.parse(operator.expiresAt!));
     await expect(running).rejects.toThrow();
-    const dir = join(c.base, "workspace/.orca/private-execution");
+    const dir = join(c.base, "workspace/.orrery/private-execution");
     const before = (await readdir(dir)).sort();
     release();
     await late?.catch(() => undefined);
     expect((await readdir(dir)).sort()).toEqual(before);
-    const document = JSON.parse(await readFile(join(c.base, "workspace/orca.permissions.json"), "utf8")) as {
+    const document = JSON.parse(await readFile(join(c.base, "workspace/orrery.permissions.json"), "utf8")) as {
       scopedRules: { records: unknown[] };
     };
     expect(document.scopedRules.records).toEqual([]);
     expect(c.observed).toEqual([]);
-    const stores = fileStores(join(c.base, "workspace/.orca"));
+    const stores = fileStores(join(c.base, "workspace/.orrery"));
     expect(await stores.events.readTypes("controlled", ["human.answered"])).toEqual([]);
     // Successful operator removal after settlement also proves the mutex was released.
     expect(await stores.leases.forceRelease("run:controlled")).toMatchObject({ resource: "run:controlled" });
@@ -288,7 +290,7 @@ export async function freshWorkflowRefuses(fault: FreshWorkflowFault) {
         // The factory still owns the mutation mutex here. This intentionally
         // proves non-stealing lock refusal, not successful lease removal.
         // Contends with the factory's mutex, so it waits out the lock timeout: a short one, not the 60 s default.
-        const leases = new FileLeaseStore(join(c.base, "workspace/.orca"), undefined, 3000);
+        const leases = new FileLeaseStore(join(c.base, "workspace/.orrery"), undefined, 3000);
         const before = await leases.get("run:controlled");
         expect(before).toBeDefined();
         try {
@@ -302,9 +304,9 @@ export async function freshWorkflowRefuses(fault: FreshWorkflowFault) {
         }
       }
       if (fault === "physical-changed")
-        await fs.promises.appendFile(join(c.base, "workspace/.orca/workspace-identity/id"), "changed");
+        await fs.promises.appendFile(join(c.base, "workspace/.orrery/workspace-identity/id"), "changed");
       if (fault === "policy-tampered") {
-        const path = join(c.base, "workspace/orca.permissions.json");
+        const path = join(c.base, "workspace/orrery.permissions.json");
         const document = JSON.parse(await readFile(path, "utf8")) as {
           scopedRules: { records: { rule: StrictPermissionRule }[] };
         };
@@ -319,16 +321,16 @@ export async function freshWorkflowRefuses(fault: FreshWorkflowFault) {
   expect(factoryReached).toBe(fault === "lost-ack" ? 0 : 1);
   expect(leaseLockTimedOut).toBe(fault === "lease-lock-contention");
   expect(c.observed).toEqual([]);
-  const stores = fileStores(join(c.base, "workspace/.orca"));
+  const stores = fileStores(join(c.base, "workspace/.orrery"));
   expect(await stores.events.readTypes("controlled", ["human.answered"])).toHaveLength(1);
 }
 
 /** The scenario left no saved grant behind: no scoped rule and no approval marker. */
 export async function noSavedGrant(base: string) {
-  const document = JSON.parse(await readFile(join(base, "workspace/orca.permissions.json"), "utf8")) as {
+  const document = JSON.parse(await readFile(join(base, "workspace/orrery.permissions.json"), "utf8")) as {
     scopedRules: { records: unknown[] };
   };
   expect(document.scopedRules.records.length).toBe(0);
-  const events = await fileStores(join(base, "workspace/.orca")).events.readTypes("controlled", ["agent.permission"]);
+  const events = await fileStores(join(base, "workspace/.orrery")).events.readTypes("controlled", ["agent.permission"]);
   expect(events.filter((event) => event.type === "agent.permission" && event.payload.scopedApprovalRef).length).toBe(0);
 }

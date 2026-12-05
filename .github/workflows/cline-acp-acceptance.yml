@@ -58,7 +58,7 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - name: Install the pinned Cline CLI
-        # Only the platform package is needed: ORCA starts the binary itself, not the npm
+        # Only the platform package is needed: Orrery starts the binary itself, not the npm
         # wrapper, and no install script runs.
         run: |
           prefix="$RUNNER_TEMP/cline"
@@ -66,7 +66,7 @@ jobs:
             "@cline/cli-linux-x64@${PINNED_CLINE_VERSION}"
           bin="$prefix/node_modules/@cline/cli-linux-x64/bin/cline"
           echo "${PINNED_CLINE_LINUX_X64_SHA256}  $bin" | sha256sum -c -
-          echo "ORCA_CLINE_BIN=$bin" >> "$GITHUB_ENV"
+          echo "ORRERY_CLINE_BIN=$bin" >> "$GITHUB_ENV"
       - name: Cline acceptance (tiers A and B)
         shell: bash
         env:

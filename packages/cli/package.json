@@ -1,5 +1,5 @@
 {
-  "name": "@orca/cli",
+  "name": "@orrery/cli",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -15,18 +15,17 @@
     "dist"
   ],
   "dependencies": {
-    "@orca/core": "workspace:*",
-    "@orca/store": "workspace:*",
-    "@orca/agents": "workspace:*",
-    "@orca/engine": "workspace:*",
-    "@orca/testing": "workspace:*",
-    "@orca/integrations": "workspace:*",
-    "@orca/daemon": "workspace:*",
-    "@orca/protocol": "workspace:*",
+    "@orrery/core": "workspace:*",
+    "@orrery/store": "workspace:*",
+    "@orrery/agents": "workspace:*",
+    "@orrery/engine": "workspace:*",
+    "@orrery/testing": "workspace:*",
+    "@orrery/integrations": "workspace:*",
+    "@orrery/daemon": "workspace:*",
+    "@orrery/protocol": "workspace:*",
     "yaml": "^2.9.1"
   },
   "bin": {
-    "orca": "./dist/main.js",
-    "orca-cli": "./dist/main.js"
+    "orrery": "./dist/main.js"
   }
 }

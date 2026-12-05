@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { z } from "zod";
 import { expect, it } from "vitest";
-import { startDaemon } from "@orca/daemon";
+import { startDaemon } from "@orrery/daemon";
 import { emptyFixture } from "./fixture.js";
 
 function barrier() {
@@ -22,14 +22,14 @@ it.each([
   ["http", true],
   ["socket", true],
 ] as const)("close drains a pending %s handler after caller disconnect (rejects=%s)", async (transport, rejects) => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-close-settlement-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-close-settlement-"));
   const entered = barrier();
   const finish = barrier();
   const settled = barrier();
   let dispatched = false;
   const fixture = emptyFixture();
   const daemon = await startDaemon({
-    orcaVersion: "test",
+    orreryVersion: "test",
     capabilities: ["runs.read"],
     source: fixture.orchestrator,
     auth: { mode: "loopback-unauthenticated" },

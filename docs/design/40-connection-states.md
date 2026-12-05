@@ -75,7 +75,7 @@ retrying, because giving up for real would need a reconnect control and nothing 
 `DaemonSubscription` reports its retry count beside its state — on every failure, not only
 the first, since the count is news when the word is not — and `connectionStateFor` reads it.
 
-**File mode is implemented** as of #164, and it is `orca serve --read-only` over a chosen
+**File mode is implemented** as of #164, and it is `orrery serve --read-only` over a chosen
 store rather than a second store path in the renderer (ADR 0008). File ▸ Open a store… stops
 the daemon this process started, starts one with `--read-only` on the chosen workspace and
 resets the machine (`src/main/workspace.ts`). `runs.control` is then absent from `hello`, so
@@ -95,8 +95,8 @@ The bars and the link-landing notice are the primary pane's, under its object he
 row across the window between the title bar and the sidebar, which would read as an alert
 about the whole app (`10-information-architecture.md`).
 
-The two classes this spec needs are now in the component layer (#240): `.orca-stale-rule` for
-the 2px bar, and the `.orca-dialog` family for a blocking dialog that is not the command
+The two classes this spec needs are now in the component layer (#240): `.orrery-stale-rule` for
+the 2px bar, and the `.orrery-dialog` family for a blocking dialog that is not the command
 palette. `renderer/src/chrome/connection.css` is gone — the app writes no CSS of its own for
 these states. The second blocking dialog the design wants is the gate card, and it inherits
 all of it.

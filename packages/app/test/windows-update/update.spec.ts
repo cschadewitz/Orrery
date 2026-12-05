@@ -10,9 +10,9 @@
  * With automatic updates on (#566) the internal run presses nothing; the app checks and
  * downloads by itself, then one of two paths installs, one per job:
  *
- * - `ORCA_UPDATE_MODE=automatic-idle`: the idle threshold is one second, so the idle install
+ * - `ORRERY_UPDATE_MODE=automatic-idle`: the idle threshold is one second, so the idle install
  *   runs, and the updated app starts again by itself;
- * - `ORCA_UPDATE_MODE=automatic-close`: idle never comes, and closing the window installs N+1
+ * - `ORRERY_UPDATE_MODE=automatic-close`: idle never comes, and closing the window installs N+1
  *   without starting the app again.
  *
  * Otherwise (`manual`) automatic updates are turned off and every step is pressed.
@@ -39,15 +39,15 @@ function required(name: string): string {
   return value;
 }
 
-const EXECUTABLE = required("ORCA_UPDATE_EXECUTABLE");
-const FEED_URL = required("ORCA_UPDATE_URL");
-const FROM = required("ORCA_UPDATE_FROM");
-const TO = required("ORCA_UPDATE_TO");
+const EXECUTABLE = required("ORRERY_UPDATE_EXECUTABLE");
+const FEED_URL = required("ORRERY_UPDATE_URL");
+const FROM = required("ORRERY_UPDATE_FROM");
+const TO = required("ORRERY_UPDATE_TO");
 const MODES = ["manual", "automatic-idle", "automatic-close"] as const;
-const MODE = MODES.find((mode) => mode === process.env.ORCA_UPDATE_MODE) ?? "manual";
+const MODE = MODES.find((mode) => mode === process.env.ORRERY_UPDATE_MODE) ?? "manual";
 const TOKEN_FILES = {
-  internal: required("ORCA_UPDATE_TOKEN_INTERNAL"),
-  preview: required("ORCA_UPDATE_TOKEN_PREVIEW"),
+  internal: required("ORRERY_UPDATE_TOKEN_INTERNAL"),
+  preview: required("ORRERY_UPDATE_TOKEN_PREVIEW"),
 };
 
 interface Snapshot {
@@ -56,7 +56,7 @@ interface Snapshot {
   version?: string;
 }
 interface UpdatesWindow {
-  orca: {
+  orrery: {
     connection: { read(): { state: string } };
     updates: { read(): Snapshot; act(action: string): Promise<{ ok: boolean; result?: Snapshot }> };
   };
@@ -77,7 +77,7 @@ interface Launched {
 const PORTS = { internal: 9341, preview: 9342 };
 
 async function launch(ring: keyof typeof TOKEN_FILES): Promise<Launched> {
-  const root = await mkdtemp(join(tmpdir(), `orca-update-${ring}-`));
+  const root = await mkdtemp(join(tmpdir(), `orrery-update-${ring}-`));
   const workspace = join(root, "workspace");
   await mkdir(workspace, { recursive: true });
   // The person's switch for automatic updates (#566), as the palette command writes it.
@@ -89,16 +89,16 @@ async function launch(ring: keyof typeof TOKEN_FILES): Promise<Launched> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
   Object.assign(env, {
-    ORCA_UPDATE_URL: FEED_URL,
-    ORCA_UPDATE_TOKEN_FILE: TOKEN_FILES[ring],
+    ORRERY_UPDATE_URL: FEED_URL,
+    ORRERY_UPDATE_TOKEN_FILE: TOKEN_FILES[ring],
     // The bundled daemon gives the restart guards something real to stop.
-    ORCA_WORKSPACE: workspace,
+    ORRERY_WORKSPACE: workspace,
   });
-  delete env.ORCA_UPDATE_PRERELEASE;
+  delete env.ORRERY_UPDATE_PRERELEASE;
   // One install path per job: idle at once, or idle never (#566).
-  if (MODE === "automatic-idle") env.ORCA_UPDATE_IDLE_SECONDS = "1";
-  else if (MODE === "automatic-close") env.ORCA_UPDATE_IDLE_SECONDS = "1000000000";
-  else delete env.ORCA_UPDATE_IDLE_SECONDS;
+  if (MODE === "automatic-idle") env.ORRERY_UPDATE_IDLE_SECONDS = "1";
+  else if (MODE === "automatic-close") env.ORRERY_UPDATE_IDLE_SECONDS = "1000000000";
+  else delete env.ORRERY_UPDATE_IDLE_SECONDS;
   delete env.ELECTRON_RUN_AS_NODE;
   const port = PORTS[ring];
   const child = spawn(EXECUTABLE, [`--user-data-dir=${join(root, "profile")}`, `--remote-debugging-port=${port}`], {
@@ -123,7 +123,7 @@ async function launch(ring: keyof typeof TOKEN_FILES): Promise<Launched> {
   const context = browser!.contexts()[0]!;
   const page = context.pages()[0] ?? (await context.waitForEvent("page", { timeout: 60_000 }));
   await page.waitForFunction(
-    () => (window as unknown as UpdatesWindow).orca?.connection.read().state === "live",
+    () => (window as unknown as UpdatesWindow).orrery?.connection.read().state === "live",
     undefined,
     { timeout: 60_000 },
   );
@@ -145,13 +145,13 @@ async function stop({ child, browser, page, exited }: Launched): Promise<void> {
 }
 
 async function act(page: Page, action: string): Promise<Snapshot> {
-  const reply = await page.evaluate((a) => (window as unknown as UpdatesWindow).orca.updates.act(a), action);
+  const reply = await page.evaluate((a) => (window as unknown as UpdatesWindow).orrery.updates.act(a), action);
   expect(reply.ok, `updates.act(${action})`).toBe(true);
   return reply.result!;
 }
 
 /**
- * DisplayVersion of the per-user ORCA install, as Apps & features shows it. Read with reg.exe,
+ * DisplayVersion of the per-user Orrery install, as Apps & features shows it. Read with reg.exe,
  * not PowerShell: the installer starts PowerShell for its own checks, and on the arm64 runner
  * a PowerShell started every poll slowed those checks enough to outlast the wait.
  */
@@ -163,7 +163,7 @@ async function installedVersion(): Promise<string> {
   ]);
   for (const block of stdout.split(/\r?\n(?=HKEY_)/)) {
     const value = (name: string) => new RegExp(`^\\s+${name}\\s+REG_SZ\\s+(.*)$`, "m").exec(block)?.[1]?.trim();
-    if (value("DisplayName")?.startsWith("ORCA")) return value("DisplayVersion") ?? "";
+    if (value("DisplayName")?.startsWith("Orrery")) return value("DisplayVersion") ?? "";
   }
   return "";
 }
@@ -177,7 +177,7 @@ async function installerProcesses(): Promise<string> {
     "-NoProfile",
     "-Command",
     "$all = Get-CimInstance Win32_Process; $ids = @{}; " +
-      "$all | Where-Object { $_.Name -match 'ORCA|Un_|elevate|nsis' } | ForEach-Object { $ids[$_.ProcessId] = 1 }; " +
+      "$all | Where-Object { $_.Name -match 'Orrery|Un_|elevate|nsis' } | ForEach-Object { $ids[$_.ProcessId] = 1 }; " +
       "do { $n = $ids.Count; $all | Where-Object { $ids.ContainsKey($_.ParentProcessId) } | " +
       "ForEach-Object { $ids[$_.ProcessId] = 1 } } while ($ids.Count -ne $n); " +
       "$all | Where-Object { $ids.ContainsKey($_.ProcessId) } | " +
@@ -233,7 +233,7 @@ if (MODE === "manual")
         // answer is a refusal or an unknown installer outcome: fail with it rather than wait.
         let answer: unknown;
         void page
-          .evaluate(() => (window as unknown as UpdatesWindow).orca.updates.act("restart"))
+          .evaluate(() => (window as unknown as UpdatesWindow).orrery.updates.act("restart"))
           .then((reply) => (answer = reply))
           .catch(() => undefined);
         await expect.poll(() => quit || answer !== undefined, { timeout: 120_000 }).toBe(true);
@@ -273,7 +273,7 @@ async function downloadedByItself(page: Page, quit: () => boolean): Promise<void
       async () => {
         if (quit()) return "quit";
         return page
-          .evaluate(() => (window as unknown as UpdatesWindow).orca.updates.read())
+          .evaluate(() => (window as unknown as UpdatesWindow).orrery.updates.read())
           .then((state) => `${state.phase} ${state.version ?? ""}`.trim())
           .catch(() => (quit() ? "quit" : "unreadable"));
       },
@@ -330,7 +330,7 @@ if (MODE === "automatic-close")
         // What the hidden window reports while the close install runs, for the log.
         const watch = setInterval(() => {
           void page
-            .evaluate(() => (window as unknown as UpdatesWindow).orca.updates.read())
+            .evaluate(() => (window as unknown as UpdatesWindow).orrery.updates.read())
             .then((state) => process.stdout.write(`[close] ${JSON.stringify(state)}\n`))
             .catch(() => undefined);
         }, 1_000);

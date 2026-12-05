@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { JsonFileDocumentStore } from "@orca/store";
-import { childBundle } from "@orca/testing/child-bundle";
+import { JsonFileDocumentStore } from "@orrery/store";
+import { childBundle } from "@orrery/testing/child-bundle";
 
 const run = promisify(execFile);
 
@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 const makeFile = async () => {
-  const d = await mkdtemp(join(tmpdir(), "orca-docs-mp-"));
+  const d = await mkdtemp(join(tmpdir(), "orrery-docs-mp-"));
   dirs.push(d);
   return join(d, "docs.json");
 };

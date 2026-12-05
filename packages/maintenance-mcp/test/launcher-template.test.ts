@@ -13,7 +13,7 @@ afterEach(async () => {
 });
 
 it("starts only the fixed observer entry and refuses root or additional arguments", async () => {
-  const folder = await mkdtemp(join(tmpdir(), "orca-observer-launcher-"));
+  const folder = await mkdtemp(join(tmpdir(), "orrery-observer-launcher-"));
   cleanup.push(folder);
   const stub = join(folder, "stub.mjs");
   const launcher = join(folder, "launcher.mjs");
@@ -48,8 +48,8 @@ it("keeps tunnel/service handoff independent of the work route and contains no p
   expect(unit).toContain("ExecStart=/usr/bin/env -i ");
   expect(unit).toContain("Restart=no");
   expect(unit).toContain("KillMode=control-group");
-  expect(unit).not.toMatch(/^(?:After|Wants|Requires|PartOf|BindsTo)=.*orca-/m);
+  expect(unit).not.toMatch(/^(?:After|Wants|Requires|PartOf|BindsTo)=.*orrery-/m);
   expect(profile + unit).not.toMatch(
-    /ORCA_MCP_TOKEN|ORCA_CONFIG|MCP_SERVER_URL|MCP_COMMAND|NODE_OPTIONS|\/home\/casey|tunnel_[a-z0-9]{12,}/,
+    /ORRERY_MCP_TOKEN|ORRERY_CONFIG|MCP_SERVER_URL|MCP_COMMAND|NODE_OPTIONS|\/home\/casey|tunnel_[a-z0-9]{12,}/,
   );
 });

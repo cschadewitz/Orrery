@@ -1,6 +1,6 @@
 /** Existing validation seams and valid omissions the independent #314/#330 branches preserve. */
 import { describe, expect, it } from "vitest";
-import { parseWorkflow, validateWorkflow } from "@orca/core";
+import { parseWorkflow, validateWorkflow } from "@orrery/core";
 import { builtinExecutors, completed } from "../src/index.js";
 
 describe("runtime foundation validation contracts", () => {

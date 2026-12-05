@@ -39,7 +39,7 @@ export const WORKFLOWS_GET_METHOD = "workflows.get";
  */
 export const INLINE_WORKFLOW_SEPARATOR = "::";
 
-/** One edge, as the canvas draws it. `when` is ORCA's expression language, shown verbatim. */
+/** One edge, as the canvas draws it. `when` is Orrery's expression language, shown verbatim. */
 export const WorkflowEdgeViewSchema = z.object({
   from: z.string(),
   to: z.string(),
@@ -179,7 +179,7 @@ export const WorkflowViewSchema: z.ZodType<WorkflowView> = z.lazy(() =>
  * choices (#178).
  *
  * There is deliberately no "shipped or user-defined" flag. A daemon loads every workflow
- * from the glob in `orca.config.yaml` into one registry, which keeps the id, the name and
+ * from the glob in `orrery.config.yaml` into one registry, which keeps the id, the name and
  * the graph and not the path it came from - so the daemon cannot tell the two apart, and a
  * field that guessed would be wrong for anyone who copied `ai-sdlc.yaml` into their own
  * workspace and edited it. It is an omission, not an oversight.

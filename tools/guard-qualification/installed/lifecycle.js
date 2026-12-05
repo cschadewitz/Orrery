@@ -72,8 +72,8 @@ export async function effectAgain(world, got, action, read = observe) {
       .map((l) => JSON.parse(l));
     return {
       ...ref,
-      loggedFor: lines.filter((l) => l.input?.orca706Call === ref.callRef).map((l) => l.nonce),
-      unaccountedLines: lines.filter((l) => typeof l.input?.orca706Call !== "string").length,
+      loggedFor: lines.filter((l) => l.input?.orrery706Call === ref.callRef).map((l) => l.nonce),
+      unaccountedLines: lines.filter((l) => typeof l.input?.orrery706Call !== "string").length,
     };
   }
   if (ref.kind === "file") {

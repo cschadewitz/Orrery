@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
-  OrcaError,
+  OrreryError,
   resolveCapabilities,
   secretRefs,
   type AgentSelector,
@@ -33,8 +33,8 @@ import {
   type SkillDigestResult,
   type WorkflowDefinition,
   type WorkflowGraph,
-} from "@orca/core";
-import type { AgentRegistry } from "@orca/agents";
+} from "@orrery/core";
+import type { AgentRegistry } from "@orrery/agents";
 
 /** A skill larger than this is refused rather than hashed: skills are instructions, not data. */
 const SKILL_MAX_BYTES = 16 * 1024 * 1024;
@@ -199,7 +199,7 @@ export function readSkillFiles(
         const child = join(dir, name);
         const stat = lstatSync(child);
         if (stat.isSymbolicLink())
-          throw new SkillReadRefusal(`skill '${childRel}' contains a symbolic link, which ORCA does not follow`);
+          throw new SkillReadRefusal(`skill '${childRel}' contains a symbolic link, which Orrery does not follow`);
         if (stat.isDirectory()) visit(child, childRel, stat);
         else if (stat.isFile()) readFile(child, childRel, stat);
         else
@@ -214,11 +214,11 @@ export function readSkillFiles(
   try {
     const named = lstatSync(configured);
     if (named.isSymbolicLink())
-      return { error: `skill '${skill.path}' contains a symbolic link, which ORCA does not follow` };
+      return { error: `skill '${skill.path}' contains a symbolic link, which Orrery does not follow` };
     if (options.anchored) {
       if (process.platform === "win32" || O_NOFOLLOW === 0)
         return {
-          error: `skill '${skill.path}' cannot be delivered from a Windows daemon: ORCA cannot read it safely there`,
+          error: `skill '${skill.path}' cannot be delivered from a Windows daemon: Orrery cannot read it safely there`,
         };
       root = realpathSync(configured);
       if (!trustedAncestors(dirname(root)))
@@ -227,7 +227,7 @@ export function readSkillFiles(
         };
       if (named.isDirectory() && !PROC_FD)
         return {
-          error: `skill '${skill.path}' is a directory, which ORCA can deliver safely only from a Linux daemon; use a single-file skill here`,
+          error: `skill '${skill.path}' is a directory, which Orrery can deliver safely only from a Linux daemon; use a single-file skill here`,
         };
     }
     const top = lstatSync(root);
@@ -244,7 +244,7 @@ export function readSkillFiles(
         code === "ENOENT"
           ? `skill path '${skill.path}' does not exist`
           : code === "ELOOP"
-            ? `skill '${skill.path}' contains a symbolic link, which ORCA does not follow`
+            ? `skill '${skill.path}' contains a symbolic link, which Orrery does not follow`
             : `skill path '${skill.path}' cannot be read (${code ?? "error"})`,
     };
   }
@@ -358,9 +358,9 @@ export function skillDeliveryBudget(): SkillDeliveryBudget {
   return { bytes: SKILL_DELIVERY_MAX_BYTES, entries: SKILL_DELIVERY_MAX_FILES };
 }
 
-/** The URI a delivered skill file is named by: `orca-skill://<id>/<file>?digest=<sha256:...>`. */
+/** The URI a delivered skill file is named by: `orrery-skill://<id>/<file>?digest=<sha256:...>`. */
 export function skillResourceUri(id: string, rel: string, digest: string): string {
-  return `orca-skill://${encodeURIComponent(id)}/${rel.split("/").map(encodeURIComponent).join("/")}?digest=${digest}`;
+  return `orrery-skill://${encodeURIComponent(id)}/${rel.split("/").map(encodeURIComponent).join("/")}?digest=${digest}`;
 }
 
 /** A resource block's fixed fields beyond its URI and text, generously. */
@@ -409,9 +409,9 @@ export function readSkillForDelivery(
 }
 
 /** The refusal a launch or a session open throws for a step whose capabilities do not resolve. */
-export function capabilityRefusal(nodeId: string, issues: CapabilityIssue[]): OrcaError {
+export function capabilityRefusal(nodeId: string, issues: CapabilityIssue[]): OrreryError {
   const listed = issues.slice(0, 3).map((i) => `${i.path}: ${i.message}`);
-  return new OrcaError(
+  return new OrreryError(
     "CONFIG_INVALID",
     `capabilities for step '${nodeId}' do not resolve: ${listed.join("; ")}${
       issues.length > 3 ? `; and ${issues.length - 3} more` : ""
@@ -577,9 +577,9 @@ export function preflightSecretInputs(
     if (!step.secretEnv || !registry.canResolve(step.agent)) continue;
     const { agent } = registry.resolve(step.agent);
     const refuse = (message: string, details: Record<string, unknown>) =>
-      new OrcaError("CONFIG_INVALID", `step '${step.nodeId}' ${message}`, { nodeId: step.nodeId, ...details });
+      new OrreryError("CONFIG_INVALID", `step '${step.nodeId}' ${message}`, { nodeId: step.nodeId, ...details });
     for (const [name, input] of Object.entries(step.secretEnv)) {
-      if (agent.type === "orca-daemon")
+      if (agent.type === "orrery-daemon")
         throw refuse(
           "hands its agent secret environment variables, which a step delegated to another daemon cannot take",
           {
@@ -631,7 +631,7 @@ export function preflightSecretReferences(registry: AgentRegistry, def: Workflow
       ),
     ];
     if (ids.length)
-      throw new OrcaError(
+      throw new OrreryError(
         "CONFIG_INVALID",
         `step '${step.nodeId}' runs agent '${agent.id}', which uses secret reference${ids.length > 1 ? "s" : ""} ${ids
           .map((id) => `'${id}'`)

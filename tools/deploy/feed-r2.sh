@@ -127,13 +127,13 @@ case "${1:-}" in
     # after an interruption at any point resumes: identical objects are skipped, different
     # ones refused.
     for arch in "${arches[@]}"; do
-      for name in "ORCA-$version-win-$arch.exe" "ORCA-$version-win-$arch.exe.blockmap"; do
+      for name in "Orrery-$version-win-$arch.exe" "Orrery-$version-win-$arch.exe.blockmap"; do
         [[ -f "$dir/$name" ]] || fail "missing $name"
       done
       [[ -f "$dir/$channel-$arch.yml" ]] || fail "missing $channel-$arch.yml"
     done
     for arch in "${arches[@]}"; do
-      for name in "ORCA-$version-win-$arch.exe" "ORCA-$version-win-$arch.exe.blockmap"; do
+      for name in "Orrery-$version-win-$arch.exe" "Orrery-$version-win-$arch.exe.blockmap"; do
         put_once "$version/$name" "$dir/$name" application/octet-stream
       done
     done
@@ -159,7 +159,7 @@ case "${1:-}" in
     [[ $# -eq 3 ]] || fail "usage: feed-r2.sh server-snapshot DIR VERSION"
     dir=$2 version=$3
     check_version "$version"
-    stem="orca-server-$version-linux-x64"
+    stem="orrery-server-$version-linux-x64"
     files=("$stem.tar.xz" "$stem.manifest.json" "$stem.manifest.json.sigstore.json" latest-linux-x64.yml)
     for name in "${files[@]}"; do [[ -f "$dir/$name" ]] || fail "missing $name"; done
     # The bundle, then its channel file, then the completion record, each written once, so

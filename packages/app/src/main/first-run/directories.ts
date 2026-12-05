@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
-import { windowsDirectory, windowsFile } from "@orca/protocol/first-run-fence";
+import { firstRunLayout, windowsDirectory, windowsFile } from "@orrery/protocol/first-run-fence";
 import { FirstRunRefusal } from "./refusal.js";
 import { notOwnerReason, untrustedWriterReason } from "../../first-run-windows-reasons.js";
 const execute = promisify(execFile);
@@ -30,7 +30,7 @@ const changedWhileChecking = (project: boolean) =>
   selectionFailure(`${folder(project)} changed while it was being checked. Choose the directories again.`);
 const runtimeFailure = () =>
   selectionFailure(
-    "The app workspace's .orca or auth folder holds a link, a file shared with another location, or files owned by another account or drive. Choose a fresh empty app workspace.",
+    "The app workspace's .orrery or auth folder holds a link, a file shared with another location, or files owned by another account or drive. Choose a fresh empty app workspace.",
   );
 
 /** Folders the app never takes as a project or workspace, by the reason a person can act on. */
@@ -38,9 +38,9 @@ function reservedFolder(canonical: string, home: string, project: boolean): Firs
   if (canonical === dirname(canonical))
     return selectionFailure(`${folder(project)} is a drive or filesystem root. Choose a folder inside it.`);
   if (canonical === home) return selectionFailure(`${folder(project)} is your home folder. Choose a folder inside it.`);
-  if (basename(canonical) === ".orca")
+  if (basename(canonical) === ".orrery")
     return selectionFailure(
-      `${folder(project)} is named .orca, which is reserved for the store. Choose another folder.`,
+      `${folder(project)} is named .orrery, which is reserved for the store. Choose another folder.`,
     );
   return undefined;
 }
@@ -124,20 +124,22 @@ export async function emptyDirectory(path: string): Promise<void> {
  */
 export async function verifyRuntimeDirectories(workspace: DirectoryIdentity): Promise<void> {
   if (process.platform !== "win32" && typeof process.getuid !== "function") throw selectionFailure();
-  const pending = [join(workspace.path, ".orca"), join(workspace.path, "auth")];
+  // The store under the name this workspace was set up with (protocol's firstRunLayout).
+  const roots = [firstRunLayout(workspace.path).store, join(workspace.path, "auth")];
+  const pending = [...roots];
   let remaining = 8192;
   while (pending.length) {
     const path = pending.pop()!;
     if (--remaining < 0)
       throw selectionFailure(
-        "The app workspace's .orca or auth folder holds more files than setup can check. Choose a fresh empty app workspace.",
+        "The app workspace's .orrery or auth folder holds more files than setup can check. Choose a fresh empty app workspace.",
       );
     let info;
     try {
       info = await lstat(path, { bigint: true });
     } catch (error) {
       if (
-        (path === join(workspace.path, ".orca") || path === join(workspace.path, "auth")) &&
+        roots.includes(path) &&
         typeof error === "object" &&
         error !== null &&
         "code" in error &&
@@ -147,13 +149,12 @@ export async function verifyRuntimeDirectories(workspace: DirectoryIdentity): Pr
       throw error;
     }
     if (process.platform === "win32") {
-      if ((path === join(workspace.path, ".orca") || path === join(workspace.path, "auth")) && !info.isDirectory())
-        throw runtimeFailure();
+      if (roots.includes(path) && !info.isDirectory()) throw runtimeFailure();
       const identity = info.isDirectory() ? windowsDirectory(path) : windowsFile(path);
       if (identity.dev !== workspace.dev || identity.uid !== workspace.uid) throw runtimeFailure();
     } else if (
       info.isSymbolicLink() ||
-      ((path === join(workspace.path, ".orca") || path === join(workspace.path, "auth")) && !info.isDirectory()) ||
+      (roots.includes(path) && !info.isDirectory()) ||
       (!info.isDirectory() && !info.isFile()) ||
       info.ino <= 0n ||
       String(info.dev) !== workspace.dev ||
@@ -166,7 +167,7 @@ export async function verifyRuntimeDirectories(workspace: DirectoryIdentity): Pr
       const entries = await readdir(path);
       if (entries.length > remaining || pending.length + entries.length > remaining)
         throw selectionFailure(
-          "The app workspace's .orca or auth folder holds more files than setup can check. Choose a fresh empty app workspace.",
+          "The app workspace's .orrery or auth folder holds more files than setup can check. Choose a fresh empty app workspace.",
         );
       pending.push(...entries.map((name) => join(path, name)));
     }

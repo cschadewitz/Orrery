@@ -5,7 +5,7 @@
  * through untouched.
  */
 import { describe, expect, it } from "vitest";
-import { WORK_ITEM_STATUSES } from "@orca/design";
+import { WORK_ITEM_STATUSES } from "@orrery/design";
 import {
   classificationMark,
   countLabel,
@@ -130,7 +130,7 @@ describe("the explanation", () => {
     const rows = explanationItems(lines);
 
     expect(rows.map((row) => row.label)).toEqual([...lines]);
-    // Including the last two, which are `orca plan explain`'s own additions: the wave and
+    // Including the last two, which are `orrery plan explain`'s own additions: the wave and
     // the risk that names the item. Nothing is dropped, re-cased or re-sentenced.
     expect(rows[rows.length - 1]!.label).toBe("risk key-leak: open (L4 x I5)");
     // Two identical lines would be two rows, so the id is the position and not the text.

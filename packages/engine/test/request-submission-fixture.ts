@@ -1,17 +1,17 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { vi } from "vitest";
-import { AgentRegistry } from "@orca/agents";
+import { AgentRegistry } from "@orrery/agents";
 import {
-  OrcaError,
+  OrreryError,
   parseWorkflow,
-  parseOrcaConfig,
+  parseOrreryConfig,
   silentLogger,
   TemplateRegistry,
   WorkflowRegistry,
   type SubmissionAuthority,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, workflowRevision } from "@orca/engine";
-import { memoryStores, type Stores } from "@orca/store";
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, workflowRevision } from "@orrery/engine";
+import { memoryStores, type Stores } from "@orrery/store";
 import {
   RequestSubmissionService,
   type CaptureLaunch,
@@ -62,7 +62,10 @@ edges: [{ from: s, to: e }]
   let initialization: Promise<void> | undefined;
   const ready = () =>
     (initialization ??= generations
-      .initialize(parseOrcaConfig({ agents: [], program: { workflow: "program", itemWorkflow: "program" } }), "fixture")
+      .initialize(
+        parseOrreryConfig({ agents: [], program: { workflow: "program", itemWorkflow: "program" } }),
+        "fixture",
+      )
       .then(() => {
         orc.generations = generations;
       }));
@@ -105,7 +108,7 @@ edges: [{ from: s, to: e }]
     const captured = generation;
     await ready();
     if (selection.expectedConfigGeneration && captured !== "fixture-generation-1")
-      throw new OrcaError("CONFIG_STALE", "generation changed");
+      throw new OrreryError("CONFIG_STALE", "generation changed");
     const material = selection.expectedConfigGeneration
       ? await generations.restore(selection.expectedConfigGeneration)
       : generations.current;
@@ -154,13 +157,13 @@ edges: [{ from: s, to: e }]
         !("principalId" in existing) ||
         existing.principalId !== "owner"
       )
-        throw new OrcaError("RUN_STATE", "ownership unavailable");
+        throw new OrreryError("RUN_STATE", "ownership unavailable");
       owners.set(runId, "owner");
     }),
     verifyRunAdmitted: vi.fn(async (runId) => {
       const owner = await stores.execution.getGeneration(`fixture-owner:${runId}`);
       if (!owner || typeof owner !== "object" || !("principalId" in owner) || owner.principalId !== "owner")
-        throw new OrcaError("RUN_STATE", "ownership unavailable");
+        throw new OrreryError("RUN_STATE", "ownership unavailable");
     }),
   };
   orc.admissionExecution = {

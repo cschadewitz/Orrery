@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { afterEach, expect, it as platformIt, vi } from "vitest";
 import type { MacNativeInspection } from "../src/main/mac-candidate-download.js";
-import { RuntimeMaintenanceResultSchema, type RuntimeMaintenanceParams } from "@orca/protocol";
+import { RuntimeMaintenanceResultSchema, type RuntimeMaintenanceParams } from "@orrery/protocol";
 import { z } from "zod";
 import { MacRestartVerification, MacUpdateOwnedStop, type MacRestartProcess } from "../src/main/mac-update-restart.js";
 import { restartFixture } from "./mac-restart-fixture.js";
@@ -462,7 +462,7 @@ it("ignores stale nonce, phase, generation and frame ACKs across approval, then 
   expect(f.a.frozen()).toBe(false);
   expect(f.a.enabled()).toBe(true);
   expect(f.b.enabled()).toBe(false);
-  expect(f.ipc.listenerCount("orca:macUpdate.prepared")).toBe(0);
+  expect(f.ipc.listenerCount("orrery:macUpdate.prepared")).toBe(0);
   expect(f.runtimeEvents).toEqual([
     { action: "drain", outcome: "held" },
     { action: "drain", outcome: "held" },

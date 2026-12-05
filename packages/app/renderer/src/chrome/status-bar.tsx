@@ -29,32 +29,32 @@ export function StatusBar({ connection }: StatusBarProps): JSX.Element {
   const writes = writability(connection);
 
   return (
-    <div className={`orca-statusbar ${textClass("mono-id")}`}>
+    <div className={`orrery-statusbar ${textClass("mono-id")}`}>
       <ConnectionIndicator
         state={connection.state}
         since={connection.since}
         {...(connection.eventCursor !== undefined ? { eventCursor: connection.eventCursor } : {})}
         {...(connection.versions ? { versions: connection.versions } : {})}
       />
-      {window.orca.daemonConnection && (
-        <Button size="sm" onClick={() => window.orca.daemonConnection?.show()}>
+      {window.orrery.daemonConnection && (
+        <Button size="sm" onClick={() => window.orrery.daemonConnection?.show()}>
           Connect to a daemon…
         </Button>
       )}
-      <span className="orca-spacer" />
+      <span className="orrery-spacer" />
       {connection.state === "live" && !writes.can ? (
-        <Text style="caption" className="orca-faint orca-truncate" title={`read-only — ${writes.reason}`}>
+        <Text style="caption" className="orrery-faint orrery-truncate" title={`read-only — ${writes.reason}`}>
           {`read-only — ${writes.reason}`}
         </Text>
       ) : null}
-      {connection.orcaVersion ? (
+      {connection.orreryVersion ? (
         /* The last thing in the bar gives way with an ellipsis, the whole of it in the tooltip,
            rather than being cut mid-version at the window's edge (#1558). */
-        <span className="orca-truncate" title={`orca-daemon ${connection.orcaVersion}`}>
-          orca-daemon {connection.orcaVersion}
+        <span className="orrery-truncate" title={`orrery-daemon ${connection.orreryVersion}`}>
+          orrery-daemon {connection.orreryVersion}
         </span>
       ) : (
-        <span className="orca-faint">no daemon</span>
+        <span className="orrery-faint">no daemon</span>
       )}
     </div>
   );

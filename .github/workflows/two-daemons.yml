@@ -3,7 +3,7 @@
 # forward on loopback, plus the app's server update (#879) run over a real SSH profile
 # against a stand-in updater. The main check runs the same files but skips the SSH cases where the
 # runner has no sshd; this job, on a GitHub-hosted Linux runner, installs it and sets
-# ORCA_REQUIRE_SSHD=1 so a missing or broken sshd fails instead of skipping.
+# ORRERY_REQUIRE_SSHD=1 so a missing or broken sshd fails instead of skipping.
 #
 # The machines job (#885 phase 2) runs the same delegation across separate machines: it builds
 # this checkout's server bundle, installs it in Ubuntu 24.04 containers on a private Docker
@@ -37,7 +37,7 @@ on:
       - packages/app/test/server-update-ssh.test.ts
       - packages/app/src/server-update.ts
       - packages/app/src/main/server-update.ts
-      - tools/deploy/orca-release.py
+      - tools/deploy/orrery-release.py
       - packages/daemon/src/**
       - packages/cli/src/**
       - packages/protocol/src/**
@@ -77,7 +77,7 @@ jobs:
       - run: pnpm run build
       - name: Two daemons, one behind sshd
         env:
-          ORCA_REQUIRE_SSHD: "1"
+          ORRERY_REQUIRE_SSHD: "1"
         # Also: secret references (#336) delivered over a real sshd, with every argv scanned, and
         # a server update (#879) run over a profile's ssh, and catalog MCP servers (#337) given to
         # an agent on the SSH host only after their command is found there.
@@ -86,7 +86,7 @@ jobs:
       # app workspace enrolling its remote through its own daemon (#1206).
       - name: Delegation over loopback ssh
         env:
-          ORCA_REQUIRE_SSHD: "1"
+          ORRERY_REQUIRE_SSHD: "1"
         run: pnpm exec vitest run packages/cli/test/delegation-883.test.ts packages/cli/test/remote-enroll-app-workspace-1206.test.ts
 
   machines:
@@ -113,14 +113,14 @@ jobs:
       - name: Restore the machine base image
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/orca-machine-base.tar
-          key: orca-machine-base-${{ runner.os }}-${{ hashFiles('packages/testing/machine/base.Dockerfile') }}
+          path: ${{ runner.temp }}/orrery-machine-base.tar
+          key: orrery-machine-base-${{ runner.os }}-${{ hashFiles('packages/testing/machine/base.Dockerfile') }}
       - name: Load or build the machine base image
-        run: packages/testing/machine/build-base.sh "$RUNNER_TEMP/orca-machine-base.tar"
+        run: packages/testing/machine/build-base.sh "$RUNNER_TEMP/orrery-machine-base.tar"
       # The fixture bundles the daemon from the compiled packages, as the release does.
       - run: pnpm run build
       - name: A parent and a worker on separate machines, over the worker's sshd
         env:
-          ORCA_TWO_MACHINES: "1"
-          ORCA_MACHINE_BASE: orca-machine-base:ci
+          ORRERY_TWO_MACHINES: "1"
+          ORRERY_MACHINE_BASE: orrery-machine-base:ci
         run: pnpm exec vitest run packages/cli/test/delegation-machines-885.test.ts

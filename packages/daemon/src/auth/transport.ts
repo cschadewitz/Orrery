@@ -7,8 +7,8 @@
  *
  * - `token`: every `/rpc` request and every `/socket` upgrade carries a bearer credential
  *   (credentials.ts). In an `Authorization: Bearer` header, or - because a browser-style
- *   WebSocket client cannot set headers - as a `orca.bearer.<token>` subprotocol beside
- *   `orca.v1`. The daemon selects `orca.v1` and never echoes the bearer protocol back.
+ *   WebSocket client cannot set headers - as a `orrery.bearer.<token>` subprotocol beside
+ *   `orrery.v1`. The daemon selects `orrery.v1` and never echoes the bearer protocol back.
  * - `loopback-unauthenticated`: the pre-authentication daemon, kept for supervisors that have
  *   not migrated. Refused unless the daemon is bound to loopback, and every request is still
  *   held to the loopback, Host and Origin rules below. It speaks for `LOCAL_PRINCIPAL`.
@@ -33,7 +33,7 @@
  */
 import type { IncomingMessage } from "node:http";
 import { isIP } from "node:net";
-import type { ProtocolError } from "@orca/protocol";
+import type { ProtocolError } from "@orrery/protocol";
 import type { AuditSink } from "./audit.js";
 import { CredentialStore, type CredentialCheck } from "./credentials.js";
 import { authError, type AuthFailureCode } from "./errors.js";
@@ -43,9 +43,15 @@ import { LOCAL_PRINCIPAL, type Principal } from "./principal.js";
 import type { ResourceResolver } from "./resources.js";
 
 /** The subprotocol a socket client offers, and the daemon selects. */
-export const SOCKET_PROTOCOL = "orca.v1";
+export const SOCKET_PROTOCOL = "orrery.v1";
 /** The prefix of the subprotocol that carries a bearer token on a socket upgrade. */
-export const SOCKET_BEARER_PREFIX = "orca.bearer.";
+export const SOCKET_BEARER_PREFIX = "orrery.bearer.";
+/**
+ * The two as clients from before the rename to Orrery offer them: selected and read until 0.10.
+ * A client that offers both names for one token is reading either kind of daemon, not two tokens.
+ */
+export const LEGACY_SOCKET_PROTOCOL = "orca.v1"; // rename-keep: pre-rename subprotocol
+export const LEGACY_SOCKET_BEARER_PREFIX = "orca.bearer."; // rename-keep: pre-rename subprotocol
 
 interface CommonAuthOptions {
   /** Browser origins allowed to call the daemon. Empty (the default): no browser may. */
@@ -283,10 +289,13 @@ export class TransportGate {
       found.push(m[1]!);
     }
     if (transport === "socket") {
+      const offered = new Set<string>();
       for (const protocol of (header(req, "sec-websocket-protocol") ?? "").split(",")) {
         const p = protocol.trim();
-        if (p.startsWith(SOCKET_BEARER_PREFIX)) found.push(p.slice(SOCKET_BEARER_PREFIX.length));
+        if (p.startsWith(SOCKET_BEARER_PREFIX)) offered.add(p.slice(SOCKET_BEARER_PREFIX.length));
+        else if (p.startsWith(LEGACY_SOCKET_BEARER_PREFIX)) offered.add(p.slice(LEGACY_SOCKET_BEARER_PREFIX.length));
       }
+      found.push(...offered);
     }
     if (found.length > 1) return "malformed";
     return found[0];

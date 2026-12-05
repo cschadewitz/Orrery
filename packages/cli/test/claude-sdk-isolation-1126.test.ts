@@ -11,19 +11,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema, OrcaError } from "@orca/core";
-import { LocalHost, type AgentSession, type SessionUpdateEvent } from "@orca/agents";
+import { AgentSpecSchema, OrreryError } from "@orrery/core";
+import { LocalHost, type AgentSession, type SessionUpdateEvent } from "@orrery/agents";
 import { makeSessionFactory } from "../src/bootstrap.js";
 
 const STAND_IN = fileURLToPath(new URL("../../agents/test/fixtures/claude-sdk-stand-in.mjs", import.meta.url));
-const VALUE = "sk-orca-1126-secret-value";
-const SOURCE = "ORCA_1126_KEY_SOURCE";
+const VALUE = "sk-orrery-1126-secret-value";
+const SOURCE = "ORRERY_1126_KEY_SOURCE";
 
 let dir: string;
 let claude: string;
 let keyFile: string;
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-isolation-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-isolation-")));
   claude = join(dir, "claude");
   keyFile = join(dir, "key");
   await writeFile(keyFile, `${VALUE}\n`);
@@ -47,7 +47,7 @@ afterEach(async () => {
 
 const factory = () =>
   makeSessionFactory(
-    { configDir: join(dir, "orca"), storeDir: ".orca", experimental: () => ({ "claude-agent-sdk": true }) },
+    { configDir: join(dir, "orrery"), storeDir: ".orrery", experimental: () => ({ "claude-agent-sdk": true }) },
     () => Promise.reject(new Error("ACP opened")),
   );
 const agent = () =>
@@ -121,7 +121,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK isolation (#1126)
     });
     try {
       const env = await childEnv(session);
-      // ORCA runs the server, so the reference has a consumer: checked, read and redacted.
+      // Orrery runs the server, so the reference has a consumer: checked, read and redacted.
       expect(asked).toEqual([expect.objectContaining({ secret: "claude-key", agentId: "claude" })]);
       expect(reported).toEqual([VALUE]);
       // It reaches the server only: Claude is given neither the variable nor the value.
@@ -147,9 +147,9 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK isolation (#1126)
       authorizeSecretUse: () => Promise.resolve(),
     }).then(
       () => undefined,
-      (e: unknown) => e as OrcaError,
+      (e: unknown) => e as OrreryError,
     );
-    expect(error).toBeInstanceOf(OrcaError);
+    expect(error).toBeInstanceOf(OrreryError);
     expect(error!.message).toMatch(/unavailable/);
   });
 
@@ -163,9 +163,9 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK isolation (#1126)
       secrets: secrets(),
     }).then(
       () => undefined,
-      (e: unknown) => e as OrcaError,
+      (e: unknown) => e as OrreryError,
     );
-    expect(error).toBeInstanceOf(OrcaError);
+    expect(error).toBeInstanceOf(OrreryError);
     expect(error!.message).toMatch(/server-verified authority/);
     await expect(import("node:fs/promises").then((fs) => fs.access(marker))).rejects.toThrow();
   });
@@ -182,9 +182,9 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK isolation (#1126)
       // A refused option names the value it was asked for, here the secret.
       const refused = await session.setConfigOption("model", VALUE).then(
         () => undefined,
-        (e: unknown) => e as OrcaError,
+        (e: unknown) => e as OrreryError,
       );
-      expect(refused).toBeInstanceOf(OrcaError);
+      expect(refused).toBeInstanceOf(OrreryError);
       expect(JSON.stringify({ m: refused!.message, d: refused!.details })).not.toContain(VALUE);
     } finally {
       await session.close();

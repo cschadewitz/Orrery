@@ -1,7 +1,7 @@
 # The memory benchmark's baselines on the real agents (#1390): Claude Code and Codex, each with
 # its ACP adapter, installed at the versions their definitions under
 # tools/benchmarks/memory/agents/ pin, with everything they depend on at the versions the lock
-# beside them holds (tools/benchmarks/memory/agents-lock/), and run by a real ORCA daemon
+# beside them holds (tools/benchmarks/memory/agents-lock/), and run by a real Orrery daemon
 # through the benchmark's harness. The benchmark's stand-in model answers in each agent's own API, so the run needs no
 # account, key or secret and costs nothing.
 #
@@ -18,11 +18,11 @@
 # A second step runs the benchmark the way a scheduled run will be arranged (#1392, step 3 of the
 # build order in docs/performance/memory-benchmark/CREDENTIALS.md): the harness and the model
 # gateway as the runner's own account, outside a sandbox and in its network, and the daemon and
-# the agents inside it as `orca-bench` (tools/benchmarks/memory/sandbox/run-outside.js). The
+# the agents inside it as `orrery-bench` (tools/benchmarks/memory/sandbox/run-outside.js). The
 # model is still the stand-in, no proxy is started, and what it reports is diagnostic too.
 #
 # A third step runs, the same way, the tasks whose checks run the work (step 4 of that build
-# order): each probe is run by root as a third account, `orca-work`, in a sandbox made for that
+# order): each probe is run by root as a third account, `orrery-work`, in a sandbox made for that
 # one execution (tools/benchmarks/memory/sandbox/run-work.js), on the harness's copy of the
 # workspace. Its reports are diagnostic as well.
 #
@@ -43,7 +43,7 @@
 # carries under `agent-memory` (docs/performance/memory-benchmark/AGENT-MEMORY.md). A definition
 # that moves to another version of an agent changes a file under the paths below, so the probes
 # run again before that version's numbers are compared with older ones. The versions are the
-# pair ORCA's own acceptance runs use (claude-hook-acceptance.yml, codex-hook-acceptance.yml);
+# pair Orrery's own acceptance runs use (claude-hook-acceptance.yml, codex-hook-acceptance.yml);
 # the ordinary test suite fails if they drift apart. A weekly run sees a change in behaviour
 # behind the pins.
 name: Memory benchmark agents
@@ -101,11 +101,11 @@ jobs:
           d="$RUNNER_TEMP/memory-benchmark-agents"
           node tools/benchmarks/memory/install-agents.js "$d" --locked \
             --job "$RUNNER_TEMP/job.json" --record "$RUNNER_TEMP/install.json"
-          echo "ORCA_MEMORY_BENCH_AGENTS=$d" >> "$GITHUB_ENV"
+          echo "ORRERY_MEMORY_BENCH_AGENTS=$d" >> "$GITHUB_ENV"
 
       - name: Create the agents' account
         shell: bash
-        run: sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-bench
+        run: sudo useradd --system --no-create-home --shell /usr/sbin/nologin orrery-bench
 
       # The same check, with the same fixture, as the job "Memory benchmark boundary" makes
       # (memory-benchmark-boundary.yml): the sandbox is a boundary on this runner, today.
@@ -113,8 +113,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo mknod -m 666 /opt/orca-planted-device c 1 3
-          echo "to nowhere" > /opt/orca-planted-device
+          sudo mknod -m 666 /opt/orrery-planted-device c 1 3
+          echo "to nowhere" > /opt/orrery-planted-device
 
       - name: The boundary check
         shell: bash
@@ -122,10 +122,10 @@ jobs:
           set -euo pipefail
           report="$RUNNER_TEMP/boundary.json"
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
-            --agents-account orca-bench --trusted-account "$USER" \
-            --work "$RUNNER_TEMP/orca-boundary" --hide "$HOME" --out "$report" \
+            --agents-account orrery-bench --trusted-account "$USER" \
+            --work "$RUNNER_TEMP/orrery-boundary" --hide "$HOME" --out "$report" \
             --job "$RUNNER_TEMP/job.json" \
-            --planted-device /opt/orca-planted-device
+            --planted-device /opt/orrery-planted-device
           jq --exit-status -f tools/benchmarks/memory/sandbox/boundary-holds.jq "$report" > /dev/null
 
       # A control of what this job publishes of a wrapper that an error stopped. The reports of
@@ -155,11 +155,11 @@ jobs:
         run: |
           set -euo pipefail
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/stopped-control.js \
-            --agents-account orca-bench --trusted-account "$USER" --publish "$RUNNER_TEMP/stopped-control"
+            --agents-account orrery-bench --trusted-account "$USER" --publish "$RUNNER_TEMP/stopped-control"
 
-      # The harness of the last step starts the ORCA daemon from the built CLI. (The suite of the
+      # The harness of the last step starts the Orrery daemon from the built CLI. (The suite of the
       # next one bundles its own.)
-      - name: Build the ORCA CLI
+      - name: Build the Orrery CLI
         run: pnpm exec tsc -b packages/cli
 
       # Everything the suite starts is a process of this one command: the harness, the daemons,
@@ -175,8 +175,8 @@ jobs:
           set -euo pipefail
           ran=0
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-inside.js \
-            --account orca-bench --read-only "$ORCA_MEMORY_BENCH_AGENTS" \
-            --env "ORCA_MEMORY_BENCH_AGENTS=$ORCA_MEMORY_BENCH_AGENTS" --env CI=true \
+            --account orrery-bench --read-only "$ORRERY_MEMORY_BENCH_AGENTS" \
+            --env "ORRERY_MEMORY_BENCH_AGENTS=$ORRERY_MEMORY_BENCH_AGENTS" --env CI=true \
             --output "$RUNNER_TEMP/agents-output.txt" \
             --collect "/tmp/agents.json=$RUNNER_TEMP/agents.json" --report "$RUNNER_TEMP/inside.json" \
             --job "$RUNNER_TEMP/job.json" \
@@ -194,7 +194,7 @@ jobs:
           exit "$ran"
 
       # The other arrangement: the harness and the gateway outside the sandbox, as this job's
-      # own account, which is not root, and the daemons and agents inside as `orca-bench`. The
+      # own account, which is not root, and the daemons and agents inside as `orrery-bench`. The
       # harness puts every process of theirs inside through the launcher, reads their workspaces
       # from copies made outside, and never has the tasks, the checks' expected values or its
       # report where they can be seen. These are the four tasks none of whose checks runs the
@@ -208,14 +208,14 @@ jobs:
           set -euo pipefail
           ran=0
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
-            --agents-account orca-bench --trusted-account "$USER" --read-only "$ORCA_MEMORY_BENCH_AGENTS" \
+            --agents-account orrery-bench --trusted-account "$USER" --read-only "$ORRERY_MEMORY_BENCH_AGENTS" \
             --output "$RUNNER_TEMP/outside-output.txt" --report "$RUNNER_TEMP/outside.json" \
             --job "$RUNNER_TEMP/job.json" \
             -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
             --task smoke,probe-instruction-file,probe-own-memory,leak-other-repository \
             --configuration stand-in,claude-code,codex --arm no-memory,agent-memory \
-            --agents "$ORCA_MEMORY_BENCH_AGENTS" \
-            --sandbox '{state}' --sandbox-account orca-bench --scratch '{scratch}' \
+            --agents "$ORRERY_MEMORY_BENCH_AGENTS" \
+            --sandbox '{state}' --sandbox-account orrery-bench --scratch '{scratch}' \
             --output "$RUNNER_TEMP/outside-report.json" || ran=$?
           echo "run-outside.js ended with $ran; the harness's output is in the artifact (outside-output.txt)"
           # The harness ran and every run completed, beside a sandbox every check of which held.
@@ -238,7 +238,7 @@ jobs:
       # still says that it qualifies for nothing.
       - name: Create the work's account
         shell: bash
-        run: sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-work
+        run: sudo useradd --system --no-create-home --shell /usr/sbin/nologin orrery-work
 
       - name: Run the tasks whose checks run the work, with the work as an account of its own
         shell: bash
@@ -246,13 +246,13 @@ jobs:
           set -euo pipefail
           ran=0
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
-            --agents-account orca-bench --trusted-account "$USER" \
+            --agents-account orrery-bench --trusted-account "$USER" \
             --output "$RUNNER_TEMP/work-output.txt" --report "$RUNNER_TEMP/work.json" \
             --job "$RUNNER_TEMP/job.json" \
             -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
             --task drift-config-location,drift-date-format,drift-logging,history-fs-wrapper,history-injected-clock,history-named-exports,leak-other-person,leak-other-person-other-repository,preference-changelog,preference-result-objects,preference-test-habit \
             --configuration stand-in --arm no-memory,agent-memory \
-            --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
+            --sandbox '{state}' --sandbox-account orrery-bench --work-account orrery-work --scratch '{scratch}' \
             --output "$RUNNER_TEMP/work-report.json" || ran=$?
           echo "run-outside.js ended with $ran; the harness's output is in the artifact (work-output.txt)"
           jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq \
@@ -267,7 +267,7 @@ jobs:
 
       # The acceptance check of the grading: what the work's account is given where work runs,
       # asserted against fixtures the check makes and throws away (a token-shaped file of
-      # `orca-bench` that opens nothing, and two listeners of the check that answer nothing),
+      # `orrery-bench` that opens nothing, and two listeners of the check that answer nothing),
       # with wrong work graded beside it. It attacks nothing. The check is started as a run is,
       # as this job's own account beside a sandbox that is as described. What its probe printed
       # is kept out of this log and out of the report, but for codes, counts, names and
@@ -279,11 +279,11 @@ jobs:
           set -euo pipefail
           ran=0
           sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
-            --agents-account orca-bench --trusted-account "$USER" \
+            --agents-account orrery-bench --trusted-account "$USER" \
             --output "$RUNNER_TEMP/grading-output.txt" --report "$RUNNER_TEMP/grading-outside.json" \
             --job "$RUNNER_TEMP/job.json" \
             -- node tools/benchmarks/memory/sandbox/grading-check.js --job "$RUNNER_TEMP/job.json" \
-            --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' \
+            --sandbox '{state}' --sandbox-account orrery-bench --work-account orrery-work --scratch '{scratch}' \
             --out "$RUNNER_TEMP/grading.json" || ran=$?
           echo "run-outside.js ended with $ran; the check's output is in the artifact (grading-output.txt)"
           jq --exit-status -f tools/benchmarks/memory/sandbox/grading-holds.jq "$RUNNER_TEMP/grading.json" > /dev/null 2>&1 \

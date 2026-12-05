@@ -39,7 +39,7 @@ const cases = [
   { name: "accounting-on-controlled-stop", targets: ["open"], stopAfter: 1, expectedOk: false },
 ];
 for (const spec of cases) {
-  const root = path.join(parent, "orca-c15-regression-" + randomUUID());
+  const root = path.join(parent, "orrery-c15-regression-" + randomUUID());
   let child, timer;
   const row = { name: spec.name };
   result.cases.push(row);
@@ -110,7 +110,7 @@ for (const spec of cases) {
     if (row.ownedExitConfirmed && fs.existsSync(root)) {
       const resolved = fs.realpathSync(root);
       assert.equal(path.dirname(resolved), parent);
-      assert.ok(path.basename(resolved).startsWith("orca-c15-regression-"));
+      assert.ok(path.basename(resolved).startsWith("orrery-c15-regression-"));
       fs.rmSync(resolved, { recursive: true, force: true });
       row.disposableStateRemoved = !fs.existsSync(resolved);
     }

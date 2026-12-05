@@ -33,7 +33,7 @@ dependencies (`other@spec`) pipeline runs instead of waiting for a slot to free.
 ## Consequences
 + One request can depend on another's work; deferred items are picked up later by
   `plan-resume` without re‑decomposing.
-+ Every "why is this not running?" has an answer (`orca plan explain`), and every change has
++ Every "why is this not running?" has an answer (`orrery plan explain`), and every change has
   a journal entry.
 + Dispatch never trusts a stale status: waivers, accepted risks and decisions take effect on
   the next scheduling pass.

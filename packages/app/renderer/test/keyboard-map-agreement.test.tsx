@@ -145,7 +145,7 @@ const slotsOf = (shortcuts: readonly RegisteredShortcut[]): Set<string> =>
  *
  * The mounting builds its own harness rather than being handed one, because two of the
  * three below have to arrange the bridge *before* `harness()` reads it — the notification
- * stream is built over `window.orca` at construction, exactly as `main.tsx` builds it.
+ * stream is built over `window.orrery` at construction, exactly as `main.tsx` builds it.
  */
 async function registered(mount: () => Promise<Harness>): Promise<readonly RegisteredShortcut[]> {
   const h = await mount();
@@ -171,14 +171,14 @@ async function chromeOnAttention(): Promise<Harness> {
 }
 
 /**
- * The chrome on a step, reached the way every arrival at a step is reached — an `orca://`
+ * The chrome on a step, reached the way every arrival at a step is reached — an `orrery://`
  * URL through the route table (#165). It is the chrome rather than a bare `RunsSurface`
  * because the step pane only opens once the run's projection has answered and the tree has
  * resolved the node, which is the path a person takes and the one worth asserting over:
  * `run-tree`, `list` (the timeline) and `stream`.
  */
 async function chromeOnAStep(): Promise<Harness> {
-  fake = installBridge({ deepLink: "orca://run/run-parent/step/build.2" });
+  fake = installBridge({ deepLink: "orrery://run/run-parent/step/build.2" });
   teardown.push(fake.install());
   const h = harness();
   renderChrome(h);
@@ -188,13 +188,13 @@ async function chromeOnAStep(): Promise<Harness> {
 }
 
 /**
- * The chrome on a workflow, reached the way every arrival at one is: an `orca://workflow/…`
+ * The chrome on a workflow, reached the way every arrival at one is: an `orrery://workflow/…`
  * URL through the route table. The canvas is the whole of the `workflow` scope, and it holds
  * the scope alone — a nested graph draws through the same component with no registrations of
  * its own, because two `↑`s in one scope is an error by design.
  */
 async function chromeOnAWorkflow(): Promise<Harness> {
-  fake = installBridge({ deepLink: "orca://workflow/ai-sdlc" });
+  fake = installBridge({ deepLink: "orrery://workflow/ai-sdlc" });
   teardown.push(fake.install());
   const h = harness();
   renderChrome(h);
@@ -209,7 +209,7 @@ async function chromeOnAWorkflow(): Promise<Harness> {
 
 /** The workflow editor (#181) on a draft of ai-sdlc: the viewer, then Edit. */
 async function chromeOnTheEditor(): Promise<Harness> {
-  fake = installBridge({ deepLink: "orca://workflow/ai-sdlc" });
+  fake = installBridge({ deepLink: "orrery://workflow/ai-sdlc" });
   teardown.push(fake.install());
   draftBridge(fake);
   const h = harness();

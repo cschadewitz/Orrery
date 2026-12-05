@@ -1,7 +1,7 @@
 /** CLI submissions print and persist the same outcome-aware Request settlement as ACP. */
 import { afterEach, expect, it, vi } from "vitest";
-import { parseOrcaConfig, parseWorkflow, silentLogger } from "@orca/core";
-import { PausingHumanInput, ProgramService } from "@orca/engine";
+import { parseOrreryConfig, parseWorkflow, silentLogger } from "@orrery/core";
+import { PausingHumanInput, ProgramService } from "@orrery/engine";
 import * as bootstrapModule from "../src/bootstrap.js";
 import { commands } from "../src/commands/index.js";
 
@@ -21,7 +21,7 @@ it.each([
   const app = await bootstrapModule.bootstrap({
     ephemeral: true,
     cwd: process.cwd(),
-    config: parseOrcaConfig({ workflows: [], templates: [] }),
+    config: parseOrreryConfig({ workflows: [], templates: [] }),
     logger: silentLogger,
     humanInput:
       outcome === "cancelled"

@@ -1,7 +1,7 @@
 /**
  * A local agent's own device-code sign-in, run for the person from "Connect an agent" (#1372).
  *
- * What runs is decided here, not by the renderer, and only a build ORCA verified runs:
+ * What runs is decided here, not by the renderer, and only a build Orrery verified runs:
  * - The preset, named by the renderer, must offer a device sign-in (`deviceSignIn`), and only a
  *   preset with pinned builds does (Copilot CLI, Codex). Main takes the fixed arguments and the
  *   profile variables from it; nothing the renderer sends becomes an argument, and only the
@@ -44,7 +44,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { loginPrompt, type HostAgentLoginPrompt } from "@orca/protocol/server-agents";
+import { loginPrompt, type HostAgentLoginPrompt } from "@orrery/protocol/server-agents";
 import { AGENT_PRESETS, agentChoiceProblems, deviceSignInProblems, type AgentPreset } from "../agent-presets.js";
 import { ConnectionRefusal } from "./connection-target.js";
 import { locateLocalCommand } from "./first-run/agent-preflight.js";
@@ -249,7 +249,7 @@ export async function signInLocalAgent(
   const pinned = device.verifiedSha256[`${platform}-${options.arch ?? process.arch}`];
   const unverified = () =>
     new ConnectionRefusal(
-      `${path} is not the ${preset.label} build ORCA verified for this computer, so the app will not run it. Run its sign-in yourself.`,
+      `${path} is not the ${preset.label} build Orrery verified for this computer, so the app will not run it. Run its sign-in yourself.`,
     );
   if (!pinned || (await sha256File(path).catch(() => undefined)) !== pinned) throw unverified();
   const profileLabel = preset.fields.find((field) => field.key === device.profile.field)?.label ?? "Profile";

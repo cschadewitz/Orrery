@@ -1,6 +1,6 @@
 /**
  * The session factory and each agent's own memory (#1399): with project memory off nothing
- * changes; with it on, every agent ORCA starts gets Codex's switch in its environment, Claude
+ * changes; with it on, every agent Orrery starts gets Codex's switch in its environment, Claude
  * gets its switch in its session metadata, and the opened session carries the record. The hooked
  * paths are in `claude-hook-wiring-704.test.ts`; the real agents in the `*-own-memory-acceptance`
  * suites.
@@ -9,8 +9,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, SshHostSchema } from "@orca/core";
-import { LocalHost, SshHost, type AgentHost, type AgentSession, type OpenSessionOptions } from "@orca/agents";
+import { AgentSpecSchema, SshHostSchema } from "@orrery/core";
+import { LocalHost, SshHost, type AgentHost, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
 import { makeSessionFactory } from "../src/bootstrap.js";
 
 const CLAUDE = { name: "@agentclientprotocol/claude-agent-acp", version: "0.109.1" };
@@ -29,10 +29,10 @@ async function open(
   agent: Record<string, unknown> = {},
   opts: { host?: AgentHost; env?: Record<string, string> } = {},
 ) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-1399-wiring-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-1399-wiring-"));
   dirs.push(dir);
   const seen: { options?: OpenSessionOptions; meta?: Record<string, unknown> | undefined } = {};
-  const factory = makeSessionFactory({ configDir: dir, storeDir: ".orca" }, async (options) => {
+  const factory = makeSessionFactory({ configDir: dir, storeDir: ".orrery" }, async (options) => {
     seen.options = options;
     seen.meta = await options.sessionMeta?.(agentInfo, async () => undefined, 4242);
     return {
@@ -61,7 +61,7 @@ async function open(
 
 describe("with project memory off", () => {
   it("starts every agent as before, whatever ownMemory says", async () => {
-    vi.stubEnv("ORCA_INCUBATING", "");
+    vi.stubEnv("ORRERY_INCUBATING", "");
     for (const [info, agent] of [
       [CLAUDE, { ownMemory: "on" }],
       [CODEX, {}],
@@ -77,7 +77,7 @@ describe("with project memory off", () => {
 
 describe("with project memory on", () => {
   it("switches Claude Code's own memory off, by default", async () => {
-    vi.stubEnv("ORCA_INCUBATING", "project-memory");
+    vi.stubEnv("ORRERY_INCUBATING", "project-memory");
     const { session, seen } = await open(CLAUDE, {}, { env: { KEEP: "1" } });
     expect(seen.meta).toEqual({
       claudeCode: {
@@ -97,7 +97,7 @@ describe("with project memory on", () => {
   });
 
   it("switches it on when the agent asks, beside its own Claude settings", async () => {
-    vi.stubEnv("ORCA_INCUBATING", "project-memory");
+    vi.stubEnv("ORRERY_INCUBATING", "project-memory");
     const { session, seen } = await open(CLAUDE, { ownMemory: "on", claudeCode: { settingSources: ["project"] } });
     expect(seen.meta).toEqual({
       claudeCode: {
@@ -117,7 +117,7 @@ describe("with project memory on", () => {
   });
 
   it("switches Codex's memories through its CODEX_CONFIG, keeping the agent's own", async () => {
-    vi.stubEnv("ORCA_INCUBATING", "project-memory");
+    vi.stubEnv("ORRERY_INCUBATING", "project-memory");
     const { session, seen } = await open(CODEX, { env: { CODEX_CONFIG: JSON.stringify({ model: "m" }) } });
     expect(JSON.parse(seen.options!.env!["CODEX_CONFIG"]!)).toEqual({ model: "m", features: { memories: false } });
     expect(seen.meta).toBeUndefined();
@@ -132,7 +132,7 @@ describe("with project memory on", () => {
   });
 
   it("assumes memory on for an agent it has no switch for, and starts it all the same", async () => {
-    vi.stubEnv("ORCA_INCUBATING", "project-memory");
+    vi.stubEnv("ORRERY_INCUBATING", "project-memory");
     const gemini = { name: "gemini-cli", version: "0.40.0" };
     const { session, seen } = await open(gemini);
     expect(seen.meta).toBeUndefined();
@@ -146,7 +146,7 @@ describe("with project memory on", () => {
   });
 
   it("does not set Codex's variable on another host from a guess", async () => {
-    vi.stubEnv("ORCA_INCUBATING", "project-memory");
+    vi.stubEnv("ORRERY_INCUBATING", "project-memory");
     const host = new SshHost(SshHostSchema.parse({ id: "box", type: "ssh", host: "box.example" }));
     const { session, seen } = await open(CODEX, {}, { host });
     expect(seen.options!.env).toBeUndefined();

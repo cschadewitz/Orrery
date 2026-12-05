@@ -35,7 +35,7 @@
  * between reconnects) cannot leave the card behind the answer the person is looking at.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AgentView, AgentsPingResult, ClaimView, ProtocolError, ViewError } from "@orca/protocol";
+import type { AgentView, AgentsPingResult, ClaimView, ProtocolError, ViewError } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
@@ -90,7 +90,7 @@ export interface AgentsFeed {
   release: ReleaseReport | undefined;
   /**
    * Take a work item back from the run that claimed it. Never `force`: forcing a release
-   * out of a run that could still resume is a CLI act (`orca claims release --force`), and
+   * out of a run that could still resume is a CLI act (`orrery claims release --force`), and
    * a keyless palette entry for it here would be a destructive command with no undo behind
    * one keystroke. A claim the daemon will refuse is disabled with the reason instead
    * (`releaseRefusal`).
@@ -136,7 +136,7 @@ export function useAgents(): AgentsFeed {
     setState({ phase: "loading" });
     setTests(new Map());
     setTesting(new Set());
-    void window.orca.agents.list().then((result) => {
+    void window.orrery.agents.list().then((result) => {
       if (!live) return;
       setState(
         result.ok
@@ -172,7 +172,7 @@ export function useAgents(): AgentsFeed {
     (workItemId: string) => {
       if (releasing.has(workItemId)) return;
       setReleasing((current) => new Set([...current, workItemId]));
-      void window.orca.claims
+      void window.orrery.claims
         .release({ workItemId })
         .then(async (result) => {
           if (!result.ok) {
@@ -191,7 +191,7 @@ export function useAgents(): AgentsFeed {
           setRelease({ workItemId, failed: false, message });
           announce(message);
           // Nothing pushes for a release — see the file header. One read, on purpose.
-          const claims = await window.orca.claims.list();
+          const claims = await window.orrery.claims.list();
           if (claims.ok) {
             setState((prev) =>
               prev.phase === "ready" ? { ...prev, claims: claims.result.claims, asOf: claims.result.asOf } : prev,
@@ -211,7 +211,7 @@ export function useAgents(): AgentsFeed {
 
   const testAgent = useCallback(
     (agentId: string) => {
-      const ping = window.orca.agents.ping;
+      const ping = window.orrery.agents.ping;
       if (ping === undefined || inFlight.current.has(agentId)) return;
       const token = ++nextToken.current;
       const startedIn = epoch.current;

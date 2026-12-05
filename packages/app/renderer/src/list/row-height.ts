@@ -2,7 +2,7 @@
 /**
  * One question, asked of the DOM rather than answered from memory: how tall is a row?
  *
- * Rule 9 says a row's height is `--row-h`, and `components.css` binds it on `.orca-surface`
+ * Rule 9 says a row's height is `--row-h`, and `components.css` binds it on `.orrery-surface`
  * and rebinds it under `data-density="compact"`. The substrate needs that height as a
  * number to do any arithmetic at all — but writing the number here would be a second
  * statement of it, which is the thing the rule exists to prevent: the token would change,

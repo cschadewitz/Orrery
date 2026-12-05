@@ -5,7 +5,7 @@
  * This computer downloads the pinned npm tarballs for the agent (`HOST_AGENT_LOCK`, each
  * checked against npm's sha512 integrity, and kept in a cache here so a second server needs no
  * download), carries them over the profile's pinned ssh into a courier directory, and
- * `tools/deploy/orca-host-agents.py`, sent as `python3 -` like the setup, checks them again and
+ * `tools/deploy/orrery-host-agents.py`, sent as `python3 -` like the setup, checks them again and
  * unpacks them under the server root. No package's install script runs anywhere.
  *
  * Sign-in is the agent's own, run on the server on the agent's own profile there: with no
@@ -44,11 +44,11 @@ import {
 } from "./server-courier.js";
 
 /** The program the server runs, as shipped: `server-setup/` in a packaged app, `tools/deploy/` in a checkout. */
-export const HOST_AGENTS_SCRIPT = "orca-host-agents.py";
+export const HOST_AGENTS_SCRIPT = "orrery-host-agents.py";
 /** The reviewed lock it checks every carried package against, shipped beside it. */
 export const HOST_AGENTS_LOCK_FILE = "host-agents.lock.json";
 
-/** What this ORCA can put on a server, by agent id. */
+/** What this Orrery can put on a server, by agent id. */
 export interface HostAgent {
   id: string;
   name: string;
@@ -56,8 +56,8 @@ export interface HostAgent {
   /** The origins its sign-in link may be on: any other link it prints is not shown. */
   loginOrigins: readonly string[];
   /**
-   * How it is signed in: `device-code`, ORCA runs its own sign-in on the server and shows the
-   * link and code; `yourself`, the person runs its sign-in on the server and ORCA never takes
+   * How it is signed in: `device-code`, Orrery runs its own sign-in on the server and shows the
+   * link and code; `yourself`, the person runs its sign-in on the server and Orrery never takes
    * part (Claude Code: the unmodified binary, the person's own account).
    */
   signIn: "device-code" | "yourself";
@@ -108,7 +108,7 @@ export function hostAgent(id: string): HostAgent {
 }
 
 /**
- * `orca-host-agents.py`, from the directory the setup's scripts are in, with the lock shipped
+ * `orrery-host-agents.py`, from the directory the setup's scripts are in, with the lock shipped
  * beside it embedded ahead of it: the server checks what was carried against this lock, never
  * against the carried list alone. `testing` replaces the lock and lowers the entry limit.
  */
@@ -154,7 +154,7 @@ export async function prepareHostAgent(id: string, options: PrepareHostAgentOpti
   const packages = options.packages ?? HOST_AGENT_LOCK[agent.id]?.packages ?? [];
   if (!packages.length) throw new HostAgentRefused(`No packages are pinned for ${agent.name}.`);
   mkdirSync(options.cacheDir, { recursive: true, mode: 0o700 });
-  const dir = mkdtempSync(join(tmpdir(), "orca-host-agent-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-host-agent-"));
   try {
     const files: CourierFile[] = [];
     const listed: { path: string; file: string; integrity: string }[] = [];
@@ -200,7 +200,7 @@ export interface HostAgentTransport extends CourierTransport {
 /** Unpacking a large agent on a small host. */
 const INSTALL_TIMEOUT_MS = 10 * 60_000;
 const STATUS_TIMEOUT_MS = 3 * 60_000;
-const LINE = /^orca-agents: (\{.*\})$/;
+const LINE = /^orrery-agents: (\{.*\})$/;
 
 function records(stdout: string): Record<string, unknown>[] {
   const found: Record<string, unknown>[] = [];
@@ -290,7 +290,7 @@ export interface HostAgentStatus {
   agent: string;
   /** The pinned version, when it is installed exactly as recorded. */
   versions: string[];
-  /** Other versions found there, which this ORCA does not run. */
+  /** Other versions found there, which this Orrery does not run. */
   others: string[];
   signedIn: "yes" | "no" | "unknown";
   /** Why the pinned version there cannot be used (changed since install, say). */
@@ -310,20 +310,20 @@ export interface HostAgentStatus {
 
 /**
  * The server root as the server reports it, when it is one a setup makes:
- * `<absolute home>/.local/share/orca-server`, in plain path characters, with no `.` or `..`
+ * `<absolute home>/.local/share/orrery-server`, in plain path characters, with no `.` or `..`
  * component. Anything else is not used to build a command.
  */
 function managedRoot(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length > 512) return undefined;
   if (!/^(?:\/[A-Za-z0-9._-]+)+$/.test(value)) return undefined;
-  if (!value.endsWith("/.local/share/orca-server")) return undefined;
+  if (!value.endsWith("/.local/share/orrery-server")) return undefined;
   if (value.split("/").some((part) => part === "." || part === "..")) return undefined;
   return value;
 }
 
 /**
  * What the person runs on the server to sign an agent in themselves: the agent's own sign-in, on
- * its profile, from the install this ORCA pins under `root`. Every part is fixed here.
+ * its profile, from the install this Orrery pins under `root`. Every part is fixed here.
  */
 function signInCommandFor(agent: HostAgent, root: string): string | undefined {
   if (agent.signIn !== "yourself" || !agent.executable) return undefined;
@@ -461,7 +461,7 @@ export async function signInHostAgent(
   const agent = hostAgent(id);
   if (agent.signIn === "yourself")
     throw new HostAgentRefused(
-      `ORCA does not sign ${agent.name} in. Sign it in on the server yourself: its status shows the command to run there.`,
+      `Orrery does not sign ${agent.name} in. Sign it in on the server yourself: its status shows the command to run there.`,
     );
   const seen: HostAgentLoginPrompt = {};
   let shown = "";

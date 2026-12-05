@@ -1,20 +1,20 @@
 /**
  * SDK 2 stable-profile wire boundaries. Both peers use real NDJSON/SDK dispatch;
  * the host never launches a process or accesses files. These synthetic payloads
- * document ORCA's supported profile, not any installed provider's behavior.
+ * document Orrery's supported profile, not any installed provider's behavior.
  */
 import { PassThrough } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
 import * as acp from "@agentclientprotocol/sdk";
 import type { SessionUpdate as UnstableSessionUpdate } from "@agentclientprotocol/sdk/unstable";
-import { AgentSpecSchema } from "@orca/core";
+import { AgentSpecSchema } from "@orrery/core";
 import {
   openAcpSession,
   stdioAcpStream,
   type AgentHost,
   type OpenSessionOptions,
   type SessionUpdateEvent,
-} from "@orca/agents";
+} from "@orrery/agents";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -23,7 +23,7 @@ afterEach(async () => {
 
 const cwd = "/synthetic/acp-stable";
 const sessionId = "stable-session";
-const meta = { "orca/idempotencyKey": "synthetic-key", custom: { retained: true } };
+const meta = { "orrery/idempotencyKey": "synthetic-key", custom: { retained: true } };
 const text = { type: "text" as const, text: "supported content" };
 const systemPrompt = { mode: "append", content: [text] };
 const usage = { totalTokens: 3, inputTokens: 2, outputTokens: 1 };
@@ -156,8 +156,8 @@ it("parses supported request fields and metadata without advertising systemPromp
     const response = await ctx.request(acp.methods.agent.initialize, init);
     expect(response).toEqual({ protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: { loadSession: false } });
     // SDK 2.x stabilised systemPrompt behind `sessionCapabilities.systemPrompt`, which this
-    // agent (like ORCA) does not advertise. The SDK now hands the field to the handler, so
-    // support is the handler's choice; ORCA's handlers never read it.
+    // agent (like Orrery) does not advertise. The SDK now hands the field to the handler, so
+    // support is the handler's choice; Orrery's handlers never read it.
     const request = { cwd, additionalDirectories: ["/synthetic/extra"], mcpServers: [], systemPrompt, _meta: meta };
     await ctx.request(acp.methods.agent.session.new, request);
   });
@@ -180,7 +180,7 @@ it("parses supported request fields and metadata without advertising systemPromp
   });
 });
 
-it("preserves ORCA's additional directories and embedded resource through the receiving SDK handlers", async () => {
+it("preserves Orrery's additional directories and embedded resource through the receiving SDK handlers", async () => {
   const created: acp.NewSessionRequest[] = [];
   const prompted: acp.PromptRequest[] = [];
   const app = acp
@@ -211,7 +211,7 @@ it("preserves ORCA's additional directories and embedded resource through the re
   expect(prompted).toEqual([{ sessionId, prompt: [text, resource] }]);
 });
 
-it("receives raw response extras but exposes only ORCA's stable turn result, not experimental usage", async () => {
+it("receives raw response extras but exposes only Orrery's stable turn result, not experimental usage", async () => {
   const app = () => agent().onRequest(acp.methods.agent.session.prompt, () => ({ stopReason: "end_turn", usage }));
   const peer = wire(app());
   // Direct SDK request responses are not run through zPromptResponse. Assert this

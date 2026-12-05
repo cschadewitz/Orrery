@@ -1,6 +1,6 @@
 /**
- * Routes ORCA's human questions (gate decisions, `ask` permissions) to the
- * upstream ACP client that launched ORCA as an agent - Kepler, Zed or
+ * Routes Orrery's human questions (gate decisions, `ask` permissions) to the
+ * upstream ACP client that launched Orrery as an agent - Kepler, Zed or
  * any other ACP host. ACP only has `session/request_permission`, so decision
  * options are mapped onto permission options: the first option is presented
  * as "allow", the rest as "reject" variants, all carrying their real labels.
@@ -13,7 +13,7 @@
  * concurrent sessions never see each other's gates.
  */
 import * as acp from "@agentclientprotocol/sdk";
-import { HumanInputPending, type HumanInputPort, type HumanInputQuery } from "@orca/engine";
+import { HumanInputPending, type HumanInputPort, type HumanInputQuery } from "@orrery/engine";
 
 export interface UpstreamTarget {
   sessionId: string;
@@ -91,7 +91,7 @@ export class UpstreamHumanInput implements HumanInputPort {
       }));
     const toolCall: acp.ToolCallUpdate = {
       toolCallId: q.requestId,
-      title: `[orca ${q.kind}] ${q.question}`,
+      title: `[orrery ${q.kind}] ${q.question}`,
       kind: "switch_mode",
       status: "pending",
       rawInput: q.context,

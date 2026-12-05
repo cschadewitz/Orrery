@@ -4,7 +4,7 @@
  * recovery preview, that the files can be restored or what a restore did.
  */
 import { describe, expect, it } from "vitest";
-import type { RecoveryAssessment, RecoveryStep } from "@orca/core";
+import type { RecoveryAssessment, RecoveryStep } from "@orrery/core";
 import { fileRestoreLines, formatRecovery } from "../src/commands/recovery.js";
 
 const CHECKPOINT = { id: "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7", session: "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d" };
@@ -50,7 +50,7 @@ describe("fileRestoreLines (#1139)", () => {
       "Nothing was restored: 2 of the files Claude Code would put back are not as Claude's last edit left them.",
       "  changed since Claude's last edit (or its result was never seen): /w/a.ts",
       "  as Claude left it: /w/b.ts",
-      "  Claude Code would put it back, but ORCA saw no edit of it: /w/c.ts",
+      "  Claude Code would put it back, but Orrery saw no edit of it: /w/c.ts",
     ]);
   });
 
@@ -136,7 +136,7 @@ describe("the recovery preview (#1139)", () => {
         step({}),
       ]),
     ).join("\n");
-    expect(text).toContain("'orca recovery restore-files' can restore Claude's edits (shell commands' changes stay)");
+    expect(text).toContain("'orrery recovery restore-files' can restore Claude's edits (shell commands' changes stay)");
     expect(text).toContain("Claude's edits were restored (2 restored, 0 unconfirmed, 1 other call(s) not covered)");
     expect(text).toContain("a restore of Claude's edits started and its outcome is unknown");
   });

@@ -6,8 +6,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
-import type { OrcaEventInput } from "@orca/core";
-import { FileExecutionStore, JsonlEventStore, ProtectedEventStore, executionEvents } from "@orca/store";
+import type { OrreryEventInput } from "@orrery/core";
+import { FileExecutionStore, JsonlEventStore, ProtectedEventStore, executionEvents } from "@orrery/store";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 
 const actor = { principalId: "alice", credentialId: "cred-alice-1" };
-const created = (sealed: boolean): Omit<OrcaEventInput, "runId"> => ({
+const created = (sealed: boolean): Omit<OrreryEventInput, "runId"> => ({
   type: "run.created",
   payload: {
     actor,
@@ -26,7 +26,7 @@ const created = (sealed: boolean): Omit<OrcaEventInput, "runId"> => ({
     ...(sealed ? { executionInputsStored: true as const } : {}),
   },
 });
-const rest: Omit<OrcaEventInput, "runId">[] = [
+const rest: Omit<OrreryEventInput, "runId">[] = [
   { type: "run.started", payload: {} },
   { type: "step.scheduled", payload: { stepRunId: "s1", nodeId: "g", nodeType: "gate", attempt: 1 } },
   { type: "step.started", payload: { stepRunId: "s1", inputArtifactIds: [] } },
@@ -45,7 +45,7 @@ const rest: Omit<OrcaEventInput, "runId">[] = [
 ];
 
 it.each([true, false])("keeps only the principal id in the public log (sealed run: %s)", async (sealed) => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-run-actor-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-run-actor-"));
   directories.push(dir);
   const runId = "run-actor";
   const execution = new FileExecutionStore(dir);
@@ -59,7 +59,7 @@ it.each([true, false])("keeps only the principal id in the public log (sealed ru
       secrets: [],
     });
   const events = new ProtectedEventStore(new JsonlEventStore(dir), execution);
-  for (const event of [created(sealed), ...rest]) await events.append({ ...event, runId } as OrcaEventInput);
+  for (const event of [created(sealed), ...rest]) await events.append({ ...event, runId } as OrreryEventInput);
 
   const stored = await new ProtectedEventStore(new JsonlEventStore(dir), new FileExecutionStore(dir)).read(runId);
   const actors = stored.flatMap((e) => ("actor" in e.payload && e.payload.actor ? [e.payload.actor] : []));

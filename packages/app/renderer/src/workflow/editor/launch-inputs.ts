@@ -8,13 +8,13 @@
  * every key the form has no control for (`enum`, `minLength`, `properties`, …): the form
  * changes name, type, required, default and help, and nothing else.
  *
- * The rules of the declaration language live in `@orca/core`, which the renderer may not
+ * The rules of the declaration language live in `@orrery/core`, which the renderer may not
  * import (ADR 0008). The checks here are the ones a field can make before anything is sent -
  * a duplicate name, a default that is not a number - and the daemon's validation is the rest,
  * named on the field it is about (`inputSchema.fields.<name>.default`).
  */
 import { parse as parseYaml } from "yaml";
-import type { DraftIssue, DraftOperation } from "@orca/protocol";
+import type { DraftIssue, DraftOperation } from "@orrery/protocol";
 
 /** The types a declaration may have, in the order the menu offers them. */
 export const LAUNCH_INPUT_TYPES = ["string", "number", "integer", "boolean", "object", "array", "secret"] as const;

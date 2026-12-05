@@ -7,7 +7,7 @@
  * sealed with the OS keychain through `safeStorage`). The renderer sees only
  * `RemoteProfileView`: never the credential, never the pinned key material.
  *
- * The credential sets itself up (#875): the first connect without one has ORCA's command line
+ * The credential sets itself up (#875): the first connect without one has Orrery's command line
  * on the server issue it over the pinned SSH connection (`remote-credentials.ts`), an open
  * connection renews it before it expires, and removing the profile revokes it.
  *
@@ -19,7 +19,7 @@ import type { Duplex } from "node:stream";
 import { hostname as osHostname } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { ServerPathSchema } from "@orca/protocol";
+import { ServerPathSchema } from "@orrery/protocol";
 import {
   ConnectionProfileSchema,
   CredentialSlots,
@@ -36,8 +36,9 @@ import {
   type SecretCipher,
   type SshTunnelOptions,
   type TunnelState,
-} from "@orca/protocol/remote-access";
-import { OperatorDiscoverySchema } from "@orca/protocol";
+  withLegacyServerCommand,
+} from "@orrery/protocol/remote-access";
+import { OperatorDiscoverySchema } from "@orrery/protocol";
 import { CredentialTransportUnavailable, type DaemonTokenSource } from "../client/auth.js";
 import { DaemonClient, DaemonClientError } from "../client/daemon-client.js";
 import { streamTransport, type StreamTransport } from "../client/stream-transport.js";
@@ -54,15 +55,15 @@ import {
   signInHostAgent,
   type HostAgentLoginPrompt,
   type HostAgentPackage,
-} from "@orca/protocol/server-agents";
-import { hostRepositories, RepositoryRefused, type HostRepository } from "@orca/protocol/server-repository";
+} from "@orrery/protocol/server-agents";
+import { hostRepositories, RepositoryRefused, type HostRepository } from "@orrery/protocol/server-repository";
 import {
   copyWorkflowFiles,
   serverRoot,
   WorkflowCopyRefused,
   type WorkflowCopyResult,
   type WorkflowFileCopy,
-} from "@orca/protocol/server-workflows";
+} from "@orrery/protocol/server-workflows";
 
 /** A refused workflow copy, as the sentence a connection refusal shows. */
 const workflowRefusal = (error: unknown): never => {
@@ -89,7 +90,7 @@ import {
   type Discovery,
   type InspectOutcome,
   type SetupOutcome,
-} from "@orca/protocol/server-setup";
+} from "@orrery/protocol/server-setup";
 import {
   AdvertisedPinRefused,
   readTailnet,
@@ -100,7 +101,7 @@ import {
   writeAdvertisedPin,
   type ReadTailnetOptions,
   type TailnetRead,
-} from "@orca/protocol/tailnet";
+} from "@orrery/protocol/tailnet";
 import {
   dropCourier,
   httpsFetch,
@@ -108,7 +109,7 @@ import {
   pushCourier,
   type CourierFetch,
   type CourierPackage,
-} from "@orca/protocol/server-courier";
+} from "@orrery/protocol/server-courier";
 import {
   CredentialRecords,
   CredentialSetupRefusal,
@@ -294,7 +295,7 @@ export interface RemoteProfilesDeps {
   onLoginApproval?: (profileId: string, url: string) => void;
   /** Test seam: how the courier downloads (#1234). Default: HTTPS from this computer. */
   courierFetch?: CourierFetch;
-  /** Test seam over how the local tailnet is read (`@orca/protocol/tailnet`, #1226). */
+  /** Test seam over how the local tailnet is read (`@orrery/protocol/tailnet`, #1226). */
   tailnet?: ReadTailnetOptions;
   /** Test seam: the platform the credential slots act for (#1460: Linux asks the keyring asynchronously). */
   platform?: NodeJS.Platform;
@@ -319,7 +320,7 @@ export async function helloVerdict(
   const transport = streamTransport(connect);
   try {
     const client = new DaemonClient(url, transport.fetch, { auth: { read: () => token, refresh: () => false } });
-    const hello = await client.hello("orca-app/sign-in", false);
+    const hello = await client.hello("orrery-app/sign-in", false);
     if (!hello.methods?.includes("operator.discover")) return { verdict: "unproven" };
     const found = await client.call("operator.discover", {}, OperatorDiscoverySchema, false);
     if (
@@ -438,7 +439,7 @@ export class RemoteProfiles {
     return this.records.read(id);
   }
 
-  /** The token the profile uses now: ORCA's current one, or the person's import. */
+  /** The token the profile uses now: Orrery's current one, or the person's import. */
   private activeSlot(record: CredentialRecord | undefined): string | undefined {
     const slot = record?.current?.slot ?? record?.imported?.slot;
     return slot && this.vault.has(slot) ? slot : undefined;
@@ -707,7 +708,7 @@ export class RemoteProfiles {
     if (requested && !existing) throw new ConnectionRefusal("That profile no longer exists.");
     if (existing) this.assertIdle(id, "editing");
     // A server command left empty is the default, saved as such (#1207), except on a profile
-    // that already omits it: one saved before 0.8.1, whose server answers to `orca` and keeps
+    // that already omits it: one saved before 0.8.1, whose server answers to `orrery` and keeps
     // doing so until someone enters another command.
     const keepsLegacy = existing !== undefined && existing.serverCommand === undefined;
     // An edit from a form that does not show the binding keeps it: a tailnet profile never
@@ -760,7 +761,7 @@ export class RemoteProfiles {
   }
 
   /**
-   * Move the profile's ORCA-issued credentials (current and staged) to the list still to
+   * Move the profile's Orrery-issued credentials (current and staged) to the list still to
    * revoke, each with where it was issued, and empty the slots. An imported credential is
    * the person's: dropped from the slot only when it no longer fits the profile.
    */
@@ -792,7 +793,7 @@ export class RemoteProfiles {
 
   /**
    * Delete the profile, its pinned key and its credential, after revoking every credential
-   * ORCA issued for it where it was issued, as far as the pinned server can be reached.
+   * Orrery issued for it where it was issued, as far as the pinned server can be reached.
    * Refused while the profile is in use; nothing may edit or connect it meanwhile.
    */
   async remove(id: string): Promise<RevokeOutcome> {
@@ -807,7 +808,9 @@ export class RemoteProfiles {
       const keys = this.hostKeys(profile);
       const left = await this.revokeRetired(
         profile,
-        (command) => this.newTunnel(profile, true, keys).runOnce(command),
+        // Through the CLI each credential records; one recorded under today's name on a server
+        // installed before the rename (which has only the old one) falls back to that.
+        withLegacyServerCommand((command) => this.newTunnel(profile, true, keys).runOnce(command)),
         keys,
       );
       const outcome: RevokeOutcome = left === undefined ? "none" : left.length ? "not-reached" : "revoked";
@@ -845,7 +848,7 @@ export class RemoteProfiles {
         tunnel: (tunnelOptions) => (this.deps.tunnel ?? ((o) => new SshTunnel(o)))(tunnelOptions),
         version: options.version,
         scripts: options.scripts,
-        ...(advertised ? { advertised: { alias: `orca-${profile.id}`, keys: advertised } } : {}),
+        ...(advertised ? { advertised: { alias: `orca-${profile.id}`, keys: advertised } } : {}), // rename-keep: the HostKeyAlias tunnelHops pins under
       });
     } finally {
       this.serverSetups.delete(id);
@@ -904,7 +907,7 @@ export class RemoteProfiles {
   }
 
   /**
-   * The second half (#881): make the profile's machine a managed ORCA server, or verify and
+   * The second half (#881): make the profile's machine a managed Orrery server, or verify and
    * repair one set up before, exactly as the person confirmed `confirmation` (from
    * `inspectServer`, used once). Only then are the inspected keys enrolled; the setup runs over
    * a pinned-only connection that carries nothing unless its pins vouch for exactly those keys,
@@ -1008,13 +1011,16 @@ export class RemoteProfiles {
       throw new ConnectionRefusal(
         "The profile's pinned host keys changed while its server was set up. Set it up again.",
       );
-    // Repointed only at the launcher derived here from the confirmed directory, on the same
+    // Repointed only at a launcher derived here from the confirmed directory (confirmedResult
+    // checked it: today's, or the one a server set up before the rename keeps), on the same
     // server and port (so the verified pins stay). The managed launcher passes the server's
     // config itself, so the profile names none.
     const latest = this.get(id)!;
-    const launcher = launcherCommand(pending.root, os);
+    // On Linux the launcher the setup reported (one of managedLaunchers); a Windows server is
+    // set up only under today's names, written as a server command.
+    const launcher = os === "linux" ? setup.command : launcherCommand(pending.root, os);
     // Inspection refuses a directory no server command can name, so this is never reached.
-    if (launcher === undefined) throw new ConnectionRefusal(`ORCA cannot run a server from ${pending.root} yet.`);
+    if (launcher === undefined) throw new ConnectionRefusal(`Orrery cannot run a server from ${pending.root} yet.`);
     if (latest.serverCommand !== launcher || latest.serverConfig !== undefined) {
       const { serverConfig: _config, ...rest } = latest;
       this.save({ ...rest, serverCommand: launcher });
@@ -1030,7 +1036,7 @@ export class RemoteProfiles {
   }
 
   /**
-   * The agents on the profile's managed server (#1236): each one this ORCA pins, whether that
+   * The agents on the profile's managed server (#1236): each one this Orrery pins, whether that
    * exact install is there and whether it is signed in. Over a pinned-only connection; only with
    * the `tailnet-hosts` flag on.
    */
@@ -1144,13 +1150,13 @@ export class RemoteProfiles {
   }
 
   /**
-   * The agent, if ORCA offers its sign-in: refused before any connection or prompt for one the
+   * The agent, if Orrery offers its sign-in: refused before any connection or prompt for one the
    * person signs in themselves (Claude Code).
    */
   signInOffered(agentId: string) {
     const agent = this.knownAgent(agentId);
     if (agent.signIn === "yourself")
-      throw new ConnectionRefusal(`ORCA does not sign ${agent.name} in. Sign it in on that machine yourself.`);
+      throw new ConnectionRefusal(`Orrery does not sign ${agent.name} in. Sign it in on that machine yourself.`);
     return agent;
   }
 
@@ -1180,7 +1186,7 @@ export class RemoteProfiles {
     const profile = this.get(id);
     if (!profile) throw new ConnectionRefusal("That profile no longer exists.");
     if (pinState(this.pins(id)) !== "pinned")
-      throw new ConnectionRefusal("Set up the ORCA server on this machine first.");
+      throw new ConnectionRefusal("Set up the Orrery server on this machine first.");
     const target: AgentTarget = { profile, revision: this.revision(id), keys: this.hostKeys(profile) };
     this.agentLeases.set(id, new Set());
     try {
@@ -1224,14 +1230,14 @@ export class RemoteProfiles {
   /**
    * Store a credential for the profile. The token is validated and sealed; it is never
    * returned. With a ticket, refused unless the profile is still the one the ticket names.
-   * A credential ORCA had issued moves to the list still to revoke; the import is never
-   * renewed, replaced or revoked by ORCA.
+   * A credential Orrery had issued moves to the list still to revoke; the import is never
+   * renewed, replaced or revoked by Orrery.
    */
   async importCredential(id: string, token: string, ticket?: ProfileTicket): Promise<RemoteProfileView> {
     const pinned = ticket ?? this.ticket(id);
     const profile = this.importable(id, pinned);
     // The import gets a slot of its own, and becomes the profile's credential in one record
-    // commit, which also moves what ORCA had issued to the list still to revoke. Interrupted
+    // commit, which also moves what Orrery had issued to the list still to revoke. Interrupted
     // before that commit, the previous credential and record stand as they were.
     let slot: string;
     try {
@@ -1299,7 +1305,7 @@ export class RemoteProfiles {
       throw new ConnectionRefusal("Connect to another daemon before forgetting this profile's host key.");
     this.bump(id);
     // The credentials belong to the server behind the old key: never sent to whatever
-    // answers under a new one. ORCA's go on the list to revoke (through the old key only);
+    // answers under a new one. Orrery's go on the list to revoke (through the old key only);
     // an import waits for the person to authorize it again.
     this.retireCredentials(id, "reauthorize");
     this.forgetPins(id);
@@ -1336,7 +1342,7 @@ export class RemoteProfiles {
       throw new ConnectionRefusal("That profile changed; try again.");
     try {
       // The person asked for this profile to be pinned from the tailnet (Add a machine, #1227).
-      writeAdvertisedPin(this.pins(id), `orca-${id}`, resolved.peer, { source: "tailnet-advertised" });
+      writeAdvertisedPin(this.pins(id), `orca-${id}`, resolved.peer, { source: "tailnet-advertised" }); // rename-keep: the HostKeyAlias tunnelHops pins under
     } catch (error) {
       if (error instanceof AdvertisedPinRefused) throw new ConnectionRefusal(error.message);
       throw error;
@@ -1610,13 +1616,14 @@ export class RemoteProfiles {
     const profile = this.get(id);
     if (!profile) throw new ConnectionRefusal("That profile no longer exists.");
     const revision = this.revision(id);
-    const run = async (command: string[]): Promise<RemoteResult> => {
+    // A server set up before the rename has its CLI only under the old name.
+    const run = withLegacyServerCommand(async (command: string[]): Promise<RemoteResult> => {
       const result = await shared.tunnel.exec(command);
       // Nothing that started before an edit, removal or pin reset may write after it.
       if (this.revision(id) !== revision)
         throw new ConnectionRefusal("The profile changed while connecting. Connect again.");
       return result;
-    };
+    });
     const ask = (token: string, principal?: string) =>
       (this.deps.verify ?? helloVerdict)(() => shared.tunnel.connect(), url, token, principal);
 
@@ -1649,7 +1656,7 @@ export class RemoteProfiles {
     }
     if (record?.imported) {
       // Imported: kept as it is, and sent only through the host keys it was first accepted
-      // through. Refused, or its server's key reset, it is the person's to act on, never ORCA's.
+      // through. Refused, or its server's key reset, it is the person's to act on, never Orrery's.
       const imported = record.imported;
       if (imported.reauthorize || (imported.hostKeys !== undefined && imported.hostKeys !== keys))
         throw credentialRefusal("imported-reauthorize", profile);
@@ -1663,7 +1670,7 @@ export class RemoteProfiles {
           this.records.write(id, { ...latest, imported: { ...latest.imported, hostKeys: keys } });
           this.changed(id);
         }
-        // What ORCA had issued before the import is still revoked where it came from.
+        // What Orrery had issued before the import is still revoked where it came from.
         await this.revokeRetired(profile, run, keys);
       }
       return;
@@ -1719,19 +1726,22 @@ export class RemoteProfiles {
   ): Promise<void> {
     const principal = principalFor(this.deps.hostname ?? osHostname(), this.installation);
     const result = await run(issueCommand(profile, principal, new Date(this.now() + this.policy.ttlMs)));
+    // Where it was issued: through the CLI that actually ran (a server installed before the
+    // rename has only the old name), so it is revoked through that one.
+    const target = { ...targetOf(profile, keys), ...(result.ranAs ? { serverCommand: result.ranAs } : {}) };
     let issued: Issued;
     try {
       issued = issuedFrom(result, profile, principal);
     } catch (error) {
       if (error instanceof StrayCredential) {
-        await run(revokeCommand(targetOf(profile, keys), error.credentialId)).catch(() => undefined);
+        await run(revokeCommand(target, error.credentialId)).catch(() => undefined);
         throw credentialRefusal("cli-failed", profile);
       }
       throw error;
     }
     const entry = {
       credentialId: issued.credentialId,
-      target: targetOf(profile, keys),
+      target,
       principal,
       ...(issued.expiresAt ? { expiresAt: issued.expiresAt } : {}),
       issuedAt: new Date(this.now()).toISOString(),

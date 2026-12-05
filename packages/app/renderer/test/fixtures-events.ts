@@ -17,9 +17,9 @@
  * `fake-bridge.ts` answers from `fixtures.ts`; a test that wants this run scripts the three
  * read methods with the constants here.
  */
-import type { RunSummaryView, RunsEventsParams, RunsEventsResult, RunsGetResult } from "@orca/protocol";
+import type { RunSummaryView, RunsEventsParams, RunsEventsResult, RunsGetResult } from "@orrery/protocol";
 
-type OrcaEvent = RunsEventsResult["events"][number];
+type OrreryEvent = RunsEventsResult["events"][number];
 
 /** The same clock `fixtures.ts` uses, so two fixtures in one test do not disagree. */
 export const START = Date.UTC(2026, 2, 1, 9, 0, 0);
@@ -36,7 +36,7 @@ export const UPDATES_PER_NODE = 5;
 /** The events one node contributes: scheduled, started, a session, the updates, completed. */
 const PER_NODE = 4 + UPDATES_PER_NODE;
 
-const WORKSPACE = { hostId: "local", cwd: "/work/orca", repo: "orca", branch: "main" } as const;
+const WORKSPACE = { hostId: "local", cwd: "/work/orrery", repo: "orrery", branch: "main" } as const;
 
 /**
  * The `decision.resolved` source that means a policy settled the gate and nobody was asked.
@@ -45,8 +45,8 @@ const WORKSPACE = { hostId: "local", cwd: "/work/orca", repo: "orca", branch: "m
  */
 export const AUTO_SOURCE = "gate:auto";
 
-function buildLog(): OrcaEvent[] {
-  const events: OrcaEvent[] = [];
+function buildLog(): OrreryEvent[] {
+  const events: OrreryEvent[] = [];
   const push = (type: string, payload: unknown): void => {
     events.push({
       id: `evt-many-${events.length}`,
@@ -55,7 +55,7 @@ function buildLog(): OrcaEvent[] {
       at: new Date(START + events.length * 1000).toISOString(),
       type,
       payload,
-    } as OrcaEvent);
+    } as OrreryEvent);
   };
 
   push("run.created", {
@@ -92,7 +92,7 @@ function buildLog(): OrcaEvent[] {
   return events;
 }
 
-export const MANY_EVENTS: readonly OrcaEvent[] = buildLog();
+export const MANY_EVENTS: readonly OrreryEvent[] = buildLog();
 
 /** The sequence number of the auto-approved gate: second from the end, by construction. */
 export const AUTO_SEQ = EVENT_COUNT - 2;
@@ -146,7 +146,7 @@ export const MANY_DETAIL: RunsGetResult = {
  * end; `after` walks forward; both answer oldest first.
  */
 export function serveEvents(
-  log: readonly OrcaEvent[],
+  log: readonly OrreryEvent[],
   params: Partial<RunsEventsParams> & { runId: string },
   defaultLimit = 200,
 ): RunsEventsResult {

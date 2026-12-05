@@ -17,7 +17,7 @@
  * - **What comes back**: a hit is a place. An event hit carries its `runId` and `seq`, and the
  *   step it belongs to as a node and attempt when it has one; an artifact hit carries its
  *   `runId`, `name` and `version`. That is enough for a client to build the canonical
- *   `orca://` URL without a second read, so the route table stays the single resolver.
+ *   `orrery://` URL without a second read, so the route table stays the single resolver.
  * - **Matching**: case-insensitive substring. Nothing ranked, fuzzy or regex: that would be
  *   a promise about a corpus nobody has measured.
  * - **Bounding**: `limit` hits and a deadline. When either cuts the scan short the result

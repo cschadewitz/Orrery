@@ -6,7 +6,7 @@ import {
   resourceWarnings,
   workstreamSummaryFixture,
   type HostResourceSnapshot,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import {
   ageResourceSnapshot,
   displayedSnapshot,

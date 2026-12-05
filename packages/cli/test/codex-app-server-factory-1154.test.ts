@@ -1,6 +1,6 @@
 /**
- * The session factory's options for a Codex app-server session (#1154): each option ORCA's runs
- * give a session reaches the driver, ORCA's own files are bound, and each one the driver does
+ * The session factory's options for a Codex app-server session (#1154): each option Orrery's runs
+ * give a session reaches the driver, Orrery's own files are bound, and each one the driver does
  * not carry yet is refused rather than dropped.
  */
 import { tmpdir } from "node:os";
@@ -11,8 +11,8 @@ import {
   silentLogger,
   TemplateRegistry,
   WorkflowRegistry,
-  type OrcaError,
-} from "@orca/core";
+  type OrreryError,
+} from "@orrery/core";
 import {
   AgentRegistry,
   ENV_SECRET_DELIVERY,
@@ -20,9 +20,9 @@ import {
   type AgentSession,
   type OpenCodexAppServerSessionOptions,
   type OpenSessionOptions,
-} from "@orca/agents";
-import { LocalWorkspaceProvider, Orchestrator, type SessionFactory } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/agents";
+import { LocalWorkspaceProvider, Orchestrator, type SessionFactory } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 import { CODEX_FACTORY_THREAD, codexAppServerSessionOptions } from "../src/codex-app-server-factory.js";
 
 const agent = (more: Record<string, unknown> = {}) =>
@@ -37,13 +37,13 @@ const refusal = (options: OpenSessionOptions) => {
   try {
     codexAppServerSessionOptions(options, "1.2.3");
   } catch (error) {
-    return error as OrcaError;
+    return error as OrreryError;
   }
   return expect.unreachable("the options were accepted");
 };
 
 describe("the factory's Codex app-server options", () => {
-  it("carries every option ORCA's runs give a session, with ORCA's files bound", () => {
+  it("carries every option Orrery's runs give a session, with Orrery's files bound", () => {
     const fns = {
       askPermission: vi.fn(),
       askElicitation: vi.fn(),
@@ -56,9 +56,9 @@ describe("the factory's Codex app-server options", () => {
       recordFsOperation: vi.fn(),
     };
     const protectedPaths = {
-      readOnly: ["/cfg/orca.yaml", "/cfg/.orca"],
+      readOnly: ["/cfg/orrery.yaml", "/cfg/.orrery"],
       noAccess: ["/cfg/keys"],
-      agentAreas: ["/cfg/.orca/work"],
+      agentAreas: ["/cfg/.orrery/work"],
     };
     const options = base({
       env: { A: "1" },
@@ -66,7 +66,7 @@ describe("the factory's Codex app-server options", () => {
       authorizeSecretUse: fns.authorizeSecretUse,
       askPermission: fns.askPermission,
       askElicitation: fns.askElicitation,
-      permissionFiles: ["/cfg/orca.permissions.json"],
+      permissionFiles: ["/cfg/orrery.permissions.json"],
       protectedPaths,
       judgePermission: fns.judgePermission,
       judgeKinds: { command: fns.command },
@@ -75,7 +75,7 @@ describe("the factory's Codex app-server options", () => {
       requireContextRecovery: true,
       onSessionContinuity: fns.onSessionContinuity,
       onSecretValues: fns.onSecretValues,
-      // every run supplies it; nothing on this route invokes it (ORCA's read is not admitted, #1173)
+      // every run supplies it; nothing on this route invokes it (Orrery's read is not admitted, #1173)
       recordFsOperation: fns.recordFsOperation,
       exitGraceMs: 5,
       cancelGraceMs: 6,
@@ -88,19 +88,19 @@ describe("the factory's Codex app-server options", () => {
       agent: options.agent,
       cwd: "/w",
       thread: { approvalPolicy: "on-request", sandbox: "workspace-write" },
-      orcaVersion: "1.2.3",
+      orreryVersion: "1.2.3",
       env: { A: "1" },
       secrets: { sources: [] },
       authorizeSecretUse: fns.authorizeSecretUse,
       askPermission: fns.askPermission,
       askElicitation: fns.askElicitation,
-      permissionFiles: ["/cfg/orca.permissions.json"],
+      permissionFiles: ["/cfg/orrery.permissions.json"],
       policyProtectedPaths: protectedPaths,
-      protectedPaths: ["/cfg/orca.yaml", "/cfg/.orca", "/cfg/keys"],
+      protectedPaths: ["/cfg/orrery.yaml", "/cfg/.orrery", "/cfg/keys"],
       judgePermission: fns.judgePermission,
       judgeKinds: { command: fns.command },
       onPermission: fns.onPermission,
-      orcaTools: {},
+      orreryTools: {},
       onSecretValues: fns.onSecretValues,
       resumeThreadId: "thr_old",
       requireContextRecovery: true,
@@ -131,7 +131,7 @@ describe("the factory's Codex app-server options", () => {
       const error = refusal(base(more));
       expect(error.code, String(why)).toBe("NOT_SUPPORTED");
       expect(error.message).toMatch(why);
-      expect(error.message).toMatch(/ORCA refuses the session rather than run it without; remove driver/);
+      expect(error.message).toMatch(/Orrery refuses the session rather than run it without; remove driver/);
     }
     // the network judge is carried, alone or with command advice (#1184)
     const network = vi.fn();
@@ -164,9 +164,9 @@ describe("the factory's Codex app-server options", () => {
     expect(codexAppServerSessionOptions(base({ agent: withServers }), "1.2.3").agent.mcpServers).toEqual(servers);
     // The shared policy is not changed by a read-only session.
     expect(CODEX_FACTORY_THREAD.sandbox).toBe("workspace-write");
-    // A review session gets none of ORCA's own tools, nor their record (#1173).
+    // A review session gets none of Orrery's own tools, nor their record (#1173).
     const review = codexAppServerSessionOptions(base({ readOnly: true, recordFsOperation: vi.fn() }), "1.2.3");
-    expect(review).not.toHaveProperty("orcaTools");
+    expect(review).not.toHaveProperty("orreryTools");
     expect(review).not.toHaveProperty("recordFsOperation");
   });
 
@@ -264,11 +264,11 @@ edges: [{ from: s, to: work }, { from: work, to: e }]
     const state = await orchestrator.startAndRun({ workflowId: "contract" });
     expect(state.run.status).toBe("completed");
     expect(mapped).toBeDefined();
-    // the orchestrator gives every ordinary session ORCA's file-executor record, which this
-    // route does not carry: ORCA's step tools are on, its host-side read is not admitted (#1173)
+    // the orchestrator gives every ordinary session Orrery's file-executor record, which this
+    // route does not carry: Orrery's step tools are on, its host-side read is not admitted (#1173)
     expect(given!.recordFsOperation).toEqual(expect.any(Function));
     expect(mapped).not.toHaveProperty("recordFsOperation");
-    expect(mapped!.orcaTools).toEqual({});
+    expect(mapped!.orreryTools).toEqual({});
     // the run's redaction and answerer reach the driver
     expect(mapped!.onSecretValues).toEqual(expect.any(Function));
     expect(mapped!.askPermission).toEqual(expect.any(Function));

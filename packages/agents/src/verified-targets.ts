@@ -1,12 +1,12 @@
 /**
  * The trusted target check for plain-language rules (#701, first rollout). The judged lane may only allow a `read`
- * or `search` whose real targets ORCA itself has verified; this is that verification, and its result is what the
+ * or `search` whose real targets Orrery itself has verified; this is that verification, and its result is what the
  * evaluation slot passes to `judgePermission` as `targetsVerified` (and as the locations the judge sees).
  *
  * A target is verified only when all of these hold, checked on the file system rather than on the text the agent
  * sent:
  * - the call is a `read` or `search` and names at least one location;
- * - the workspace is an absolute path that exists, and ORCA's protected paths are known (no list, no verification);
+ * - the workspace is an absolute path that exists, and Orrery's protected paths are known (no list, no verification);
  * - every location exists and is a single regular file. A directory is refused, because verifying a directory does
  *   not verify what a recursive read or search under it would reach; a file with more than one hard link is refused,
  *   because another of its names may sit outside the workspace or under a protected path where no path check sees it;
@@ -23,7 +23,7 @@
  *
  * The check runs at decision time, and that is its limit. The allow it can lead to is one-time and the slot re-checks
  * protected paths in the same turn it answers, but a file or link swapped after that, before the agent's own open,
- * is outside what any check on the request can see: that window closes only with ORCA-owned execution (#703), and is
+ * is outside what any check on the request can see: that window closes only with Orrery-owned execution (#703), and is
  * why writes and commands stay with the person. Never throws.
  */
 import { realpathSync, statSync } from "node:fs";
@@ -148,8 +148,8 @@ export function verifyPlainRuleTargets(input: {
   try {
     const { kind, locations, workspaceCwd, protectedPaths } = input;
     const io = input.io ?? NODE_IO;
-    // `edit` (#701 per-kind switches): one existing file ORCA's own file gate will write, checked against the
-    // paths ORCA keeps read-only as well as those it keeps from all access.
+    // `edit` (#701 per-kind switches): one existing file Orrery's own file gate will write, checked against the
+    // paths Orrery keeps read-only as well as those it keeps from all access.
     if (kind !== "read" && kind !== "search" && kind !== "edit") return refuse("kind");
     const access = kind === "edit" ? "write" : "read";
     if (!Array.isArray(locations) || locations.length === 0) return refuse("no-location");

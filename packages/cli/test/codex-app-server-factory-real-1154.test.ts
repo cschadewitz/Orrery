@@ -1,21 +1,21 @@
 /**
- * ORCA's session factory opening the Codex app-server driver (#1154) against the real pinned
- * `codex app-server` and the shared model stand-in, when ORCA_CODEX_BIN names the pinned Codex
- * (skipped otherwise): with ORCA's files bound by the factory, a session runs a turn whose command Codex
- * asks about and ORCA's answerer accepts, and a workspace that holds ORCA's own files is refused,
+ * Orrery's session factory opening the Codex app-server driver (#1154) against the real pinned
+ * `codex app-server` and the shared model stand-in, when ORRERY_CODEX_BIN names the pinned Codex
+ * (skipped otherwise): with Orrery's files bound by the factory, a session runs a turn whose command Codex
+ * asks about and Orrery's answerer accepts, and a workspace that holds Orrery's own files is refused,
  * since Codex's sandbox could write them.
  */
 import { access, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema, silentLogger, type OrcaError } from "@orca/core";
-import { LocalHost, type OpenSessionOptions } from "@orca/agents";
+import { AgentSpecSchema, silentLogger, type OrreryError } from "@orrery/core";
+import { LocalHost, type OpenSessionOptions } from "@orrery/agents";
 import { makeSessionFactory } from "../src/bootstrap.js";
 import { modelStandIn, script, type ModelStandIn } from "./codex-model-stand-in.js";
 
 type AskRequest = Parameters<NonNullable<OpenSessionOptions["askPermission"]>>[0];
-const CODEX = process.env.ORCA_CODEX_BIN;
+const CODEX = process.env.ORRERY_CODEX_BIN;
 
 describe.skipIf(!CODEX)("the factory's Codex app-server options against the real pinned Codex", () => {
   let model: ModelStandIn;
@@ -26,9 +26,9 @@ describe.skipIf(!CODEX)("the factory's Codex app-server options against the real
   });
   afterAll(() => model?.server.close());
   beforeEach(async () => {
-    // Not under /tmp: Codex's workspace-write sandbox can write /tmp and $TMPDIR, so ORCA's files
+    // Not under /tmp: Codex's workspace-write sandbox can write /tmp and $TMPDIR, so Orrery's files
     // there would overlap a writable root and the session would be refused (#1160).
-    root = await realpath(await mkdtemp(join(homedir(), ".orca-1154-")));
+    root = await realpath(await mkdtemp(join(homedir(), ".orrery-1154-")));
     codexHome = join(root, "codex-home");
     await mkdir(codexHome);
     await writeFile(
@@ -40,15 +40,15 @@ describe.skipIf(!CODEX)("the factory's Codex app-server options against the real
         `name = "standin"`,
         `base_url = "${model.url}"`,
         `wire_api = "responses"`,
-        `env_key = "ORCA_1154_KEY"`,
+        `env_key = "ORRERY_1154_KEY"`,
       ].join("\n") + "\n",
     );
     return () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
-  /** A session opened by ORCA's own session factory, which binds ORCA's files itself. */
+  /** A session opened by Orrery's own session factory, which binds Orrery's files itself. */
   const open = (configDir: string, workspace: string, asked: AskRequest[]) =>
-    makeSessionFactory({ configDir, storeDir: ".orca", experimental: () => ({ "codex-app-server": true }) })({
+    makeSessionFactory({ configDir, storeDir: ".orrery", experimental: () => ({ "codex-app-server": true }) })({
       host: new LocalHost({ id: "local", type: "local" }),
       agent: AgentSpecSchema.parse({
         id: "codex",
@@ -56,7 +56,7 @@ describe.skipIf(!CODEX)("the factory's Codex app-server options against the real
         driver: "codex-app-server",
         env: {
           CODEX_HOME: codexHome,
-          ORCA_1154_KEY: "sk-orca-1154-test",
+          ORRERY_1154_KEY: "sk-orrery-1154-test",
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },
@@ -67,7 +67,7 @@ describe.skipIf(!CODEX)("the factory's Codex app-server options against the real
       askPermission: async (req) => (asked.push(req), "accept"),
     });
 
-  it("runs a turn whose command ORCA's answerer accepts", async () => {
+  it("runs a turn whose command Orrery's answerer accepts", async () => {
     const configDir = join(root, "config");
     const workspace = join(root, "work");
     await mkdir(configDir);
@@ -81,7 +81,7 @@ describe.skipIf(!CODEX)("the factory's Codex app-server options against the real
           args: {
             cmd: "touch made.txt",
             sandbox_permissions: "require_escalated",
-            justification: "ORCA's factory test",
+            justification: "Orrery's factory test",
           },
         }),
         { timeoutMs: 60_000 },
@@ -94,11 +94,11 @@ describe.skipIf(!CODEX)("the factory's Codex app-server options against the real
     await expect(access(join(workspace, "made.txt"))).resolves.toBeUndefined();
   }, 120_000);
 
-  it("refuses a workspace that holds ORCA's own files, which Codex's sandbox could write", async () => {
+  it("refuses a workspace that holds Orrery's own files, which Codex's sandbox could write", async () => {
     const workspace = join(root, "work");
     await mkdir(workspace);
-    const error = (await open(workspace, workspace, []).catch((e: unknown) => e)) as OrcaError;
+    const error = (await open(workspace, workspace, []).catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("NOT_SUPPORTED");
-    expect(error.message).toMatch(/overlaps ORCA's protected .*ORCA refuses the session/);
+    expect(error.message).toMatch(/overlaps Orrery's protected .*Orrery refuses the session/);
   }, 60_000);
 });

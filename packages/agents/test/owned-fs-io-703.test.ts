@@ -1,4 +1,4 @@
-/** The local I/O of ORCA's own file executor is bound to the file it was authorized for (#703 review). */
+/** The local I/O of Orrery's own file executor is bound to the file it was authorized for (#703 review). */
 import { link, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,14 +14,14 @@ import {
   writeAll,
   writeBound,
   writeCompatibility,
-} from "@orca/agents";
+} from "@orrery/agents";
 
 const dirs: string[] = [];
 afterEach(async () => {
   for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
 });
 async function dir(): Promise<string> {
-  const d = realpathSync(await mkdtemp(join(tmpdir(), "orca-owned-io-")));
+  const d = realpathSync(await mkdtemp(join(tmpdir(), "orrery-owned-io-")));
   dirs.push(d);
   return d;
 }

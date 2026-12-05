@@ -2,17 +2,17 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
-  OrcaError,
+  OrreryError,
   sensitiveInputNames,
-  OrcaEventSchema,
+  OrreryEventSchema,
   EventJournalCorrelationSchema,
   type EventJournalCorrelation,
   HumanInputLiveIdentitySchema,
-  type OrcaEvent,
+  type OrreryEvent,
   EffectReviewDecisionSchema,
-  type OrcaEventInput,
+  type OrreryEventInput,
   publicActors,
-} from "@orca/core";
+} from "@orrery/core";
 import type { WorkflowVersionStore } from "./workflow-store.js";
 import type {
   DurableEventAppend,
@@ -35,7 +35,7 @@ export class ProtectedEventStore implements EventStore {
   /** Known typed plaintext histories require explicit migration, including inherited legacy children. */
   private async requireSafeLegacy(
     runId: string,
-    created?: OrcaEventInput,
+    created?: OrreryEventInput,
     readFirst = async (id: string) => (await this.publicEvents.readRange(id, { limit: 1 }))[0],
   ): Promise<void> {
     if (!this.workflows) return;
@@ -46,7 +46,7 @@ export class ProtectedEventStore implements EventStore {
     if (await this.execution.getInputs(runId)) return;
     const seen = new Set<string>();
     const refuse = () =>
-      new OrcaError("RUN_STATE", "legacy sensitive execution requires explicit migration before reading or resuming");
+      new OrreryError("RUN_STATE", "legacy sensitive execution requires explicit migration before reading or resuming");
     while (first?.type === "run.created") {
       if (seen.has(first.runId)) throw unavailable();
       seen.add(first.runId);
@@ -63,7 +63,7 @@ export class ProtectedEventStore implements EventStore {
   }
 
   /** The latest authenticated payload seals every sensitivity overlay used by this run. */
-  private async requireIntegrity(runId: string, observed?: readonly OrcaEvent[]): Promise<void> {
+  private async requireIntegrity(runId: string, observed?: readonly OrreryEvent[]): Promise<void> {
     const latest = observed
       ? observed.at(-1)
       : (await this.publicEvents.readRange(runId, { before: Number.MAX_SAFE_INTEGER, limit: 1 }))[0];
@@ -83,7 +83,7 @@ export class ProtectedEventStore implements EventStore {
   /** Authenticate existing sensitivity guards while keeping this snapshot entirely public. */
   async readObservation(runId: string, limits: { maxEvents: number; maxBytes: number }): Promise<EventObservation> {
     const read = this.publicEvents.readObservation?.bind(this.publicEvents);
-    if (!read) throw new OrcaError("RUN_STATE", "This event store has no complete event observation");
+    if (!read) throw new OrreryError("RUN_STATE", "This event store has no complete event observation");
     const bounds = { ...limits };
     // Read first: even a missing directory must fail without an ordinary reader's init.
     const observation = await read(runId, bounds);
@@ -96,7 +96,7 @@ export class ProtectedEventStore implements EventStore {
       // Legacy ancestry shares the event budget. Its explicit depth limit also bounds
       // total bytes to at most 33 files, each with the caller's byte ceiling.
       if (++ancestors > 32 || remainingEvents < 1)
-        throw new OrcaError("RUN_STATE", "Event observation ancestry exceeds its read limit");
+        throw new OrreryError("RUN_STATE", "Event observation ancestry exceeds its read limit");
       const parent = await read(id, { maxEvents: remainingEvents, maxBytes: bounds.maxBytes });
       remainingEvents -= parent.events.length;
       verify.push(parent.verifyUnchanged);
@@ -114,10 +114,10 @@ export class ProtectedEventStore implements EventStore {
   }
 
   /** Private admission evidence only: public readers and subscribers keep the scrubbed event. */
-  async synchronizeEvent(expected: OrcaEvent): Promise<OrcaEvent> {
+  async synchronizeEvent(expected: OrreryEvent): Promise<OrreryEvent> {
     if (!this.publicEvents.synchronizeEvent)
-      throw new OrcaError("NOT_SUPPORTED", "this event store has no exact event synchronization");
-    const snapshot = OrcaEventSchema.parse(structuredClone(expected));
+      throw new OrreryError("NOT_SUPPORTED", "this event store has no exact event synchronization");
+    const snapshot = OrreryEventSchema.parse(structuredClone(expected));
     const authenticate = async () => {
       await this.requireSafeLegacy(snapshot.runId);
       await this.requireIntegrity(snapshot.runId);
@@ -150,7 +150,7 @@ export class ProtectedEventStore implements EventStore {
   /** Inspection confirms durability without allocating another private payload or public marker. */
   async synchronizeJournal(runId: string, correlation: EventJournalCorrelation): Promise<void> {
     if (!this.publicEvents.synchronizeJournal)
-      throw new OrcaError("NOT_SUPPORTED", "this event store has no journal synchronization");
+      throw new OrreryError("NOT_SUPPORTED", "this event store has no journal synchronization");
     const expected = EventJournalCorrelationSchema.parse(correlation);
     const authenticate = async () => {
       await this.requireSafeLegacy(runId);
@@ -188,11 +188,11 @@ export class ProtectedEventStore implements EventStore {
   }
 
   /** Only journal adapters under the run fence may publish an authoritative acceptance marker. */
-  async appendDurableUnique(input: OrcaEventInput, options: DurableEventAppend): Promise<OrcaEvent> {
+  async appendDurableUnique(input: OrreryEventInput, options: DurableEventAppend): Promise<OrreryEvent> {
     if (!this.publicEvents.appendDurableUnique)
-      throw new OrcaError("NOT_SUPPORTED", "this event store has no durable journal publication");
+      throw new OrreryError("NOT_SUPPORTED", "this event store has no durable journal publication");
     if (input.type !== "revision.recorded" && input.type !== "continuation.recorded")
-      throw new OrcaError("NOT_SUPPORTED", "durable journal publication requires a journal event");
+      throw new OrreryError("NOT_SUPPORTED", "durable journal publication requires a journal event");
     const inputs = await this.execution.getInputs(input.runId);
     if (!inputs || !input.payload.entry) throw unavailable();
     await this.requireSafeLegacy(input.runId);
@@ -201,7 +201,7 @@ export class ProtectedEventStore implements EventStore {
     await this.execution.putPayload(executionPayloadRef, input);
     const { entry: _entry, ...metadata } = input.payload;
     return this.publicEvents.appendDurableUnique(
-      { ...input, payload: publicActors(metadata), executionPayloadRef } as OrcaEventInput,
+      { ...input, payload: publicActors(metadata), executionPayloadRef } as OrreryEventInput,
       {
         ...options,
         equivalent: async (existing) => {
@@ -213,7 +213,7 @@ export class ProtectedEventStore implements EventStore {
     );
   }
 
-  async append(input: OrcaEventInput): Promise<OrcaEvent> {
+  async append(input: OrreryEventInput): Promise<OrreryEvent> {
     const inputs = await this.execution.getInputs(input.runId);
     if (
       input.type === "revision.recorded" ||
@@ -237,7 +237,7 @@ export class ProtectedEventStore implements EventStore {
         ...input,
         payload: publicActors(publicMetadata),
         executionPayloadRef,
-      } as OrcaEventInput);
+      } as OrreryEventInput);
     }
     if (!inputs) {
       if (!this.publicOnlyRuns.has(input.runId)) {
@@ -253,7 +253,7 @@ export class ProtectedEventStore implements EventStore {
         this.publicOnlyRuns.add(input.runId);
       }
       // No sealed record here: nothing reads a credential back from a public-only run's log.
-      return this.publicEvents.append({ ...input, payload: publicActors(input.payload) } as OrcaEventInput);
+      return this.publicEvents.append({ ...input, payload: publicActors(input.payload) } as OrreryEventInput);
     }
     this.publicOnlyRuns.delete(input.runId);
     const previous = (await this.publicEvents.readRange(input.runId, { before: Number.MAX_SAFE_INTEGER, limit: 1 }))[0];
@@ -445,23 +445,23 @@ export class ProtectedEventStore implements EventStore {
     )
       delete publicPayload.origin;
     // A future field must fail closed rather than persist a projection that readers cannot parse.
-    if (!OrcaEventSchema.safeParse({ ...input, payload, id: "projection", seq: 0, at: "projection" }).success)
-      throw new OrcaError("RUN_STATE", "sensitive event projection could not be represented safely");
+    if (!OrreryEventSchema.safeParse({ ...input, payload, id: "projection", seq: 0, at: "projection" }).success)
+      throw new OrreryError("RUN_STATE", "sensitive event projection could not be represented safely");
     const executionPayloadRef = randomUUID();
     await this.execution.putPayload(executionPayloadRef, input);
-    return this.publicEvents.append({ ...input, payload, executionPayloadRef } as OrcaEventInput);
+    return this.publicEvents.append({ ...input, payload, executionPayloadRef } as OrreryEventInput);
   }
-  async read(runId: string): Promise<OrcaEvent[]> {
+  async read(runId: string): Promise<OrreryEvent[]> {
     await this.requireSafeLegacy(runId);
     await this.requireIntegrity(runId);
     return this.publicEvents.read(runId);
   }
-  async readTypes(runId: string, types: readonly OrcaEvent["type"][]): Promise<OrcaEvent[]> {
+  async readTypes(runId: string, types: readonly OrreryEvent["type"][]): Promise<OrreryEvent[]> {
     await this.requireSafeLegacy(runId);
     await this.requireIntegrity(runId);
     return this.publicEvents.readTypes(runId, types);
   }
-  async readRange(runId: string, range?: EventRange): Promise<OrcaEvent[]> {
+  async readRange(runId: string, range?: EventRange): Promise<OrreryEvent[]> {
     await this.requireSafeLegacy(runId);
     await this.requireIntegrity(runId);
     return this.publicEvents.readRange(runId, range);
@@ -478,7 +478,7 @@ export class ProtectedEventStore implements EventStore {
 }
 
 /** Only the interpreter calls this. Public readers and subscriptions always use the public log. */
-export async function executionEvents(events: OrcaEvent[], execution: ExecutionStore): Promise<OrcaEvent[]> {
+export async function executionEvents(events: OrreryEvent[], execution: ExecutionStore): Promise<OrreryEvent[]> {
   const references = events.flatMap((event) =>
     event.executionPayloadRef ? [{ runId: event.runId, ref: event.executionPayloadRef, type: event.type }] : [],
   );
@@ -489,7 +489,7 @@ export async function executionEvents(events: OrcaEvent[], execution: ExecutionS
   let index = 0;
   return events.map((event) => {
     if (!event.executionPayloadRef) return event;
-    const restored = OrcaEventSchema.safeParse({ ...event, payload: payloads[index++] });
+    const restored = OrreryEventSchema.safeParse({ ...event, payload: payloads[index++] });
     if (!restored.success) throw unavailable();
     return restored.data;
   });

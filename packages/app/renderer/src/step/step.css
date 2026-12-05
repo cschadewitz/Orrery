@@ -1,10 +1,10 @@
 /* What the step detail pane adds on top of the design system's component layer, and no
    more.
 
-   Everything with a look already has a class in components.css: the pane is `.orca-inspector`,
-   the header is `.orca-inspector__head`, a tool call is `.orca-tool`, a line of log is
-   `.orca-log__line` inside `.orca-log`, the jump button is `.orca-jump` and the reconnect
-   seam is `.orca-timeline-rule`, and a run's variables are `.orca-kv`, the `KeyValueList`
+   Everything with a look already has a class in components.css: the pane is `.orrery-inspector`,
+   the header is `.orrery-inspector__head`, a tool call is `.orrery-tool`, a line of log is
+   `.orrery-log__line` inside `.orrery-log`, the jump button is `.orrery-jump` and the reconnect
+   seam is `.orrery-timeline-rule`, and a run's variables are `.orrery-kv`, the `KeyValueList`
    every detail pane lists names and values with. What is left here is this surface's own
    geometry — how the four bands of the pane divide the height and what a metric cell is —
    and two corrections that only arise because a system class is being used inside a
@@ -18,7 +18,7 @@
    No literal colours, sizes, radii or durations: every value below is a token reference, a
    ratio (`ch`, `%`, `fr`) or zero (docs/design/RULES.md rule 1). */
 
-.orca-step {
+.orrery-step {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -28,9 +28,9 @@
 /* ---------- the header's metrics ---------- */
 
 /* Node, attempt, agent, host, duration — and room for exactly one more, which is cost and
-   which ORCA cannot supply (rule 12). `auto-fit` is what makes that room real: the sixth
+   which Orrery cannot supply (rule 12). `auto-fit` is what makes that room real: the sixth
    cell needs no change here, it just arrives. */
-.orca-step__metrics {
+.orrery-step__metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(14ch, 1fr));
   gap: var(--space-2) var(--space-3);
@@ -41,7 +41,7 @@
    is an id the daemon chose, so one longer than the cell breaks inside itself rather than
    running on under the next cell and past the pane. The cell is not a row (rule 9 is about
    rows), so a second line costs nothing. */
-.orca-step__metric {
+.orrery-step__metric {
   display: flex;
   flex-direction: column;
   gap: var(--space-0-5);
@@ -51,7 +51,7 @@
 
 /* `code: message`, where the message is often a path or a command with no space in it. It
    breaks inside that rather than running past the band — the pane scrolls only downwards. */
-.orca-step__error {
+.orrery-step__error {
   padding: var(--space-2) var(--space-3);
   color: var(--status-failed);
   background: var(--status-failed-bg);
@@ -60,53 +60,53 @@
 
 /* ---------- what the step produced, and what it called ---------- */
 
-.orca-step__artifacts,
-.orca-step__tools {
+.orrery-step__artifacts,
+.orrery-step__tools {
   padding: 0 var(--space-3) var(--space-2);
   flex: none;
 }
 /* The tool list is the band that gives way: the output pane below it is what a person came
    for, so the calls scroll within their own share rather than pushing the log off screen. */
-.orca-step__tools {
+.orrery-step__tools {
   overflow-y: auto;
   max-height: 40%;
 }
 /* A card inline in the run it came from (#161). It is the reason this step has stopped, so
    it does not scroll away with the tool calls: `flex: none` keeps it where the eye lands. */
-.orca-step__asks {
+.orrery-step__asks {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   padding: 0 var(--space-3) var(--space-2);
   flex: none;
 }
-/* The artifact chips wrap in the component layer's `.orca-chips`, which is where this
+/* The artifact chips wrap in the component layer's `.orrery-chips`, which is where this
    surface's own copy of that rule went, and a name longer than the pane truncates inside its
-   own chip (`.orca-ref__label`). */
+   own chip (`.orrery-ref__label`). */
 
 /* ---------- the output pane ---------- */
 
-.orca-step__output {
+.orrery-step__output {
   flex: 1;
   min-height: 0;
   margin: 0 var(--space-3) var(--space-3);
 }
-.orca-step__stream {
+.orrery-step__stream {
   flex: 1;
   min-height: 0;
 }
 /* The find field sits in the pane head beside the word "Output"; it is a filter over what
    is buffered, not a search of the log, and the count beside it says so. */
-.orca-step__find {
+.orrery-step__find {
   margin-left: auto;
   max-width: 28ch;
   min-width: 0;
 }
 
-/* A seam is a row, so it is exactly one bound row tall. `.orca-timeline-rule`'s own block
+/* A seam is a row, so it is exactly one bound row tall. `.orrery-timeline-rule`'s own block
    padding is written for a timeline entry, where a row may breathe; inside a virtualised
    stream a row that breathed would be a row the arithmetic had not accounted for (rule 9). */
-.orca-step__seam {
+.orrery-step__seam {
   height: var(--row-h);
   padding-block: 0;
 }
@@ -114,12 +114,12 @@
 /* The load-earlier affordance is a bare button inside a `row-log` row: it takes the row's
    height from its parent and says what it does in accent, with no control chrome of its
    own to make the row taller. */
-.orca-step__more {
+.orrery-step__more {
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: var(--space-0-5);
 }
-.orca-step__more[aria-disabled="true"] {
+.orrery-step__more[aria-disabled="true"] {
   color: var(--ink-tertiary);
   cursor: default;
   text-decoration: none;
@@ -128,7 +128,7 @@
 /* Selection in a stream is the accent rail and the selected ground, exactly as it is in
    every other list (rule 10) — a line is not a status, so it takes neither a tint nor a
    status colour. */
-.orca-step__line--selected {
+.orrery-step__line--selected {
   background: var(--surface-selected);
   box-shadow: inset var(--stroke-rail) 0 0 0 var(--accent);
 }
@@ -136,19 +136,19 @@
 /* ---------- recovery (#357) ---------- */
 
 /* A fact of the run's history: where a reused step came from, a review of a step's effect. */
-.orca-step__note {
+.orrery-step__note {
   padding: 0 var(--space-3) var(--space-2);
   color: var(--ink-secondary);
   overflow-wrap: anywhere;
 }
 
-.orca-recovery {
+.orrery-recovery {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
-.orca-recovery__list,
-.orca-recovery__reasons {
+.orrery-recovery__list,
+.orrery-recovery__reasons {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -156,35 +156,35 @@
   flex-direction: column;
   gap: var(--space-2);
 }
-.orca-recovery__reasons {
+.orrery-recovery__reasons {
   gap: var(--space-1);
   padding-left: var(--space-3);
 }
-.orca-recovery__item {
+.orrery-recovery__item {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.orca-recovery__row,
-.orca-recovery__actions {
+.orrery-recovery__row,
+.orrery-recovery__actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
 }
-.orca-recovery__report--failed {
+.orrery-recovery__report--failed {
   color: var(--status-failed);
 }
 
 /* A running step's live agent session (#1144): the recovery section's layout. */
-.orca-live {
+.orrery-live {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
-.orca-live__list {
+.orrery-live__list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -192,25 +192,25 @@
   flex-direction: column;
   gap: var(--space-2);
 }
-.orca-live__item {
+.orrery-live__item {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.orca-live__row {
+.orrery-live__row {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: flex-end;
 }
-.orca-live__control {
+.orrery-live__control {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
 }
-.orca-live__report--failed {
+.orrery-live__report--failed {
   color: var(--status-failed);
 }

@@ -1,12 +1,12 @@
 /**
  * Regression for issue #268: an `agent.update` append that rejects while a turn is
- * streaming used to be an unobserved rejection, which is a dead process - `orca serve`
+ * streaming used to be an unobserved rejection, which is a dead process - `orrery serve`
  * taking down every run it drives over one run's full disk. It must now fail the step,
  * naming it, and leave the process alive to retry.
  */
 import { rm } from "node:fs/promises";
-import { OrcaError, parseWorkflow, WorkflowRegistry, type OrcaEvent, type OrcaEventInput } from "@orca/core";
-import { memoryStores, type EventStore } from "@orca/store";
+import { OrreryError, parseWorkflow, WorkflowRegistry, type OrreryEvent, type OrreryEventInput } from "@orrery/core";
+import { memoryStores, type EventStore } from "@orrery/store";
 import { afterAll, describe, expect, it } from "vitest";
 import { harness } from "./helpers.js";
 
@@ -27,7 +27,7 @@ nodes:
     agent: { role: builder }
     prompt: "Write the note."
     produces:
-      - { kind: note, path: ".orca/note.md" }
+      - { kind: note, path: ".orrery/note.md" }
   done: { type: end, outcome: success }
 edges:
   - { from: start, to: build }
@@ -38,10 +38,10 @@ edges:
 function refuseFirstUpdate(events: EventStore): { store: EventStore; refused: () => number } {
   let refusals = 0;
   const store: EventStore = {
-    append: async (input: OrcaEventInput): Promise<OrcaEvent> => {
+    append: async (input: OrreryEventInput): Promise<OrreryEvent> => {
       if (input.type === "agent.update" && refusals === 0) {
         refusals++;
-        throw new OrcaError("STORE_LOCK_TIMEOUT", "no space left on device");
+        throw new OrreryError("STORE_LOCK_TIMEOUT", "no space left on device");
       }
       return events.append(input);
     },

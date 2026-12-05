@@ -66,7 +66,7 @@ const dirs = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "orca-feed-r2-"));
+  const root = mkdtempSync(join(tmpdir(), "orrery-feed-r2-"));
   dirs.push(root);
   const bin = join(root, "bin");
   const store = join(root, "store");
@@ -79,7 +79,7 @@ function setup() {
     PATH: `${bin}:${process.env.PATH}`,
     FAKE_S3: store,
     FEED_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
-    FEED_BUCKET: "orca-feed",
+    FEED_BUCKET: "orrery-feed",
     GITHUB_STEP_SUMMARY: join(root, "summary"),
   };
   const run = (...args) => spawnSync("bash", ["tools/deploy/feed-r2.sh", ...args], { env, encoding: "utf8" });
@@ -93,8 +93,8 @@ function setup() {
       .map((line) => JSON.parse(line));
   const release = (version, channel) => {
     for (const arch of ["x64", "arm64"]) {
-      writeFileSync(join(artifacts, `ORCA-${version}-win-${arch}.exe`), `exe ${version} ${arch}`);
-      writeFileSync(join(artifacts, `ORCA-${version}-win-${arch}.exe.blockmap`), `map ${version} ${arch}`);
+      writeFileSync(join(artifacts, `Orrery-${version}-win-${arch}.exe`), `exe ${version} ${arch}`);
+      writeFileSync(join(artifacts, `Orrery-${version}-win-${arch}.exe.blockmap`), `map ${version} ${arch}`);
       writeFileSync(join(artifacts, `${channel}-${arch}.yml`), `version: ${version}\n`);
     }
   };
@@ -132,8 +132,8 @@ describe.skipIf(process.platform === "win32")("feed-r2.sh", () => {
       .filter((a) => a[3] === "put-object")
       .map((a) => a[a.indexOf("--key") + 1]);
     expect(keys).toEqual([
-      "0.7.0/ORCA-0.7.0-win-x64.exe",
-      "0.7.0/ORCA-0.7.0-win-x64.exe.blockmap",
+      "0.7.0/Orrery-0.7.0-win-x64.exe",
+      "0.7.0/Orrery-0.7.0-win-x64.exe.blockmap",
       "0.7.0/latest-x64.yml",
       "0.7.0/complete.json",
       "rings.json",
@@ -169,11 +169,11 @@ describe.skipIf(process.platform === "win32")("feed-r2.sh", () => {
     expect(again.status, again.stderr).toBe(0);
     expect(again.stdout).toContain("identical bytes");
     expect(readFileSync(f.object("rings.json"), "utf8")).toBe(rings);
-    writeFileSync(join(f.artifacts, "ORCA-0.7.0-win-x64.exe"), "tampered");
+    writeFileSync(join(f.artifacts, "Orrery-0.7.0-win-x64.exe"), "tampered");
     const changed = f.run("snapshot", f.artifacts, "0.7.0", "x64 arm64");
     expect(changed.status).not.toBe(0);
     expect(changed.stderr).toContain("already exists with different bytes");
-    expect(readFileSync(f.object("0.7.0/ORCA-0.7.0-win-x64.exe"), "utf8")).toBe("exe 0.7.0 x64");
+    expect(readFileSync(f.object("0.7.0/Orrery-0.7.0-win-x64.exe"), "utf8")).toBe("exe 0.7.0 x64");
   });
 
   // 8 writes: 4 payload, 2 metadata, the completion record, rings.json. Interrupt before each.
@@ -186,7 +186,7 @@ describe.skipIf(process.platform === "win32")("feed-r2.sh", () => {
     const resumed = f.run("snapshot", f.artifacts, "0.7.1-rc.1", "x64 arm64");
     expect(resumed.status, resumed.stderr).toBe(0);
     for (const arch of ["x64", "arm64"]) {
-      expect(readFileSync(f.object(`0.7.1-rc.1/ORCA-0.7.1-rc.1-win-${arch}.exe`), "utf8")).toBe(
+      expect(readFileSync(f.object(`0.7.1-rc.1/Orrery-0.7.1-rc.1-win-${arch}.exe`), "utf8")).toBe(
         `exe 0.7.1-rc.1 ${arch}`,
       );
       expect(existsSync(f.object(`0.7.1-rc.1/prerelease-${arch}.yml`))).toBe(true);
@@ -205,7 +205,7 @@ describe.skipIf(process.platform === "win32")("feed-r2.sh", () => {
   // before the ring update. The retry runs the current script.
   const legacySnapshot = (f, version) => {
     f.release(version, "latest");
-    for (const name of [`ORCA-${version}-win-x64.exe`, `ORCA-${version}-win-x64.exe.blockmap`, "latest-x64.yml"]) {
+    for (const name of [`Orrery-${version}-win-x64.exe`, `Orrery-${version}-win-x64.exe.blockmap`, "latest-x64.yml"]) {
       writeFileSync(f.object(`${version}/${name}`), readFileSync(join(f.artifacts, name)));
     }
     writeFileSync(f.object(`${version}/complete.json`), `{"format":1,"version":"${version}"}\n`);
@@ -232,7 +232,7 @@ describe.skipIf(process.platform === "win32")("feed-r2.sh", () => {
     const result = f.run("snapshot", f.artifacts, "0.7.0", "x64 arm64");
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("cannot be extended to arm64");
-    expect(existsSync(f.object("0.7.0/ORCA-0.7.0-win-arm64.exe"))).toBe(false);
+    expect(existsSync(f.object("0.7.0/Orrery-0.7.0-win-arm64.exe"))).toBe(false);
     expect(existsSync(f.object("0.7.0/latest-arm64.yml"))).toBe(false);
     expect(existsSync(f.object("rings.json"))).toBe(false);
     expect(readFileSync(f.object("0.7.0/complete.json"), "utf8")).toBe('{"format":1,"version":"0.7.0"}\n');
@@ -278,11 +278,11 @@ describe.skipIf(process.platform === "win32")("feed-r2.sh", () => {
 
   it("refuses missing files, bad versions and bad configuration before writing anything", () => {
     const f = setup();
-    expect(f.run("snapshot", f.artifacts, "0.7.0", "x64 arm64").stderr).toContain("missing ORCA-0.7.0-win-x64.exe");
+    expect(f.run("snapshot", f.artifacts, "0.7.0", "x64 arm64").stderr).toContain("missing Orrery-0.7.0-win-x64.exe");
     expect(f.run("snapshot", f.artifacts, "v0.7.0", "x64 arm64").stderr).toContain("invalid version");
     expect(existsSync(f.object("rings.json"))).toBe(false);
     const bad = spawnSync("bash", ["tools/deploy/feed-r2.sh", "promote", "stable", "0.7.0", "100"], {
-      env: { ...process.env, FEED_ACCOUNT_ID: "nope", FEED_BUCKET: "orca-feed" },
+      env: { ...process.env, FEED_ACCOUNT_ID: "nope", FEED_BUCKET: "orrery-feed" },
       encoding: "utf8",
     });
     expect(bad.stderr).toContain("FEED_ACCOUNT_ID");
@@ -342,7 +342,7 @@ describe.skipIf(process.platform === "win32")("feed-r2.sh", () => {
 
   describe("server bundle snapshots (#877)", () => {
     const VERSION = "0.8.0-rc.1";
-    const STEM = `orca-server-${VERSION}-linux-x64`;
+    const STEM = `orrery-server-${VERSION}-linux-x64`;
     const bundle = (f) => {
       const dir = join(f.root, "server");
       mkdirSync(dir, { recursive: true });
@@ -468,14 +468,14 @@ describe.skipIf(process.platform === "win32")("watchdog ring state handoff (#877
     });
     const rings = /^rings=(.*)$/m.exec(readFileSync(output, "utf8"))?.[1] ?? "";
     expect(check.env.FEED_RINGS).toBe("${{ needs.rings.outputs.rings }}");
-    // The rings job only runs while ORCA_FEED_BUCKET is set, so the watch job sees "true".
+    // The rings job only runs while ORRERY_FEED_BUCKET is set, so the watch job sees "true".
     return { step, state: ringState({ FEED_RINGS: rings, FEED_COMMISSIONED: "true" }) };
   };
   // A feed that refuses anonymous requests and offers nothing to anyone.
   const quiet = { fetch: async (url, init) => new Response("", { status: init?.headers?.Authorization ? 404 : 401 }) };
   const watched = (state) =>
     watch({ url: "https://feed.test", tokens: { internal: "i".repeat(43) }, repo: "o/r", ...quiet, ...state });
-  const unavailable = "the feed is switched on (ORCA_FEED_BUCKET) but its ring state (rings.json) was not available";
+  const unavailable = "the feed is switched on (ORRERY_FEED_BUCKET) but its ring state (rings.json) was not available";
 
   it("fails a switched-on feed whose rings.json is missing", async () => {
     const f = setup();

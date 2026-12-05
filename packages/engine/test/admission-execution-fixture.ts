@@ -1,8 +1,8 @@
 /** Real protected stores/generations; shared by unit and independent-process fence tests. */
 import { randomUUID } from "node:crypto";
-import { AgentRegistry } from "@orca/agents";
-import { parseOrcaConfig, parseWorkflow, RequestSchema, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { memoryStores, type Stores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { parseOrreryConfig, parseWorkflow, RequestSchema, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { memoryStores, type Stores } from "@orrery/store";
 import {
   builtinExecutors,
   completed,
@@ -66,7 +66,7 @@ edges:
     validateCustomNode: (node) => executors.validateNode(node),
   });
   await generations.initialize(
-    parseOrcaConfig({ program: { workflow: definition.id, itemWorkflow: definition.id } }),
+    parseOrreryConfig({ program: { workflow: definition.id, itemWorkflow: definition.id } }),
     "fixture-revision",
   );
   orc.generations = generations;

@@ -1,15 +1,15 @@
 /* The permission policy inspector (#176): geometry only.
 
-   Every surface in it is a component-layer class already — `.orca-field*` for a row,
-   `.orca-input` for a control, `.orca-chip` for the document a rule came from, the plain
-   `.orca-btn` for **Remove** (not `--danger`: it edits a draft that only Save writes, and a
-   red button on every grant was saturation no status put there), `.orca-draftbar` for the
-   save bar — and the rule rows are the Config surface's own `.orca-config__rule*`, imported
+   Every surface in it is a component-layer class already — `.orrery-field*` for a row,
+   `.orrery-input` for a control, `.orrery-chip` for the document a rule came from, the plain
+   `.orrery-btn` for **Remove** (not `--danger`: it edits a draft that only Save writes, and a
+   red button on every grant was saturation no status put there), `.orrery-draftbar` for the
+   save bar — and the rule rows are the Config surface's own `.orrery-config__rule*`, imported
    with `config.css` rather than restated. What is left here is the column the panel stacks
    in and the box one grant sits in, so nothing below names a colour, a radius or a duration
    of its own. */
 
-.orca-policy {
+.orrery-policy {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -24,7 +24,7 @@
   overflow-y: auto;
 }
 
-.orca-policy__head {
+.orrery-policy__head {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
@@ -32,31 +32,31 @@
 /* The agent's id, beside "Permissions" and Close in a column of fixed width. As a plain span
    it broke at its hyphens onto a second line, which reads as two ids; it stays one line and
    truncates at its end instead, whole in its title and in the panel's accessible name. */
-.orca-policy__agent {
+.orrery-policy__agent {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.orca-policy__section {
+.orrery-policy__section {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
 
-.orca-policy__section-head {
+.orrery-policy__section-head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
 }
 
 /* type: caption */
-.orca-policy__none {
+.orrery-policy__none {
   color: var(--ink-secondary);
 }
 
-.orca-policy__grants {
+.orrery-policy__grants {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -67,7 +67,7 @@
 
 /* One grant is a box rather than a row: it is six controls and its provenance, which is a
    card's worth of content, and rule 9's fixed row height is about rows. */
-.orca-policy__grant {
+.orrery-policy__grant {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -77,13 +77,13 @@
   background: var(--surface-base);
 }
 
-.orca-policy__grant-head {
+.orrery-policy__grant-head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
 }
 
-.orca-policy__provenance {
+.orrery-policy__provenance {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
@@ -92,7 +92,7 @@
 
 /* A plain-language rule's sentence (#701): prose a person wrote, so the body face, and a box
    that grows by hand rather than by row. Its height is the `rows` the element states. */
-.orca-policy__criterion {
+.orrery-policy__criterion {
   height: auto;
   resize: vertical;
 }

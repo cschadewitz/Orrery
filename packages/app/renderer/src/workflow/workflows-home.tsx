@@ -1,6 +1,6 @@
 /**
  * The Workflows surface's two tabs (#1380): the workflows, and the prompt templates their steps
- * use. Each tab is a route (`orca://workflows`, `orca://prompts`), so the tabs are links through
+ * use. Each tab is a route (`orrery://workflows`, `orrery://prompts`), so the tabs are links through
  * the route table rather than local state, and a pasted URL lands on the same tab.
  *
  * The bar sits above whichever tab is showing; the tab below it keeps its own scrolling, in a
@@ -22,9 +22,9 @@ export function WorkflowsHome({
   children: ReactNode;
 }): JSX.Element {
   return (
-    <div className="orca-wfhome">
-      <div className="orca-wfhome__tabs">
-        <div className="orca-seg" role="group" aria-label="Workflows view">
+    <div className="orrery-wfhome">
+      <div className="orrery-wfhome__tabs">
+        <div className="orrery-seg" role="group" aria-label="Workflows view">
           {(
             [
               ["workflows", "Workflows", workflowsUrl()],
@@ -34,7 +34,7 @@ export function WorkflowsHome({
             <button
               key={id}
               type="button"
-              className={`orca-seg__btn ${textClass("label")}`}
+              className={`orrery-seg__btn ${textClass("label")}`}
               aria-pressed={tab === id}
               onClick={() => tab !== id && onOpen(url)}
             >
@@ -43,7 +43,7 @@ export function WorkflowsHome({
           ))}
         </div>
       </div>
-      <div className="orca-wfhome__body">{children}</div>
+      <div className="orrery-wfhome__body">{children}</div>
     </div>
   );
 }

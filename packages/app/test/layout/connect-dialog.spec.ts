@@ -4,7 +4,7 @@
  * backdrop, and modal content mixed with page content.
  *
  * Its own app, because the dialog only lists SSH profiles when no daemon is named by
- * ORCA_DAEMON_URL (`layout.spec.ts` names one). The profile is added through the dialog, as a
+ * ORRERY_DAEMON_URL (`layout.spec.ts` names one). The profile is added through the dialog, as a
  * person would; nothing connects, so the destination is a placeholder. Then, at common window
  * sizes and at 100%, 125% and 150% zoom, every control in the dialog must sit inside it, overlap
  * no other control, and be the element the window hits at its centre, which is what puts it on
@@ -20,7 +20,7 @@ import { Desktop, LARGE } from "./desktop.js";
 
 const appDir = resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const keyringStore = fileURLToPath(new URL("./keyring-store.cjs", import.meta.url));
-const osSandboxArgs = process.env.ORCA_SMOKE_NO_SANDBOX ? ["--no-sandbox"] : [];
+const osSandboxArgs = process.env.ORRERY_SMOKE_NO_SANDBOX ? ["--no-sandbox"] : [];
 const OUT = process.env.LAYOUT_OUT;
 
 test.describe.configure({ mode: "serial" });
@@ -35,8 +35,8 @@ test.beforeAll(async () => {
   const profile = await mkdtemp(join(desktop.root, "profile-"));
   await writeFile(join(profile, "preferences.json"), JSON.stringify({ alerts: { permission: false } }));
   const env = { ...desktop.env };
-  delete env.ORCA_DAEMON_URL;
-  delete env.ORCA_DAEMON_TOKEN_FILE;
+  delete env.ORRERY_DAEMON_URL;
+  delete env.ORRERY_DAEMON_TOKEN_FILE;
   app = await electron.launch({
     args: ["-r", keyringStore, ...osSandboxArgs, `--user-data-dir=${profile}`, appDir],
     env,
@@ -107,12 +107,12 @@ test("#1112 Connect to a daemon: a profile row and its controls stay inside the 
     await frame(width, height, zoom);
     // Each control in turn is scrolled into the dialog's view and measured there, so the check
     // covers the controls below the fold too.
-    const count = await dialog.locator("button, input, select, .orca-chip").count();
+    const count = await dialog.locator("button, input, select, .orrery-chip").count();
     const found: { label: string; inside: boolean; onTop: boolean; overlaps: string[] }[] = [];
     for (let i = 0; i < count; i++) {
       found.push(
         await dialog
-          .locator("button, input, select, .orca-chip")
+          .locator("button, input, select, .orrery-chip")
           .nth(i)
           .evaluate((el) => {
             el.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -123,7 +123,7 @@ test("#1112 Connect to a daemon: a profile row and its controls stay inside the 
             const x = box.left + box.width / 2;
             const y = box.top + box.height / 2;
             const hit = document.elementFromPoint(x, y);
-            const others = [...el.closest('[role="dialog"]')!.querySelectorAll("button, input, select, .orca-chip")]
+            const others = [...el.closest('[role="dialog"]')!.querySelectorAll("button, input, select, .orrery-chip")]
               .filter((o) => o !== el && !o.contains(el) && !el.contains(o) && o.getClientRects().length > 0)
               .filter((o) => {
                 const r = o.getBoundingClientRect();

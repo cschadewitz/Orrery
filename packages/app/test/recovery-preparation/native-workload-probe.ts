@@ -19,7 +19,7 @@ const backend = createRequire(import.meta.url)(
 ) as NativeStorageBackend;
 assert.equal(backend.abi, 1);
 assert.equal(backend.platform, process.platform === "darwin" ? "darwin" : "posix-fixture");
-const directory = await mkdtemp(join(process.argv[2] ?? tmpdir(), "orca-native-workload-"));
+const directory = await mkdtemp(join(process.argv[2] ?? tmpdir(), "orrery-native-workload-"));
 const root = join(directory, "private");
 const storage = createHandleRelativeStorage(root, backend);
 const disk = new NodeRecoveryDisk({ root, native: storage.native, files: storage.files, keys: new SyntheticKeys() });

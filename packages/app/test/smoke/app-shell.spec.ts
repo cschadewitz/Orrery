@@ -63,7 +63,7 @@ import {
   SURFACE_IDS,
   type RunStatus,
   type SurfaceId,
-} from "@orca/design";
+} from "@orrery/design";
 import {
   AgentUpdateParamsSchema,
   ArtifactsListResultSchema,
@@ -73,7 +73,7 @@ import {
   type AgentUpdateParams,
   type InputsAnswerParams,
   type NotificationMessage,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { FIXTURE, startDemoDaemon, type Daemon } from "./daemon.js";
 
 /**
@@ -81,7 +81,7 @@ import { FIXTURE, startDemoDaemon, type Daemon } from "./daemon.js";
  * belong to the renderer's TypeScript project, and this spec is compiled by the root one.
  */
 interface SmokeWindow {
-  orca?: {
+  orrery?: {
     platform: string;
     scopedPermissions?: { call: unknown };
     daemonConnection: { read: () => { epoch: number } };
@@ -121,9 +121,9 @@ const appDir = resolve(fileURLToPath(new URL("../../", import.meta.url)));
  *
  * This is unrelated to `webPreferences.sandbox: true`, which is the renderer's isolation
  * from Node and stays on everywhere; the smoke test would be pointless without it, since
- * that is the mode in which an ESM preload silently fails to install `window.orca`.
+ * that is the mode in which an ESM preload silently fails to install `window.orrery`.
  */
-const osSandboxArgs = process.env.ORCA_SMOKE_NO_SANDBOX ? ["--no-sandbox"] : [];
+const osSandboxArgs = process.env.ORRERY_SMOKE_NO_SANDBOX ? ["--no-sandbox"] : [];
 
 /** The two themes, in the order the shortcut cycles them. */
 const THEMES = ["light", "dark"] as const;
@@ -145,29 +145,29 @@ const AUDITED = [
     id: "attention",
     /* The parked gate the fixture starts. Without it Attention is "nothing needs you" and
        the audit would never see a `GateCard` at all. */
-    ready: ".orca-attn__cards .orca-attn__card",
+    ready: ".orrery-attn__cards .orrery-attn__card",
   },
-  { id: "runs", ready: ".orca-runs__tree .orca-tree-row" },
-  { id: "agents", ready: ".orca-agents__host .orca-agent" },
+  { id: "runs", ready: ".orrery-runs__tree .orrery-tree-row" },
+  { id: "agents", ready: ".orrery-agents__host .orrery-agent" },
   /* Config (#175, the studio since #607): the structured form's root group, which only
      exists once the daemon has answered with the document and its shape — the demo daemon
-     serves its own `orca.config.yaml`, so there is one. The first-run and diagnostics
+     serves its own `orrery.config.yaml`, so there is one. The first-run and diagnostics
      sections above it are the app's own rather than the daemon's, so neither will do. */
-  { id: "config", ready: '.orca-config__body [role="group"][aria-label="Configuration"]' },
+  { id: "config", ready: '.orrery-config__body [role="group"][aria-label="Configuration"]' },
   /* Plan (#170): a row of the schedule table, which only exists once `plans.list` and
      `items.list` have answered — the demo store's program run registers its work items in a
      plan, so there is one. */
-  { id: "plan", ready: '.orca-plan [role="grid"] [role="row"]' },
+  { id: "plan", ready: '.orrery-plan [role="grid"] [role="row"]' },
   /* Workflows (#181): a row of the list, which only exists once `workflows.list` has answered
      with at least one workflow — the demo's three and the fixture's own are all configured.
      Every surface in `SURFACE_IDS` is here, and "no surface is passed off as unbuilt" fails
      on a new one until it is. */
-  { id: "workflows", ready: ".orca-wflist__table tbody tr" },
+  { id: "workflows", ready: ".orrery-wflist__table tbody tr" },
   /* Machines (#882): a row in the focused machine's section, which only exists once the fleet
      has read the focused daemon's runs and asks — the fixture's parked gate is one. With the
      one daemon this smoke runs, its whole content fits a 340px window, so the short-window
      check asks that the last section is on screen rather than that something overflowed. */
-  { id: "machines", ready: ".orca-machine--focused .orca-machine__row", fitsWhenShort: true },
+  { id: "machines", ready: ".orrery-machine--focused .orrery-machine__row", fitsWhenShort: true },
 ] as const satisfies readonly { id: SurfaceId; ready: string; fitsWhenShort?: true }[];
 
 let daemon: Daemon;
@@ -184,15 +184,15 @@ test.beforeAll(async () => {
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && key !== "ELECTRON_RUN_AS_NODE") env[key] = value;
   }
-  env.ORCA_DAEMON_URL = daemon.url;
+  env.ORRERY_DAEMON_URL = daemon.url;
   // Fixture credentials only: an operator's environment token must not take precedence.
-  delete env.ORCA_DAEMON_TOKEN;
-  env.ORCA_DAEMON_TOKEN_FILE = daemon.tokenFile;
+  delete env.ORRERY_DAEMON_TOKEN;
+  env.ORRERY_DAEMON_TOKEN_FILE = daemon.tokenFile;
 
   // A throwaway user-data directory, so `preferences.json` starts empty. Without it the app
   // would read whatever the previous run left behind and the theme cycle below would start
   // from somewhere else — which is exactly how this test first failed.
-  userData = await mkdtemp(join(tmpdir(), "orca-smoke-profile-"));
+  userData = await mkdtemp(join(tmpdir(), "orrery-smoke-profile-"));
 
   app = await electron.launch({ args: [...osSandboxArgs, `--user-data-dir=${userData}`, appDir], env });
   page = await app.firstWindow();
@@ -227,17 +227,17 @@ test("the real application menu binds Ctrl+Q to Quit (#1209)", async () => {
 });
 
 test("the window comes up on the built renderer with a bridge in it", async () => {
-  expect(await page.title()).toBe("ORCA");
+  expect(await page.title()).toBe("Orrery");
 
   // The preload is the whole point: a sandboxed window with an ESM preload has no
-  // `window.orca` at all, and every screen below would then render "disconnected".
+  // `window.orrery` at all, and every screen below would then render "disconnected".
   const bridge = await page.evaluate(() => {
-    const { orca } = window as unknown as SmokeWindow;
+    const { orrery } = window as unknown as SmokeWindow;
     return {
-      present: typeof orca === "object",
-      platform: orca?.platform,
-      methods: orca ? Object.keys(orca).sort() : [],
-      scopedPermissionMethods: orca?.scopedPermissions ? Object.keys(orca.scopedPermissions).sort() : [],
+      present: typeof orrery === "object",
+      platform: orrery?.platform,
+      methods: orrery ? Object.keys(orrery).sort() : [],
+      scopedPermissionMethods: orrery?.scopedPermissions ? Object.keys(orrery.scopedPermissions).sort() : [],
     };
   });
   expect(bridge.present).toBe(true);
@@ -322,17 +322,17 @@ test("the window comes up on the built renderer with a bridge in it", async () =
   expect(bridge.scopedPermissionMethods).toEqual(["call"]);
 
   // Renderer assets really loaded off file://, rather than the CSP blocking them.
-  await expect(page.locator(".orca-body")).toBeVisible();
+  await expect(page.locator(".orrery-body")).toBeVisible();
 });
 
 test("the handshake reaches the daemon, and the status bar says which one", async () => {
   // The main process handshakes as soon as its subscription becomes a stream (#163); the
   // version in the status bar is that answer travelling renderer ← preload ← main ← HTTP,
   // pushed over the `connection` channel, which is the whole connection path.
-  await expect(page.locator(".orca-statusbar")).toContainText(/orca-daemon \d+\.\d+\.\d+/);
+  await expect(page.locator(".orrery-statusbar")).toContainText(/orrery-daemon \d+\.\d+\.\d+/);
   await expect(page.getByText("disconnected")).toHaveCount(0);
 
-  const hello = await page.evaluate(() => (window as unknown as SmokeWindow).orca!.hello());
+  const hello = await page.evaluate(() => (window as unknown as SmokeWindow).orrery!.hello());
   expect(hello.ok).toBe(true);
   expect(hello.ok && hello.result.capabilities).toContain("runs.read");
 });
@@ -382,7 +382,7 @@ test("a pane boundary drags, and the width it is left at is remembered", async (
      pointer, so `pane-splitter.test.tsx` asserts the markup, the keys and the preference over
      stubbed rects; whether a real drag moves a real grid track, at a real `col-resize` cursor,
      is only answerable in a window. */
-  const sidebar = page.locator(".orca-sidebar");
+  const sidebar = page.locator(".orrery-sidebar");
   const handle = page.getByRole("separator", { name: "Resize the sidebar" });
   await expect(handle).toBeVisible();
 
@@ -407,7 +407,7 @@ test("a pane boundary drags, and the width it is left at is remembered", async (
   // relaunch would be worse than no resize.
   await expect(handle).toHaveAttribute("aria-valuenow", String(widened));
   await expect
-    .poll(() => page.evaluate(() => (window as unknown as SmokeWindow).orca!.preferences.read().panes.sidebar))
+    .poll(() => page.evaluate(() => (window as unknown as SmokeWindow).orrery!.preferences.read().panes.sidebar))
     .toBe(widened);
 
   // And back: a double-click is the boundary going home, which is a deletion rather than a
@@ -415,7 +415,7 @@ test("a pane boundary drags, and the width it is left at is remembered", async (
   await handle.dblclick();
   await expect.poll(async () => Math.round((await sidebar.boundingBox())!.width)).toBe(Math.round(before.width));
   await expect
-    .poll(() => page.evaluate(() => (window as unknown as SmokeWindow).orca!.preferences.read().panes.sidebar))
+    .poll(() => page.evaluate(() => (window as unknown as SmokeWindow).orrery!.preferences.read().panes.sidebar))
     .toBeUndefined();
 });
 
@@ -428,7 +428,7 @@ test("a pane boundary drags, and the width it is left at is remembered", async (
  */
 async function gotoSurface(id: SurfaceId): Promise<Locator> {
   await page.keyboard.press(`ControlOrMeta+Digit${SURFACE_IDS.indexOf(id) + 1}`);
-  const pane = page.locator(`main.orca-main[data-surface="${id}"]`);
+  const pane = page.locator(`main.orrery-main[data-surface="${id}"]`);
   await expect(pane).toBeVisible();
   return pane;
 }
@@ -475,7 +475,7 @@ for (const surface of AUDITED) {
  *
  * `renderer/test/scroll-sweep.test.tsx` walks every surface under happy-dom, which has no
  * layout, so it can assert the *declaration* — a scroll region exists in the subtree and
- * every box between it and `.orca-main` is bounded — and nothing about height. That is the
+ * every box between it and `.orrery-main` is bounded — and nothing about height. That is the
  * gap between "the CSS says the right words" and "the screen works": a rule that takes its
  * height from an unexpected place (a `position: absolute` up the tree, a grid track that
  * resolved differently, a `height: 100%` against a parent nobody gave a height to) passes
@@ -585,7 +585,7 @@ test.describe("a window too short for what is in it", () => {
       await gotoSurface(surface.id);
       await expect(page.locator(surface.ready).first()).toBeVisible();
 
-      const proofs = await scrollProofs(`main.orca-main[data-surface="${surface.id}"]`);
+      const proofs = await scrollProofs(`main.orrery-main[data-surface="${surface.id}"]`);
       if ("fitsWhenShort" in surface && proofs.length === 0) {
         /* Nothing to scroll: then all of it has to be on screen, its last section included. */
         const fits = await page.evaluate((selector) => {
@@ -594,7 +594,7 @@ test.describe("a window too short for what is in it", () => {
           const last = sections.at(-1)?.getBoundingClientRect();
           const box = main?.getBoundingClientRect();
           return Boolean(last && box && last.bottom <= box.bottom + 2 && last.top >= box.top - 2);
-        }, `main.orca-main[data-surface="${surface.id}"]`);
+        }, `main.orrery-main[data-surface="${surface.id}"]`);
         expect(fits, `${surface.id}: its last section is cut off with nothing to scroll`).toBe(true);
         return;
       }
@@ -616,16 +616,16 @@ test.describe("a window too short for what is in it", () => {
     /* The content that most easily outgrows its column: a work item's dependencies, risks
        and journal in a 420px-wide dock, in a window this short. The panel's own
        `overflow: hidden` is the clip that keeps the enter animation inside the column, so
-       the region that has to take this is `.orca-panel__body` and nothing else. */
+       the region that has to take this is `.orrery-panel__body` and nothing else. */
     const plan = await gotoSurface("plan");
     await expect(plan.locator('[role="grid"] [role="row"]').first()).toBeVisible();
     // Selecting a row is what opens the dock on this surface, the way a person opens it.
     await plan.locator('[role="grid"] [role="row"]').first().click();
-    await expect(page.locator(".orca-panel")).toBeVisible();
-    await expect(page.locator(".orca-panel .orca-pane__head")).toContainText("Work item");
+    await expect(page.locator(".orrery-panel")).toBeVisible();
+    await expect(page.locator(".orrery-panel .orrery-pane__head")).toContainText("Work item");
 
-    const proofs = await scrollProofs(".orca-panel");
-    expect(proofs.map((proof) => proof.region.includes("orca-panel__body"))).toContain(true);
+    const proofs = await scrollProofs(".orrery-panel");
+    expect(proofs.map((proof) => proof.region.includes("orrery-panel__body"))).toContain(true);
     for (const proof of proofs) {
       expect(proof.reachedEnd, `.${proof.region} would not scroll to its end`).toBe(true);
       expect(proof.lastVisible, `.${proof.region} scrolled but .${proof.last} never came into view`).toBe(true);
@@ -644,7 +644,7 @@ test("no surface is passed off as unbuilt", async () => {
   for (const id of SURFACE_IDS) {
     const pane = await gotoSurface(id);
     /* A count rather than `not.toContainText`: a surface that has been built has no
-       `.orca-state--empty` at all, and a negated text assertion against an element that is
+       `.orrery-state--empty` at all, and a negated text assertion against an element that is
        not there fails on "element(s) not found" rather than passing. What is being claimed
        is that the placeholder is nowhere on the pane. */
     await expect(pane.getByText("This surface has not been built yet.")).toHaveCount(0);
@@ -665,22 +665,26 @@ interface StatusMark {
  *
  * The word is the visible label when there is one and the chip's own `aria-label` when the
  * chip is `glyphOnly` — which is the contract `StatusChip` documents: the word leaves the
- * page but never the accessible name. `orca-chip--plain`, `orca-chip--glyph-only` and
- * `orca-chip--aligned` are not statuses and are dropped here, so a new modifier class cannot
+ * page but never the accessible name. `orrery-chip--plain`, `orrery-chip--glyph-only` and
+ * `orrery-chip--aligned` are not statuses and are dropped here, so a new modifier class cannot
  * quietly become one.
  */
 async function statusMarks(region: Locator): Promise<StatusMark[]> {
-  return region.locator(".orca-chip").evaluateAll((nodes) =>
+  return region.locator(".orrery-chip").evaluateAll((nodes) =>
     nodes
       .map((node) => {
         const modifiers = [...node.classList]
-          .filter((c) => c.startsWith("orca-chip--"))
-          .map((c) => c.slice("orca-chip--".length))
+          .filter((c) => c.startsWith("orrery-chip--"))
+          .map((c) => c.slice("orrery-chip--".length))
           .filter((c) => c !== "plain" && c !== "glyph-only" && c !== "aligned");
         return {
           status: modifiers[0] ?? "",
-          glyph: node.querySelector(".orca-chip__glyph")?.textContent?.trim() ?? "",
-          word: (node.querySelector(".orca-chip__label")?.textContent ?? node.getAttribute("aria-label") ?? "").trim(),
+          glyph: node.querySelector(".orrery-chip__glyph")?.textContent?.trim() ?? "",
+          word: (
+            node.querySelector(".orrery-chip__label")?.textContent ??
+            node.getAttribute("aria-label") ??
+            ""
+          ).trim(),
         };
       })
       .filter((mark) => mark.status !== ""),
@@ -727,7 +731,7 @@ for (const theme of THEMES) {
     try {
       // The attention list: the fixture's parked gate above, its failed run below.
       const attention = await gotoSurface("attention");
-      await expect(attention.locator(".orca-attn__cards .orca-attn__card").first()).toBeVisible();
+      await expect(attention.locator(".orrery-attn__cards .orrery-attn__card").first()).toBeVisible();
       await expect(attention.getByText(FIXTURE.gate.question)).toBeVisible();
       expectLegibleInGreyscale(
         await statusMarks(attention.locator('section[aria-label="Failed runs"]')),
@@ -738,8 +742,8 @@ for (const theme of THEMES) {
       // The run tree: the demo's completed program beside the fixture's two runs, so there
       // is more than one status on screen and "distinguishable" means something.
       const runs = await gotoSurface("runs");
-      const tree = runs.locator(".orca-runs__tree");
-      await expect(tree.locator(".orca-tree-row").first()).toBeVisible();
+      const tree = runs.locator(".orrery-runs__tree");
+      await expect(tree.locator(".orrery-tree-row").first()).toBeVisible();
       const marks = await statusMarks(tree);
       expectLegibleInGreyscale(marks, "the run tree");
       expect(
@@ -751,10 +755,10 @@ for (const theme of THEMES) {
       /* The status bar: a connection state, which is the same rule on a different map —
          `ConnectionIndicator` draws the glyph `aria-hidden` beside the word, so greyscale
          leaves the glyph and a screen reader hears the word. */
-      const connection = page.locator(".orca-statusbar .orca-conn");
+      const connection = page.locator(".orrery-statusbar .orrery-conn");
       await expect(connection).toBeVisible();
       const shown = await connection.evaluate((node) => ({
-        state: [...node.classList].find((c) => c.startsWith("orca-conn--"))?.slice("orca-conn--".length) ?? "",
+        state: [...node.classList].find((c) => c.startsWith("orrery-conn--"))?.slice("orrery-conn--".length) ?? "",
         glyph: node.querySelector("[aria-hidden='true']")?.textContent?.trim() ?? "",
         text: node.textContent ?? "",
       }));
@@ -774,12 +778,12 @@ test("a connected live permission expires without dispatching a stale answer", a
   const attention = await gotoSurface("attention");
   const before = await page.evaluate(() => {
     const target = window as unknown as SmokeWindow;
-    const orca = target.orca!;
-    const snapshot = orca.connection.read();
+    const orrery = target.orrery!;
+    const snapshot = orrery.connection.read();
     const notifications: NotificationMessage[] = [];
     const connections = [snapshot];
-    const offNotifications = orca.notifications.subscribe((message) => notifications.push(message));
-    const offConnection = orca.connection.subscribe((next) => connections.push(next));
+    const offNotifications = orrery.notifications.subscribe((message) => notifications.push(message));
+    const offConnection = orrery.connection.subscribe((next) => connections.push(next));
     target.liveInputProbe = {
       notifications,
       connections,
@@ -807,7 +811,7 @@ test("a connected live permission expires without dispatching a stale answer", a
     });
     expect(input.question).toContain(FIXTURE.live.subject);
     // Focus/Enter belong to the inner card body, not its non-focusable alert shell.
-    const card = attention.locator(`.orca-attn__card-body[id="attention-card-${input.id}"]`);
+    const card = attention.locator(`.orrery-attn__card-body[id="attention-card-${input.id}"]`);
     await expect(card).toBeVisible();
     await expect(card).toContainText(input.question);
     const allow = card.getByRole("button", { name: /^1\s*Allow$/ });
@@ -818,10 +822,10 @@ test("a connected live permission expires without dispatching a stale answer", a
     // every click. Visibility/scroll arithmetic alone cannot detect that overlap.
     for (const size of [{ width: 1200, height: 800 }, SHORT_WINDOW]) {
       await setWindowSize(size.width, size.height);
-      const geometry = await attention.locator('.orca-attn__section[aria-label="Waiting"]').evaluate((section) => {
+      const geometry = await attention.locator('.orrery-attn__section[aria-label="Waiting"]').evaluate((section) => {
         const waiting = section.getBoundingClientRect();
-        const cards = section.querySelector(".orca-attn__cards")!.getBoundingClientRect();
-        const failures = section.parentElement!.querySelector(".orca-attn__failures")!.getBoundingClientRect();
+        const cards = section.querySelector(".orrery-attn__cards")!.getBoundingClientRect();
+        const failures = section.parentElement!.querySelector(".orrery-attn__failures")!.getBoundingClientRect();
         return { waitingBottom: waiting.bottom, cardsBottom: cards.bottom, failuresTop: failures.top };
       });
       expect(geometry.waitingBottom, `Waiting must contain its cards at ${size.height}px`).toBeGreaterThanOrEqual(
@@ -834,7 +838,7 @@ test("a connected live permission expires without dispatching a stale answer", a
         await control.scrollIntoViewIfNeeded();
         const hit = await control.evaluate((button) => {
           const rect = button.getBoundingClientRect();
-          const root = button.closest(".orca-attn-surface")!.getBoundingClientRect();
+          const root = button.closest(".orrery-attn-surface")!.getBoundingClientRect();
           const x = rect.left + rect.width / 2;
           const y = rect.top + rect.height / 2;
           const target = document.elementFromPoint(x, y);
@@ -891,7 +895,7 @@ test("a connected live permission expires without dispatching a stale answer", a
     await card.focus();
     await page.keyboard.press("Enter");
     // Even a caller retaining the complete old identity cannot deliver to the agent.
-    const stale = await page.evaluate((params) => (window as unknown as SmokeWindow).orca!.inputs.answer(params), {
+    const stale = await page.evaluate((params) => (window as unknown as SmokeWindow).orrery!.inputs.answer(params), {
       runId: input.runId,
       requestId: input.id,
       optionId: "allow",
@@ -916,13 +920,13 @@ test("a connected live permission expires without dispatching a stale answer", a
     expect(
       connections.every((snapshot) => snapshot.state === "live" && snapshot.generation === before.generation),
     ).toBe(true);
-    await expect(page.locator(".orca-statusbar .orca-conn--live")).toBeVisible();
+    await expect(page.locator(".orrery-statusbar .orrery-conn--live")).toBeVisible();
     const gate = attention.getByRole("region", { name: `gate, ${FIXTURE.gate.question}`, exact: true });
     await expect(gate.getByRole("button", { name: "Answer", exact: true })).toBeEnabled();
     await expect(answer).toBeDisabled();
     // A disabled-click/keyboard regression would expose its rejected dispatch here;
     // the direct stale bridge call above deliberately does not invoke card handlers.
-    await expect(card.locator('.orca-card__hint[role="status"]')).toHaveCount(0);
+    await expect(card.locator('.orrery-card__hint[role="status"]')).toHaveCount(0);
     await test.info().attach("live-permission-expired.png", {
       body: await page.screenshot(),
       contentType: "image/png",
@@ -958,15 +962,15 @@ test("a mounted live step keeps tool disclosures and focus through live update b
     const tree = runs.getByRole("tree", { name: "Run tree" });
     const root = tree.locator(`[id="tree-row-${input.runId}"]`);
     await expect(root).toHaveCount(1);
-    await root.locator(".orca-tree-row__twisty").click();
+    await root.locator(".orrery-tree-row__twisty").click();
     const step = tree.locator(`[id="tree-row-${input.runId}/${input.stepRunId}"]`);
     await step.click();
-    const detail = runs.locator(".orca-step");
-    await expect(detail.locator(".orca-inspector__title")).toHaveText("write");
-    await expect(detail.locator(".orca-inspector__head .orca-chip--waiting")).toBeVisible();
-    await expect(detail.locator(".orca-inspector__head .orca-chip__label")).toHaveText("waiting");
+    const detail = runs.locator(".orrery-step");
+    await expect(detail.locator(".orrery-inspector__title")).toHaveText("write");
+    await expect(detail.locator(".orrery-inspector__head .orrery-chip--waiting")).toBeVisible();
+    await expect(detail.locator(".orrery-inspector__head .orrery-chip__label")).toHaveText("waiting");
     // The first tool and output prove the initial read has committed before injection.
-    await expect(detail.locator(".orca-tool")).toHaveCount(1);
+    await expect(detail.locator(".orrery-tool")).toHaveCount(1);
     await expect(detail.getByRole("searchbox", { name: "Search the output held in memory" })).toBeVisible();
     const mounted = await detail.elementHandle();
     const events = RunsEventsResultSchema.parse(
@@ -974,7 +978,7 @@ test("a mounted live step keeps tool disclosures and focus through live update b
     ).events;
     const session = events.find((event) => event.type === "agent.session.opened");
     expect(session?.payload.sessionId).toEqual(expect.any(String));
-    const epoch = await page.evaluate(() => (window as unknown as SmokeWindow).orca!.daemonConnection.read().epoch);
+    const epoch = await page.evaluate(() => (window as unknown as SmokeWindow).orrery!.daemonConnection.read().epoch);
     const win = await app.browserWindow(page);
     let seq = Math.max(...events.map((event) => event.seq));
     const push = async (updates: AgentUpdateParams["updates"]) => {
@@ -992,14 +996,14 @@ test("a mounted live step keeps tool disclosures and focus through live update b
       });
       await win.evaluate(
         (window, payload) => {
-          window.webContents.send("orca:notification", payload.notification, payload.epoch);
+          window.webContents.send("orrery:notification", payload.notification, payload.epoch);
         },
         { notification: { kind: "notification", method: "agent.update", params }, epoch },
       );
     };
     const tool = (name: string) =>
-      detail.locator(".orca-tool").filter({
-        has: page.locator(".orca-tool__name", { hasText: name }),
+      detail.locator(".orrery-tool").filter({
+        has: page.locator(".orrery-tool__name", { hasText: name }),
       });
     await push([
       {
@@ -1012,7 +1016,7 @@ test("a mounted live step keeps tool disclosures and focus through live update b
       },
     ]);
     const read = tool("Read smoke source");
-    await expect(read.locator(".orca-tool__meta")).toHaveText("running");
+    await expect(read.locator(".orrery-tool__meta")).toHaveText("running");
     await read.locator("summary").click();
     await expect(read).toHaveAttribute("open", "");
     await expect(read.locator("summary")).toBeFocused();
@@ -1026,7 +1030,7 @@ test("a mounted live step keeps tool disclosures and focus through live update b
       },
     ]);
     const updated = tool("Read updated smoke source");
-    await expect(updated.locator(".orca-tool__meta")).toHaveText("running");
+    await expect(updated.locator(".orrery-tool__meta")).toHaveText("running");
     // One coalesced burst changes two calls and output, without touching selection.
     await push([
       {
@@ -1050,10 +1054,10 @@ test("a mounted live step keeps tool disclosures and focus through live update b
         result: { text: "check failed", length: 12 },
       },
     ]);
-    await expect(updated.locator(".orca-tool__meta")).toHaveText("done");
+    await expect(updated.locator(".orrery-tool__meta")).toHaveText("done");
     await expect(updated).toContainText("read complete");
-    await expect(tool("Execute smoke check").locator(".orca-tool__meta")).toHaveText("failed");
-    await expect(detail.locator(".orca-tool")).toHaveCount(3);
+    await expect(tool("Execute smoke check").locator(".orrery-tool__meta")).toHaveText("failed");
+    await expect(detail.locator(".orrery-tool")).toHaveCount(3);
     await expect(updated).toHaveAttribute("open", "");
     await expect(updated.locator("summary")).toBeFocused();
     expect(await originalRow.evaluate((node) => node.isConnected)).toBe(true);
@@ -1095,9 +1099,9 @@ test("a new workflow is created, published as v1 and offered to Launch work (#13
      (rule 15), with the actions that no longer fit in More, and More's list usable. */
   const plan = await gotoSurface("plan");
   await plan.locator('[role="grid"] [role="row"]').first().click();
-  await expect(page.locator(".orca-panel")).toBeVisible();
+  await expect(page.locator(".orrery-panel")).toBeVisible();
   const pane = await gotoSurface("workflows");
-  await expect(page.locator(".orca-wflist__table tbody tr").first()).toBeVisible();
+  await expect(page.locator(".orrery-wflist__table tbody tr").first()).toBeVisible();
   await pane.getByRole("button", { name: "New workflow" }).click();
   const sheet = page.getByRole("dialog", { name: "New workflow" });
   await sheet.getByRole("textbox", { name: /Name/ }).fill("Smoke created");
@@ -1106,7 +1110,7 @@ test("a new workflow is created, published as v1 and offered to Launch work (#13
 
   const bar = page.getByRole("group", { name: "Workflow draft" });
   await expect(bar).toContainText("New workflow smoke-created, not published");
-  const dock = page.locator(".orca-panel");
+  const dock = page.locator(".orrery-panel");
   await expect(dock).toBeVisible();
   const [barBox, dockBox] = [await bar.boundingBox(), await dock.boundingBox()];
   expect(barBox!.x + barBox!.width).toBeLessThanOrEqual(dockBox!.x + 1);
@@ -1124,7 +1128,7 @@ test("a new workflow is created, published as v1 and offered to Launch work (#13
   await page.getByRole("menuitem", { name: "Close the dry run" }).click();
   await expect(panel).toHaveCount(0);
   await bar.getByRole("button", { name: "Review and publish" }).click();
-  await page.locator(".orca-wfedit__review-head").getByRole("button", { name: "Publish v1" }).click();
+  await page.locator(".orrery-wfedit__review-head").getByRole("button", { name: "Publish v1" }).click();
 
   const launch = page.getByRole("button", { name: "Launch this workflow" });
   await expect(launch).toBeVisible();
@@ -1168,7 +1172,7 @@ test("a new prompt template is created, saved and applied from the Prompts tab (
 test("an agent step's prompt is saved as a template and the step uses it (#1379)", async () => {
   const pane = await gotoSurface("workflows");
   await pane.getByRole("group", { name: "Workflows view" }).getByRole("button", { name: "Workflows" }).click();
-  const row = page.locator(".orca-wflist__table tbody tr", { hasText: "smoke-created" });
+  const row = page.locator(".orrery-wflist__table tbody tr", { hasText: "smoke-created" });
   await row.getByRole("button", { name: "Edit" }).click();
   await page.getByRole("list", { name: "Nodes, in file order" }).getByRole("button", { name: /work/ }).click();
   await page.getByRole("button", { name: "Save as prompt template…" }).click();
@@ -1181,6 +1185,6 @@ test("an agent step's prompt is saved as a template and the step uses it (#1379)
 
   const bar = page.getByRole("group", { name: "Workflow draft" });
   await bar.getByRole("button", { name: "Review and publish" }).click();
-  await page.locator(".orca-wfedit__review-head").getByRole("button", { name: "Publish v2" }).click();
+  await page.locator(".orrery-wfedit__review-head").getByRole("button", { name: "Publish v2" }).click();
   await expect(page.getByText("smoke-created v2")).toBeVisible();
 });

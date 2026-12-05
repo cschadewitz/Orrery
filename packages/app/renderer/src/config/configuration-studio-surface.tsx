@@ -1,7 +1,7 @@
 /** Actual Config route over the shared feed and merged #333 controls; one Save and apply after one review (#1363). */
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type JSX } from "react";
-import type { ConfigDocument, ConfigGenerationStatus } from "@orca/protocol";
-import type { ConnectionState } from "@orca/design";
+import type { ConfigDocument, ConfigGenerationStatus } from "@orrery/protocol";
+import type { ConnectionState } from "@orrery/design";
 import { useSurfaceDensity } from "../appearance-context.js";
 import { useKeyboard } from "../keyboard-context.js";
 import { scopeProps } from "../keyboard-map.js";
@@ -53,16 +53,16 @@ export function ConfigurationStudioSurface({
   showForm,
 }: {
   connection: ConnectionState;
-  /** Open an `orca://` URL: an agent's permissions, which are edited on Agents (#1365). */
+  /** Open an `orrery://` URL: an agent's permissions, which are edited on Agents (#1365). */
   onOpen?: (url: string) => void;
   open?: ConfigDocument;
-  /** A new object per delivered link, so a repeated `orca://config/permissions` lands again. */
+  /** A new object per delivered link, so a repeated `orrery://config/permissions` lands again. */
   openRequest?: object;
-  /** `orca://config/settings` (#1365): the link means the settings form, not the YAML. */
+  /** `orrery://config/settings` (#1365): the link means the settings form, not the YAML. */
   openForm?: boolean;
   /** "Connect an agent" (#1371), offered beside the agents list's add action. */
   onConnectAgent?: () => void;
-  /** A link into the form (`orca://config/agents/<id>`, #1369): a new value each navigation. */
+  /** A link into the form (`orrery://config/agents/<id>`, #1369): a new value each navigation. */
   showForm?: object;
 }): JSX.Element {
   useSurfaceDensity();
@@ -133,20 +133,20 @@ export function ConfigurationStudioSurface({
   const configured = done && data !== undefined;
   return (
     <div
-      className="orca-config"
+      className="orrery-config"
       data-surface="config"
       data-config-layout={narrow ? "stacked" : "columns"}
       {...scopeProps("config")}
     >
-      {window.orca.daemonConnection && <ConnectionSource bridge={window.orca.daemonConnection} />}
+      {window.orrery.daemonConnection && <ConnectionSource bridge={window.orrery.daemonConnection} />}
       <ObjectHeader
         crumbs={[{ type: "config", id: data?.config.path ?? "config", label: "Settings", current: true }]}
         actions={
-          <div className="orca-seg" role="group" aria-label="View">
+          <div className="orrery-seg" role="group" aria-label="View">
             {/* Edit YAML is under the form's Advanced (#1362); Form is the way back from it. */}
             <button
               type="button"
-              className={`orca-seg__btn ${textClass("label")}`}
+              className={`orrery-seg__btn ${textClass("label")}`}
               aria-pressed={(studio?.mode ?? "form") === "form"}
               onClick={() => switchMode("form")}
             >
@@ -155,7 +155,7 @@ export function ConfigurationStudioSurface({
           </div>
         }
       />
-      <div className="orca-config__body">
+      <div className="orrery-config__body">
         {/* Keyed, so setup keeps its state as it moves below the form once a configuration is read (#1356). */}
         {!configured && <FirstRunSection key="first-run" onDone={setDone} />}
         {/* Not drawn while this build cannot collect diagnostics: a setting that does nothing is noise (#1356). */}
@@ -247,13 +247,13 @@ export function ConfigurationStudioSurface({
                 <RawView
                   path={data.config.path}
                   text={studio.raw}
-                  label="orca.config.yaml"
+                  label="orrery.config.yaml"
                   autoFocus={open === "config" && !openForm}
                   {...(!studio.reason("validate") ? { onChange: (text: string) => studio.editRaw(text) } : {})}
                 />
               )}
               {state && (
-                <section aria-label="Configuration review and activation" className="orca-config__section">
+                <section aria-label="Configuration review and activation" className="orrery-config__section">
                   {studio.reopenBinding && <ReopenBindingNotice binding={studio.reopenBinding} />}
                   {state.message && (
                     <Text style="body">
@@ -334,7 +334,7 @@ export function ConfigurationStudioSurface({
                   )}
                   {studio.dirty && (
                     <div
-                      className={`orca-draftbar ${textClass("caption")}`}
+                      className={`orrery-draftbar ${textClass("caption")}`}
                       role="group"
                       aria-label="Unsaved configuration changes"
                     >
@@ -416,7 +416,7 @@ export function ConfigurationStudioSurface({
                   <Button
                     tone="ghost"
                     size="sm"
-                    className="orca-config__disclosure"
+                    className="orrery-config__disclosure"
                     aria-expanded={details}
                     aria-controls={detailsId}
                     onClick={() => setDetails((was) => !was)}
@@ -484,7 +484,7 @@ export function ConfigurationStudioSurface({
 
 /**
  * The permissions file as it is on disk, read-only, folded until asked for (#1356): the policy
- * list above already says what it grants. `orca://config/permissions` opens it and focuses it.
+ * list above already says what it grants. `orrery://config/permissions` opens it and focuses it.
  */
 function PermissionsFile({
   path,
@@ -504,19 +504,19 @@ function PermissionsFile({
     if (open) setShown(true);
   }, [open, request]);
   return (
-    <section className="orca-config__section" aria-label="Permissions file">
+    <section className="orrery-config__section" aria-label="Permissions file">
       <Button
         tone="ghost"
         size="sm"
-        className="orca-config__disclosure"
+        className="orrery-config__disclosure"
         aria-expanded={shown}
         aria-controls={id}
         onClick={() => setShown((was) => !was)}
       >
-        {shown ? "Hide orca.permissions.json" : "Show orca.permissions.json"}
+        {shown ? "Hide orrery.permissions.json" : "Show orrery.permissions.json"}
       </Button>
       <div id={id} hidden={!shown}>
-        {shown && <RawView path={path} text={text} label="orca.permissions.json" autoFocus={open} />}
+        {shown && <RawView path={path} text={text} label="orrery.permissions.json" autoFocus={open} />}
       </div>
     </section>
   );

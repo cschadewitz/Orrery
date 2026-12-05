@@ -1,18 +1,18 @@
 /* What the Config surface adds on top of the design system's component layer, and no more.
 
    The field row, the input, the YAML block and its highlight, the segmented control and the
-   save bar are all `components.css` classes (`.orca-field*`, `.orca-input`, `.orca-yaml*`,
-   `.orca-seg*`, `.orca-draftbar`), so nothing here restates a colour, a radius or a
+   save bar are all `components.css` classes (`.orrery-field*`, `.orrery-input`, `.orrery-yaml*`,
+   `.orrery-seg*`, `.orrery-draftbar`), so nothing here restates a colour, a radius or a
    spacing. What is left is this surface's own geometry: the column the sections stack in,
    the two-document scroll area above the bar, and the rows the effective permission rules
    sit on.
 
-   One thing is worth knowing about the editor: `.orca-yaml` is a block with `white-space:
+   One thing is worth knowing about the editor: `.orrery-yaml` is a block with `white-space:
    pre`, and a `textarea` taking that class needs a height and a resize rule of its own
    because a textarea does not grow to its content the way a `<pre>` does. That is geometry,
    not colour, and it is here rather than in the component layer for that reason. */
 
-.orca-config {
+.orrery-config {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -22,7 +22,7 @@
 
 /* The scroll is here and not on the root, so the save bar stays against the bottom of the
    pane while the form under it moves. */
-.orca-config__body {
+.orrery-config__body {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -36,32 +36,32 @@
   overflow-wrap: anywhere;
 }
 
-.orca-config__section {
+.orrery-config__section {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
 
 /* A section's own actions (Reset, Add, Edit YAML) are as wide as their words (rule 15). */
-.orca-config__section > .orca-btn,
-.orca-config__group > .orca-btn {
+.orrery-config__section > .orrery-btn,
+.orrery-config__group > .orrery-btn {
   align-self: flex-start;
 }
 
 /* A show/hide control under a section's heading is as wide as its words (rule 15). */
-.orca-config__disclosure {
+.orrery-config__disclosure {
   align-self: flex-start;
 }
 
 /* Reuse the chrome's token-owned narrow layout threshold. Fixed label columns
    must not force Config beyond its pane at zoom or small window sizes. */
-.orca-config[data-config-layout="stacked"] .orca-field {
+.orrery-config[data-config-layout="stacked"] .orrery-field {
   grid-template-columns: minmax(0, 1fr);
 }
 
 /* Narrow form actions are a multiline control variant. Keep the full action
    label available instead of allowing nowrap text to escape the scroll pane. */
-.orca-config[data-config-layout="stacked"] .orca-btn {
+.orrery-config[data-config-layout="stacked"] .orrery-btn {
   max-width: 100%;
   height: auto;
   min-height: var(--control-md);
@@ -69,37 +69,37 @@
   overflow-wrap: anywhere;
 }
 
-.orca-config[data-config-layout="stacked"] .orca-config__path {
+.orrery-config[data-config-layout="stacked"] .orrery-config__path {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.orca-config__form {
+.orrery-config__form {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
 }
 
 /* type: mono-id */
-.orca-config__path {
+.orrery-config__path {
   font-family: var(--font-mono);
   color: var(--ink-tertiary);
 }
 
 /* type: caption */
-.orca-config__none {
+.orrery-config__none {
   color: var(--ink-secondary);
 }
 
 /* type: mono-body */
-.orca-config__value {
+.orrery-config__value {
   font-family: var(--font-mono);
   color: var(--ink-primary);
 }
 
 /* ---------- a node the schema could not describe ---------- */
 
-.orca-config__raw-node {
+.orrery-config__raw-node {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -109,7 +109,7 @@
 
 /* ---------- errors that belong to no field ---------- */
 
-.orca-config__unplaced {
+.orrery-config__unplaced {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -118,7 +118,7 @@
   background: var(--status-failed-bg);
   border: var(--stroke-hairline) solid var(--status-failed);
 }
-.orca-config__unplaced ul {
+.orrery-config__unplaced ul {
   margin: 0;
   padding-left: var(--space-4);
   color: var(--ink-primary);
@@ -126,20 +126,20 @@
 
 /* ---------- the raw view ---------- */
 
-.orca-config__rawview {
+.orrery-config__rawview {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
 
-.orca-config__rawhead {
+.orrery-config__rawhead {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
   flex-wrap: wrap;
 }
 
-.orca-config__locator {
+.orrery-config__locator {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -147,44 +147,44 @@
 
 /* A textarea does not size itself to its content. The height is stated in `rem` rather than
    in lines because the block's line height is the type scale's and this is a pane size. */
-.orca-config__editor {
+.orrery-config__editor {
   min-height: var(--editor-min-height);
   resize: vertical;
   border: var(--stroke-hairline) solid var(--border-control);
 }
-.orca-config__editor:hover {
+.orrery-config__editor:hover {
   border-color: var(--border-strong);
 }
 
 /* ---------- the effective permission policy ---------- */
 
-.orca-config__policy {
+.orrery-config__policy {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
 
-.orca-config__policy-head {
+.orrery-config__policy-head {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
 }
 
-/* One layer of the policy — the config's rules, the sidecar's, ORCA's defaults — as its own
+/* One layer of the policy — the config's rules, the sidecar's, Orrery's defaults — as its own
    group under its own heading. Not a row, so it has no height of its own. */
-.orca-config__layer {
+.orrery-config__layer {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
 
-.orca-config__layer-head {
+.orrery-config__layer-head {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
 }
 
-.orca-config__rules {
+.orrery-config__rules {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -196,7 +196,7 @@
 /* A row, so it is `--row-h` tall and it does not wrap (RULES.md rule 9): a rule whose text
    is long grows the row it is in, which pushes every rule below it out of the rhythm the
    density sets. The text truncates instead, and the whole rule is in the raw sidecar. */
-.orca-config__rule {
+.orrery-config__rule {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -209,7 +209,7 @@
 }
 
 /* type: mono-id */
-.orca-config__order {
+.orrery-config__order {
   font-family: var(--font-mono);
   color: var(--ink-tertiary);
   font-variant-numeric: tabular-nums;
@@ -219,7 +219,7 @@
 /* The one part of a permission row that can be long, so it is the part that truncates: the
    order number and the source chip beside it keep their width (rule 9). Every element that
    takes this class carries the whole rule in its `title`, so what was cut is a hover away. */
-.orca-config__rule-text {
+.orrery-config__rule-text {
   font-family: var(--font-mono);
   min-width: 0;
   overflow: hidden;
@@ -229,7 +229,7 @@
 /* A plain-language rule (#701): the declared two-line variant of a rule row (rule 9). The gate
    and its source on the first line, the sentence a person wrote on the second; each line is
    one line and cut at its end, never wrapped. */
-.orca-config__judged {
+.orrery-config__judged {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -238,7 +238,7 @@
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
 }
 
-.orca-config__judged-line {
+.orrery-config__judged-line {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -248,7 +248,7 @@
 }
 
 /* type: body */
-.orca-config__judged-criterion {
+.orrery-config__judged-criterion {
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -256,13 +256,13 @@
 }
 
 /* type: caption */
-.orca-config__granted {
+.orrery-config__granted {
   color: var(--ink-secondary);
 }
 
 /* A remembered pane size beside the button that forgets it (#280). The value first, because
    the row is answering "how wide is it" and the restore is what you do about the answer. */
-.orca-config__pane-size {
+.orrery-config__pane-size {
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
@@ -270,7 +270,7 @@
 
 /* One agent in the review's capability preview: its id, then its notes and list, one per line
    (#1200). */
-.orca-config__capability {
+.orrery-config__capability {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -278,7 +278,7 @@
 
 /* One catalog entry in a scope's tools-and-skills checklist (#1365): its on/off choice, then
    whether workflows may turn it on, which is a separate permission. */
-.orca-config__capability-row {
+.orrery-config__capability-row {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -286,7 +286,7 @@
 
 /* Remote daemons (#1206): one block per configured remote, not a row, because it holds a
    sentence on where its enrollment stands and, while open, the enrollment form itself. */
-.orca-config__remotes {
+.orrery-config__remotes {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -295,7 +295,7 @@
   list-style: none;
 }
 
-.orca-config__remote {
+.orrery-config__remote {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -303,21 +303,21 @@
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
 }
 
-.orca-config__remote-form {
+.orrery-config__remote-form {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   padding-top: var(--space-2);
 }
 
-.orca-config__remote-actions {
+.orrery-config__remote-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
 }
 
 /* Where the host key comes from, typed or advertised by the tailnet (#1229): a plain group. */
-.orca-config__remote-source {
+.orrery-config__remote-source {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -327,26 +327,26 @@
 }
 
 /* type: body */
-.orca-config__remote-check {
+.orrery-config__remote-check {
   display: flex;
   align-items: center;
   gap: var(--space-2);
 }
 
 /* type: caption */
-.orca-config__remote-error {
+.orrery-config__remote-error {
   color: var(--status-failed);
 }
 
 /* A named group of advanced settings (#1362): its toggle, then its keys indented under it so
    the fold reads as belonging to the toggle above. */
-.orca-config__group {
+.orrery-config__group {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
 
-.orca-config__group-body {
+.orrery-config__group-body {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -355,14 +355,14 @@
 }
 
 /* Pools in the draft (#1237): each pool, then a row per member with Drain / Remove. */
-.orca-config__pools {
+.orrery-config__pools {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   padding-top: var(--space-3);
 }
 
-.orca-config__pool-members {
+.orrery-config__pool-members {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -371,7 +371,7 @@
   list-style: none;
 }
 
-.orca-config__pool-member {
+.orrery-config__pool-member {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

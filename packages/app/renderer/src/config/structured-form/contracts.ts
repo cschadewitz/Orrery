@@ -7,7 +7,7 @@ import type {
   ConfigApplyParams,
   ConfigApplyResult,
   ConfigValidationError,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { BridgeResult } from "../../../../src/bridge.js";
 
 export type DocumentPath = readonly (string | number)[];

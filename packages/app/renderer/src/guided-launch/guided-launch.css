@@ -1,14 +1,14 @@
 /* Not a scroller of its own: it scrolls with the route around it, which holds the setup text
    and the sample's controls above it. A second scroller here shrank to what was left of the
    window and scrolled the form inside a strip, with the heading above out of reach. */
-.orca-guided-launch {
+.orrery-guided-launch {
   display: flex;
   flex: none;
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-4);
 }
-.orca-guided-launch__actions {
+.orrery-guided-launch__actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
@@ -22,7 +22,7 @@
    Attention does: `flex: 1` takes the pane's height and `min-height: 0` keeps a long review
    from stretching the pane past the window, where `body` clips it with no way down. In 0.8 it
    sat inside Config's scrolling pane and needed neither. */
-.orca-launch-route {
+.orrery-launch-route {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -30,18 +30,18 @@
   min-height: 0;
   overflow-y: auto;
 }
-.orca-launch-route > p {
+.orrery-launch-route > p {
   margin: 0;
 }
 /* Each fact of a launch card on a line of its own (#1200). They were inline spans, so the
    endpoint, the generation, the provenance and the publication note ran into one line. Ids
    and paths are long and unbroken, so a line breaks anywhere rather than past the card. */
-.orca-guided-launch__facts {
+.orrery-guided-launch__facts {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
-.orca-guided-launch__facts > * {
+.orrery-guided-launch__facts > * {
   min-width: 0;
   overflow-wrap: anywhere;
 }

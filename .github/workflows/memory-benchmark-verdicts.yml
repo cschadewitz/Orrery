@@ -11,7 +11,7 @@
 #
 # This is the lane that verifies the verdicts. jq is not part of the repository's setup
 # (`mise install` gives Node and pnpm), so in `pnpm test` those tests are skipped where there
-# is no jq. Here a step installs jq, and ORCA_MEMORY_BENCH_VERDICTS=required makes a jq that
+# is no jq. Here a step installs jq, and ORRERY_MEMORY_BENCH_VERDICTS=required makes a jq that
 # is not there a failed test and not a skipped one. Two controls show both of those on this
 # runner, with jq taken out of the path.
 #
@@ -94,7 +94,7 @@ jobs:
       - name: The verdicts, on reports written out as data
         shell: bash
         env:
-          ORCA_MEMORY_BENCH_VERDICTS: required
+          ORRERY_MEMORY_BENCH_VERDICTS: required
         run: |
           set -euo pipefail
           read -ra tests <<< "$TESTS"
@@ -116,14 +116,14 @@ jobs:
           if env PATH="$bare" jq --version > /dev/null 2>&1; then
             echo "jq is still found on the bare path: the controls would say nothing"; exit 1
           fi
-          if env PATH="$bare" ORCA_MEMORY_BENCH_VERDICTS=required node "$vitest" run "${tests[@]}" > "$RUNNER_TEMP/required.txt" 2>&1; then
+          if env PATH="$bare" ORRERY_MEMORY_BENCH_VERDICTS=required node "$vitest" run "${tests[@]}" > "$RUNNER_TEMP/required.txt" 2>&1; then
             cat "$RUNNER_TEMP/required.txt"
             echo "the tests passed with no jq where it is required"; exit 1
           fi
           grep --quiet "jq is not there" "$RUNNER_TEMP/required.txt" \
             || { cat "$RUNNER_TEMP/required.txt"; echo "the tests failed for another reason than a missing jq"; exit 1; }
-          echo "with no jq and ORCA_MEMORY_BENCH_VERDICTS=required, the tests fail and say jq is not there"
-          env -u ORCA_MEMORY_BENCH_VERDICTS PATH="$bare" node "$vitest" run "${tests[@]}" --reporter=json \
+          echo "with no jq and ORRERY_MEMORY_BENCH_VERDICTS=required, the tests fail and say jq is not there"
+          env -u ORRERY_MEMORY_BENCH_VERDICTS PATH="$bare" node "$vitest" run "${tests[@]}" --reporter=json \
             --outputFile="$RUNNER_TEMP/skipped.json" > /dev/null 2>&1 \
             || { echo "the tests failed with no jq where it is not required"; exit 1; }
           jq --exit-status '.numTotalTests > 0 and .numPassedTests == 0 and .numFailedTests == 0

@@ -9,7 +9,7 @@
  * and never focused by default.** `1` is where a finger lands and where a held key repeats;
  * an option that cancels a release should not be reachable by being fast.
  */
-import type { InputsAnswerResult, OpenInputView } from "@orca/protocol";
+import type { InputsAnswerResult, OpenInputView } from "@orrery/protocol";
 import { counted } from "../ui/count.js";
 
 /** The wire's own option: `{ id, label, consequence?, destructive? }`, on the wire since
@@ -60,18 +60,18 @@ export const isFreeText = (options: readonly GateOption[]): boolean => options.l
  *
  * `recordAlwaysDecision` has three outcomes and they mean different things to a person:
  * a rule was written, a rule was already there, or nothing could be derived from this
- * request at all — in which case the answer held once and ORCA *will* ask again. A button
- * that says "ORCA will not ask again" has to read all three before it says so (#221).
+ * request at all — in which case the answer held once and Orrery *will* ask again. A button
+ * that says "Orrery will not ask again" has to read all three before it says so (#221).
  */
 export function alwaysOutcome(permission: InputsAnswerResult["permission"]): string | undefined {
   if (!permission) return undefined;
-  if (permission.refused) return `ORCA will ask again: ${permission.refused.reason}. This answer held once.`;
+  if (permission.refused) return `Orrery will ask again: ${permission.refused.reason}. This answer held once.`;
   const written = permission.added.length;
   if (written > 0) {
     const rules = written === 1 ? "a rule" : counted(written, "rule");
-    return `ORCA will not ask again — ${rules} written to ${permission.file}.`;
+    return `Orrery will not ask again — ${rules} written to ${permission.file}.`;
   }
-  if (permission.alreadyPresent.length > 0) return `ORCA already had this rule in ${permission.file}.`;
+  if (permission.alreadyPresent.length > 0) return `Orrery already had this rule in ${permission.file}.`;
   // Neither added, nor already present, nor refused: nothing was derived and nothing said
   // so. Rule 12 — say what is known, which is that this answer covered this call.
   return "This answer held once; no standing rule was written.";
@@ -147,7 +147,7 @@ export function permissionDetail(context: Record<string, unknown>): { text: stri
 
 /** Said on a card whose agent text was cut: it can be declined, not allowed. */
 export const PERMISSION_DETAIL_CUT_NOTE =
-  "This is longer than ORCA shows whole, so it can only be declined from here, not allowed.";
+  "This is longer than Orrery shows whole, so it can only be declined from here, not allowed.";
 
 /**
  * The exact thing a permission ask is about, for the card's mono block.

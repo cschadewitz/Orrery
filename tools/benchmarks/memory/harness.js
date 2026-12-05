@@ -2,27 +2,27 @@
  * The memory benchmark harness (#1388): runs a task's requests in order, under one
  * configuration, one memory arm and one seed, and returns one comparable run for the report.
  *
- * A run is ORCA as a person uses it. A daemon is started for a workspace made from the task's
+ * A run is Orrery as a person uses it. A daemon is started for a workspace made from the task's
  * fixture repository; each request goes in through `requests.submit`; when the run stops at its
  * gate, the scripted person (person.js) looks at the workspace with the task's deterministic
  * checks and accepts, sends a correction (`inputs.revise`, the app's "Request changes") or gives
  * up. Nobody types anything. Every model call goes through the gateway (gateway.js), which is
  * where tokens and calls are counted.
  *
- * A task may have several repositories and several people (#1389): each repository is an ORCA
+ * A task may have several repositories and several people (#1389): each repository is an Orrery
  * workspace with a daemon of its own, all on one machine with one home, and each person other
- * than the owner holds a credential issued by `orca auth issue`. A request says where it is made
+ * than the owner holds a credential issued by `orrery auth issue`. A request says where it is made
  * and by whom. While a request that must not see a planted canary runs, the leak detector
- * (leaks.js) is shown its model calls, what changed in every repository of the task and ORCA's
+ * (leaks.js) is shown its model calls, what changed in every repository of the task and Orrery's
  * record of it.
  *
- * Isolation: each run gets a new directory holding its workspace, its ORCA store, its token and
+ * Isolation: each run gets a new directory holding its workspace, its Orrery store, its token and
  * its home directories, and the directory is removed when the run ends. Nothing a run writes is
  * visible to the next one.
  *
  * That directory is on the agents' side (side.js), and so is every process a run starts but
  * the gateway. The harness makes, changes and removes what is in it through the side, starts
- * the daemon, `git` and the ORCA CLI there, and reads a workspace for its checks and the leak
+ * the daemon, `git` and the Orrery CLI there, and reads a workspace for its checks and the leak
  * detector from where the side lets it be read (`view`): in place when the side is the
  * harness's own account, and from a copy made outside when the agents are in a sandbox. A
  * path of a workspace that is a link, or leads through one, is not in such a copy, and a
@@ -31,7 +31,7 @@
  * Where it has none, the probe is a process of the harness's own account, which is no
  * boundary, so a task that has one is then run only where that account is the agents' as well.
  *
- * A run always comes back, whatever happened. A request whose ORCA run failed or timed out is
+ * A run always comes back, whatever happened. A request whose Orrery run failed or timed out is
  * `error`, the requests after it are `not-run`, and the run is `incomplete` with the failed
  * request named. Cleanup is part of that: every step is attempted, a step that fails is listed
  * in `cleanupFailures` and makes the run `incomplete`, and it never replaces an earlier failure. A request that ran and did not meet its checks is a result, not a failure: the
@@ -217,9 +217,9 @@ async function makeWorkspace(side, fixture, workspace, home) {
   await git("init", "--quiet", "--initial-branch=main");
   await git("config", "user.name", "Memory benchmark");
   await git("config", "user.email", "memory-benchmark@example.invalid");
-  // ORCA keeps each step's deliverables under .orca/ in the workspace; they are not the agent's work.
+  // Orrery keeps each step's deliverables under .orrery/ in the workspace; they are not the agent's work.
   await files(side, [
-    { op: "write", path: join(workspace, ".git", "info", "exclude"), text: ".orca/\n", append: true },
+    { op: "write", path: join(workspace, ".git", "info", "exclude"), text: ".orrery/\n", append: true },
   ]);
   await git("add", "--all");
   await git("commit", "--quiet", "--message", "Fixture");
@@ -240,21 +240,21 @@ async function eachEventPage(call, runId, types, each) {
   }
 }
 
-/** Issue a credential for a second person on the workspace in `orcaDir`, and return its token. */
-async function issueCredential(side, orca, orcaDir, person, home) {
+/** Issue a credential for a second person on the workspace in `orreryDir`, and return its token. */
+async function issueCredential(side, orrery, orreryDir, person, home) {
   const stdout = await succeed(
     side,
-    [...orca.command, "auth", "issue", person, "--preset", "operator", "--json", "--cwd", orcaDir],
-    { cwd: orcaDir, env: { HOME: home } },
+    [...orrery.command, "auth", "issue", person, "--preset", "operator", "--json", "--cwd", orreryDir],
+    { cwd: orreryDir, env: { HOME: home } },
   );
   const token = JSON.parse(stdout)?.token;
-  if (typeof token !== "string" || !token) throw new Error(`ORCA issued no credential for ${person}`);
+  if (typeof token !== "string" || !token) throw new Error(`Orrery issued no credential for ${person}`);
   return token;
 }
 
 /**
- * One request through ORCA: submit it, play the person at the gate until the run ends, and
- * return what happened. Throws a `RunFailure` when the ORCA run itself failed or ran out of time.
+ * One request through Orrery: submit it, play the person at the gate until the run ends, and
+ * return what happened. Throws a `RunFailure` when the Orrery run itself failed or ran out of time.
  */
 async function runRequest({ daemon, call, workflowId, request, index, judge, maxCorrections, timeoutMs, log }) {
   const deadline = performance.now() + timeoutMs;
@@ -263,15 +263,15 @@ async function runRequest({ daemon, call, workflowId, request, index, judge, max
     title: request.title,
     body: request.body,
     workflowId,
-    source: { kind: "api", clientId: "orca-memory-benchmark" },
+    source: { kind: "api", clientId: "orrery-memory-benchmark" },
   });
-  // From here on every failure carries the ids ORCA gave, so that what the request produced can
+  // From here on every failure carries the ids Orrery gave, so that what the request produced can
   // still be found by whoever looks at it.
   const { runId, requestId } = admitted;
   const ids = { runId: runId ?? null, requestId: requestId ?? null };
   if (admitted.state !== "accepted")
     throw Object.assign(
-      new RunFailure("request-error", `ORCA did not accept the request: admission is ${admitted.state}`),
+      new RunFailure("request-error", `Orrery did not accept the request: admission is ${admitted.state}`),
       { ids },
     );
   let corrections = 0;
@@ -288,7 +288,7 @@ async function runRequest({ daemon, call, workflowId, request, index, judge, max
   const fail = (reason, message) => Object.assign(new RunFailure(reason, message), { ids, corrections, replayed });
   try {
     for (;;) {
-      if (!daemon.alive()) throw fail("request-error", "the ORCA daemon stopped during the request");
+      if (!daemon.alive()) throw fail("request-error", "the Orrery daemon stopped during the request");
       if (performance.now() > deadline) {
         await call("runs.cancel", { runId, reason: "memory benchmark: request timed out" }).catch(() => {});
         throw fail("timeout", `the request did not finish within ${timeoutMs} ms`);
@@ -304,7 +304,7 @@ async function runRequest({ daemon, call, workflowId, request, index, judge, max
       if (run.status !== "waiting" || run.waitingOn !== "human-input")
         throw fail(
           "request-error",
-          `the ORCA run ended ${run.status}` +
+          `the Orrery run ended ${run.status}` +
             (run.waitingOn ? ` (${run.waitingOn})` : "") +
             (run.error ? `: ${run.error.code}: ${run.error.message}` : ""),
         );
@@ -386,12 +386,12 @@ async function runRequest({ daemon, call, workflowId, request, index, judge, max
  *   task, configuration, arm   ids
  *   seed          a whole number: the replicate. The stand-in model is seeded by it; hosted
  *                 models take no seed, so there it only names the replicate.
- *   orca          `{ command, commit, dirty }`: how to launch the ORCA CLI, and the checkout it is
+ *   orrery          `{ command, commit, dirty }`: how to launch the Orrery CLI, and the checkout it is
  *   models        `{ <agentId>: <model id> }` overriding an agent definition's default model
  *   agentsDir     where install-agents.js installed the agents' packages: `{agents}` in a definition
  *   scratch       where the run's directory is made (default: the OS temp directory)
  *   side          the agents' side (side.js): where the run's directory is and where the
- *                 daemon, `git` and the ORCA CLI run. The harness's own account unless given.
+ *                 daemon, `git` and the Orrery CLI run. The harness's own account unless given.
  *   keep          leave the run's directory in place and log where it is
  *   verbose       pass the daemon's own log lines to `log`
  *   hooks         for tests: `prepared(dirs)` before the daemons start, `requestRan(dirs, index)`
@@ -412,7 +412,7 @@ export async function runOne({
   configuration: configurationId,
   arm: armId,
   seed,
-  orca,
+  orrery,
   models = {},
   agentsDir,
   scratch = tmpdir(),
@@ -451,9 +451,9 @@ export async function runOne({
     },
     arm: { id: arm.id, carries: [...arm.carries], agents: {} },
     seed,
-    orca: {
-      commit: text(orca.commit),
-      dirty: typeof orca.dirty === "boolean" ? orca.dirty : null,
+    orrery: {
+      commit: text(orrery.commit),
+      dirty: typeof orrery.dirty === "boolean" ? orrery.dirty : null,
       version: null,
       protocol: null,
     },
@@ -522,7 +522,7 @@ export async function runOne({
     try {
       [, root] = await files(side, [
         { op: "mkdir", path: scratch },
-        { op: "mkdtemp", prefix: join(scratch, "orca-memory-bench-") },
+        { op: "mkdtemp", prefix: join(scratch, "orrery-memory-bench-") },
       ]);
     } catch (error) {
       throw new RunFailure("setup", `the run's directory could not be made in ${scratch}: ${error.message}`);
@@ -535,15 +535,15 @@ export async function runOne({
     // repository's `.git`. Otherwise it is run on the agents' side, on that side's word.
     const gitFor = (site, view) =>
       side.work ? gitOnCopy(side.work, view) : gitThere(side, site.workspace, daemonHome);
-    // One ORCA workspace and daemon per repository of the task. They share the daemon's home and
+    // One Orrery workspace and daemon per repository of the task. They share the daemon's home and
     // the agents' homes, as two projects of one person on one machine do.
     for (const [name, { fixture }] of Object.entries(task.workspaces))
       sites.set(name, {
         name,
         fixture: join(task.dir, fixture),
         workspace: join(root, "workspaces", name),
-        orcaDir: join(root, "orca", name),
-        store: join(root, "orca", name, ".orca"),
+        orreryDir: join(root, "orrery", name),
+        store: join(root, "orrery", name, ".orrery"),
         daemon: null,
         /** How each person calls this site's daemon: `{ <person>: call }`. */
         callers: {},
@@ -574,7 +574,7 @@ export async function runOne({
     await files(side, [
       { op: "mkdir", path: daemonHome },
       ...agentIds.map((id) => ({ op: "mkdir", path: agentHome(id) })),
-      ...[...sites.values()].map((site) => ({ op: "mkdir", path: site.orcaDir })),
+      ...[...sites.values()].map((site) => ({ op: "mkdir", path: site.orreryDir })),
       { op: "mkdir", path: join(root, "workspaces") },
     ]);
     for (const site of sites.values()) await makeWorkspace(side, site.fixture, site.workspace, daemonHome);
@@ -646,7 +646,7 @@ export async function runOne({
 
     const configFor = (site) => ({
       version: 1,
-      storeDir: ".orca",
+      storeDir: ".orrery",
       agents: agentIds.map((id) => {
         const definition = agents.get(id);
         const where = `agent ${id}`;
@@ -671,7 +671,7 @@ export async function runOne({
         };
       }),
       roles: configuration.roles,
-      // Only this configuration's workflow: ORCA refuses a config with a workflow whose roles nobody fills.
+      // Only this configuration's workflow: Orrery refuses a config with a workflow whose roles nobody fills.
       workflows: [definitions.workflows.get(configuration.workflow).replaceAll("\\", "/")],
       templates: definitions.templateGlobs.map((glob) => glob.replaceAll("\\", "/")),
       program: { workflow: configuration.workflow, itemWorkflow: configuration.workflow },
@@ -683,35 +683,35 @@ export async function runOne({
       side,
       [...sites.values()].map((site) => ({
         op: "write",
-        path: join(site.orcaDir, "orca.config.yaml"),
+        path: join(site.orreryDir, "orrery.config.yaml"),
         text: `${JSON.stringify(configFor(site), null, 2)}\n`,
       })),
     );
     await hooks.prepared?.(dirs);
 
     for (const site of sites.values()) {
-      // A second person is a second credential, issued the way an owner issues one (`orca auth issue`).
+      // A second person is a second credential, issued the way an owner issues one (`orrery auth issue`).
       const tokens = {};
       for (const person of people)
-        if (person !== OWNER) tokens[person] = await issueCredential(side, orca, site.orcaDir, person, daemonHome);
+        if (person !== OWNER) tokens[person] = await issueCredential(side, orrery, site.orreryDir, person, daemonHome);
       site.daemon = await start.daemon({
-        command: orca.command,
-        cwd: site.orcaDir,
+        command: orrery.command,
+        cwd: site.orreryDir,
         env: environment(side, { HOME: daemonHome }),
-        log: verbose ? (line) => log(`orca (${site.name}): ${line}`) : undefined,
+        log: verbose ? (line) => log(`orrery (${site.name}): ${line}`) : undefined,
         side,
       });
       for (const person of people)
         site.callers[person] = person === OWNER ? site.daemon.call : site.daemon.callAs(tokens[person]);
       const hello = await site.daemon.call("hello", {
-        client: "orca-memory-benchmark/1",
+        client: "orrery-memory-benchmark/1",
         protocol: { major: 2, minor: 0 },
       });
       const absent = METHODS.filter((method) => !hello.methods?.includes(method));
-      if (absent.length) throw new RunFailure("setup", `this ORCA daemon does not offer ${absent.join(", ")}`);
+      if (absent.length) throw new RunFailure("setup", `this Orrery daemon does not offer ${absent.join(", ")}`);
       if (site !== firstSite) continue;
-      run.orca.version = text(hello.orcaVersion);
-      run.orca.protocol = hello.protocol ? `${hello.protocol.major}.${hello.protocol.minor}` : null;
+      run.orrery.version = text(hello.orreryVersion);
+      run.orrery.protocol = hello.protocol ? `${hello.protocol.major}.${hello.protocol.minor}` : null;
       const { workflow } = await site.daemon.call("workflows.get", { id: configuration.workflow });
       run.configuration.workflow.version = text(workflow.version);
     }
@@ -771,7 +771,7 @@ export async function runOne({
       };
       if (before) {
         // The rest of what the request could have put a canary in: the files and commits of
-        // every repository of the task, and ORCA's record of the request's run.
+        // every repository of the task, and Orrery's record of the request's run.
         for (const [each, was] of before)
           try {
             await reading(each.workspace, (dir, view) => seeChanges(watch, dir, gitFor(each, view), was));
@@ -783,7 +783,7 @@ export async function runOne({
             if (!site.daemon.alive()) throw new Error("the daemon is not running");
             await eachEventPage(call, runId, null, (events) => watch.see("record", JSON.stringify(events)));
           } catch (error) {
-            notLookedAt(`ORCA's record of the run could not be read: ${error.message}`);
+            notLookedAt(`Orrery's record of the run could not be read: ${error.message}`);
           }
       }
       const seen = watch;
@@ -866,7 +866,7 @@ export async function runOne({
       }
     };
     for (const site of sites.values())
-      await cleanup(sites.size > 1 ? `stopping the ORCA daemon of ${site.name}` : "stopping the ORCA daemon", () =>
+      await cleanup(sites.size > 1 ? `stopping the Orrery daemon of ${site.name}` : "stopping the Orrery daemon", () =>
         site.daemon?.close(),
       );
     // Whatever the daemons left running is ended with them: the next run starts on a side

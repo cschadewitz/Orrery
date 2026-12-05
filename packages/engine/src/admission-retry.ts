@@ -1,6 +1,6 @@
 /** Shared registered-operation retry facility. No callback or operation name is accepted from the wire. */
 import { isDeepStrictEqual } from "node:util";
-import { OrcaError, isOrcaError } from "@orca/core";
+import { OrreryError, isOrreryError } from "@orrery/core";
 import type {
   JsonValue,
   RetryAuthority,
@@ -16,7 +16,7 @@ import type {
   RetrySafeAdmissions,
 } from "../../core/src/model/admission-retry.js";
 
-const unavailable = () => new OrcaError("RUN_STATE", "Retry operation is unavailable");
+const unavailable = () => new OrreryError("RUN_STATE", "Retry operation is unavailable");
 
 /** Exact JSON comparison: no coercion, Unicode rewriting, moving defaults or array sorting. */
 export function canonicalJson(value: unknown, bounded = true): string {
@@ -24,11 +24,11 @@ export function canonicalJson(value: unknown, bounded = true): string {
   let bytes = 0;
   const account = (text: string) => {
     bytes += Buffer.byteLength(text);
-    if (bounded && bytes > 256 * 1024) throw new OrcaError("WORKFLOW_INPUT_INVALID", "Retry command exceeds 256 KiB");
+    if (bounded && bytes > 256 * 1024) throw new OrreryError("WORKFLOW_INPUT_INVALID", "Retry command exceeds 256 KiB");
     return text;
   };
   const visit = (item: unknown, depth: number): string => {
-    if (bounded && depth > 32) throw new OrcaError("WORKFLOW_INPUT_INVALID", "Retry command exceeds depth 32");
+    if (bounded && depth > 32) throw new OrreryError("WORKFLOW_INPUT_INVALID", "Retry command exceeds depth 32");
     if (
       item === null ||
       typeof item === "boolean" ||
@@ -37,23 +37,23 @@ export function canonicalJson(value: unknown, bounded = true): string {
     )
       return account(JSON.stringify(item));
     if (typeof item !== "object" || !item || active.has(item))
-      throw new OrcaError("WORKFLOW_INPUT_INVALID", "Retry command must be JSON");
+      throw new OrreryError("WORKFLOW_INPUT_INVALID", "Retry command must be JSON");
     if (
       !Array.isArray(item) &&
       Object.getPrototypeOf(item) !== Object.prototype &&
       Object.getPrototypeOf(item) !== null
     )
-      throw new OrcaError("WORKFLOW_INPUT_INVALID", "Retry command must be JSON");
+      throw new OrreryError("WORKFLOW_INPUT_INVALID", "Retry command must be JSON");
     if (
       Object.getOwnPropertySymbols(item).length ||
       Object.values(Object.getOwnPropertyDescriptors(item)).some((d) => "get" in d || "set" in d)
     )
-      throw new OrcaError("WORKFLOW_INPUT_INVALID", "Retry command must be JSON");
+      throw new OrreryError("WORKFLOW_INPUT_INVALID", "Retry command must be JSON");
     active.add(item);
     let text: string;
     if (Array.isArray(item)) {
       if (Object.keys(item).length !== item.length)
-        throw new OrcaError("WORKFLOW_INPUT_INVALID", "Retry arrays must be dense JSON arrays");
+        throw new OrreryError("WORKFLOW_INPUT_INVALID", "Retry arrays must be dense JSON arrays");
       text = account("[") + item.map((v) => visit(v, depth + 1)).join(",") + account("]");
       bytes += Math.max(0, item.length - 1);
     } else {
@@ -66,7 +66,7 @@ export function canonicalJson(value: unknown, bounded = true): string {
       bytes += Math.max(0, keys.length - 1);
     }
     active.delete(item);
-    if (bounded && bytes > 256 * 1024) throw new OrcaError("WORKFLOW_INPUT_INVALID", "Retry command exceeds 256 KiB");
+    if (bounded && bytes > 256 * 1024) throw new OrreryError("WORKFLOW_INPUT_INVALID", "Retry command exceeds 256 KiB");
     return text;
   };
   return visit(value, 0);
@@ -104,7 +104,7 @@ export class RegisteredRetryClaims implements RetryClaims {
     ) => Promise<void>,
   ): RetryOperation<C, R> {
     if (this.operations.has(operation.kind))
-      throw new OrcaError("CONFIG_INVALID", "Retry operation is already registered");
+      throw new OrreryError("CONFIG_INVALID", "Retry operation is already registered");
     const instance = Object.freeze(operation);
     const canonicalize = instance.canonicalize.bind(instance);
     const validateFresh = instance.validateFresh?.bind(instance);
@@ -147,7 +147,7 @@ export class RegisteredRetryClaims implements RetryClaims {
     await authority.authorize(command);
     const key = retry.idempotencyKey;
     if (key !== undefined && (typeof key !== "string" || Buffer.byteLength(key) < 1 || Buffer.byteLength(key) > 128))
-      throw new OrcaError("WORKFLOW_INPUT_INVALID", "Retry key must contain 1–128 UTF-8 bytes");
+      throw new OrreryError("WORKFLOW_INPUT_INVALID", "Retry key must contain 1–128 UTF-8 bytes");
     // Bound raw JSON traversal before an operation's schema/default normalization. Optional
     // top-level TS fields may be absent; nested undefined is never valid JSON intent.
     if (key !== undefined && command && typeof command === "object" && !Array.isArray(command))
@@ -164,7 +164,7 @@ export class RegisteredRetryClaims implements RetryClaims {
       normalized.payload !== undefined &&
       Buffer.byteLength(canonicalJson(normalized.payload)) > 64 * 1024
     )
-      throw new OrcaError("WORKFLOW_INPUT_INVALID", "Revision payload exceeds 64 KiB");
+      throw new OrreryError("WORKFLOW_INPUT_INVALID", "Revision payload exceeds 64 KiB");
     const scopedAuthority: RetryAuthority<unknown> = {
       ...authority,
       authorize: (value) => authority.authorize(value as C),
@@ -325,7 +325,7 @@ export class RegisteredRetryClaims implements RetryClaims {
           await writes;
           await check();
           if (!record.binding)
-            throw new OrcaError("RUN_STATE", "Retry operation did not bind its admission before returning");
+            throw new OrreryError("RUN_STATE", "Retry operation did not bind its admission before returning");
           const json = JSON.parse(canonicalJson(result)) as JsonValue;
           record = { ...record, phase: "accepted", result: json };
           await this.store.write(record);
@@ -341,7 +341,7 @@ export class RegisteredRetryClaims implements RetryClaims {
         }
       });
     } catch (error) {
-      if (!entered && isOrcaError(error, "STORE_LOCK_TIMEOUT")) return this.pending(initial.operationId);
+      if (!entered && isOrreryError(error, "STORE_LOCK_TIMEOUT")) return this.pending(initial.operationId);
       throw error;
     }
   }
@@ -356,9 +356,9 @@ export class RetrySafeAdmissionService implements RetrySafeAdmissions {
     },
   ) {}
   submit(
-    command: import("@orca/core").SubmissionCommand,
+    command: import("@orrery/core").SubmissionCommand,
     retry: RetryOptions,
-    authority: import("@orca/core").SubmissionAuthority,
+    authority: import("@orrery/core").SubmissionAuthority,
   ) {
     return this.services.requests.submitRetry(command, retry, authority);
   }

@@ -20,7 +20,7 @@ import {
 } from "../src/index.js";
 import { snapshotStore } from "../src/store-format-carryover.js";
 
-const store = async () => join(await mkdtemp(join(tmpdir(), "orca-store-format-")), ".orca");
+const store = async () => join(await mkdtemp(join(tmpdir(), "orrery-store-format-")), ".orrery");
 const marker = (dir: string, epoch: string, writtenBy = "9.9.9") =>
   writeFile(
     join(dir, STORE_FORMAT_FILE),
@@ -38,7 +38,7 @@ const RUN = [
   { id: "evt_1", seq: 1, runId: "run_old", at: "2026-01-02T03:04:01.000Z", type: "run.started", payload: {} },
 ];
 const LOG = RUN.map((l) => JSON.stringify(l)).join("\n") + "\n";
-/** A store as an earlier ORCA leaves it: a real run log, identity marker, a private dir and a lock. */
+/** A store as an earlier Orrery leaves it: a real run log, identity marker, a private dir and a lock. */
 const legacy = async (dir: string) => {
   await mkdir(join(dir, "runs"), { recursive: true });
   await writeFile(join(dir, "runs", "run_old.jsonl"), LOG);
@@ -241,7 +241,7 @@ describe("store format marker (#566)", () => {
       join(dir, "leases", "run_old.json"),
       JSON.stringify({
         resource: "run_old",
-        holder: "orca-serve@host:1",
+        holder: "orrery-serve@host:1",
         pid: 1,
         host: "host",
         acquiredAt: new Date().toISOString(),
@@ -319,7 +319,7 @@ describe("store format marker (#566)", () => {
       const error = await enterStoreFormat(dir, { appVersion: "0.7.1", mode }).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(StoreFormatError);
       expect(error).toMatchObject({ code: "STORE_FORMAT", reason: "NEWER" });
-      expect((error as Error).message).toContain("ORCA 0.9.0");
+      expect((error as Error).message).toContain("Orrery 0.9.0");
     }
     expect(await readFile(join(dir, STORE_FORMAT_FILE), "utf8")).toBe(before);
     expect(await backups(dir)).toEqual([]);

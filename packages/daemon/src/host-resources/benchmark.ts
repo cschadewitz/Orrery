@@ -105,7 +105,7 @@ export async function benchmarkNativeResourceIo(iterations = 1_000) {
     throw new Error("invalid benchmark iterations");
   const { Worker } = await import("node:worker_threads");
   const { createNativeResourceIo } = await import("./native-io.js");
-  const { HOST_RESOURCE_LIMITS } = await import("@orca/protocol");
+  const { HOST_RESOURCE_LIMITS } = await import("@orrery/protocol");
   const io = createNativeResourceIo(
     [],
     () =>

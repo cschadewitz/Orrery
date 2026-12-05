@@ -3,7 +3,7 @@
  *
  * It is hand-written rather than taken from a package, and that is the decision this file
  * exists to record: `packages/app` depends on `react`, `react-dom`, `zod` and the two
- * `@orca/*` workspaces, and nothing else (ADR 0008 is about the *workspace* boundary; the
+ * `@orrery/*` workspaces, and nothing else (ADR 0008 is about the *workspace* boundary; the
  * npm one is a separate, deliberate line). A diff of two texts is forty lines of Myers or
  * twenty of longest-common-subsequence, and neither is worth a dependency in a process
  * that renders a person's artifacts.
@@ -20,7 +20,7 @@
  *   just an unhelpful one, and it is marked so the caller can say which it got.
  *
  * Gutters, not colour: every changed line carries `+` or `−` (U+2212, the real minus,
- * which the bundled mono face has) as text. `.orca-diff__line--add` / `--del` tint it as
+ * which the bundled mono face has) as text. `.orrery-diff__line--add` / `--del` tint it as
  * the third channel (rule 4).
  */
 

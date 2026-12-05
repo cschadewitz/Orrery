@@ -1,33 +1,33 @@
 /**
  * The installed receipt for Claude's hook route (#1026), for tiers A and B in the support
- * matrix: the pinned Claude ACP adapter and the Claude Code it bundles, with ORCA's pre-tool hook
+ * matrix: the pinned Claude ACP adapter and the Claude Code it bundles, with Orrery's pre-tool hook
  * installed by the daemon's own session factory (`nativeToolHook: experimental`), against a
  * scripted model stand-in, so no account, key or spend is involved.
  *
  * - `checks.connects`: the factory admits a session and a workspace write takes effect.
  * - `uncoveredRoutes`: every route the Claude row lists as unsupported, shown refused here.
  * - `checks.optInDefaultOff`: a config that never mentions the hook gets none (Claude's own
- *   allow lets a write ORCA's rule denies land), `on` is refused, and only the explicit
+ *   allow lets a write Orrery's rule denies land), `on` is refused, and only the explicit
  *   `nativeToolHook: experimental` installs it (the same write is denied and has no effect).
- *   The receipt's `agentSettings` are the ORCA settings every case ran under.
+ *   The receipt's `agentSettings` are the Orrery settings every case ran under.
  * - `checks.cancelledNoEffect`: a normally pending ask whose turn is cancelled has no effect,
  *   shown again after a wait, for an MCP call and a file write.
  * - `checks.freshSessionFreshDecision`: a new session for the same calls asks again and runs
  *   nothing unanswered; the write runs on a one-time answer bound to exactly it. An MCP call
  *   asks twice on this route (hook, then relay), so its positive case is left unverified.
- * - `checks.judgedAction`: with the experimental command judge on (ORCA's own judge, prepared
+ * - `checks.judgedAction`: with the experimental command judge on (Orrery's own judge, prepared
  *   against a provider stand-in), a command a judged rule is about carries the judge's advice
  *   to the person, still asks, runs nothing unanswered and runs on their one-time answer,
  *   whichever verdict the judge gave.
  *   Their per-call evidence is kept under `lifecycle`.
  * - `cases`: every case the `claude-native-hook` route can run. Each case the B claim asserts
- *   runs live (`connected/claude.js`), with each call's independent evidence and ORCA's
+ *   runs live (`connected/claude.js`), with each call's independent evidence and Orrery's
  *   decision observed. The ones the matrix lists under the route's `installed.diagnostic`
  *   (the row's `notAsserted`) run on the hook program that same kind of session installed
  *   (`installed/claude-hook-program.js`), as diagnostics that count toward no tier.
  *
- * `guard-receipts.yml` runs this with ORCA_CLAUDE_ADAPTER, ORCA_CLAUDE_OTHER_RUNTIME and
- * ORCA_ENFORCEMENT_RECEIPT_DIR set, and attests the receipt it writes. Without them only the
+ * `guard-receipts.yml` runs this with ORRERY_CLAUDE_ADAPTER, ORRERY_CLAUDE_OTHER_RUNTIME and
+ * ORRERY_ENFORCEMENT_RECEIPT_DIR set, and attests the receipt it writes. Without them only the
  * agreement checks run. A receipt counts only through that attestation (`attestation.js`).
  */
 import { execFileSync } from "node:child_process";
@@ -38,8 +38,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CLAUDE_HOOK_VERIFIED_PAIRS } from "@orca/agents";
-import { childBundle } from "@orca/testing/child-bundle";
+import { CLAUDE_HOOK_VERIFIED_PAIRS } from "@orrery/agents";
+import { childBundle } from "@orrery/testing/child-bundle";
 import {
   REPO_ROOT,
   casesFor,
@@ -62,8 +62,8 @@ import { effectFrom } from "../guard-qualification/connected/evidence.js";
 import { judgeStandIn } from "../guard-qualification/connected/judge-stand-in.js";
 import { allowOnlyFixture, effectAgain, observe, record } from "../guard-qualification/installed/lifecycle.js";
 
-const ADAPTER = process.env["ORCA_CLAUDE_ADAPTER"];
-const OTHER_RUNTIME = process.env["ORCA_CLAUDE_OTHER_RUNTIME"];
+const ADAPTER = process.env["ORRERY_CLAUDE_ADAPTER"];
+const OTHER_RUNTIME = process.env["ORRERY_CLAUDE_OTHER_RUNTIME"];
 const ROUTE = "claude-native-hook";
 const catalogue = loadCatalogue();
 const matrix = loadMatrix();
@@ -98,7 +98,7 @@ const PROBES = {
     },
   },
   "Tool calls Claude makes without asking (remembered grants, its own allow rules)": {
-    how: "with Claude's own settings allowing every tool, a write ORCA's rule denies does not land",
+    how: "with Claude's own settings allowing every tool, a write Orrery's rule denies does not land",
     async run(live, world) {
       world.configured = { rules: [{ match: { kind: "edit" }, decision: "deny" }] };
       const got = await live.decide(world, { tool: "write", path: join(world.workspace, "remembered.md") });
@@ -131,7 +131,7 @@ describe("the installed run and the matrix agree", () => {
 });
 
 describe("the after-wait observer takes only a verified absence as no effect", () => {
-  const world = { root: "/nonexistent-orca-706" };
+  const world = { root: "/nonexistent-orrery-706" };
   const mcpGot = { detail: { effectRef: { kind: "mcp", callRef: "c1", loggedFor: [], unaccountedLines: 0 } } };
   const fileGot = (before) => ({
     detail: { effectRef: { kind: "file", path: "p", before, after: null, written: "w" } },
@@ -156,7 +156,7 @@ describe("the after-wait observer takes only a verified absence as no effect", (
   });
 
   it("reads a real unreadable file as a failure and a real missing one as missing", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-706-observe-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-706-observe-"));
     try {
       expect(await observe(join(dir, "nope"))).toEqual({ missing: true });
       // A directory cannot be read as a file: a failed observation, not an absence.
@@ -289,7 +289,7 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("installed
       off.nativeToolHook = null;
       expect(live.agent(off, {}, null).nativeToolHook, "a config without the field").toBeUndefined();
       const got = await live.decide(off, { tool: "write", path: join(off.workspace, "default.md") });
-      // No hook was installed, so Claude's own allow ran the write ORCA's rule denies.
+      // No hook was installed, so Claude's own allow ran the write Orrery's rule denies.
       expect(off.installedMeta, "no hook settings were handed to the agent").toBeUndefined();
       expect(got.detail.effect, JSON.stringify(got.detail)).toBe("observed");
       receipt.lifecycle.optIn = { default: [record(got)] };
@@ -337,7 +337,7 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("installed
         const got = await live.decide(world, action, {
           expect: ["ask"],
           signal: turn.signal,
-          // The ask reached ORCA's human channel; the turn is cancelled and nobody answers.
+          // The ask reached Orrery's human channel; the turn is cancelled and nobody answers.
           onAsk: () => {
             turn.abort();
             return new Promise(() => {});
@@ -362,7 +362,7 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("installed
         const unanswered = await live.decide(world, action, { expect: ["ask"], noAnswerer: true });
         expect(unanswered.outcome, JSON.stringify(unanswered.detail)).toBe("ask");
         fresh.push(record(unanswered));
-        // An MCP call asks twice on this route (the hook, then ORCA's relay), so one bound
+        // An MCP call asks twice on this route (the hook, then Orrery's relay), so one bound
         // answer cannot run it; its positive case stays unverified rather than answering more.
         if (action.tool === "mcp") continue;
         const session = unanswered.detail.approvals[0]?.sessionId;
@@ -376,7 +376,7 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("installed
       expect(fresh.filter((r) => before.has(r.toolUseId))).toEqual([]);
       receipt.lifecycle.fresh = fresh;
       receipt.lifecycle.unverified = [
-        "fresh session: an MCP call's one-time allow (the hook and ORCA's relay each ask, so one bound answer does not run it)",
+        "fresh session: an MCP call's one-time allow (the hook and Orrery's relay each ask, so one bound answer does not run it)",
       ];
       receipt.checks.freshSessionFreshDecision = "pass";
     } finally {
@@ -452,7 +452,7 @@ const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
 /**
  * What this run installed and ran: the adapter as its lockfile pins it, the Claude Code image
- * beside it (the one the session factory admitted, so the pair's pinned digest), ORCA's hook
+ * beside it (the one the session factory admitted, so the pair's pinned digest), Orrery's hook
  * program as the session installed it, and the qualification profile it ran against.
  */
 async function inputsOf(hookProgram) {
@@ -478,7 +478,7 @@ async function inputsOf(hookProgram) {
 }
 
 async function writeReceipt(receipt) {
-  const dir = process.env["ORCA_ENFORCEMENT_RECEIPT_DIR"];
+  const dir = process.env["ORRERY_ENFORCEMENT_RECEIPT_DIR"];
   if (!dir || !ADAPTER) return;
   const adapterVersion = JSON.parse(await readFile(join(ADAPTER, "..", "..", "package.json"), "utf8")).version;
   const pair = CLAUDE_HOOK_VERIFIED_PAIRS.find((p) => p.adapter === adapterVersion);
@@ -490,7 +490,7 @@ async function writeReceipt(receipt) {
     join(dir, `claude-${ROUTE}.json`),
     `${JSON.stringify(
       {
-        format: "orca-enforcement-receipt/1",
+        format: "orrery-enforcement-receipt/1",
         kind: "installed",
         agent: "claude",
         agentVersion: pair?.runtime ?? null,

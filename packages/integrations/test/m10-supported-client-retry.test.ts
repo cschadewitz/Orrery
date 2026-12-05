@@ -5,9 +5,9 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import { fileStores } from "@orca/store";
-import { openAuthDirectory, bootstrapLocalOwner } from "@orca/daemon";
-import { OperatorDiscoverySchema, RunsAdmitResultSchema } from "@orca/protocol";
+import { fileStores } from "@orrery/store";
+import { openAuthDirectory, bootstrapLocalOwner } from "@orrery/daemon";
+import { OperatorDiscoverySchema, RunsAdmitResultSchema } from "@orrery/protocol";
 import { DaemonClient } from "../../app/src/client/daemon-client.js";
 import {
   AdmissionIntents,
@@ -128,10 +128,10 @@ describe.each(transports)("#331 supported MCP intent via %s", (transport) => {
 it.each(["submit", "run"])(
   "#331 actual CLI %s retains a key across processes; changed payload and revoked authority allocate nothing",
   async (operation) => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-m10-cli-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-m10-cli-"));
     cleanups.push(() => rm(dir, { recursive: true, force: true }));
     await writeFile(
-      join(dir, "orca.config.yaml"),
+      join(dir, "orrery.config.yaml"),
       "storeDir: state\nworkflows: [program.yaml]\ntemplates: []\nprogram: {workflow: program, itemWorkflow: program}\n",
     );
     await writeFile(

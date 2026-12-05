@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { DraftIssue } from "@orca/protocol";
+import type { DraftIssue } from "@orrery/protocol";
 import { editorGraph } from "../src/workflow/editor/draft-model.js";
 import { EditorInspector } from "../src/workflow/editor/editor-inspector.js";
 import { EditorSidebar } from "../src/workflow/editor/editor-panels.js";
@@ -298,10 +298,10 @@ describe("a step's YAML box (#1376)", () => {
     });
     const produces = screen.getByLabelText(/^Producesnodes\.build\.produces/);
     expect(
-      produces.closest(".orca-field")?.textContent ?? produces.parentElement?.parentElement?.textContent,
+      produces.closest(".orrery-field")?.textContent ?? produces.parentElement?.parentElement?.textContent,
     ).toContain("produces: expected array");
     const inputs = screen.getByLabelText(/^Step inputsnodes\.build\.inputs/);
-    expect(inputs.closest(".orca-field")?.textContent ?? inputs.parentElement?.parentElement?.textContent).toContain(
+    expect(inputs.closest(".orrery-field")?.textContent ?? inputs.parentElement?.parentElement?.textContent).toContain(
       "artifact ref needs kind",
     );
   });

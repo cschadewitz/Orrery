@@ -13,7 +13,7 @@ const linux = process.platform === "linux";
 let root: string;
 let helper: string;
 beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), "orca-acl-policy-"));
+  root = await mkdtemp(join(tmpdir(), "orrery-acl-policy-"));
   helper = join(root, "acl-policy-test");
   if (linux)
     await execute("cc", [

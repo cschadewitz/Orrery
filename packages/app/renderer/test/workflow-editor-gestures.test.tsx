@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StrictMode } from "react";
 import { App } from "../src/App.js";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { DraftIssue, DraftOperation, WorkflowDraftView } from "@orca/protocol";
+import type { DraftIssue, DraftOperation, WorkflowDraftView } from "@orrery/protocol";
 import { ZOOM_MAX, ZOOM_MIN } from "../src/ui/canvas-view.js";
 import { EditorCanvas, type EditorCanvasProps, NODE_TYPE_MIME } from "../src/workflow/editor/editor-canvas.js";
 import { editorGraph, newNode } from "../src/workflow/editor/draft-model.js";
@@ -117,7 +117,7 @@ async function openEditor<T>(
   beforeEdit?: (fake: FakeBridge) => void,
   strict = false,
 ): Promise<{ drafts: T; h: Harness; said: string[] }> {
-  const fake = installBridge({ deepLink: "orca://workflow/ai-sdlc" });
+  const fake = installBridge({ deepLink: "orrery://workflow/ai-sdlc" });
   teardown.push(fake.install());
   const drafts = setup(fake);
   const h = harness();
@@ -152,7 +152,7 @@ const pick = (id: string) =>
   fireEvent.click(within(outline()).getByRole("button", { name: new RegExp(`\\b${id}\\b`) }));
 const inspector = () => screen.getByRole("complementary", { name: "Inspector" });
 const bar = () => screen.getByRole("group", { name: "Workflow draft" });
-const scene = (canvas: HTMLElement) => canvas.querySelector<HTMLElement>(".orca-wfcanvas__scene")!;
+const scene = (canvas: HTMLElement) => canvas.querySelector<HTMLElement>(".orrery-wfcanvas__scene")!;
 const box = (canvas: HTMLElement, id: string) => canvas.querySelector<HTMLElement>(`[data-node-id="${id}"]`)!;
 const key = (canvas: HTMLElement, init: KeyboardEventInit) => act(() => void fireEvent.keyDown(canvas, init));
 const PALETTE_DROP = (type: string) => ({
@@ -167,17 +167,17 @@ describe("the canvas's keys", () => {
     const active = () => canvas.getAttribute("aria-activedescendant");
     expect(active()).toBeNull();
     key(canvas, { key: "ArrowRight" });
-    expect(active()).toBe("orca-wfedit-node-start");
+    expect(active()).toBe("orrery-wfedit-node-start");
     key(canvas, { key: "ArrowRight" });
-    expect(active()).toBe("orca-wfedit-node-plan");
+    expect(active()).toBe("orrery-wfedit-node-plan");
     key(canvas, { key: "ArrowRight" });
     key(canvas, { key: "ArrowRight" });
-    expect(active()).toBe("orca-wfedit-node-done");
+    expect(active()).toBe("orrery-wfedit-node-done");
     key(canvas, { key: "ArrowLeft" });
-    expect(active()).toBe("orca-wfedit-node-plan");
+    expect(active()).toBe("orrery-wfedit-node-plan");
     key(canvas, { key: "ArrowDown" });
     key(canvas, { key: "ArrowUp" });
-    expect(active()).toBe("orca-wfedit-node-plan");
+    expect(active()).toBe("orrery-wfedit-node-plan");
   });
 
   it("removes a selected edge, keeps the start node, and deletes with connections on Shift+Delete", async () => {
@@ -187,7 +187,7 @@ describe("the canvas's keys", () => {
     key(canvas, { key: "Backspace" });
     await waitFor(() => expect(drafts.ops()).toEqual([{ op: "removeEdge", index: 1 }]));
     // The selection moves to the node the edge left from.
-    await waitFor(() => expect(canvas.getAttribute("aria-activedescendant")).toBe("orca-wfedit-node-plan"));
+    await waitFor(() => expect(canvas.getAttribute("aria-activedescendant")).toBe("orrery-wfedit-node-plan"));
     pick("start");
     key(canvas, { key: "Delete" });
     expect(said).toContain("The start node stays. Connect it to something else instead.");
@@ -259,7 +259,7 @@ describe("the canvas's keys", () => {
     const reads = new Set(["workflowDrafts.get", "workflowDrafts.open"]);
     expect(drafts.calls.filter((c) => !reads.has(c.method))).toEqual([]);
     // Nor can a node be dragged or wired.
-    expect(canvas.querySelector(".orca-wfedit__port")).toBeNull();
+    expect(canvas.querySelector(".orrery-wfedit__port")).toBeNull();
     fireEvent.pointerDown(box(canvas, "plan"), { button: 0, pointerId: 1, clientX: 0, clientY: 0 });
     fireEvent.pointerMove(box(canvas, "plan"), { pointerId: 1, clientX: 90, clientY: 90 });
     fireEvent.pointerUp(box(canvas, "plan"), { pointerId: 1, clientX: 90, clientY: 90 });
@@ -297,10 +297,10 @@ describe("the canvas's pointer gestures", () => {
         ? Object.defineProperty(document, "elementFromPoint", had)
         : delete (document as Partial<Document>).elementFromPoint,
     );
-    const port = box(canvas, "start").querySelector<HTMLElement>(".orca-wfedit__port")!;
+    const port = box(canvas, "start").querySelector<HTMLElement>(".orrery-wfedit__port")!;
     fireEvent.pointerDown(port, { button: 0, pointerId: 2, clientX: 10, clientY: 10 });
     fireEvent.pointerMove(port, { pointerId: 2, clientX: 300, clientY: 40 });
-    expect(port.className).toContain("orca-port--armed");
+    expect(port.className).toContain("orrery-port--armed");
     fireEvent.pointerUp(port, { pointerId: 2, clientX: 300, clientY: 40 });
     await waitFor(() => expect(drafts.ops()).toEqual([{ op: "addEdge", from: "start", to: "done" }]));
     // Onto itself, onto nothing, or with another button: no edge.
@@ -315,7 +315,7 @@ describe("the canvas's pointer gestures", () => {
     fireEvent.pointerUp(port, { pointerId: 5 });
     await act(async () => {});
     expect(drafts.ops()).toHaveLength(1);
-    expect(canvas.querySelector(".orca-port--armed")).toBeNull();
+    expect(canvas.querySelector(".orrery-port--armed")).toBeNull();
   });
 
   it("takes a press that hardly moves, or with another button, as no drag at all", async () => {
@@ -351,9 +351,9 @@ describe("the canvas's pointer gestures", () => {
     const { canvas, drafts } = await onCanvas((fake) => draftBridge(fake));
     const edge = canvas.querySelector<SVGElement>('[data-edge-index="1"]')!;
     fireEvent.dragOver(edge, { dataTransfer: PALETTE_DROP("gate") });
-    expect(canvas.querySelector(".orca-wfedit__edge--drop")).not.toBeNull();
+    expect(canvas.querySelector(".orrery-wfedit__edge--drop")).not.toBeNull();
     fireEvent.dragLeave(canvas);
-    expect(canvas.querySelector(".orca-wfedit__edge--drop")).toBeNull();
+    expect(canvas.querySelector(".orrery-wfedit__edge--drop")).toBeNull();
     // Something that is not a palette item, and a palette drag with no type in it.
     fireEvent.dragOver(canvas, { dataTransfer: { types: ["text/plain"], getData: () => "x", dropEffect: "" } });
     fireEvent.drop(canvas, { dataTransfer: { types: ["text/plain"], getData: () => "x", dropEffect: "" } });
@@ -508,7 +508,7 @@ describe("the draft bar", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /Set variables/ }));
     await waitFor(() => expect(bar().textContent).toContain("Reloaded: The draft changed in another window."));
-    expect(bar().className).toContain("orca-draftbar--blocked");
+    expect(bar().className).toContain("orrery-draftbar--blocked");
   });
 
   it("says a draft taken from an older file cannot be published", async () => {
@@ -516,7 +516,7 @@ describe("the draft bar", () => {
     expect(bar().textContent).toContain(
       "The workflow file changed since this draft was taken; it cannot be published.",
     );
-    expect(bar().className).toContain("orca-draftbar--blocked");
+    expect(bar().className).toContain("orrery-draftbar--blocked");
   });
 });
 
@@ -696,7 +696,7 @@ describe("wire ownership under StrictMode", () => {
     );
     const view = render(tree());
     const canvas = () => screen.getByRole("listbox", { name: "Wire test" });
-    const port = () => box(canvas(), "start").querySelector<HTMLElement>(".orca-wfedit__port")!;
+    const port = () => box(canvas(), "start").querySelector<HTMLElement>(".orrery-wfedit__port")!;
     const had = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
     Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => box(canvas(), "done") });
     teardown.push(() =>
@@ -731,7 +731,7 @@ describe("wire ownership under StrictMode", () => {
     expect(onPlace).not.toHaveBeenCalled();
     expect(box(canvas(), "start").getAttribute("style")).toBe(originalPosition);
     expect(onConnect).not.toHaveBeenCalled();
-    expect(port().className).toContain("orca-port--armed");
+    expect(port().className).toContain("orrery-port--armed");
     fireEvent.pointerUp(port(), { pointerId: 2 });
     fireEvent.pointerUp(port(), { pointerId: 2 });
     expect(onConnect).toHaveBeenCalledExactlyOnceWith("start", "done");
@@ -744,7 +744,7 @@ describe("wire ownership under StrictMode", () => {
     fireEvent[event](port(), { pointerId: 2 });
     fireEvent.pointerUp(port(), { pointerId: 2 });
     expect(onConnect).not.toHaveBeenCalled();
-    expect(canvas().querySelector(".orca-port--armed")).toBeNull();
+    expect(canvas().querySelector(".orrery-port--armed")).toBeNull();
   });
 
   it.each(["readOnly", "path", "target"] as const)("drops an active wire on %s change", (change) => {

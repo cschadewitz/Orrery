@@ -8,7 +8,7 @@ import { atomicJSON, CI_NODES, compareFullEvidence, readJSON, validateEvidence }
 import { createPlan, validatePlan } from "./selector.js";
 import { git, hash } from "./git.js";
 
-const REPO = "cschadewitz/Project_Orca";
+const REPO = "cschadewitz/Orrery";
 const prefix = `https://api.github.com/repos/${REPO}`;
 const SHA = /^[a-f0-9]{40}$/;
 const archiveLimit = 5 * 1024 * 1024;
@@ -141,7 +141,7 @@ async function readArtifact(artifact, identity) {
   });
   const archive = await boundedResponse(response, archiveLimit);
   if (`sha256:${hash(archive)}` !== artifact.digest) throw new Error("artifact_digest_mismatch");
-  const dir = mkdtempSync(join(tmpdir(), "orca-shadow-artifact-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-shadow-artifact-"));
   try {
     const path = join(dir, "report.zip");
     writeFileSync(path, archive, { flag: "wx" });
@@ -315,7 +315,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       "stale_identities_after_read",
     ];
     comparison = {
-      artifact: "orca-ci-shadow-comparison",
+      artifact: "orrery-ci-shadow-comparison",
       schemaVersion: 1,
       shadowOnly: true,
       authority: "existing-full-checks",

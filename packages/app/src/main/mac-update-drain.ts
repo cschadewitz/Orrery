@@ -3,7 +3,7 @@ import {
   RuntimeDrainResultSchema,
   RuntimeMaintenanceResultSchema,
   RuntimeMaintenanceTargetSchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { z } from "zod";
 type RuntimeMaintenanceTarget = z.infer<typeof RuntimeMaintenanceTargetSchema>;
 import { macAbortable, macBounded } from "./mac-candidate-download.js";

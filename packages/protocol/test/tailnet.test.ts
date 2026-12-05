@@ -27,7 +27,7 @@ import {
   tailnetPresence,
 } from "../src/tailnet.js";
 
-const ON = { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } };
+const ON = { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } };
 
 /** A real ed25519 public key in authorized_keys form: `ssh-ed25519 <base64 wire blob>`. */
 function ed25519Key(): string {
@@ -127,7 +127,7 @@ describe("parseTailnetStatus", () => {
     const snapshot = running(
       status([
         peer({ ID: "nShared1", DNSName: "gpu.other-tailnet.ts.net.", AltSharerUserID: 202, UserID: 202 }),
-        peer({ ID: "nTagged1", DNSName: "ci.example-tailnet.ts.net.", Tags: ["tag:orca-server", "not a tag"] }),
+        peer({ ID: "nTagged1", DNSName: "ci.example-tailnet.ts.net.", Tags: ["tag:orrery-server", "not a tag"] }),
         peer({ ID: "nSharee1", DNSName: "visitor.example-tailnet.ts.net.", ShareeNode: true }),
         peer({ ID: "nWin1", DNSName: "desk.example-tailnet.ts.net.", OS: "windows" }),
         peer({ ID: "nMac1", DNSName: "mac.example-tailnet.ts.net.", OS: "macOS" }),
@@ -135,7 +135,7 @@ describe("parseTailnetStatus", () => {
     );
     expect(snapshot.peers.map((entry) => entry.nodeId)).toEqual(["nTagged1", "nWin1", "nShared1", "nMac1"]);
     const [tagged, windows, shared, mac] = snapshot.peers;
-    expect(tagged!.tags).toEqual(["tag:orca-server"]);
+    expect(tagged!.tags).toEqual(["tag:orrery-server"]);
     expect(shared!.sharedIn).toBe(true);
     expect(shared!.owner).toBeUndefined();
     // Windows hosts since #1238; macOS still cannot be one.
@@ -386,7 +386,7 @@ describe("pinning advertised host keys", () => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
   const pinFile = () => {
-    const dir = mkdtempSync(join(tmpdir(), "orca-tailnet-"));
+    const dir = mkdtempSync(join(tmpdir(), "orrery-tailnet-"));
     dirs.push(dir);
     return join(dir, "pins", "build-1.known_hosts");
   };
@@ -402,8 +402,8 @@ describe("pinning advertised host keys", () => {
 
   it("seeds an unenrolled pin file under the profile's alias and marks it enrolled", () => {
     const file = pinFile();
-    writeAdvertisedPin(file, "orca-build-1", withKeys([buildKey, otherKey]), TRUST);
-    expect(readFileSync(file, "utf8")).toBe(`orca-build-1 ${buildKey}\norca-build-1 ${otherKey}\n`);
+    writeAdvertisedPin(file, "orrery-build-1", withKeys([buildKey, otherKey]), TRUST);
+    expect(readFileSync(file, "utf8")).toBe(`orrery-build-1 ${buildKey}\norrery-build-1 ${otherKey}\n`);
     expect(pinState(file)).toBe("pinned");
     expect(existsSync(`${file}.enrolled`)).toBe(true);
     expect(pinnedKeyIdentity(file)).toBe([buildKey, otherKey].sort().join("\n"));
@@ -412,14 +412,14 @@ describe("pinning advertised host keys", () => {
 
   it("never replaces an existing or broken pin, and refuses a node with no advertised keys", () => {
     const file = pinFile();
-    expect(() => writeAdvertisedPin(file, "orca-build-1", withKeys([]), TRUST)).toThrow(AdvertisedPinRefused);
-    writeAdvertisedPin(file, "orca-build-1", withKeys([buildKey]), TRUST);
-    expect(() => writeAdvertisedPin(file, "orca-build-1", withKeys([otherKey]), TRUST)).toThrow(
+    expect(() => writeAdvertisedPin(file, "orrery-build-1", withKeys([]), TRUST)).toThrow(AdvertisedPinRefused);
+    writeAdvertisedPin(file, "orrery-build-1", withKeys([buildKey]), TRUST);
+    expect(() => writeAdvertisedPin(file, "orrery-build-1", withKeys([otherKey]), TRUST)).toThrow(
       /already has a pinned host key/,
     );
     writeFileSync(file, "");
     expect(pinState(file)).toBe("broken");
-    expect(() => writeAdvertisedPin(file, "orca-build-1", withKeys([otherKey]), TRUST)).toThrow(AdvertisedPinRefused);
+    expect(() => writeAdvertisedPin(file, "orrery-build-1", withKeys([otherKey]), TRUST)).toThrow(AdvertisedPinRefused);
   });
 
   it.each([
@@ -445,7 +445,7 @@ describe("pinning advertised host keys", () => {
   ])("refuses %s on a direct call, writing neither a pin nor an enrollment marker", (_, args, message) => {
     const file = pinFile();
     const [peer, trust, alias] = args(withKeys([buildKey])) as [TailnetPeer, { source: "tailnet-advertised" }, string?];
-    expect(() => writeAdvertisedPin(file, alias ?? "orca-build-1", peer, trust)).toThrow(message);
+    expect(() => writeAdvertisedPin(file, alias ?? "orrery-build-1", peer, trust)).toThrow(message);
     expect(existsSync(file)).toBe(false);
     expect(existsSync(`${file}.enrolled`)).toBe(false);
     expect(pinState(file)).toBe("none");
@@ -530,10 +530,10 @@ describe("advertisedEnrollmentKeys (#1229)", () => {
 describe("tailnetLoginOrigins", () => {
   it("is Tailscale's own, or exactly one https origin named explicitly", () => {
     expect(tailnetLoginOrigins({})).toEqual(["https://login.tailscale.com"]);
-    expect(tailnetLoginOrigins({ ORCA_TAILNET_LOGIN_ORIGIN: "https://hs.example.org" })).toEqual([
+    expect(tailnetLoginOrigins({ ORRERY_TAILNET_LOGIN_ORIGIN: "https://hs.example.org" })).toEqual([
       "https://hs.example.org",
     ]);
     for (const value of ["http://hs.example.org", "https://hs.example.org/path", "https://u:p@hs.example.org", "nope"])
-      expect(tailnetLoginOrigins({ ORCA_TAILNET_LOGIN_ORIGIN: value })).toEqual(["https://login.tailscale.com"]);
+      expect(tailnetLoginOrigins({ ORRERY_TAILNET_LOGIN_ORIGIN: value })).toEqual(["https://login.tailscale.com"]);
   });
 });

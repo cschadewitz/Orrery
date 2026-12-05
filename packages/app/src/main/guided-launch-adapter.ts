@@ -8,9 +8,9 @@ import {
   OperatorPreflightResultSchema,
   OperatorPageResultSchema,
   RunsAdmitResultSchema,
-} from "@orca/protocol";
-import type { AdmissionRetryResult, OperatorRow } from "@orca/protocol";
-import { discoveredOperations } from "@orca/protocol";
+} from "@orrery/protocol";
+import type { AdmissionRetryResult, OperatorRow } from "@orrery/protocol";
+import { discoveredOperations } from "@orrery/protocol";
 import type { DaemonClient } from "../client/daemon-client.js";
 import type { DaemonTargetSnapshot } from "../daemon-connection.js";
 import { daemonEndpoint } from "../daemon-connection.js";

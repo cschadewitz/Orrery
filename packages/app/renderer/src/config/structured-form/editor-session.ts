@@ -4,7 +4,7 @@ import {
   type ConfigDocumentView,
   type ConfigApplyResult,
   type ProtocolError,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type {
   ConfigCandidate,
   ChangeSummary,

@@ -308,7 +308,7 @@ describe("descriptor-only export and separate local Save", () => {
     act(() => f.emit({ ...f.state(), revision: 1 }));
     expect(screen.getByRole("region", { name: "Diagnostic export" })).toBeTruthy();
     expect(f.bridge).not.toHaveProperty("readPreviewBlock");
-    expect(document.querySelector("pre, textarea, .orca-diagnostics__report")).toBeNull();
+    expect(document.querySelector("pre, textarea, .orrery-diagnostics__report")).toBeNull();
     expect(document.body.textContent).not.toContain(exact);
     act(() => f.emit({ ...f.state(), revision: 3 }));
     await waitFor(() => expect(f.bridge.cancelExport).toHaveBeenCalledWith(preview.handle));
@@ -476,7 +476,7 @@ describe("descriptor-only export and separate local Save", () => {
     await screen.findByText("Destination: /local/report.json");
     fireEvent.click(screen.getByRole("button", { name: "Save report" }));
     await waitFor(() => expect(f.bridge.save).toHaveBeenCalledOnce());
-    const oldSuccess = "The prepared report was saved locally. ORCA will not remove that exported file.";
+    const oldSuccess = "The prepared report was saved locally. Orrery will not remove that exported file.";
     await screen.findAllByText(oldSuccess);
 
     vi.mocked(f.bridge.chooseDestination).mockResolvedValueOnce(
@@ -500,7 +500,7 @@ describe("descriptor-only export and separate local Save", () => {
       f.emit({ ...f.state(), code: "unknown_blocked", lastSaveOutcome: "unknown", unknownOperation: "new-operation" }),
     );
     expect(screen.queryAllByText(oldSuccess)).toHaveLength(0);
-    expect(screen.getByText(/ORCA cannot claim that nothing was saved/)).toBeTruthy();
+    expect(screen.getByText(/Orrery cannot claim that nothing was saved/)).toBeTruthy();
     await act(async () => saved.resolve(ok(f.state())));
     expect(f.bridge.save).toHaveBeenLastCalledWith(preview.handle, "fresh-token");
     expect(screen.queryAllByText(oldSuccess)).toHaveLength(0);
@@ -755,7 +755,7 @@ describe("unknown Save, cleanup and explicit acknowledgement", () => {
     await screen.findByText("Local diagnostics: Off");
     expect(screen.getByRole("button", { name: "Retry cleanup" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Enable local diagnostics" }).getAttribute("aria-disabled")).toBe("true");
-    expect(screen.getByText(/ORCA cannot claim that nothing was saved/)).toBeTruthy();
+    expect(screen.getByText(/Orrery cannot claim that nothing was saved/)).toBeTruthy();
     expect(f.bridge.prepareExport).not.toHaveBeenCalled();
     expect(f.bridge.save).not.toHaveBeenCalled();
   });
@@ -783,7 +783,7 @@ describe("cleanup prompt only when cleanup is really pending (#1205)", () => {
     const history = fakeBridge({ code: "cleanup_pending", cleanupPending: true });
     mount(history.bridge);
     expect(
-      await screen.findByText(/ORCA could not yet verify that its retained diagnostic history and key material/),
+      await screen.findByText(/Orrery could not yet verify that its retained diagnostic history and key material/),
     ).toBeTruthy();
     expect(screen.queryByText(/plaintext temporary/)).toBeNull();
     cleanup();

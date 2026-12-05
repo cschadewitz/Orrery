@@ -8,18 +8,18 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentRegistry, type AgentSession, type OpenSessionOptions } from "@orca/agents";
+import { AgentRegistry, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
 import {
   parseDeliverablesBlock,
-  OrcaError,
-  parseOrcaConfig,
+  OrreryError,
+  parseOrreryConfig,
   parseWorkflow,
   TemplateRegistry,
   WorkflowRegistry,
   type Logger,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { fileStores, memoryStores, type Stores } from "@orca/store";
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { fileStores, memoryStores, type Stores } from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -83,8 +83,8 @@ function setup(
   workflow: string,
   opts: { stores?: Stores; cwd?: string; deliver?: string; secretUse?: SecretUseCheck | "none" } = {},
 ) {
-  const config = parseOrcaConfig({
-    secrets: { token: { host: "local", provider: "env", name: "ORCA_TOKEN" } },
+  const config = parseOrreryConfig({
+    secrets: { token: { host: "local", provider: "env", name: "ORRERY_TOKEN" } },
     agents: [{ id: "claude", command: "unused", roles: ["coder"], env: { TOKEN: { secret: "token" } } }],
   });
   const workflows = new WorkflowRegistry();
@@ -165,7 +165,7 @@ describe("secret references in a run", () => {
     const { orchestrator, stores, lines, given } = setup(single);
     const { run } = await orchestrator.startAndRun({ workflowId: "single" });
     expect(run.status).toBe("failed");
-    expect(given[0]!.secrets).toEqual({ token: { host: "local", provider: "env", name: "ORCA_TOKEN" } });
+    expect(given[0]!.secrets).toEqual({ token: { host: "local", provider: "env", name: "ORRERY_TOKEN" } });
     // The reference reaches the factory as a reference: resolving it is the host's job.
     expect(given[0]!.agent.env).toEqual({ TOKEN: { secret: "token" } });
     const written = await everything(stores, [run.id]);
@@ -188,7 +188,7 @@ describe("secret references in a run", () => {
   });
 
   it("stores an artifact the agent wrote with the value already replaced, digest and size included", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-secrets-art-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-secrets-art-"));
     dirs.push(dir);
     const storeDir = join(dir, "store");
     const work = join(dir, "work");
@@ -238,7 +238,7 @@ describe("secret references in a run", () => {
     const { orchestrator, stores } = setup(single, {
       secretUse: async (request) => {
         asked.push(request);
-        throw new OrcaError("CONFIG_INVALID", "use of secret 'token' is not granted to this run");
+        throw new OrreryError("CONFIG_INVALID", "use of secret 'token' is not granted to this run");
       },
     });
     const { run } = await orchestrator.startAndRun({ workflowId: "single" });

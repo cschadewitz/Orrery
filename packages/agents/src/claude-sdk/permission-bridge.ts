@@ -1,20 +1,20 @@
 /**
- * ORCA's permission policy on a Claude Agent SDK session (#1122): every tool call Claude makes
+ * Orrery's permission policy on a Claude Agent SDK session (#1122): every tool call Claude makes
  * is decided by the same rules, people and answerer as on the ACP route, and nothing Claude is
  * told lets it remember a grant.
  *
  * Two places in the SDK see a call, and both use them:
  *
  * - **The `PreToolUse` hook**, for every call, ahead of Claude's own rules. It never answers
- *   `allow`, which would skip Claude's permission check. A call ORCA's policy denies is denied
+ *   `allow`, which would skip Claude's permission check. A call Orrery's policy denies is denied
  *   there, before it runs. A call the policy would ask about is sent to Claude's ask
  *   (`permissionDecision: "ask"`), so that a call Claude would let through by itself (a read
- *   in its working directory) still reaches ORCA. A call the policy allows is left to Claude.
+ *   in its working directory) still reaches Orrery. A call the policy allows is left to Claude.
  * - **`canUseTool`**, for every ask Claude makes. The call is decided again, now, by the policy
  *   as it is now (`resolvePermission`): a typed rule, or the run's answerer (a person, or the
  *   upstream client). An allow is `{ behavior: "allow" }` for this call only, never with
- *   `updatedPermissions`, so the next identical call asks again. ORCA's own "always" answers go
- *   to ORCA's sidecar as on every route. A deny carries why to the model, and a person's
+ *   `updatedPermissions`, so the next identical call asks again. Orrery's own "always" answers go
+ *   to Orrery's sidecar as on every route. A deny carries why to the model, and a person's
  *   decline carries their note with it (`declinedWith`, #1122).
  *
  * Recursive searches (`Glob`, `Grep`) stay denied: their starting path says nothing about what
@@ -24,8 +24,8 @@
  * Every call is described to the policy by `claudeToolPolicyCall`, which titles it the way
  * Claude's ACP adapter does and keeps any call it cannot describe exactly strict (#1119).
  *
- * The hook is ORCA's native tool hook for this route (#1123), run in process: the decision the
- * ACP route's hook program makes (`checkPreToolCall`'s order: ORCA's own files, then the
+ * The hook is Orrery's native tool hook for this route (#1123), run in process: the decision the
+ * ACP route's hook program makes (`checkPreToolCall`'s order: Orrery's own files, then the
  * policy, then a call running outside the workspace asks), with every failure an explicit deny,
  * and, when the agent keeps tool-call telemetry, the same v1 line per decided call.
  */
@@ -50,7 +50,7 @@ import {
   type JudgedDecision,
   type Logger,
   type PermissionPolicy,
-} from "@orca/core";
+} from "@orrery/core";
 import type { PermissionInvocation } from "../acp-session.js";
 import type {
   McpRelayCall,
@@ -73,7 +73,7 @@ import {
 import type { PolicyCall } from "../policy-call.js";
 import type { TurnDeliverable } from "../session.js";
 import { explainFsCall, fsToolCall, stricterExplanation } from "../owned-fs-gate.js";
-import { OrcaReadRefused, type OrcaReadAuthorization } from "./orca-tools.js";
+import { OrreryReadRefused, type OrreryReadAuthorization } from "./orrery-tools.js";
 import {
   judgedAllowStillHolds,
   judgedEditAdvice,
@@ -117,11 +117,11 @@ export function declinedWith(note: string | undefined): string {
 /**
  * Claude Code's sandbox asking whether a sandboxed command may reach a host off its allowlist
  * (#1136). Claude Code keeps a host it was allowed for the rest of its session, past any later
- * change to ORCA's policy, so no person is asked and nothing answers yes but the judge's
+ * change to Orrery's policy, so no person is asked and nothing answers yes but the judge's
  * session grant (#1150, `hostGrants`): with the session's `networkHosts` judge on, a host the
  * judge covers is allowed for this Claude Code process, and the grant is checked again against
  * the policy as it is now at every call, every ask and before every prompt; once it no longer
- * holds, the session stops Claude Code. Without that judge ORCA sets a strict allowlist, so
+ * holds, the session stops Claude Code. Without that judge Orrery sets a strict allowlist, so
  * Claude Code never asks, and an ask that comes anyway is denied unasked.
  *
  * This is the one place on this route where a judge's yes allows anything; its fetch and MCP
@@ -167,7 +167,7 @@ export interface ClaudeSdkHostGrantRevoked {
 const STATE_ONLY_TOOLS: ReadonlySet<string> = new Set(["TodoWrite"]);
 /**
  * The tool Claude Code gives Claude on a session with an output schema (#1137): calling it is
- * how Claude hands in its typed answer, which touches nothing and which ORCA checks itself.
+ * how Claude hands in its typed answer, which touches nothing and which Orrery checks itself.
  */
 export const CLAUDE_STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
 
@@ -181,31 +181,31 @@ export const CLAUDE_PLAN_REVIEW_LIMIT = 20_000;
 
 export const CLAUDE_SDK_DENIALS = {
   search:
-    "ORCA does not run recursive searches (Glob, Grep) for a Claude Agent SDK session: what they visit cannot be checked. Read the files instead.",
-  protected: "ORCA keeps this path from agents; the tool call was denied before it ran.",
-  policy: "ORCA's permission policy denies this tool call.",
+    "Orrery does not run recursive searches (Glob, Grep) for a Claude Agent SDK session: what they visit cannot be checked. Read the files instead.",
+  protected: "Orrery keeps this path from agents; the tool call was denied before it ran.",
+  policy: "Orrery's permission policy denies this tool call.",
   declined: "The person declined this tool call.",
-  unanswered: "Nobody answered ORCA's ask about this tool call; it was denied.",
-  noAnswerer: "ORCA's permission policy asks a person about this tool call, and nobody can answer in this run.",
-  noTurn: "ORCA answers tool permission asks only during a live turn; this one was denied.",
+  unanswered: "Nobody answered Orrery's ask about this tool call; it was denied.",
+  noAnswerer: "Orrery's permission policy asks a person about this tool call, and nobody can answer in this run.",
+  noTurn: "Orrery answers tool permission asks only during a live turn; this one was denied.",
   cancelled: "The turn was cancelled; the tool call was denied.",
-  changed: "ORCA's permission policy denies this tool call now.",
+  changed: "Orrery's permission policy denies this tool call now.",
   askedSince:
-    "ORCA's permission policy now asks a person about this tool call, and nobody has answered it; it was denied.",
-  failed: "ORCA could not decide this tool call; it was denied.",
+    "Orrery's permission policy now asks a person about this tool call, and nobody has answered it; it was denied.",
+  failed: "Orrery could not decide this tool call; it was denied.",
   /** Claude's question (#1135): nobody in this run answers questions. */
   noQuestion: "Nobody can answer questions in this run; the question was not asked.",
-  /** Claude's question is beyond the form ORCA shows. */
-  questionRefused: "ORCA could not show this question to a person; it was not asked.",
+  /** Claude's question is beyond the form Orrery shows. */
+  questionRefused: "Orrery could not show this question to a person; it was not asked.",
   /** Claude's question, asked, with no answer (the run went unattended, or the ask was retired). */
   questionUnanswered: "Nobody answered the question.",
   /** Claude's plan (#1135) is longer than a person is shown whole. */
   sandboxNetwork:
-    "ORCA allows sandboxed commands only the hosts on the agent's sandbox allowlist; this host is not on it, and nobody is asked.",
+    "Orrery allows sandboxed commands only the hosts on the agent's sandbox allowlist; this host is not on it, and nobody is asked.",
   /** A judged host grant (#1150) no longer holds: Claude Code is being stopped. */
   hostGrantRevoked:
-    "A host ORCA's judge allowed for this session is no longer allowed by ORCA's permission policy; the session is being restarted, and this tool call was denied.",
-  planTooLong: `The plan is longer than ORCA shows a person whole (${CLAUDE_PLAN_REVIEW_LIMIT} characters), so nobody was asked to approve it. Keep planning, and ask again with a shorter plan.`,
+    "A host Orrery's judge allowed for this session is no longer allowed by Orrery's permission policy; the session is being restarted, and this tool call was denied.",
+  planTooLong: `The plan is longer than Orrery shows a person whole (${CLAUDE_PLAN_REVIEW_LIMIT} characters), so nobody was asked to approve it. Keep planning, and ask again with a shorter plan.`,
 } as const;
 
 /** The turn an ask belongs to, while it is live (not ended, not cancelled). */
@@ -230,7 +230,7 @@ export interface ClaudeSdkLiveTurn {
 export interface ClaudeSdkPermissionBridgeOptions {
   /** The agent and its configured rules; none configured is the defaults alone. */
   agent: { id: string; permissions?: ConfiguredPermissionPolicy | undefined };
-  /** ORCA's session id, which a person's ask is filed under. */
+  /** Orrery's session id, which a person's ask is filed under. */
   sessionId: string;
   cwd: string;
   protectedPaths?: ProtectedPaths | undefined;
@@ -290,7 +290,7 @@ export interface ClaudeSdkPermissionBridgeOptions {
   onAskFailed?: ((turnId: string, error: unknown) => void) | undefined;
   /**
    * How long reading and evaluating the policy may take before the call is denied: well inside
-   * the SDK's own callback timeout, so ORCA's denial is the answer Claude gets. A person's
+   * the SDK's own callback timeout, so Orrery's denial is the answer Claude gets. A person's
    * answer is not bounded by it.
    */
   decisionTimeoutMs?: number | undefined;
@@ -301,7 +301,7 @@ export interface ClaudeSdkPermissionBridgeOptions {
   /** Other directories the session may work in; a call running in none of these and not the cwd asks. */
   additionalDirectories?: readonly string[] | undefined;
   /**
-   * Claude runs on another machine (#1130), where ORCA cannot check a directory: no call is
+   * Claude runs on another machine (#1130), where Orrery cannot check a directory: no call is
    * taken to run inside the workspace, so each one the policy allows is a person's to allow.
    */
   remoteWorkspace?: boolean | undefined;
@@ -314,15 +314,15 @@ export interface ClaudeSdkPermissionBridgeOptions {
   /** One line per call the hook decided, when the agent keeps tool-call telemetry (#1123, #1000). */
   onToolCallTelemetry?: ((line: HookTelemetryLine) => void) | undefined;
   /**
-   * ORCA's own tools Claude is given (#1142, `orca-tools.ts`), by Claude's name for them. Each
+   * Orrery's own tools Claude is given (#1142, `orrery-tools.ts`), by Claude's name for them. Each
    * decides what it does itself when it runs (the read by `authorizeRead`), so Claude's use of
    * one is not a call the policy is asked about: in a live turn it goes ahead.
    */
-  orcaTools?: ReadonlySet<string> | undefined;
+  orreryTools?: ReadonlySet<string> | undefined;
   /**
    * The judge for this agent's plain-language rules (#701), as on the ACP route: the `read`
-   * class: it may allow one read ORCA performs itself (`authorizeRead`, #1148), once, of the very
-   * file ORCA bound and then reads, on ORCA's own machine only (not `remoteWorkspace`). It also
+   * class: it may allow one read Orrery performs itself (`authorizeRead`, #1148), once, of the very
+   * file Orrery bound and then reads, on Orrery's own machine only (not `remoteWorkspace`). It also
    * stands for "a judge was prepared for this session"; every class below is used only alongside
    * it, as on the ACP route. Omitted, no judge is asked anything.
    */
@@ -340,7 +340,7 @@ export interface ClaudeSdkPermissionBridgeOptions {
    *   required deliverables (#1151).
    * - `elicitation`: advice on an MCP server's form, shown on the form (#1152).
    * - `prompt`: advice on a prompt from elsewhere (`incomingPrompts`), recorded in the run (#1152).
-   * - `mcp`: advice on a call to a tool on one of ORCA's own in-process servers (#1149), by a
+   * - `mcp`: advice on a call to a tool on one of Orrery's own in-process servers (#1149), by a
    *   judged rule naming that server and tool; only when Claude reports the server's source as
    *   `sdk` under one of `mcpServerNames`, never by a name alone. A person answers.
    */
@@ -362,7 +362,7 @@ export interface ClaudeSdkPermissionBridgeOptions {
    * judged for advice, recorded in the run, and never held up or stopped.
    */
   incomingPrompts?: "delegation" | undefined;
-  /** The names of the in-process MCP servers ORCA registered with Claude for this session (#1125). */
+  /** The names of the in-process MCP servers Orrery registered with Claude for this session (#1125). */
   mcpServerNames?: readonly string[] | undefined;
   /**
    * Replaces the session's secret values in a text; a change means the text held one. Required
@@ -373,18 +373,18 @@ export interface ClaudeSdkPermissionBridgeOptions {
    * Sandbox host asks (#1150): when set, a `SandboxNetworkAccess` ask is put to the `network`
    * judge class (`judgeKinds.network`), and a covered host is allowed for the rest of this
    * Claude Code process (a session grant; see `hostGrants`). The session sets it only with the
-   * sandbox on, that judge class on and Claude Code on ORCA's own machine, and then turns the
+   * sandbox on, that judge class on and Claude Code on Orrery's own machine, and then turns the
    * sandbox's strict allowlist off so that Claude Code asks.
    */
   sandboxHostGrants?: boolean | undefined;
   /** A host grant no longer holds (#1150): the session stops Claude Code. Called once. */
   onHostGrantRevoked?: ((revoked: ClaudeSdkHostGrantRevoked) => void) | undefined;
   /**
-   * ORCA roles defined as Claude subagents (#1141): a tool call a role's subagent makes is
+   * Orrery roles defined as Claude subagents (#1141): a tool call a role's subagent makes is
    * decided by that role's agent's rules as well as the session agent's, the stricter of the two
    * winning, and its ask names the role. `taskType` maps a subagent's id (Claude Code's task id)
    * to the subagent type it was started as (a role's name for a role). A call from a subagent of
-   * another known type is decided by the session agent's rules alone. A call whose caller ORCA
+   * another known type is decided by the session agent's rules alone. A call whose caller Orrery
    * cannot place (a subagent id of no known task, an id and a type that disagree, or no id while a
    * role subagent is running) is held to the session agent's and every role's rules, the
    * strictest winning: uncertain attribution never gets the broader policy.
@@ -399,7 +399,7 @@ export interface ClaudeSdkPermissionBridgeOptions {
   logger: Logger;
 }
 
-/** What the run log and an ask call a caller ORCA could not place among the session's roles (#1141). */
+/** What the run log and an ask call a caller Orrery could not place among the session's roles (#1141). */
 export const CLAUDE_SDK_UNATTRIBUTED = "unattributed";
 
 /** The roles one call is held to (#1141), and the name its records carry. */
@@ -411,7 +411,7 @@ interface Held {
 /** The rules a role subagent's calls are held to (#1141): those of the agent that fills the role. */
 export interface ClaudeSdkSubagentPolicy {
   role: string;
-  /** The ORCA agent that fills the role, whose configured rules and sidecar rules apply. */
+  /** The Orrery agent that fills the role, whose configured rules and sidecar rules apply. */
   agentId: string;
   permissions: ConfiguredPermissionPolicy;
 }
@@ -433,7 +433,7 @@ const MAX_CONTEXT = 300;
 export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): {
   preToolUse: HookCallback;
   canUseTool: CanUseTool;
-  /** The relay's `authorize` for the session's ORCA-run MCP servers (#1125). */
+  /** The relay's `authorize` for the session's Orrery-run MCP servers (#1125). */
   authorizeMcp: (call: McpRelayCall, request: AbortSignal, context?: McpRelayContext) => Promise<McpRelayDispatch>;
   /** The relay's `elicit`: a form one of those servers asks for during a tool call (#1135). */
   elicitMcp: (
@@ -454,18 +454,18 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
    * has one to judge; it answers nothing and never waits for the judge.
    */
   promptSubmitted?: HookCallback;
-  /** ORCA's read (#1142): one read decided by the policy and its people; throws `OrcaReadRefused`. */
+  /** Orrery's read (#1142): one read decided by the policy and its people; throws `OrreryReadRefused`. */
   authorizeRead: (
     path: string,
     resolved: string,
     toolUseId: string | undefined,
     signal: AbortSignal,
     binding?: { readonly identity: string; readonly exists: boolean },
-  ) => Promise<OrcaReadAuthorization>;
+  ) => Promise<OrreryReadAuthorization>;
   /** The effective policy as it is now, bounded as every decision's read of it is. */
   currentPolicy: () => Promise<PermissionPolicy>;
 } {
-  /** Claude's tool uses of ORCA-run MCP tools that ORCA allowed, by tool use id; each is used once. */
+  /** Claude's tool uses of Orrery-run MCP tools that Orrery allowed, by tool use id; each is used once. */
   const mcpGrants = new Map<string, McpGrant>();
   /**
    * Where the hook found each tool use running, for `canUseTool`: by tool use id, bound to the
@@ -523,7 +523,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   };
   /**
    * The roles a call is held to (#1141): one for a role subagent's call, none for the session
-   * agent's own or a known other subagent's, and every role when ORCA cannot place the caller.
+   * agent's own or a known other subagent's, and every role when Orrery cannot place the caller.
    */
   const roleOf = (agentId: unknown, agentType: unknown): Held | undefined => {
     const s = o.subagents;
@@ -573,7 +573,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   /**
    * The judge's advice on Claude's ask (#701 per-kind switches, #1146): for a command, and for a
    * write to an existing file in the workspace. Advice only: the person still answers, and it is
-   * shown with the ask. Only on ORCA's own machine, where the workspace is the one ORCA checks.
+   * shown with the ask. Only on Orrery's own machine, where the workspace is the one Orrery checks.
    */
   const judged = o.judgePermission && o.redact ? { judge: o.judgePermission, redact: o.redact } : undefined;
   const localHost = o.remoteWorkspace !== true;
@@ -593,10 +593,10 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   const editJudge = judged && o.judgeKinds?.edit ? o.judgeKinds.edit : undefined;
   const ownServers = new Set(o.mcpServerNames ?? []);
   /**
-   * The MCP class (#1149): advice on a call to a tool on one of ORCA's own in-process servers, by
+   * The MCP class (#1149): advice on a call to a tool on one of Orrery's own in-process servers, by
    * a judged rule naming that server and tool. Asked only when Claude says the server is the
-   * host's (`source: "sdk"`) and its name is one ORCA registered. Advice only: that the call is
-   * routed to ORCA's server says nothing of what the tool does, so a person still decides.
+   * host's (`source: "sdk"`) and its name is one Orrery registered. Advice only: that the call is
+   * routed to Orrery's server says nothing of what the tool does, so a person still decides.
    */
   const mcpJudge = judged && o.judgeKinds?.mcp ? o.judgeKinds.mcp : undefined;
   const judgeMcp = async (
@@ -677,7 +677,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         signal,
       );
     }
-    // A fetch (#1146) or a call to ORCA's own MCP server (#1149): the lane's verdict, shown as
+    // A fetch (#1146) or a call to Orrery's own MCP server (#1149): the lane's verdict, shown as
     // advice. A verdict about a host, or about where a call is routed, bounds neither what is sent
     // nor where a redirect leads, nor what the tool does: it never allows on this route.
     if (ask.inside && fetchTarget(call)) {
@@ -728,7 +728,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
 
   /**
    * The sandbox hosts the judge allowed for this Claude Code process (#1150), by host. Claude
-   * Code keeps each one for the rest of its session whatever ORCA later decides, so a grant is
+   * Code keeps each one for the rest of its session whatever Orrery later decides, so a grant is
    * only as good as the check that it still holds: the typed policy, with its allows taken away,
    * still asks about the host, and the lane's `stillCovered` still holds (the same rule at the
    * same revision, still matching, no typed restriction). Once one does not, or the policy cannot
@@ -792,7 +792,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   /**
    * A person's answer to a sandbox host ask (#1150), when no judged rule allowed it: asked with
    * the judge's view, if it gave one, and with options that say what a yes grants (one-time
-   * kinds only reach a person: the agent remembers nothing of ORCA's). A yes holds only if the
+   * kinds only reach a person: the agent remembers nothing of Orrery's). A yes holds only if the
    * policy, read again after the answer, still asks about the host and the turn is still live.
    */
   const personHostAsk = async (
@@ -893,7 +893,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       return refuse("ask:host-session:changed-since", CLAUDE_SDK_DENIALS.changed, false, rule);
     hostGrants.set(host, { call, stillCovered: () => true });
     record(call, toolUseId, "ask:host-session", asked.rule ?? rule);
-    // Claude Code keeps the host for its session; `hostGrants` is what ORCA keeps checking.
+    // Claude Code keeps the host for its session; `hostGrants` is what Orrery keeps checking.
     return { behavior: "allow", updatedInput: asInput(toolInput), toolUseID: toolUseId };
   };
 
@@ -958,7 +958,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       return refuse("judged:changed-since", CLAUDE_SDK_DENIALS.sandboxNetwork, false, judgedRecord(operation.judged));
     hostGrants.set(host, { call, judged: operation.judged, stillCovered: operation.stillCovered });
     record(call, toolUseId, "judged:host-session", judgedRecord(operation.judged));
-    // Claude Code keeps the host for its session; `hostGrants` is what ORCA keeps checking.
+    // Claude Code keeps the host for its session; `hostGrants` is what Orrery keeps checking.
     return { behavior: "allow", updatedInput: asInput(toolInput), toolUseID: toolUseId };
   };
 
@@ -985,7 +985,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       gated = await gate(hookInput);
       out = gated.out;
     } catch (error) {
-      o.logger.warn("ORCA could not decide a Claude tool call; denying it", { error: errorName(error) });
+      o.logger.warn("Orrery could not decide a Claude tool call; denying it", { error: errorName(error) });
       out = deny(CLAUDE_SDK_DENIALS.failed);
     }
     // The answer is settled; recording is beside it and can never replace it.
@@ -1018,13 +1018,13 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     }
     if (STATE_ONLY_TOOLS.has(toolName)) return gated({}, "allow", "state-only");
     if (o.typedResult === true && toolName === CLAUDE_STRUCTURED_OUTPUT_TOOL) return gated({}, "allow", "typed-result");
-    // ORCA's own tool (#1142) decides at run time what it does; outside a live turn it is refused here.
-    if (o.orcaTools?.has(toolName)) {
+    // Orrery's own tool (#1142) decides at run time what it does; outside a live turn it is refused here.
+    if (o.orreryTools?.has(toolName)) {
       if (!o.liveTurn()) {
         record(call, toolUseId, "gate:no-turn");
         return gated(deny(CLAUDE_SDK_DENIALS.noTurn), "deny", "no-turn");
       }
-      return gated({}, "allow", "orca-tool");
+      return gated({}, "allow", "orrery-tool");
     }
     // Claude's question (#1135) is a person's to answer, never the policy's: it goes to Claude's
     // ask, where `canUseTool` puts it to a person, in a live turn only.
@@ -1033,7 +1033,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         record(call, toolUseId, "gate:no-turn");
         return gated(deny(CLAUDE_SDK_DENIALS.noTurn), "deny", "no-turn");
       }
-      return gated(askClaude("ORCA puts this question to a person."), "ask", "question");
+      return gated(askClaude("Orrery puts this question to a person."), "ask", "question");
     }
     if (CLAUDE_SDK_SEARCH_TOOLS.has(toolName)) {
       record(call, toolUseId, "gate:deny:search");
@@ -1079,10 +1079,10 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       );
     }
     // To Claude's ask, so `canUseTool` decides it: a call Claude would let through by itself
-    // still reaches ORCA's answerer.
+    // still reaches Orrery's answerer.
     if (explained.decision === "ask") {
       return gated(
-        askClaude("ORCA's permission policy asks about this tool call."),
+        askClaude("Orrery's permission policy asks about this tool call."),
         "ask",
         seen.unreadable ? "sidecar-unreadable" : "policy",
       );
@@ -1096,7 +1096,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
         "cwd-outside-workspace",
       );
     }
-    // Allowed by ORCA: Claude's own check still runs, and any ask it makes comes to `canUseTool`.
+    // Allowed by Orrery: Claude's own check still runs, and any ask it makes comes to `canUseTool`.
     return gated({}, "allow", "policy");
   };
 
@@ -1104,7 +1104,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     try {
       return await answer(toolName, toolInput, ctx);
     } catch (error) {
-      o.logger.warn("ORCA could not answer a Claude permission ask; denying it", { error: errorName(error) });
+      o.logger.warn("Orrery could not answer a Claude permission ask; denying it", { error: errorName(error) });
       return { behavior: "deny", message: CLAUDE_SDK_DENIALS.failed, toolUseID: ctx.toolUseID };
     }
   };
@@ -1142,9 +1142,9 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     const turn = o.liveTurn();
     if (!turn || ctx.signal.aborted) return refuse("ask:no-turn", CLAUDE_SDK_DENIALS.noTurn);
     if (toolName === CLAUDE_ASK_USER_QUESTION) return question(toolInput, toolUseId, turn, ctx.signal, refuse);
-    // ORCA's own tool (#1142): this call only, and the tool decides what it does when it runs.
-    if (o.orcaTools?.has(toolName)) {
-      record(call, toolUseId, "orca-tool");
+    // Orrery's own tool (#1142): this call only, and the tool decides what it does when it runs.
+    if (o.orreryTools?.has(toolName)) {
+      record(call, toolUseId, "orrery-tool");
       return { behavior: "allow", updatedInput: asInput(toolInput), toolUseID: toolUseId };
     }
     // Before any rule or person: a plan nobody could read whole is not approved by anyone.
@@ -1176,7 +1176,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       // A role subagent's call (#1141) is resolved on the role's rules, never more widely than the
       // session agent's: what the session agent denies is refused, and what it does not allow
       // outright no rule of the role's allows either.
-      // With more than one role (a caller ORCA cannot place), the session agent's rules are
+      // With more than one role (a caller Orrery cannot place), the session agent's rules are
       // the base and every role can only take allows away or refuse.
       const single = role?.roles.length === 1 ? role.roles[0] : undefined;
       let loaded = await policy(undefined, single);
@@ -1325,11 +1325,11 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   };
 
   /**
-   * A request to one of the session's ORCA-run MCP servers (#1125), as the relay checks it at
+   * A request to one of the session's Orrery-run MCP servers (#1125), as the relay checks it at
    * dispatch, with the ACP route's rules: a listing needs a live session; a tool call needs the
-   * live turn and ORCA's policy for `"<server>: <tool>"`, read now and again at the handoff.
+   * live turn and Orrery's policy for `"<server>: <tool>"`, read now and again at the handoff.
    *
-   * Claude asks ORCA about the tool use first (the hook, then `canUseTool`), so the relay asks
+   * Claude asks Orrery about the tool use first (the hook, then `canUseTool`), so the relay asks
    * nobody: a call Claude's ask allowed for this tool use, in this turn, with these arguments,
    * stands as that answer did (a deny since wins; an automatic allow needs the policy still to
    * allow). Any other call is served only while the policy allows it outright. Each answer is
@@ -1355,7 +1355,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       throw new Error(reason);
     };
     const turn = o.liveTurn();
-    if (!turn) return refuse("no-turn", "no live turn: ORCA relays tool calls only in one");
+    if (!turn) return refuse("no-turn", "no live turn: Orrery relays tool calls only in one");
     const live = () => o.liveTurn()?.id === turn.id && !sessionSignal.aborted && !request.aborted;
     let grantedBy: McpGrant["grantedBy"] | undefined;
     if (context?.toolUseId !== undefined) {
@@ -1375,9 +1375,9 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     const role = boundRoles(context?.toolUseId);
     const decide = async (stage: string) => {
       const now = (await explain(policyCall, role)).decision;
-      if (now === "deny") return refuse(`${stage}denied`, "ORCA's policy denies it");
+      if (now === "deny") return refuse(`${stage}denied`, "Orrery's policy denies it");
       if (now === "ask" && grantedBy !== "ask:allow_once")
-        return refuse(`${stage}asks`, "ORCA's policy asks about it, and nobody was asked for this call");
+        return refuse(`${stage}asks`, "Orrery's policy asks about it, and nobody was asked for this call");
       if (!live()) return refuse(`${stage}turn-ended`, "the turn ended before the tool call was sent");
     };
     await decide("");
@@ -1393,10 +1393,10 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   };
 
   /**
-   * A form an ORCA-run MCP server asks a person to fill in during one of Claude's tool calls
-   * (#1135), put to a person as an agent's form is on the ACP route (#1133): ORCA's checked
+   * A form an Orrery-run MCP server asks a person to fill in during one of Claude's tool calls
+   * (#1135), put to a person as an agent's form is on the ACP route (#1133): Orrery's checked
    * subset of the server's schema, in this live turn only, answered only by a person. A form
-   * ORCA cannot show whole is declined, nobody asked; no answer, or a turn that ended, is a
+   * Orrery cannot show whole is declined, nobody asked; no answer, or a turn that ended, is a
    * cancel. The server gets the person's answer, checked against the form, and nothing else.
    */
   const elicitMcp = async (
@@ -1416,7 +1416,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       note("mcp-question:no-answerer");
       return { action: "cancel" };
     }
-    // Whose form it is, in ORCA's words, ahead of what the server wrote; checked as shown, so a
+    // Whose form it is, in Orrery's words, ahead of what the server wrote; checked as shown, so a
     // message that no longer fits whole with it is declined rather than cut.
     const checked = elicitationForm(`${request.server} asks: ${request.message}`, request.requestedSchema);
     if ("refused" in checked) {
@@ -1476,7 +1476,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   /**
    * Claude Code's offer to retry a refused turn on its fallback model (#1135,
    * `refusal-fallback.ts`), put to a person in the live turn as Claude's questions are. Only a
-   * person's pick of "retry" retries; any other answer, none, a turn that ended, an offer ORCA
+   * person's pick of "retry" retries; any other answer, none, a turn that ended, an offer Orrery
    * cannot show or another dialog kind is `cancelled`, and the turn ends with the refusal.
    */
   const userDialog: OnUserDialog = async (request, { signal }): Promise<UserDialogResult> => {
@@ -1573,7 +1573,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
   /**
    * An incoming prompt (#1152): the delegated step's task, judged for advice off the prompt's
    * path, and the verdict recorded in the run. Only the task the other daemon asked for, as its
-   * template rendered it: never the assembled prompt Claude receives (ORCA's instructions,
+   * template rendered it: never the assembled prompt Claude receives (Orrery's instructions,
    * deliverable paths, revision material), and nothing at all of a turn whose task holds a value
    * the run keeps protected (#363). Once per step, at its first turn. The hook answers nothing, so
    * the turn goes ahead whatever the judge says, and a typed rule is what would stop a tool call
@@ -1605,14 +1605,14 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       : undefined;
 
   /**
-   * One read ORCA performs itself (#1142), decided as the ACP route decides `fs/read_text_file`
+   * One read Orrery performs itself (#1142), decided as the ACP route decides `fs/read_text_file`
    * (`authorizeFs` in `acp-session.ts`): the path as written and the file it reaches, the
    * stricter answer standing; an allow reads it while the policy still allows it; an ask goes to
    * a person with one-time options only, and after the answer the policy is read again and a
    * deny since wins; anything else refuses. An answer Claude got for any earlier ask is not
    * reused. Each decision is logged prefixed `fs:`.
    */
-  /** The judged lane on reads ORCA performs (#1148), as the ACP route's `judgedRead`; re-reads the policy after a verdict. */
+  /** The judged lane on reads Orrery performs (#1148), as the ACP route's `judgedRead`; re-reads the policy after a verdict. */
   const judgedRead =
     judged && localHost
       ? judgedLane({
@@ -1629,7 +1629,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
     toolUseId: string | undefined,
     signal: AbortSignal,
     binding?: { readonly identity: string; readonly exists: boolean },
-  ): Promise<OrcaReadAuthorization> => {
+  ): Promise<OrreryReadAuthorization> => {
     const title = fsToolCall(path, "read").title ?? path;
     const note = (decision: string, rule?: PermissionRuleRecord) =>
       o.onPermission?.({
@@ -1640,7 +1640,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       });
     const refuse = (decision: string, message: string, rule?: PermissionRuleRecord): never => {
       note(decision, rule);
-      throw new OrcaReadRefused(message);
+      throw new OrreryReadRefused(message);
     };
     const explain = (policy: PermissionPolicy) => {
       const written = explainFsCall(policy, path, "read", scope);
@@ -1732,7 +1732,7 @@ export function claudeSdkPermissionBridge(o: ClaudeSdkPermissionBridgeOptions): 
       asked = await resolvePermission(loaded, {
         request: {
           sessionId: o.sessionId,
-          toolCall: fsToolCall(resolved, "read", toolUseId ?? `orca-fs-${randomUUID()}`),
+          toolCall: fsToolCall(resolved, "read", toolUseId ?? `orrery-fs-${randomUUID()}`),
           options: [
             { optionId: "allow", name: "Allow once", kind: "allow_once" },
             { optionId: "reject", name: "Reject", kind: "reject_once" },
@@ -1819,7 +1819,7 @@ function mcpToolName(name: string): { server: string; tool: string } | undefined
 }
 
 /**
- * Where Claude's `WebFetch` goes, as ORCA reads its `url`: the lower-cased host and the scheme,
+ * Where Claude's `WebFetch` goes, as Orrery reads its `url`: the lower-cased host and the scheme,
  * for an absolute http(s) URL only. Anything else (no URL, another scheme, no host, a URL that
  * does not parse) is undefined, and no judge is asked about it.
  */
@@ -1881,7 +1881,7 @@ function asInput(toolInput: unknown): Record<string, unknown> {
 }
 
 /**
- * The ask as a person sees it: the call as ORCA's policy read it, with what Claude said about
+ * The ask as a person sees it: the call as Orrery's policy read it, with what Claude said about
  * why it asks, cleaned (CLI text, never instructions). One-time options only; with
  * `defaultToNo` the decline comes first.
  */

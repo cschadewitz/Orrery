@@ -1,12 +1,12 @@
-# ORCA against the real GitHub Copilot CLI over ACP (#709), pinned below. Copilot's own
+# Orrery against the real GitHub Copilot CLI over ACP (#709), pinned below. Copilot's own
 # bring-your-own-model mode points it at a scripted local stand-in for the model, so the run
 # needs no GitHub account, Copilot plan, key or secret, and costs nothing. It observes on the
 # installed Copilot what the unit tests cannot: the permission options Copilot offers, that a
 # denied command does not run, that an "always" answer stays one call, that subagent commands
 # are asked about, that cancel stops a running command, and that a "/allow-all on" prompt
-# would turn every ask off if ORCA sent it.
+# would turn every ask off if Orrery sent it.
 #
-# COPILOT_VERSION is the one version ORCA opens (COPILOT_CLI_VERIFIED_VERSIONS in
+# COPILOT_VERSION is the one version Orrery opens (COPILOT_CLI_VERIFIED_VERSIONS in
 # packages/agents/src/providers/copilot-cli.ts; the suite fails if they disagree). Moving to
 # another version is a reviewed change to both. Weekly runs catch a change in behaviour
 # behind the same pin.
@@ -80,7 +80,7 @@ jobs:
           test -x "$bin"
           "$bin" --no-auto-update --version
           shasum -a 256 "$bin"
-          echo "ORCA_COPILOT_CLI=$bin" >> "$GITHUB_ENV"
+          echo "ORRERY_COPILOT_CLI=$bin" >> "$GITHUB_ENV"
 
       - name: Run the acceptance tests
         shell: bash

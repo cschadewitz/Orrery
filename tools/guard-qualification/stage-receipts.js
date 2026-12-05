@@ -32,7 +32,7 @@ const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 /** Why `receipt`, from a file named `name`, is not one this run may sign. Empty when it is. */
 export function stageProblems(name, receipt, build, matrix = loadMatrix()) {
   const problems = [];
-  if (receipt?.format !== "orca-enforcement-receipt/1") return [`${name}: not an orca-enforcement-receipt/1`];
+  if (receipt?.format !== "orrery-enforcement-receipt/1") return [`${name}: not an orrery-enforcement-receipt/1`];
   if (receipt.kind !== "installed") problems.push(`${name}: kind ${receipt.kind}, only installed receipts are signed`);
   if (receipt.build !== build) problems.push(`${name}: build ${receipt.build}, not this run's ${build}`);
   if (!matrix.agents.some((a) => a.id === receipt.agent)) problems.push(`${name}: no row for agent ${receipt.agent}`);

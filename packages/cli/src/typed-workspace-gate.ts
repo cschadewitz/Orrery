@@ -24,16 +24,16 @@ import {
   type ManagedTypedStoreProvider,
   type TypedCompatibilityMarker,
   type TypedSidecarOwnerPorts,
-} from "@orca/agents";
-import { OrcaError } from "@orca/core";
+} from "@orrery/agents";
+import { OrreryError } from "@orrery/core";
 
 /** Remains empty until the complete installed path has independent qualification. */
 export const ACCEPTED_MANAGED_TYPED_BUILDS: readonly string[] = Object.freeze([]);
-export { unavailableManagedTypedStore } from "@orca/agents";
-export type { ManagedTypedStoreAvailability, ManagedTypedStoreProvider } from "@orca/agents";
+export { unavailableManagedTypedStore } from "@orrery/agents";
+export type { ManagedTypedStoreAvailability, ManagedTypedStoreProvider } from "@orrery/agents";
 
 function fail(reason: string): never {
-  throw new OrcaError(
+  throw new OrreryError(
     "CONFIG_INVALID",
     `Typed workspace compatibility unavailable: ${reason}. Keep enrollment and recovery evidence intact.`,
   );
@@ -141,7 +141,7 @@ export function resolveManagedRootBinding(
     sidecar = paths.get("sidecar")!,
     store = paths.get("store")!;
   // First path deliberately fixes the sidecar name; it cannot be redirected by a caller.
-  if (sidecar !== join(config, "orca.permissions.json")) fail("unsupported sidecar layout");
+  if (sidecar !== join(config, "orrery.permissions.json")) fail("unsupported sidecar layout");
   const control = directory(controlPath);
   const releases = directory(releaseDirectory);
   const directories = [directory(config), directory(dirname(sidecar)), directory(store)];
@@ -267,8 +267,8 @@ export function createManagedTypedWorkspace(ports: ManagedTypedOwnerPorts) {
     version: 1 as const,
     workspaceRef,
     sidecarRef: hash(sidecar),
-    format: "orca-permissions-v2" as const,
-    minimumWriterContract: "orca-typed-sidecar-v1" as const,
+    format: "orrery-permissions-v2" as const,
+    minimumWriterContract: "orrery-typed-sidecar-v1" as const,
     rootBindingRef: binding.rootBindingRef,
   };
   function markerAt(path: string): TypedCompatibilityMarker {
@@ -396,12 +396,21 @@ export function createManagedTypedWorkspace(ports: ManagedTypedOwnerPorts) {
   });
 }
 
+/** The marker's name, and until 0.10 its name from before the rename to Orrery; one name until the codemod runs. */
+const TYPED_WORKSPACE_MARKERS = [
+  ...new Set([
+    ".orrery-typed-workspace",
+    ".orca-typed-workspace", // rename-keep: pre-rename marker, still fences until 0.10
+  ]),
+];
+
 /** Pre-producer refusal locator, never an ownership/enablement receipt. An unsupported
  * managed path carrying this evidence cannot fall through to stores, auth or plugins. */
 export function assertNoUnownedTypedWorkspace(paths: readonly string[]): void {
   for (const path of paths) {
     for (let cursor = resolve(path); ; cursor = dirname(cursor)) {
-      if (present(join(cursor, ".orca-typed-workspace"))) fail("trusted Linux inspection bridge required");
+      for (const marker of TYPED_WORKSPACE_MARKERS)
+        if (present(join(cursor, marker))) fail("trusted Linux inspection bridge required");
       if (dirname(cursor) === cursor) break;
     }
   }

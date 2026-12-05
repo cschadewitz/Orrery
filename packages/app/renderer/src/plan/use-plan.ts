@@ -31,7 +31,7 @@ import type {
   PlanView,
   ProtocolError,
   RiskView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { useNotifications } from "../notifications-context.js";
 import {
   earliestSeq,
@@ -133,7 +133,7 @@ export function usePlan(filters: PlanFilters, wanted?: string): PlanFeed {
   useEffect(() => {
     let live = true;
     setState({ phase: "loading" });
-    void window.orca.plan.list().then((result) => {
+    void window.orrery.plan.list().then((result) => {
       if (!live) return;
       if (!result.ok) {
         setPlanId(undefined);
@@ -159,7 +159,7 @@ export function usePlan(filters: PlanFilters, wanted?: string): PlanFeed {
   useEffect(() => {
     if (planId === undefined) return;
     let live = true;
-    void window.orca.plan.get({ planId }).then((result) => {
+    void window.orrery.plan.get({ planId }).then((result) => {
       if (!live) return;
       setState(
         result.ok
@@ -207,7 +207,7 @@ export function usePlan(filters: PlanFilters, wanted?: string): PlanFeed {
        pressed "Load more" twice keeps all three pages through a repaint. */
     const limit = isNewQuestion ? ITEMS_PAGE : Math.max(ITEMS_PAGE, heldItemsRef.current);
     if (isNewQuestion) setItems({ phase: "loading" });
-    void window.orca.plan.items({ ...params, limit, offset: 0 }).then((result) => {
+    void window.orrery.plan.items({ ...params, limit, offset: 0 }).then((result) => {
       if (!live) return;
       setItems(
         result.ok
@@ -235,7 +235,7 @@ export function usePlan(filters: PlanFilters, wanted?: string): PlanFeed {
     if (params === undefined || current.phase !== "ready" || current.loadingMore || !current.hasMore) return;
     const offset = current.items.length;
     setItems({ ...current, loadingMore: true });
-    void window.orca.plan.items({ ...params, limit: ITEMS_PAGE, offset }).then((result) => {
+    void window.orrery.plan.items({ ...params, limit: ITEMS_PAGE, offset }).then((result) => {
       setItems((latest) => {
         if (latest.phase !== "ready") return latest;
         if (!result.ok) return { ...latest, loadingMore: false };
@@ -262,7 +262,7 @@ export function usePlan(filters: PlanFilters, wanted?: string): PlanFeed {
     if (planId === undefined) return;
     let live = true;
     setJournal(NO_JOURNAL);
-    void window.orca.plan.journal({ planId, limit: JOURNAL_PAGE }).then(async (first) => {
+    void window.orrery.plan.journal({ planId, limit: JOURNAL_PAGE }).then(async (first) => {
       if (!live) return;
       if (!first.ok) {
         setJournal({ ...NO_JOURNAL, error: first.error });
@@ -271,7 +271,7 @@ export function usePlan(filters: PlanFilters, wanted?: string): PlanFeed {
       const page = first.result;
       const newest =
         page.hasMore && page.lastSeq > 0
-          ? await window.orca.plan.journal({ planId, before: page.lastSeq + 1, limit: JOURNAL_PAGE })
+          ? await window.orrery.plan.journal({ planId, before: page.lastSeq + 1, limit: JOURNAL_PAGE })
           : first;
       if (!live) return;
       if (!newest.ok) {
@@ -303,7 +303,7 @@ export function usePlan(filters: PlanFilters, wanted?: string): PlanFeed {
     let live = true;
     const held = heldRef.current;
     const after = held.length === 0 ? undefined : held[held.length - 1]!.seq;
-    void window.orca.plan
+    void window.orrery.plan
       .journal({ planId, limit: JOURNAL_PAGE, ...(after !== undefined ? { after } : {}) })
       .then((result) => {
         if (!live || !result.ok) return;
@@ -323,7 +323,7 @@ export function usePlan(filters: PlanFilters, wanted?: string): PlanFeed {
     const before = earliestSeq(heldRef.current);
     if (before === undefined || before === 0) return;
     setJournal((current) => ({ ...current, loadingEarlier: true }));
-    void window.orca.plan.journal({ planId, before, limit: JOURNAL_PAGE }).then((result) => {
+    void window.orrery.plan.journal({ planId, before, limit: JOURNAL_PAGE }).then((result) => {
       setJournal((current) => {
         if (!result.ok) return { ...current, loadingEarlier: false, error: result.error };
         return {
@@ -388,8 +388,8 @@ export function useItemDetail(planId: string | undefined, workItemId: string | u
     }
     let live = true;
     void Promise.all([
-      window.orca.plan.dependencies({ planId, workItemId }),
-      window.orca.plan.risks({ planId, workItemId }),
+      window.orrery.plan.dependencies({ planId, workItemId }),
+      window.orrery.plan.risks({ planId, workItemId }),
     ]).then(([dependencies, risks]) => {
       if (!live) return;
       setDetail({

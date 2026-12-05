@@ -27,7 +27,7 @@ import {
   type OperatorTarget,
   type OperatorCollection,
   type ResponseMessage,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { IssueOptions } from "../../daemon/src/auth/credentials.js";
 import { FixtureProgress, rpcStage, toolStage } from "./fixture-progress.js";
 import { continuationDiagnostics } from "./continuation-diagnostics.js";
@@ -51,7 +51,7 @@ export const root = fileURLToPath(new URL("../../../", import.meta.url));
 const cli = join(root, "packages/cli/dist/main.js");
 const moduleUrl = (path: string) => pathToFileURL(join(root, path)).href;
 
-/** Deliberately excludes ambient ORCA endpoints, tokens, plugins, NODE_OPTIONS and agent credentials. */
+/** Deliberately excludes ambient Orrery endpoints, tokens, plugins, NODE_OPTIONS and agent credentials. */
 const environment = (): Record<string, string> => ({ PATH: process.env.PATH ?? "", LANG: "C.UTF-8" });
 
 export async function until<T>(read: () => Promise<T>, ready: (value: T) => boolean, label: string): Promise<T> {
@@ -324,7 +324,7 @@ export class ProductionFixture {
     }
     const f = new ProductionFixture();
     f.freshAdmin = options.freshAdmin ?? false;
-    f.dir = await mkdtemp(join(tmpdir(), "orca-mcp-production-"));
+    f.dir = await mkdtemp(join(tmpdir(), "orrery-mcp-production-"));
     try {
       onAcquired?.(f);
       await f.prepare();
@@ -361,11 +361,11 @@ export class ProductionFixture {
         "--log",
         join(this.dir, `${id}-prompts.jsonl`),
       ],
-      env: { ORCA_PLAYBOOK_JSON: JSON.stringify({ default: { body: "ACCEPTANCE ARTIFACT", askPermission: live } }) },
+      env: { ORRERY_PLAYBOOK_JSON: JSON.stringify({ default: { body: "ACCEPTANCE ARTIFACT", askPermission: live } }) },
       permissions: { default: live ? "ask" : "allow" },
     });
     await writeFile(
-      join(this.dir, "orca.config.yaml"),
+      join(this.dir, "orrery.config.yaml"),
       JSON.stringify({
         storeDir: "state",
         workflows: ["workflows/*.yaml"],
@@ -484,7 +484,7 @@ export class ProductionFixture {
         cli,
         "serve",
         "--config",
-        join(this.dir, "orca.config.yaml"),
+        join(this.dir, "orrery.config.yaml"),
         "--port",
         "0",
       ],
@@ -560,7 +560,7 @@ export class ProductionFixture {
   }
 
   async socket(token = this.token, url = this.socketUrl) {
-    const ws = new WebSocket(url, ["orca.v1", `orca.bearer.${token}`]);
+    const ws = new WebSocket(url, ["orrery.v1", `orrery.bearer.${token}`]);
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("Socket opening timed out")), 5000);
       ws.addEventListener(
@@ -632,7 +632,7 @@ export class ProductionFixture {
     endpoint: string,
     observeTransport?: (chunk: Buffer) => void,
   ): Promise<Peer> {
-    const client = new Client({ name: "orca-production-acceptance", version: "1" });
+    const client = new Client({ name: "orrery-production-acceptance", version: "1" });
     peerProgress.set(client, this.progress);
     this.cleanup.push(() => client.close());
     if (transport === "stdio") {
@@ -648,7 +648,7 @@ export class ProductionFixture {
           endpoint,
         ],
         cwd: this.dir,
-        env: { ...environment(), ORCA_MCP_TOKEN: token },
+        env: { ...environment(), ORRERY_MCP_TOKEN: token },
         stderr: "pipe",
       });
       // Consume stderr, but never allow an SDK error to print a token.
@@ -668,7 +668,7 @@ export class ProductionFixture {
         new StreamableHTTPClientTransport(url, { requestInit: { headers: { authorization: `Bearer ${token}` } } }),
       );
     }
-    const discovery = OperatorDiscoverySchema.parse(await tool(client, "discover_orca", {}));
+    const discovery = OperatorDiscoverySchema.parse(await tool(client, "discover_orrery", {}));
     return { client, token, endpoint, transport, target: discovery.target };
   }
 
@@ -677,14 +677,14 @@ export class ProductionFixture {
     peer: Peer,
     methods: readonly OperatorMutationName[] = Object.keys(aliases) as OperatorMutationName[],
   ) {
-    const discovery = OperatorDiscoverySchema.parse(await tool(peer.client, "discover_orca", {}));
+    const discovery = OperatorDiscoverySchema.parse(await tool(peer.client, "discover_orrery", {}));
     const tools = (await peer.client.listTools()).tools.map((entry) => entry.name);
     const missing = methods.filter(
       (method) => !discovery.operations.includes(method) || !tools.includes(aliases[method]),
     );
     if (!missing.length) return;
     const reason = `BLOCKED: Cal production mount missing ${missing.join(", ")} (${peer.transport}); no substitute handlers installed`;
-    if (process.env.ORCA_MCP_REQUIRE_PRODUCTION === "1") throw new Error(reason);
+    if (process.env.ORRERY_MCP_REQUIRE_PRODUCTION === "1") throw new Error(reason);
     ctx.skip(reason);
   }
 
@@ -1054,7 +1054,7 @@ export class ProductionFixture {
   async healthy() {
     if (this.daemon.exitCode !== null || this.daemon.signalCode !== null)
       throw new Error(`The shared production daemon exited (${this.daemon.exitCode ?? this.daemon.signalCode})`);
-    const response = await this.rpc("hello", { client: "orca-production-acceptance", protocol: PROTOCOL_VERSION });
+    const response = await this.rpc("hello", { client: "orrery-production-acceptance", protocol: PROTOCOL_VERSION });
     if (!response.ok) throw new Error(`The shared production daemon refused hello: ${response.error.code}`);
   }
 

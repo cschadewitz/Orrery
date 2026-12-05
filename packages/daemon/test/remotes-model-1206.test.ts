@@ -7,8 +7,8 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { RemoteDaemonSpecSchema, type OrcaConfig } from "@orca/core";
-import { RemotesEnrollParamsSchema } from "@orca/protocol";
+import { RemoteDaemonSpecSchema, type OrreryConfig } from "@orrery/core";
+import { RemotesEnrollParamsSchema } from "@orrery/protocol";
 import { remotesModel, type RemotesSource } from "../src/index.js";
 
 const dirs: string[] = [];
@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 function source(overrides: Partial<RemotesSource> = {}): RemotesSource & { dir: string } {
-  const dir = mkdtempSync(join(tmpdir(), "orca-remotes-model-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-remotes-model-"));
   dirs.push(dir);
   const config = {
     remotes: [
@@ -30,16 +30,16 @@ function source(overrides: Partial<RemotesSource> = {}): RemotesSource & { dir: 
       }),
     ],
     agents: [
-      { id: "b", type: "orca-daemon", profile: "build-box", workflow: "build" },
-      { id: "c", type: "orca-daemon", profile: "build-box", workflow: "build" },
-      { id: "d", type: "orca-daemon", profile: "build-box", workflow: "assemble" },
+      { id: "b", type: "orrery-daemon", profile: "build-box", workflow: "build" },
+      { id: "c", type: "orrery-daemon", profile: "build-box", workflow: "build" },
+      { id: "d", type: "orrery-daemon", profile: "build-box", workflow: "assemble" },
     ],
-  } as unknown as Pick<OrcaConfig, "remotes" | "agents">;
+  } as unknown as Pick<OrreryConfig, "remotes" | "agents">;
   return {
     dir,
     configDir: dir,
     config: () => config,
-    receiptsDir: join(dir, ".orca", "delegations"),
+    receiptsDir: join(dir, ".orrery", "delegations"),
     principal: async () => "delegate-test",
     admitted: () => true,
     // Any connection attempt is a failure of these tests: nothing here should get that far.
@@ -98,7 +98,7 @@ describe("remotes model (#1206)", () => {
     });
   });
 
-  it("refuses a pasted text that holds no ORCA credential, and saves nothing", async () => {
+  it("refuses a pasted text that holds no Orrery credential, and saves nothing", async () => {
     const s = source();
     await expect(
       remotesModel(s).enroll({ id: "build-box", credential: "password123", hostKeys: [] }),

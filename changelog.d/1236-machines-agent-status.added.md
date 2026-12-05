@@ -1,4 +1,4 @@
-- **app:** On the Machines surface, a connected server ORCA set up lists the agents ORCA can put
+- **app:** On the Machines surface, a connected server Orrery set up lists the agents Orrery can put
   there (#1236): each with its name, kind and command as Agents shows them, the version installed,
   and whether it is signed in, not signed in, not installed or not usable. It is read with the
   same status as **Agents** in the connection dialog, once while the surface is open and again on

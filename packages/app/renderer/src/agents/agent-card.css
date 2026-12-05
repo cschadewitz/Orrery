@@ -1,14 +1,14 @@
-/* What an agent card adds for #1369, beside `.orca-agent` in components.css: the line that
+/* What an agent card adds for #1369, beside `.orrery-agent` in components.css: the line that
    says what the agent is, its command, the command-not-found action, and the selected card a
-   link (`orca://agent/<id>`) lands on. Token values only. */
+   link (`orrery://agent/<id>`) lands on. Token values only. */
 
 /* A display name is a person's words, not an identifier, so it is not set in mono. */
-.orca-agent__name--display {
+.orrery-agent__name--display {
   font-family: var(--font-sans);
 }
 
 /* type: caption. Kind · id · model, under the name. */
-.orca-agent__about {
+.orrery-agent__about {
   grid-column: 2 / -1;
   color: var(--ink-secondary);
   overflow: hidden;
@@ -17,7 +17,7 @@
 }
 
 /* type: mono-id. The command verbatim: one line, truncating at its end, whole in its title. */
-.orca-agent__command {
+.orrery-agent__command {
   grid-column: 2 / -1;
   color: var(--ink-secondary);
   overflow: hidden;
@@ -25,7 +25,7 @@
   white-space: nowrap;
 }
 
-.orca-agent__missing {
+.orrery-agent__missing {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -33,7 +33,7 @@
 }
 
 /* The card a link named. The outline is the focus ring's, so it reads as "this one". */
-.orca-agent--selected {
+.orrery-agent--selected {
   outline: var(--stroke-focus) solid var(--border-focus);
   outline-offset: var(--stroke-hairline);
 }

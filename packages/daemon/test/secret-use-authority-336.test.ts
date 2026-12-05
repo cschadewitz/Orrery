@@ -15,17 +15,17 @@ import {
   type AgentSession,
   type OpenSessionOptions,
   type SecretUse,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   AgentSpecSchema,
   HostSpecSchema,
-  parseOrcaConfig,
+  parseOrreryConfig,
   parseWorkflow,
   TemplateRegistry,
   WorkflowRegistry,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 import {
   CredentialStore,
   LOCAL_PRINCIPAL,
@@ -221,7 +221,7 @@ describe("secret use authority", () => {
   });
 
   it("refuses a host id pointed at another endpoint before ssh is ever started", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-secret-endpoint-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-secret-endpoint-"));
     try {
       const started = join(dir, "ssh-started");
       const ssh = join(dir, "ssh");
@@ -245,7 +245,7 @@ describe("secret use authority", () => {
           host: new SshHost(spec(host) as never),
           agent: AgentSpecSchema.parse({ id: "claude", command: "agent", env: { T: { secret: "token" } } }),
           cwd: "/",
-          secrets: { token: { host: "build-box", provider: "env", name: "ORCA_TOKEN" } },
+          secrets: { token: { host: "build-box", provider: "env", name: "ORRERY_TOKEN" } },
           authorizeSecretUse: (uses) => f.check({ runId: "root", uses }),
         });
       // Same id, new machine: refused at the decision, before the host reads anything.
@@ -277,8 +277,8 @@ describe("secret use authority", () => {
   });
 
   it("decides at a real session open, before the host reads anything, and audits no value", async () => {
-    const config = parseOrcaConfig({
-      secrets: { token: { host: "local", provider: "env", name: "ORCA_TOKEN" } },
+    const config = parseOrreryConfig({
+      secrets: { token: { host: "local", provider: "env", name: "ORRERY_TOKEN" } },
       agents: [{ id: "claude", command: "unused", roles: ["coder"], env: { TOKEN: { secret: "token" } } }],
     });
     const workflows = new WorkflowRegistry();

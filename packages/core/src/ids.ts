@@ -1,7 +1,7 @@
 /**
  * Identifier helpers.
  *
- * ORCA identifiers are opaque strings with a readable prefix so that a log line
+ * Orrery identifiers are opaque strings with a readable prefix so that a log line
  * or a JSON dump can be understood at a glance (e.g. `run_01J...`, `art_01J...`).
  * They are ULID-like: time-ordered and random, without an external dependency.
  */

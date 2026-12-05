@@ -26,7 +26,7 @@ docs/preparation/beta-first-job/reference.patch text eol=lf
 # from a checkout on another OS. Keep the bytes identical on Windows checkouts.
 packages/app/native/diagnostics/** text eol=lf
 
-# The app icon, rendered from packages/design/brand/orca-icon-light*.svg (docs/design/README.md).
+# The app icon, rendered from packages/design/brand/orrery-icon-light*.svg (docs/design/README.md).
 packages/app/build/icon.* binary
 
 # An old release's store for the upgrade launch check (#863): exact bytes, collapsed in diffs.
@@ -34,12 +34,12 @@ packages/app/test/fixtures/store-v*/store/** text eol=lf linguist-generated=true
 
 # The desktop installs' CLI launchers (#1207): cmd.exe reads a batch file with LF endings
 # unreliably, and a shell script with CR endings not at all, whatever the checkout's OS.
-packages/app/build/cli/orca-cli.cmd text eol=crlf
-packages/app/build/cli/orca-cli text eol=lf
-packages/app/build/linux/orca-cli text eol=lf
+packages/app/build/cli/orrery.cmd text eol=crlf
+packages/app/build/cli/orrery text eol=lf
+packages/app/build/linux/orrery text eol=lf
 packages/app/build/win/*.ps1 text eol=crlf
 packages/app/test/windows/*.ps1 text eol=crlf
 
 # The Windows OpenSSH bootstrap (#1238) runs only when its download matches the SHA-256 of the
-# copy an ORCA install ships: the same bytes on every checkout.
-tools/deploy/orca-windows-ssh.ps1 text eol=lf
+# copy an Orrery install ships: the same bytes on every checkout.
+tools/deploy/orrery-windows-ssh.ps1 text eol=lf

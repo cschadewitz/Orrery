@@ -13,15 +13,15 @@ afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force
 const hex = (text) => createHash("sha256").update(text).digest("hex");
 
 function bundle(version = "0.8.0", manifest = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "orca-feed-server-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-feed-server-"));
   dirs.push(dir);
   const names = bundleNames(version);
   writeFileSync(join(dir, names.archive), "archive bytes");
   writeFileSync(
     join(dir, names.manifest),
     JSON.stringify({
-      schema: "orca-server-bundle/1",
-      name: "orca-server",
+      schema: "orrery-server-bundle/1",
+      name: "orrery-server",
       version,
       sourceSha: SHA,
       platform: "linux-x64",
@@ -62,15 +62,15 @@ describe("serverChannel", () => {
   it.each([
     ["another version", { version: "0.8.1" }],
     ["another platform", { platform: "linux-arm64" }],
-    ["another schema", { schema: "orca-server-bundle/2" }],
+    ["another schema", { schema: "orrery-server-bundle/2" }],
     ["no commit", { sourceSha: "main" }],
     [
       "another archive digest",
-      { archive: { name: "orca-server-0.8.0-linux-x64.tar.xz", sha256: "0".repeat(64), size: 13 } },
+      { archive: { name: "orrery-server-0.8.0-linux-x64.tar.xz", sha256: "0".repeat(64), size: 13 } },
     ],
     [
       "another archive size",
-      { archive: { name: "orca-server-0.8.0-linux-x64.tar.xz", sha256: hex("archive bytes"), size: 12 } },
+      { archive: { name: "orrery-server-0.8.0-linux-x64.tar.xz", sha256: hex("archive bytes"), size: 12 } },
     ],
   ])("refuses a manifest with %s", (_label, manifest) => {
     expect(() => serverChannel(bundle("0.8.0", manifest), "0.8.0")).toThrow(/does not describe/);
@@ -105,7 +105,7 @@ describe("parseServerChannel", () => {
     ["a missing final newline", (t) => t.slice(0, -1)],
     ["a reordered key", (t) => t.replace(/^version: (.*)\nplatform: (.*)\n/, "platform: $2\nversion: $1\n")],
     ["an extra key", (t) => `${t}extra: 1\n`],
-    ["another archive name", (t) => t.replace("archive: orca-server-0.8.0", "archive: orca-server-0.8.1")],
+    ["another archive name", (t) => t.replace("archive: orrery-server-0.8.0", "archive: orrery-server-0.8.1")],
     ["a non-hex digest", (t) => t.replace(/archiveSha256: \w+/, "archiveSha256: nope")],
     ["a non-numeric size", (t) => t.replace(/archiveSize: \d+/, "archiveSize: 1e9")],
     ["a CRLF file", (t) => t.replaceAll("\n", "\r\n")],

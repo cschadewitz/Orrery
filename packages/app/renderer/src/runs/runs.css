@@ -1,6 +1,6 @@
 /* What the Runs surface adds on top of the design system's component layer, and no more.
 
-   The row itself is `.orca-tree-row` from components.css — the system's fixed-height row,
+   The row itself is `.orrery-tree-row` from components.css — the system's fixed-height row,
    `--row-h` and the selection rail included (docs/design/RULES.md rule 9) — so nothing here
    restates a height, a colour or a radius. What is left is this surface's own geometry: the
    filter bar above the list, the scroll region, and the widths that make the five columns
@@ -12,7 +12,7 @@
    not. Every column truncates with an ellipsis and none of them wrap: a row never grows for
    its content. */
 
-.orca-runs {
+.orrery-runs {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -27,7 +27,7 @@
 
 /* ---------- the filter bar ---------- */
 
-.orca-runs__filters {
+.orrery-runs__filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -35,14 +35,14 @@
   padding: var(--space-2) var(--space-4);
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
 }
-.orca-runs__text {
+.orrery-runs__text {
   flex: 1 1 24ch;
   min-width: 16ch;
   max-width: 44ch;
 }
 /* The status trigger's disclosure: the crumb separator turned a quarter, the same trick
-   `.orca-crumb__more` uses, because the bundled symbol face has no downward triangle. */
-.orca-runs__caret {
+   `.orrery-crumb__more` uses, because the bundled symbol face has no downward triangle. */
+.orrery-runs__caret {
   display: inline-block;
   margin-left: var(--space-1);
   transform: rotate(90deg);
@@ -50,7 +50,7 @@
 /* The count sits at the trailing edge, away from the two controls. The bar wraps rather than
    running off the window (#1193): at 150% zoom or in a narrow window the view switch and the
    count move to a second line instead of past the right edge, where nothing could reach them. */
-.orca-runs__count {
+.orrery-runs__count {
   margin-left: auto;
   white-space: nowrap;
 }
@@ -65,7 +65,7 @@
    Both boundaries are draggable (#276), and the `auto` tracks are where their splitters sit. A
    dragged size is `var(--pane-…, <the token>)`: the token stays the single statement of the
    default and the property is one person's override of it. */
-.orca-runs__split {
+.orrery-runs__split {
   display: grid;
   /* The detail's default is panel-width, but never more than two fifths of the surface: in a
      narrow window or at 150% zoom a fixed 420px left the tree a third of the room and the run
@@ -90,7 +90,7 @@
    900px window eight rows of runs over an empty timeline — and a dragged height is a first
    track that reads the property instead — the fallback is the whole `minmax()`, so the fraction
    keeps the floor of zero a `flex` item had and cannot be pushed out by a deep tree. */
-.orca-runs__left {
+.orrery-runs__left {
   display: grid;
   grid-template-rows:
     var(--pane-runs-tree, minmax(var(--runs-tree-min), 3fr)) auto
@@ -104,7 +104,7 @@
   min-width: 0;
   min-height: 0;
 }
-.orca-runs__detail {
+.orrery-runs__detail {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -120,21 +120,21 @@
    between the two the tree kept under 300px and clipped titles to about eighteen characters
    (1000×680 at 150%, found by the Windows layout check, #1284). */
 @container runs (max-width: 50em) {
-  .orca-runs__split {
+  .orrery-runs__split {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
   }
-  .orca-runs__split > .orca-splitter,
-  .orca-runs__split > .orca-runs__detail {
+  .orrery-runs__split > .orrery-splitter,
+  .orrery-runs__split > .orrery-runs__detail {
     display: none;
   }
   /* The tree and timeline keep their floors here too, and the detail under them its own
      stacked-pane floor; a window too short for all three scrolls the surface (#1557). */
-  .orca-runs__split[data-run] {
+  .orrery-runs__split[data-run] {
     grid-template-rows: minmax(var(--runs-left-min), 3fr) minmax(var(--pane-min-stack), 2fr);
     min-height: calc(var(--runs-left-min) + var(--pane-min-stack));
   }
-  .orca-runs__split[data-run] > .orca-runs__detail {
+  .orrery-runs__split[data-run] > .orrery-runs__detail {
     display: block;
     border-top: var(--stroke-hairline) solid var(--border-subtle);
   }
@@ -143,26 +143,26 @@
 /* Both halves are scroll regions of their own, so neither can push the other off the screen.
    Neither carries a `flex` any more and neither draws the hairline between them: the track
    above says how tall the tree is and the splitter draws the boundary. */
-.orca-runs__tree {
+.orrery-runs__tree {
   min-height: 0;
 }
 /* A state that is taller than its pane scrolls inside it rather than running on under the
    next pane or the status bar: "No run selected" at 150% in an 800px window did (#1558). */
-.orca-runs__tree-state,
-.orca-runs__timeline-state {
+.orrery-runs__tree-state,
+.orrery-runs__timeline-state {
   min-height: 0;
   overflow-y: auto;
 }
-.orca-runs__timeline-pane {
+.orrery-runs__timeline-pane {
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
-.orca-runs__timeline {
+.orrery-runs__timeline {
   flex: 1;
   min-height: 0;
 }
-.orca-runs__timeline-bar {
+.orrery-runs__timeline-bar {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -172,17 +172,17 @@
 /* ---------- the sticky headers ---------- */
 
 /* Both sticky headers are one row of cells inside the element `VirtualList` draws; the
-   height, the ground and the lift are `.orca-pane__head`'s. */
-.orca-runs__tree-head,
-.orca-runs__timeline-head {
+   height, the ground and the lift are `.orrery-pane__head`'s. */
+.orrery-runs__tree-head,
+.orrery-runs__timeline-head {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-width: 0;
   white-space: nowrap;
 }
-.orca-runs__tree-filtered,
-.orca-runs__cursor {
+.orrery-runs__tree-filtered,
+.orrery-runs__cursor {
   margin-left: auto;
   color: var(--ink-tertiary);
 }
@@ -193,7 +193,7 @@
    here: the chip's box is the component layer's, so the claims list and every other list of
    statuses get the same column and the same never-narrower-than-the-word floor. */
 /* The name is the one elastic column: everything else is sized to its content's worst case. */
-.orca-runs__name {
+.orrery-runs__name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -203,14 +203,14 @@
    goes first, so a row keeps at least twenty characters of its title —
    about 13em of mono — rather than dropping the title to keep the metadata. The tree is the
    container, so a dragged split counts the same as a narrow window or a zoomed one. */
-.orca-runs__tree {
+.orrery-runs__tree {
   container: runs-tree / inline-size;
 }
 @container runs-tree (max-width: 40em) {
-  .orca-runs__name {
+  .orrery-runs__name {
     min-width: 13em;
   }
-  .orca-runs__agent {
+  .orrery-runs__agent {
     display: none;
   }
 }
@@ -218,7 +218,7 @@
    800px window the duration column was dropped altogether, which left every row of the tree
    reading the same. The title keeps whatever is left and truncates as it always does. */
 @container runs-tree (max-width: 30em) {
-  .orca-runs__name {
+  .orrery-runs__name {
     min-width: 0;
   }
 }
@@ -228,9 +228,9 @@
    not a copy of it: this was `12ch` of label type, about ten pixels short of the chip once
    the chip became `aligned`. The chip's width is in `ch`, which resolves in the face of the
    element that uses it, so the placeholder is set in the chip's type — caption, at the
-   chip's medium weight (the run tree adds `orca-text-caption`) — and pads its word in by the
+   chip's medium weight (the run tree adds `orrery-text-caption`) — and pads its word in by the
    chip's own padding and border, so "skipped" starts where a status glyph does. */
-.orca-runs__skipped {
+.orrery-runs__skipped {
   flex: none;
   width: var(--chip-aligned-width);
   padding: 0 var(--space-1-5);
@@ -241,47 +241,47 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.orca-runs__attempt,
-.orca-runs__fork,
-.orca-runs__loading {
+.orrery-runs__attempt,
+.orrery-runs__fork,
+.orrery-runs__loading {
   flex: none;
   color: var(--ink-tertiary);
 }
-.orca-runs__dur {
+.orrery-runs__dur {
   flex: none;
   width: 8ch;
   text-align: right;
 }
-.orca-runs__agent {
+.orrery-runs__agent {
   flex: none;
   width: 16ch;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 /* The indeterminate meter: a width, and nothing else. Every colour, the height and the
-   animation are `.orca-meter`'s — and there is no fill percentage because ORCA has no
+   animation are `.orrery-meter`'s — and there is no fill percentage because Orrery has no
    completion fraction to give (docs/design/RULES.md rule 12). */
-.orca-runs__meter {
+.orrery-runs__meter {
   flex: none;
   width: 8ch;
 }
 /* The twisty is a control so a mouse can open a row; its size and colour stay
-   `.orca-tree-row__twisty`'s. Open is the same glyph turned a quarter, because the bundled
+   `.orrery-tree-row__twisty`'s. Open is the same glyph turned a quarter, because the bundled
    symbol face has no downward triangle. */
-.orca-runs__twisty--open {
+.orrery-runs__twisty--open {
   transform: rotate(90deg);
 }
 /* One hairline per level above the row, at the indent that level would have had. A border
    rather than a `│`, which at mono-log's line height reads as dashed (#212). */
-.orca-runs__guide {
+.orrery-runs__guide {
   left: calc(var(--space-3) * var(--guide, 0));
 }
 
 /* ---------- the columns of a timeline row ---------- */
 
-/* The row's grid is `.orca-timeline-entry`'s (time, marker, body, tail); what is left is
+/* The row's grid is `.orrery-timeline-entry`'s (time, marker, body, tail); what is left is
    what goes in the tail and how the quiet rows read. */
-.orca-runs__event-tail {
+.orrery-runs__event-tail {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -289,40 +289,40 @@
 }
 /* The event id is the trigger of the row's copy menu. It is quiet until the row is under
    the pointer, because it is an address rather than a thing to read. */
-.orca-runs__event-id {
+.orrery-runs__event-id {
   color: var(--ink-tertiary);
   opacity: 0;
   max-width: 24ch;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.orca-timeline-entry:hover .orca-runs__event-id,
-.orca-runs__event-id:focus-within,
-.orca-timeline-entry--selected .orca-runs__event-id {
+.orrery-timeline-entry:hover .orrery-runs__event-id,
+.orrery-runs__event-id:focus-within,
+.orrery-timeline-entry--selected .orrery-runs__event-id {
   opacity: 1;
 }
 /* The status word, which is what carries the status when the marker glyph is decorative. */
-.orca-runs__event-status {
+.orrery-runs__event-status {
   color: var(--ink-secondary);
 }
 /* A gate a policy settled: present, quiet, and it never raises a count (#157). */
-.orca-runs__auto {
+.orrery-runs__auto {
   color: var(--ink-secondary);
 }
 
 /* ---------- the view switch and the board (#340) ---------- */
 
-.orca-runs__views {
+.orrery-runs__views {
   display: flex;
   gap: var(--space-1);
 }
-.orca-runs__views [aria-pressed="true"] {
+.orrery-runs__views [aria-pressed="true"] {
   background: var(--surface-selected);
 }
 
 /* The board takes the tree's place in the left column and scrolls like it. Cards flow in as
    many columns as fit, each at least one card's reading width. */
-.orca-board {
+.orrery-board {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(36ch, 1fr));
   gap: var(--space-3);
@@ -333,10 +333,10 @@
   list-style: none;
   min-height: 0;
 }
-.orca-board__item {
+.orrery-board__item {
   min-width: 0;
 }
-.orca-board__card {
+.orrery-board__card {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -346,17 +346,17 @@
   border-radius: var(--radius-md);
 }
 /* Data that may be behind wears the stale treatment, not a colour of its own. */
-.orca-board__card--reconnecting,
-.orca-board__card--stale {
+.orrery-board__card--reconnecting,
+.orrery-board__card--stale {
   border-style: dashed;
 }
-.orca-board__head {
+.orrery-board__head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
 }
-.orca-board__open {
+.orrery-board__open {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -369,36 +369,36 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.orca-board__open:focus-visible {
+.orrery-board__open:focus-visible {
   outline: var(--stroke-focus) solid var(--border-focus);
 }
-.orca-board__phase {
+.orrery-board__phase {
   margin: 0;
 }
-.orca-board__facts {
+.orrery-board__facts {
   display: grid;
   gap: var(--space-1);
   margin: 0;
 }
-.orca-board__fact {
+.orrery-board__fact {
   display: grid;
   grid-template-columns: 14ch minmax(0, 1fr);
   gap: var(--space-2);
 }
-.orca-board__fact dd {
+.orrery-board__fact dd {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.orca-board__recovery {
+.orrery-board__recovery {
   display: grid;
   gap: var(--space-1);
   justify-items: start;
   padding-top: var(--space-2);
   border-top: var(--stroke-hairline) solid var(--border-subtle);
 }
-.orca-board__recovery p,
-.orca-board__recovery-title {
+.orrery-board__recovery p,
+.orrery-board__recovery-title {
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -406,22 +406,22 @@
 /* ---------- search (#340 over #255) ----------
    In the tree's place, like the board: a field, then the hits, which scroll here and nowhere
    else (AGENTS.md, "Say where your screen scrolls"). */
-.orca-run-search {
+.orrery-run-search {
   display: flex;
   flex-direction: column;
   min-height: 0;
   min-width: 0;
 }
-.orca-run-search__bar {
+.orrery-run-search__bar {
   display: flex;
   padding: var(--space-3) var(--space-4) var(--space-2);
   min-width: 0;
 }
-.orca-run-search__field {
+.orrery-run-search__field {
   flex: 1;
   min-width: 0;
 }
-.orca-run-search__hits {
+.orrery-run-search__hits {
   flex: 1;
   min-height: 0;
   margin: 0;
@@ -429,7 +429,7 @@
   overflow-y: auto;
   list-style: none;
 }
-.orca-run-search__hit {
+.orrery-run-search__hit {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -442,16 +442,16 @@
   text-align: left;
   cursor: pointer;
 }
-.orca-run-search__hit:focus-visible {
+.orrery-run-search__hit:focus-visible {
   outline: var(--stroke-focus) solid var(--border-focus);
 }
-.orca-run-search__excerpt {
+.orrery-run-search__excerpt {
   overflow-wrap: anywhere;
 }
-.orca-run-search__where {
+.orrery-run-search__where {
   color: var(--ink-tertiary);
 }
-.orca-run-search__more {
+.orrery-run-search__more {
   margin: var(--space-2) 0 0;
   color: var(--ink-tertiary);
 }

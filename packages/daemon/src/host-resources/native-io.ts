@@ -1,6 +1,6 @@
 /** Lazy isolated native I/O: a stuck telemetry syscall cannot occupy the shared libuv pool. */
 import { Worker } from "node:worker_threads";
-import { HOST_RESOURCE_LIMITS, type ResourceReason } from "@orca/protocol";
+import { HOST_RESOURCE_LIMITS, type ResourceReason } from "@orrery/protocol";
 import type { StorageReading } from "./sources.js";
 
 export type NativeIoCode = "ENOENT" | "EACCES" | "EPERM" | "INVALID_SOURCE" | "SOURCE_FAILED" | "BUSY";

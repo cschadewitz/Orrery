@@ -1,5 +1,5 @@
 /** Authenticated revision authority. The transport must check both mutation grants before schema diagnostics. */
-import type { MutationActor } from "@orca/core";
+import type { MutationActor } from "@orrery/core";
 import type { RevisionAccess, RetryAuthority } from "../../engine/src/revision-input.js";
 import type { Authorizer } from "./auth/guard.js";
 import { holds, type Principal } from "./auth/principal.js";

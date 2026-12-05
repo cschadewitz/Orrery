@@ -1,26 +1,26 @@
 /**
- * ORCA serves a session's MCP servers to the agent itself, over the ACP connection (#704).
+ * Orrery serves a session's MCP servers to the agent itself, over the ACP connection (#704).
  *
  * The agent is told only a name and an opaque id for each server (`{ type: "acp" }` in
- * `session/new`), never its command, arguments or environment. ORCA starts the real server,
- * with its secrets filled in on ORCA's side, the first time the agent asks it anything, and
+ * `session/new`), never its command, arguments or environment. Orrery starts the real server,
+ * with its secrets filled in on Orrery's side, the first time the agent asks it anything, and
  * only once the session has been admitted: until then a request waits, and if admission is
  * refused it is answered with an error and nothing is started.
  *
  * The agent speaks MCP 2026-07-28 over `mcp/message` (`server/discover`, then requests that
  * each carry their own protocol metadata). The real server is a stdio server of any recent
- * version: ORCA opens it with `initialize` and answers `server/discover` from what it said.
- * Requests the server makes of its client (sampling, roots) are refused; ORCA has no model to
+ * version: Orrery opens it with `initialize` and answers `server/discover` from what it said.
+ * Requests the server makes of its client (sampling, roots) are refused; Orrery has no model to
  * put them to on the agent's behalf. A form the server asks a person to fill in during a tool
  * call (`elicitation/create`) is refused too, unless the session gives the relay `elicit`
- * (#1135): then ORCA offers form elicitation at `initialize`, and a form asked while exactly
+ * (#1135): then Orrery offers form elicitation at `initialize`, and a form asked while exactly
  * one of that server's tool calls is in flight is put to `elicit`, tied to that call (its tool
  * use, its turn, its cancellation). Any other is answered `cancel`, nobody asked.
  *
  * Admission is only the first gate. Every request is checked again when it is dispatched
  * (`authorize`, which the session supplies): the session must still be live, and a request
- * that acts (`tools/call`) must belong to the session's live turn and be allowed by ORCA's
- * policy for that tool, read at that moment. A request ORCA does not relay is refused. Each
+ * that acts (`tools/call`) must belong to the session's live turn and be allowed by Orrery's
+ * policy for that tool, read at that moment. A request Orrery does not relay is refused. Each
  * request has a deadline and ends with the turn or the session; a server that does not
  * finish starting within its own deadline is stopped, and closing the relay stops a server
  * even while it is still starting, or while a write to it is stuck. A request that had to wait
@@ -30,30 +30,30 @@
  * the session's check) is decided again at the moment the transport takes it: one that ran
  * out while it waited in line is dropped unsent. Every request settles exactly once, by its
  * answer, its deadline, its turn ending or the server ending. An answer JSON-RPC does not
- * allow settles its request as a failure; an answer that matches no request ORCA has pending
+ * allow settles its request as a failure; an answer that matches no request Orrery has pending
  * cannot be attributed, so everything pending fails, the server is stopped, and the next
  * request starts it again.
  *
  * A server runs under the same credential boundary as the agent: the variables the session
  * withholds from the agent (`withheldEnv`) are withheld from it too, and it gets only its own
- * configured environment on top. What a server or ORCA's side says about a failure reaches the
+ * configured environment on top. What a server or Orrery's side says about a failure reaches the
  * agent as a fixed reason, or for an error the server answered, its code and a bounded message
  * with the session's secret values redacted; nothing else the server attached is passed on.
  *
- * A session may also be given ORCA's own tools as local servers (`local`, #1398): answered in
- * ORCA's process, with nothing started. They pass the same admission and the same `authorize`
- * (the call says `local: true`; only the exact `ORCA_MEMORY_TOOLS` are allowed without a policy
+ * A session may also be given Orrery's own tools as local servers (`local`, #1398): answered in
+ * Orrery's process, with nothing started. They pass the same admission and the same `authorize`
+ * (the call says `local: true`; only the exact `ORRERY_MEMORY_TOOLS` are allowed without a policy
  * allow, each because the owner opted in to it), and a call names a tool its server offers,
  * and each request has its server's own deadline. A local tool that fails or runs out of time
  * answers a tool error, never a protocol failure, so the agent's turn goes on without it.
  */
 import * as acpUnstable from "@agentclientprotocol/sdk/unstable";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, describeError, type Logger } from "@orca/core";
+import { AgentSpecSchema, describeError, type Logger } from "@orrery/core";
 import type { AgentHost, AgentProcessHandle } from "./host.js";
 import { processCleanup } from "./process-cleanup.js";
 
-/** One server ORCA runs for the session; `env` holds literal values only. */
+/** One server Orrery runs for the session; `env` holds literal values only. */
 export interface RelayedMcpServer {
   name: string;
   command: string;
@@ -61,21 +61,21 @@ export interface RelayedMcpServer {
   env: Record<string, string>;
 }
 
-/** ORCA's project memory server, as agents see it. */
-export const ORCA_MEMORY_SERVER = "orca-memory";
+/** Orrery's project memory server, as agents see it. */
+export const ORRERY_MEMORY_SERVER = "orrery-memory";
 
 /**
- * The local tools ORCA itself allows by default, each offered only once the owner opted in to it:
+ * The local tools Orrery itself allows by default, each offered only once the owner opted in to it:
  * project memory search (#1398, `memory.search`), and marks and proposals (#1401,
  * `memory.marks`). Exactly these tools on exactly this server: any other local tool is decided by
- * ORCA's policy like a configured server's, and an explicit deny still refuses these.
+ * Orrery's policy like a configured server's, and an explicit deny still refuses these.
  */
-export const ORCA_MEMORY_TOOLS = ["memory_search", "memory_mark", "memory_propose"] as const;
-export const ORCA_MEMORY_SEARCH = { server: ORCA_MEMORY_SERVER, tool: "memory_search" } as const;
+export const ORRERY_MEMORY_TOOLS = ["memory_search", "memory_mark", "memory_propose"] as const;
+export const ORRERY_MEMORY_SEARCH = { server: ORRERY_MEMORY_SERVER, tool: "memory_search" } as const;
 
-/** Whether `server`/`tool` is one of `ORCA_MEMORY_TOOLS`. */
-export function isOrcaMemoryTool(server: string, tool: string): boolean {
-  return server === ORCA_MEMORY_SERVER && (ORCA_MEMORY_TOOLS as readonly string[]).includes(tool);
+/** Whether `server`/`tool` is one of `ORRERY_MEMORY_TOOLS`. */
+export function isOrreryMemoryTool(server: string, tool: string): boolean {
+  return server === ORRERY_MEMORY_SERVER && (ORRERY_MEMORY_TOOLS as readonly string[]).includes(tool);
 }
 
 /** One tool a local server offers, as `tools/list` describes it. */
@@ -91,7 +91,7 @@ export interface LocalMcpToolResult {
   isError?: boolean;
 }
 
-/** A server ORCA answers itself, in its own process (#1398). */
+/** A server Orrery answers itself, in its own process (#1398). */
 export interface LocalMcpServer {
   name: string;
   serverInfo: { name: string; version: string };
@@ -122,12 +122,12 @@ export interface McpRelayOptions {
   cwd: string;
   /** The process environment the session's agent was given, for the servers too. */
   env?: Record<string, string> | undefined;
-  /** Variables of ORCA's own environment the session withholds from the agent, and so from its servers. */
+  /** Variables of Orrery's own environment the session withholds from the agent, and so from its servers. */
   withheldEnv?: readonly string[] | undefined;
-  /** Replaces the session's secret values in text that leaves ORCA. */
+  /** Replaces the session's secret values in text that leaves Orrery. */
   redact: (text: string) => string;
   servers: readonly RelayedMcpServer[];
-  /** ORCA's own servers, answered in this process (#1398). */
+  /** Orrery's own servers, answered in this process (#1398). */
   local?: readonly LocalMcpServer[] | undefined;
   /** Fulfils true once the session may be served; false refuses every request. */
   admitted: Promise<boolean>;
@@ -190,7 +190,7 @@ export type McpRelayCall = (
   | { server: string; method: (typeof MCP_RELAY_LISTING_METHODS)[number] }
   | { server: string; method: "tools/call"; tool: string; arguments: unknown }
 ) & {
-  /** One of ORCA's own local servers (#1398), not a configured one. */
+  /** One of Orrery's own local servers (#1398), not a configured one. */
   local?: true;
 };
 
@@ -216,9 +216,9 @@ export const MCP_RELAY_START_TIMEOUT_MS = 30_000;
 /** The default for `requestTimeoutMs`. */
 export const MCP_RELAY_REQUEST_TIMEOUT_MS = 10 * 60_000;
 
-/** The MCP protocol version ORCA opens a real server with. Servers answer with theirs. */
+/** The MCP protocol version Orrery opens a real server with. Servers answer with theirs. */
 export const RELAY_UPSTREAM_PROTOCOL_VERSION = "2025-06-18";
-/** What ORCA tells the agent it speaks, over ACP. */
+/** What Orrery tells the agent it speaks, over ACP. */
 export const RELAY_PROTOCOL_VERSION = "2026-07-28";
 const NOT_ADMITTED = -32002;
 const REFUSED = -32001;
@@ -228,7 +228,7 @@ const INVALID_PARAMS = -32602;
 /** The longest message from a server's error that reaches the agent. */
 export const MCP_RELAY_ERROR_MESSAGE_LIMIT = 500;
 
-/** Why a relayed request failed on ORCA's side: a fixed set, so no free text reaches the agent. */
+/** Why a relayed request failed on Orrery's side: a fixed set, so no free text reaches the agent. */
 export type McpRelayFailureReason =
   | "session-closed"
   | "start-timeout"
@@ -302,7 +302,7 @@ export interface McpRelay {
    * with an `McpProtocolError` whose code and message are what the agent may be told.
    */
   serve(server: string, op: McpRelayOperation, context?: McpRelayContext): Promise<{ result: Record<string, unknown> }>;
-  /** Stops every server ORCA started. */
+  /** Stops every server Orrery started. */
   close(): Promise<void>;
 }
 
@@ -358,8 +358,8 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
     if (closing) throw failure(new RelayFailure("session-closed"));
     const call = relayCall(name, op.method, op.params, local !== undefined);
     if (!call) {
-      opts.logger.warn("MCP request refused: ORCA does not relay this method", { server: name, method: op.method });
-      throw new acpUnstable.McpProtocolError(METHOD_NOT_FOUND, `${op.method} is not relayed by ORCA`);
+      opts.logger.warn("MCP request refused: Orrery does not relay this method", { server: name, method: op.method });
+      throw new acpUnstable.McpProtocolError(METHOD_NOT_FOUND, `${op.method} is not relayed by Orrery`);
     }
     // A local server answers only for the tools it offers: nothing is decided for any other.
     if (local && call.method === "tools/call" && !local.tools.some((tool) => tool.name === call.tool))
@@ -382,7 +382,7 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
     }
   };
 
-  /** Decided again on the policy as it is now, then sent: for a request ORCA answers itself. */
+  /** Decided again on the policy as it is now, then sent: for a request Orrery answers itself. */
   const handOff = async (gate: McpRelayDispatch, signal: AbortSignal): Promise<void> => {
     try {
       await untilAborted(gate.recheck(), signal);
@@ -434,7 +434,7 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
         );
         return { result: { content: answer.content, ...(answer.isError ? { isError: true } : {}) } };
       } catch (error) {
-        // ORCA's own tool is advice: its failure is the agent's to work around, not the turn's end.
+        // Orrery's own tool is advice: its failure is the agent's to work around, not the turn's end.
         const reason = error instanceof RelayFailure ? error.reason : "failed";
         if (!(error instanceof RelayFailure))
           opts.logger.warn("local MCP tool failed", {
@@ -500,7 +500,7 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
         if (error instanceof acpUnstable.McpProtocolError) throw error;
         if (error instanceof DispatchRefused)
           throw new acpUnstable.McpProtocolError(REFUSED, `not allowed: ${bounded(opts.redact(error.message))}`);
-        // Anything else is reported by a fixed reason; what it said goes to ORCA's log only.
+        // Anything else is reported by a fixed reason; what it said goes to Orrery's log only.
         if (!(error instanceof RelayFailure))
           opts.logger.warn("relayed MCP request failed", { server: server.name, error: describeError(error) });
         throw failure(error instanceof RelayFailure ? error : new RelayFailure("failed"));
@@ -518,7 +518,7 @@ export function createMcpRelay(opts: McpRelayOptions): McpRelay {
       const configured = new Set(opts.servers.map((server) => server.name));
       return [
         ...opts.servers.map((server) => register(server.name, handlerFor(server))),
-        // A configured server keeps its name: ORCA's own is left out rather than shadow it.
+        // A configured server keeps its name: Orrery's own is left out rather than shadow it.
         ...(opts.local ?? [])
           .filter((server) => !configured.has(server.name))
           .map((server) => register(server.name, localHandlerFor(server))),
@@ -778,11 +778,11 @@ async function startUpstream(
         if (m.method !== undefined) {
           if (typeof m.method !== "string") violation("a method that is not a string");
           else if (m.id === undefined)
-            continue; // Notifications belong to no request ORCA relays.
+            continue; // Notifications belong to no request Orrery relays.
           else if (typeof m.id !== "number" && typeof m.id !== "string") violation("a request id of the wrong type");
           // A form asked during a tool call goes to a person when the session offers one (#1135).
           else if (m.method === "elicitation/create" && opts.elicit) void answerElicitation(m.id, m.params);
-          // Any other request the server makes of its client: ORCA has nobody to put it to.
+          // Any other request the server makes of its client: Orrery has nobody to put it to.
           else
             void enqueue({ id: m.id, error: { code: METHOD_NOT_FOUND, message: "not offered" } }).catch(
               () => undefined,
@@ -791,7 +791,7 @@ async function startUpstream(
         }
         if (typeof m.id === "number" && cancelled.delete(m.id)) continue;
         const p = typeof m.id === "number" ? pending.get(m.id) : undefined;
-        // An answer to nothing ORCA asked, or that cannot be matched: which request it settles is
+        // An answer to nothing Orrery asked, or that cannot be matched: which request it settles is
         // ambiguous, so none is trusted.
         if (!p) {
           violation("a response that matches no pending request");

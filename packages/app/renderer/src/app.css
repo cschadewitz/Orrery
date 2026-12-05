@@ -1,7 +1,7 @@
 /* What this app adds on top of the design system's component layer: the window filling the
    window. Token references only (docs/design/RULES.md rule 1).
 
-   `.orca-window` is a grid with `height: 100%`, so every box above it has to have a height
+   `.orrery-window` is a grid with `height: 100%`, so every box above it has to have a height
    for that percentage to mean anything. */
 html,
 body,
@@ -14,7 +14,7 @@ body {
 }
 
 /* The polite announcer (#167) is read and never seen, and that is now a component-layer
-   class: `.orca-visually-hidden` in `packages/design/css/components.css` holds the clip and
+   class: `.orrery-visually-hidden` in `packages/design/css/components.css` holds the clip and
    the one exemption its measurements need (#262). The announcer has nothing of its own to
    add — it was the clip and nothing else — so it takes the utility in `a11y/announcer.tsx`
    and this stylesheet is back to the window filling the window. */

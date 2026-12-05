@@ -1,7 +1,7 @@
 /** Dev-only, deterministic review surface for #492. No resource RPC, polling, subscription or grants. */
 import { useReducer, useState, type JSX } from "react";
-import { hostResourceFixture, workstreamSummaryFixture } from "@orca/protocol";
-import { THEMES, type ThemeId } from "@orca/design";
+import { hostResourceFixture, workstreamSummaryFixture } from "@orrery/protocol";
+import { THEMES, type ThemeId } from "@orrery/design";
 import { Announcer } from "../a11y/announcer.js";
 import { Button, Text, textClass } from "../ui/index.js";
 import { resourceViewReducer, resourceViewState, type ResourceAccess } from "../resources/resource-model.js";
@@ -48,7 +48,7 @@ export default function ResourcesPreview(): JSX.Element {
   };
   return (
     <main
-      className="resource-preview orca-surface"
+      className="resource-preview orrery-surface"
       data-theme={theme}
       aria-label="Resource fixture preview"
       tabIndex={0}
@@ -69,7 +69,7 @@ export default function ResourcesPreview(): JSX.Element {
         <label>
           <Text style="label">Shared fixture</Text>
           <select
-            className={`orca-input ${textClass("mono-body")}`}
+            className={`orrery-input ${textClass("mono-body")}`}
             value={kind}
             onChange={(event) => {
               const value = event.target.value as FixtureKind;
@@ -87,7 +87,7 @@ export default function ResourcesPreview(): JSX.Element {
         <label>
           <Text style="label">Workstream summary</Text>
           <select
-            className={`orca-input ${textClass("label")}`}
+            className={`orrery-input ${textClass("label")}`}
             value={summary}
             onChange={(event) => {
               const value = event.target.value as SummaryKind;
@@ -105,7 +105,7 @@ export default function ResourcesPreview(): JSX.Element {
         <label>
           <Text style="label">Access gate (simulated)</Text>
           <select
-            className={`orca-input ${textClass("label")}`}
+            className={`orrery-input ${textClass("label")}`}
             value={state.access}
             onChange={(event) => dispatch({ type: "access", access: event.target.value as ResourceAccess })}
           >
@@ -119,7 +119,7 @@ export default function ResourcesPreview(): JSX.Element {
         <label>
           <Text style="label">Theme</Text>
           <select
-            className={`orca-input ${textClass("label")}`}
+            className={`orrery-input ${textClass("label")}`}
             value={theme}
             onChange={(event) => setTheme(event.target.value as ThemeId)}
           >

@@ -37,7 +37,7 @@ static napi_value read_clock(napi_env env, napi_callback_info info) {
   if (sysctlbyname("kern.bootsessionuuid", boot, &length, NULL, 0) != 0 ||
       length != sizeof(boot) || boot[36] != '\0' || strlen(boot) != 36 ||
       mach_timebase_info(&scale) != KERN_SUCCESS ||
-      !orca_clock_milliseconds(mach_continuous_time(), scale.numer,
+      !orrery_clock_milliseconds(mach_continuous_time(), scale.numer,
                               scale.denom, &milliseconds))
     return unavailable(env);
   napi_value reading, boot_id, elapsed;

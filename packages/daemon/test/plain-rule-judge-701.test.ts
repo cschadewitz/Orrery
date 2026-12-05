@@ -4,9 +4,9 @@
  * the judge is inactive. No network: preparation reads no key and sends nothing.
  */
 import { describe, expect, it } from "vitest";
-import type { OpenSessionOptions } from "@orca/agents";
-import { plainRuleDisclosureQuery } from "@orca/agents/review-judge";
-import type { SessionFactory } from "@orca/engine";
+import type { OpenSessionOptions } from "@orrery/agents";
+import { plainRuleDisclosureQuery } from "@orrery/agents/review-judge";
+import type { SessionFactory } from "@orrery/engine";
 import { CredentialStore } from "../src/auth/credentials.js";
 import { OwnershipStore } from "../src/auth/ownership.js";
 import type { QualifiedJudgeBudget } from "../src/judge-budget.js";

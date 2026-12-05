@@ -1,12 +1,12 @@
 /**
  * The session factory's mapping for an agent with `driver: codex-app-server` (#1154): the
- * options ORCA's runs give every session, as `openCodexAppServerSession` takes them, and a
+ * options Orrery's runs give every session, as `openCodexAppServerSession` takes them, and a
  * refusal, never a silent drop, for each one the driver does not carry yet.
  *
  * The factory routes every local session for the driver here (#1154); it is experimental and
  * not qualified (#1165).
  */
-import { OrcaError, systemClock } from "@orca/core";
+import { OrreryError, systemClock } from "@orrery/core";
 import {
   codexAgentUsageLimits,
   codexLimitBucket,
@@ -14,32 +14,32 @@ import {
   type CodexRateLimits,
   type OpenCodexAppServerSessionOptions,
   type OpenSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 
 /** The thread policy every factory session runs with: Codex asks before acting outside a workspace-write sandbox. */
 export const CODEX_FACTORY_THREAD = { approvalPolicy: "on-request", sandbox: "workspace-write" } as const;
 
 /**
- * `openCodexAppServerSession`'s options for a session the factory opens, with ORCA's own files
+ * `openCodexAppServerSession`'s options for a session the factory opens, with Orrery's own files
  * bound (`permissionFiles`, `protectedPaths`), or a refusal naming the first option the driver
  * cannot carry.
  */
 export function codexAppServerSessionOptions(
   options: OpenSessionOptions,
-  orcaVersion: string,
+  orreryVersion: string,
 ): OpenCodexAppServerSessionOptions {
   const agent = options.agent;
   const refuse = (what: string, issue?: string) =>
-    new OrcaError(
+    new OrreryError(
       "NOT_SUPPORTED",
       `agent ${agent.id} has driver: codex-app-server, which does not carry ${what} yet${issue ? ` (${issue})` : ""}. ` +
-        `ORCA refuses the session rather than run it without; remove driver to run Codex through its ACP adapter.`,
+        `Orrery refuses the session rather than run it without; remove driver to run Codex through its ACP adapter.`,
       { agentId: agent.id, option: what },
     );
-  // Directories ORCA's checks would treat as the agent's that Codex's sandbox would not.
+  // Directories Orrery's checks would treat as the agent's that Codex's sandbox would not.
   if (options.additionalDirectories?.length) throw refuse("additional directories");
   // The agent's own MCP servers are carried (#1163): Codex runs them for the thread, each call
-  // asked about through ORCA's policy. ORCA's relay is the ACP route's, and refused below.
+  // asked about through Orrery's policy. Orrery's relay is the ACP route's, and refused below.
   if (options.secretDelivery && options.secretDelivery !== ENV_SECRET_DELIVERY)
     throw refuse("a secret delivery other than environment variables");
   // The ACP and hook routes' own: nothing on this route would honour them.
@@ -47,13 +47,13 @@ export function codexAppServerSessionOptions(
   if (options.admission !== undefined) throw refuse("a runtime admission");
   if (options.relayMcpServers !== undefined && options.relayMcpServers !== false) throw refuse("relayed MCP servers");
   if (options.requireEmbeddedContext !== undefined) throw refuse("embedded context");
-  // `recordFsOperation` is the durable record of ORCA's own file executor, which every run
-  // supplies. ORCA's read for Codex (#1173) would use it, but that read runs on ORCA's host,
+  // `recordFsOperation` is the durable record of Orrery's own file executor, which every run
+  // supplies. Orrery's read for Codex (#1173) would use it, but that read runs on Orrery's host,
   // outside Codex's sandbox, so it is not admitted for a step: nothing on this route invokes
   // the callback, and it is not carried. Codex's own reads and writes run inside its sandbox.
   if (options.authorizeCapabilityDelivery !== undefined) throw refuse("capability delivery");
   // The driver's judge advises on commands, on network access (#1184), on an MCP server's form and on a delegated
-  // task (#1187). Edit advice is for writes ORCA performs itself, which this route has none of; MCP calls are #1185
+  // task (#1187). Edit advice is for writes Orrery performs itself, which this route has none of; MCP calls are #1185
   // (parked); outside paths and plans have no ask on this route a person is shown.
   if (options.judgeKinds?.edit || options.judgeKinds?.mcp) throw refuse("a judge for edits or MCP calls", "#1185");
   if (options.judgeKinds?.outsidePath || options.judgeKinds?.plan)
@@ -68,7 +68,7 @@ export function codexAppServerSessionOptions(
     cwd: options.cwd,
     // A code review step's session cannot write (#1176): Codex's sandbox is read-only.
     thread: options.readOnly ? { ...CODEX_FACTORY_THREAD, sandbox: "read-only" } : { ...CODEX_FACTORY_THREAD },
-    orcaVersion,
+    orreryVersion,
     ...(options.env ? { env: options.env } : {}),
     ...(options.logger ? { logger: options.logger } : {}),
     ...(options.clock ? { clock: options.clock } : {}),
@@ -103,10 +103,10 @@ export function codexAppServerSessionOptions(
         }
       : {}),
     ...(options.onPermission ? { onPermission: options.onPermission } : {}),
-    // ORCA's own step tools (#1173) in an ordinary session: the step's plan and its
-    // deliverables. Not ORCA's read, which is admitted explicitly only (#1638 review). A code
+    // Orrery's own step tools (#1173) in an ordinary session: the step's plan and its
+    // deliverables. Not Orrery's read, which is admitted explicitly only (#1638 review). A code
     // review's session gets none (#1176).
-    ...(options.readOnly ? {} : { orcaTools: {} }),
+    ...(options.readOnly ? {} : { orreryTools: {} }),
     // Run-level redaction: every secret value the app-server is given, before it says anything.
     ...(options.onSecretValues ? { onSecretValues: options.onSecretValues } : {}),
     ...(options.resumeSessionId ? { resumeThreadId: options.resumeSessionId } : {}),

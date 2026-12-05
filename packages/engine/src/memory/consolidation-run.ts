@@ -4,7 +4,7 @@
  *
  * - `MemoryConsolidator` starts the configured workflow (the shipped `memory-consolidate`) when a
  *   request reaches a final state, and at daemon start for requests that ended while it was down
- *   or whose consolidation failed or was cancelled. ORCA has no time-based trigger, so nothing
+ *   or whose consolidation failed or was cancelled. Orrery has no time-based trigger, so nothing
  *   here assumes a schedule. A request is consolidated for the person its run works for, and not
  *   at all when it works for nobody. One consolidation runs at a time.
  * - `custom:memory-evidence` reads the request's record and the notes the consolidator may be
@@ -29,9 +29,9 @@ import {
   checkConsolidation,
   MEMORY_BRIEF_BUDGET_TOKENS,
   memorySessionPlace,
-  OrcaError,
+  OrreryError,
   type CustomNode,
-  type OrcaConfig,
+  type OrreryConfig,
   type Logger,
   type MemoryAdmissionMethodName,
   MEMORY_PROMOTION_DEFAULTS,
@@ -41,8 +41,8 @@ import {
   type MemorySessionPlace,
   type Request,
   type RunOverrides,
-} from "@orca/core";
-import type { Stores } from "@orca/store";
+} from "@orrery/core";
+import type { Stores } from "@orrery/store";
 import {
   completed,
   failed,
@@ -64,7 +64,7 @@ export const MEMORY_CANDIDATES_KIND = "memory-candidates";
 export const MEMORY_CONSOLIDATOR_ROLE = "reviewer";
 
 /** The configuration a run was admitted under, as far as memory goes; absent outside a generation. */
-export type AdmittedMemory = { readonly memory?: OrcaConfig["memory"] | undefined } | undefined;
+export type AdmittedMemory = { readonly memory?: OrreryConfig["memory"] | undefined } | undefined;
 
 export interface MemoryConsolidationSettings {
   readonly workflow: string;
@@ -112,7 +112,7 @@ export interface MemoryConsolidationSource {
  * smaller record bound. The workflow, agent and model are the live ones (they pick what starts).
  */
 export function consolidationSettings(
-  live: OrcaConfig["memory"] | undefined,
+  live: OrreryConfig["memory"] | undefined,
   admitted?: AdmittedMemory,
 ): MemoryConsolidationSettings | undefined {
   const now = live?.consolidate;
@@ -136,7 +136,7 @@ export function consolidationSettings(
 /** Where consolidation reads and writes: the repo only while the admitted and live ones agree. */
 export function consolidationPlace(
   workspace: string,
-  live: OrcaConfig["memory"] | undefined,
+  live: OrreryConfig["memory"] | undefined,
   admitted?: AdmittedMemory,
 ): MemorySessionPlace {
   return admitted
@@ -150,7 +150,7 @@ const TERMINAL: ReadonlySet<Request["status"]> = new Set(["completed", "failed",
 
 /** The request a consolidation run was launched for, when the run may consolidate at all. */
 async function launched(ctx: StepContext, source: MemoryConsolidationSource | undefined, admitted: AdmittedMemory) {
-  if (!source?.settings(admitted)) throw new OrcaError("NOT_SUPPORTED", "memory consolidation is off");
+  if (!source?.settings(admitted)) throw new OrreryError("NOT_SUPPORTED", "memory consolidation is off");
   const [created] = await ctx.stores.events.readTypes(ctx.run.id, ["run.created"]);
   if (
     !created ||
@@ -159,7 +159,7 @@ async function launched(ctx: StepContext, source: MemoryConsolidationSource | un
     created.payload.actor !== undefined ||
     created.payload.origin !== undefined
   )
-    throw new OrcaError("NOT_SUPPORTED", "only ORCA starts a memory consolidation");
+    throw new OrreryError("NOT_SUPPORTED", "only Orrery starts a memory consolidation");
   // As launched: the private record's copy when there is one, else the run's creation event.
   // Never the working vars, which a step may change.
   const launch = (ctx.run.launchVar(MEMORY_CONSOLIDATION_VAR) ?? created.payload.vars[MEMORY_CONSOLIDATION_VAR]) as
@@ -167,10 +167,10 @@ async function launched(ctx: StepContext, source: MemoryConsolidationSource | un
   const requestId = typeof launch?.requestId === "string" ? launch.requestId : undefined;
   const request = requestId ? await ctx.stores.requests.get(requestId) : undefined;
   if (!request?.programRunId || !TERMINAL.has(request.status))
-    throw new OrcaError("RUN_STATE", "a consolidation needs a request that has ended", { requestId });
+    throw new OrreryError("RUN_STATE", "a consolidation needs a request that has ended", { requestId });
   // The run is shown to the audience its vars name; it must be the request's own program run.
   if (launch?.runId !== request.programRunId)
-    throw new OrcaError("RUN_STATE", "a consolidation must name the request's program run", { requestId });
+    throw new OrreryError("RUN_STATE", "a consolidation must name the request's program run", { requestId });
   return { request, programRunId: request.programRunId };
 }
 
@@ -181,18 +181,18 @@ async function record(ctx: StepContext, maybe: MemoryConsolidationSource | undef
   const settings = source.settings(admitted)!;
   const place = source.place(admitted);
   const reader = await source.memory.consolidationReader(programRunId, place);
-  if (!reader) throw new OrcaError("RUN_STATE", "the request works for nobody; it is consolidated for no one");
+  if (!reader) throw new OrreryError("RUN_STATE", "the request works for nobody; it is consolidated for no one");
   const evidence = await requestEvidence(ctx.stores, request.id, {
     requestBy: reader.person,
     maxChars: settings.evidenceChars,
   });
-  if (!evidence) throw new OrcaError("RUN_STATE", "the request has no record");
+  if (!evidence) throw new OrreryError("RUN_STATE", "the request has no record");
   return { request, programRunId, reader, evidence, settings, place, admitted };
 }
 
 const refused = (error: unknown): StepOutcome =>
   failed(
-    error instanceof OrcaError ? error.code : "INTERNAL",
+    error instanceof OrreryError ? error.code : "INTERNAL",
     error instanceof Error ? error.message : String(error),
     {},
     false,
@@ -321,11 +321,11 @@ export function memoryConsolidateExecutor(
         // Under the journal's lock, just before each write: still wanted, by the admitted and the
         // live configuration both (learning not paused), and still for the same place.
         const guard = () => {
-          if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "the consolidation was cancelled");
+          if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "the consolidation was cancelled");
           if (!source!.settings(admitted))
-            throw new OrcaError("NOT_SUPPORTED", "memory consolidation was turned off before the write");
+            throw new OrreryError("NOT_SUPPORTED", "memory consolidation was turned off before the write");
           if (!samePlace(source!.place(admitted), place))
-            throw new OrcaError("RUN_STATE", "memory's place changed before the write");
+            throw new OrreryError("RUN_STATE", "memory's place changed before the write");
         };
         const written = await source!.memory.consolidate(programRunId, place, check, {
           agentId: answer!.producedBy.agentId ?? MEMORY_CONSOLIDATOR_ROLE,
@@ -341,7 +341,7 @@ export function memoryConsolidateExecutor(
         const admitGuard = () => {
           guard();
           if (source!.settings(admitted)?.admission !== method)
-            throw new OrcaError("NOT_SUPPORTED", "memory admission changed before the write");
+            throw new OrreryError("NOT_SUPPORTED", "memory admission changed before the write");
         };
         const admission: MemoryAdmissionResult = written.proposed.length
           ? await source!.memory.admit(
@@ -417,7 +417,7 @@ export class MemoryConsolidator {
   }
 
   /**
-   * At start: requests that ended while ORCA was down, or whose consolidation did not finish. At
+   * At start: requests that ended while Orrery was down, or whose consolidation did not finish. At
    * most `catchUpLimit` start, fairly across starts: requests never tried come first (newest
    * first), then those tried longest ago, so requests that keep failing cannot keep an older one
    * from its turn. The ones left for a later start are reported, by count.
@@ -451,7 +451,7 @@ export class MemoryConsolidator {
       this.options.logger.warn("memory consolidation deferred requests to a later start", { started, deferred });
   }
 
-  /** When each request's consolidation was last started, from the consolidation runs ORCA started. */
+  /** When each request's consolidation was last started, from the consolidation runs Orrery started. */
   private async lastAttempts(workflowId: string): Promise<Map<string, string>> {
     const tried = new Map<string, string>();
     for (const runId of await this.options.stores.events.listRuns()) {

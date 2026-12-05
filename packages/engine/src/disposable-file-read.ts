@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { ActionEvidenceV1, ActionResourceV1, StrictPermissionState } from "@orca/core";
+import type { ActionEvidenceV1, ActionResourceV1, StrictPermissionState } from "@orrery/core";
 import type { SyntheticReadExecutor, SyntheticReadOwner, SyntheticReadOwnerSnapshot } from "./synthetic-read-fence.js";
 
 type Qualification = Pick<ActionEvidenceV1, "operation" | "profileRef" | "resources" | "rawDuplicateKeyValidation">;
@@ -85,7 +85,7 @@ export function createDisposableFileReadForTest(options: {
   const original = frozen(base.snapshot());
   const observed = options.observed.bind(options);
   const respond = options.respond.bind(options);
-  const root = fs.mkdtempSync(join(tmpdir(), "orca-owned-read-"));
+  const root = fs.mkdtempSync(join(tmpdir(), "orrery-owned-read-"));
   const path = join(root, "fixture");
   let descriptor: number | undefined;
   try {
@@ -117,8 +117,8 @@ export function createDisposableFileReadForTest(options: {
     const coverage = frozen({
       ...original.coverage,
       coverageId: `${id}:source-v1`,
-      boundaryId: "orca-disposable-file-read-v1",
-      provider: "orca-owned-disposable-file",
+      boundaryId: "orrery-disposable-file-read-v1",
+      provider: "orrery-owned-disposable-file",
       providerVersion: "1",
       adapterVersion: "1",
       tool: "fs.readOwnedBytes",
@@ -204,7 +204,7 @@ export function createDisposableFileReadForTest(options: {
     const executor: SyntheticReadExecutor<DisposableFileReadParameters, object> = Object.freeze<
       SyntheticReadExecutor<DisposableFileReadParameters, object>
     >({
-      codecVersion: "orca-disposable-file-read-v1",
+      codecVersion: "orrery-disposable-file-read-v1",
       capture: (parameters) => {
         current();
         const fields = ["resourceRef", "offset", "length"];
@@ -231,7 +231,7 @@ export function createDisposableFileReadForTest(options: {
         captures.set(handle, {
           offset,
           length,
-          bytes: JSON.stringify(["orca-disposable-file-read-v1", id, physicalTargetRef, offset, length]),
+          bytes: JSON.stringify(["orrery-disposable-file-read-v1", id, physicalTargetRef, offset, length]),
         });
         return handle;
       },
@@ -265,7 +265,7 @@ export function createDisposableFileReadForTest(options: {
         retained(handle);
         return frozen({
           operation: resource.operation,
-          profileRef: "orca-disposable-file-read-v1",
+          profileRef: "orrery-disposable-file-read-v1",
           resources: { state: "complete", value: [resource] },
           rawDuplicateKeyValidation: {
             state: "absent",

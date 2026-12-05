@@ -102,7 +102,7 @@ class ControlledGrammarTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'supervisor acknowledgement'):
                 frame_trace(text, p, changed, set())
         for changed in ('\n'.join(text.splitlines()[:-1]) + '\n',
-                        text + text.splitlines()[0] + '\n', text.replace('orca-done:save', 'orca-done:rule-read')):
+                        text + text.splitlines()[0] + '\n', text.replace('orrery-done:save', 'orrery-done:rule-read')):
             with self.assertRaises(RuntimeError):
                 frame_trace(changed, p, log, set())
 
@@ -115,8 +115,8 @@ class ControlledGrammarTests(unittest.TestCase):
                         text.replace(first, first.replace('read(8', 'write(8'), 1),
                         text.replace(first, first.rsplit(' = ', 1)[0] + ' = 0', 1),
                         text.replace(first, first.rsplit(' = ', 1)[0] + ' = -1 EINTR (Interrupted)', 1),
-                        text.replace('orca-phase:save', 'orca-phase:unknown', 1),
-                        text.replace('orca-done:save', 'orca-phase:save', 1),
+                        text.replace('orrery-phase:save', 'orrery-phase:unknown', 1),
+                        text.replace('orrery-done:save', 'orrery-phase:save', 1),
                         text.replace('10 write(9', '10 write(8', 1)):
             with self.assertRaises(RuntimeError):
                 frame_trace(changed, p, log, set())
@@ -224,7 +224,7 @@ class ControlledGrammarTests(unittest.TestCase):
                 frame_trace(text + call + '\n', p, log, set())
 
     def test_private_unknown_operations_and_wildcard_exemptions_refuse(self):
-        for op in ('rename', 'unlink', 'socketpair', 'chmod', 'anything-under-.orca', 'openat2'):
+        for op in ('rename', 'unlink', 'socketpair', 'chmod', 'anything-under-.orrery', 'openat2'):
             p = plan()
             p['privateIO'][0]['op'] = op
             with self.subTest(op=op), self.assertRaisesRegex(RuntimeError, 'unknown private operation'):

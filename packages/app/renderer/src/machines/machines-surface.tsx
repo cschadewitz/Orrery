@@ -19,7 +19,7 @@
  * - **It is a stack of content, so it scrolls at its root** (AGENTS.md, "Say where your
  *   screen scrolls").
  *
- * With the `tailnet-hosts` flag on, a managed server ORCA set up also lists its agents
+ * With the `tailnet-hosts` flag on, a managed server Orrery set up also lists its agents
  * (#1236, `machine-agents.tsx`), read only while this surface is open (`use-host-agents.ts`).
  * With the `tailnet-hosts` flag on, the focused machine also lists its remote pools (#1237,
  * `machine-pools.tsx`), read from it only while this surface is open (`use-pools.ts`).
@@ -70,10 +70,10 @@ export interface MachinesSurfaceProps {
 }
 
 export function MachinesSurface(props: MachinesSurfaceProps): JSX.Element {
-  const bridge = window.orca.daemonConnection;
+  const bridge = window.orrery.daemonConnection;
   if (!bridge?.fleet)
     return (
-      <div className="orca-machines">
+      <div className="orrery-machines">
         <StateView kind="empty" title="Machines" body="This build shows one daemon at a time." />
       </div>
     );
@@ -161,9 +161,9 @@ function Machines({
   ];
 
   return (
-    <div className="orca-machines">
-      <div className="orca-machines__summary">
-        <Text style="caption" className="orca-truncate">
+    <div className="orrery-machines">
+      <div className="orrery-machines__summary">
+        <Text style="caption" className="orrery-truncate">
           {fleetSummary(snapshot)}
         </Text>
         <Menu
@@ -176,7 +176,7 @@ function Machines({
             if (item.id === "\u0000new") bridge.show();
             else void watch(item.id, true);
           }}
-          triggerClassName={`orca-btn orca-btn--sm ${textClass("caption")}`}
+          triggerClassName={`orrery-btn orrery-btn--sm ${textClass("caption")}`}
           {...(unwatched.length === 0 ? { note: "Every saved connection profile is already on this screen." } : {})}
         >
           Watch a machine…
@@ -189,7 +189,7 @@ function Machines({
         )}
       </div>
       {problem !== undefined && (
-        <div className={`orca-banner ${textClass("caption")}`} role="alert">
+        <div className={`orrery-banner ${textClass("caption")}`} role="alert">
           <Text style="caption">{problem}</Text>
         </div>
       )}
@@ -200,7 +200,7 @@ function Machines({
           body="Connect to a daemon, then watch other machines here beside it."
         />
       ) : (
-        <div className="orca-machines__body">
+        <div className="orrery-machines__body">
           {snapshot.machines.map((machine) => (
             <MachineSection
               key={machine.key}
@@ -278,23 +278,23 @@ function MachineSection({
 
   return (
     <section
-      className={machine.focused ? "orca-machine orca-machine--focused" : "orca-machine"}
+      className={machine.focused ? "orrery-machine orrery-machine--focused" : "orrery-machine"}
       aria-label={`${machine.name}${machine.focused ? ", focused" : ""}`}
     >
-      <div className="orca-machine__head">
-        <h2 className={`orca-machine__name ${textClass("heading")} orca-truncate`} title={machine.name}>
+      <div className="orrery-machine__head">
+        <h2 className={`orrery-machine__name ${textClass("heading")} orrery-truncate`} title={machine.name}>
           {machine.name}
         </h2>
-        <Text style="caption" className="orca-machine__detail orca-truncate">
+        <Text style="caption" className="orrery-machine__detail orrery-truncate">
           {machine.detail}
         </Text>
-        <ConnectionIndicator state={machine.state} since={since} className="orca-machine__state" />
+        <ConnectionIndicator state={machine.state} since={since} className="orrery-machine__state" />
         {machine.focused ? (
-          <Text style="eyebrow" className="orca-machine__focus">
+          <Text style="eyebrow" className="orrery-machine__focus">
             Focused
           </Text>
         ) : (
-          <div className="orca-machine__actions">
+          <div className="orrery-machine__actions">
             {machine.request !== undefined && (
               <Button
                 size="sm"
@@ -317,13 +317,13 @@ function MachineSection({
       </div>
 
       {(slots !== undefined || work) && (
-        <div className="orca-machine__facts">
+        <div className="orrery-machine__facts">
           {work && <Text style="caption">{counted(work.activeTotal, "active run")}</Text>}
           {slots !== undefined && <Text style="caption">{slots}</Text>}
         </div>
       )}
       {presence !== undefined && (
-        <Text style="caption" as="p" className="orca-machine__presence">
+        <Text style="caption" as="p" className="orrery-machine__presence">
           {presenceText(presence)}
           {presence.kind === "offline" && presence.lastSeen !== undefined && (
             <>
@@ -336,12 +336,12 @@ function MachineSection({
       {/* Beside the connection's own reason, never in place of it: that may be a refusal to sign
           in or a different machine, which the tailnet knows nothing about. */}
       {machine.reason !== undefined && (
-        <Text style="caption" as="p" className="orca-machine__reason">
+        <Text style="caption" as="p" className="orrery-machine__reason">
           {machine.reason}
         </Text>
       )}
       {stale && work && (
-        <div className={`orca-banner ${textClass("caption")} orca-banner--stale`} role="status">
+        <div className={`orrery-banner ${textClass("caption")} orrery-banner--stale`} role="status">
           <Text style="caption">
             Last heard <Time at={new Date(machine.staleSince!)} show="relative" /> — this is what it said then.
           </Text>
@@ -349,7 +349,7 @@ function MachineSection({
       )}
 
       {!work ? (
-        <Text style="caption" as="p" className="orca-machine__unread">
+        <Text style="caption" as="p" className="orrery-machine__unread">
           Not read yet. Its work shows here once it answers.
         </Text>
       ) : (
@@ -357,7 +357,7 @@ function MachineSection({
           <Waits machine={machine} open={open} onOpenInput={onOpenInput} />
           <Runs machine={machine} open={open} onOpenRun={onOpenRun} />
           {!open && (work.inputs.length > 0 || work.runs.length > 0) && (
-            <Text style="caption" as="p" className="orca-machine__hint">
+            <Text style="caption" as="p" className="orrery-machine__hint">
               Read-only. Focus this machine to answer or open its runs.
             </Text>
           )}
@@ -384,29 +384,29 @@ function Waits({
   if (inputs.length === 0) return null;
   const more = inputs.length - ROWS;
   return (
-    <div className="orca-machine__group">
-      <Text style="eyebrow" as="h3" className="orca-machine__group-head">
+    <div className="orrery-machine__group">
+      <Text style="eyebrow" as="h3" className="orrery-machine__group-head">
         {counted(machine.work!.waiting, "ask")} waiting
       </Text>
-      <ul className="orca-machine__list">
+      <ul className="orrery-machine__list">
         {inputs.slice(0, ROWS).map((input) => (
-          <li key={input.id} className="orca-machine__row">
+          <li key={input.id} className="orrery-machine__row">
             <StatusChip status="waiting" label={input.tier === "permission" ? "permission" : "gate"} aligned />
             {open ? (
               <button
                 type="button"
-                className={`orca-machine__link ${textClass("body")} orca-truncate`}
+                className={`orrery-machine__link ${textClass("body")} orrery-truncate`}
                 title={`${input.runName}: ${input.question}`}
                 onClick={() => onOpenInput(input.id)}
               >
                 {input.runName}
               </button>
             ) : (
-              <Text style="body" className="orca-truncate" title={`${input.runName}: ${input.question}`}>
+              <Text style="body" className="orrery-truncate" title={`${input.runName}: ${input.question}`}>
                 {input.runName}
               </Text>
             )}
-            <Text style="caption" className="orca-machine__question orca-truncate" title={input.question}>
+            <Text style="caption" className="orrery-machine__question orrery-truncate" title={input.question}>
               {input.question}
             </Text>
           </li>
@@ -429,38 +429,38 @@ function Runs({
   const work = machine.work!;
   if (work.runs.length === 0)
     return (
-      <Text style="caption" as="p" className="orca-machine__idle">
+      <Text style="caption" as="p" className="orrery-machine__idle">
         No active runs.
       </Text>
     );
   const more = work.activeTotal - Math.min(ROWS, work.runs.length);
   return (
-    <div className="orca-machine__group">
-      <Text style="eyebrow" as="h3" className="orca-machine__group-head">
+    <div className="orrery-machine__group">
+      <Text style="eyebrow" as="h3" className="orrery-machine__group-head">
         Active runs
       </Text>
-      <ul className="orca-machine__list">
+      <ul className="orrery-machine__list">
         {work.runs.slice(0, ROWS).map((run) => {
           const line = consoleLine(run);
           return (
-            <li key={run.id} className="orca-machine__row">
+            <li key={run.id} className="orrery-machine__row">
               <StatusChip status={run.status} aligned />
               {open ? (
                 <button
                   type="button"
-                  className={`orca-machine__link ${textClass("body")} orca-truncate`}
+                  className={`orrery-machine__link ${textClass("body")} orrery-truncate`}
                   title={run.name}
                   onClick={() => onOpenRun(run.id)}
                 >
                   {run.name}
                 </button>
               ) : (
-                <Text style="body" className="orca-truncate" title={run.name}>
+                <Text style="body" className="orrery-truncate" title={run.name}>
                   {run.name}
                 </Text>
               )}
               {(line || run.operations?.lastActivityAt) && (
-                <Text style="caption" className="orca-machine__console orca-truncate" title={line}>
+                <Text style="caption" className="orrery-machine__console orrery-truncate" title={line}>
                   {line}
                   {line && run.operations?.lastActivityAt ? " · " : ""}
                   {run.operations?.lastActivityAt && (

@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState, type JSX } from "react";
-import { ConfigFormSchemaSchema } from "@orca/protocol";
+import { ConfigFormSchemaSchema } from "@orrery/protocol";
 import { describeConfigFormSchema } from "../../../daemon/src/config-form-schema.js";
 import { StructuredForm } from "../src/config/structured-form/structured-form.js";
 import { projectEdits } from "../src/config/structured-form/collection-model.js";
@@ -73,7 +73,7 @@ function renderShort(initial: unknown, errors: readonly FieldError[] = [], formS
 /** What a person can operate: fields, menus and buttons, outside the collapsed groups' own toggles. */
 const controls = (): HTMLElement[] =>
   [...document.querySelectorAll<HTMLElement>("input, select, textarea, button")].filter(
-    (element) => !element.classList.contains("orca-config__disclosure"),
+    (element) => !element.classList.contains("orrery-config__disclosure"),
   );
 
 const yamlKeys = new Set(

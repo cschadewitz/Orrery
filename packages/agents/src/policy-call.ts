@@ -1,5 +1,5 @@
 /**
- * One tool call as ORCA's policy sees it (#1119), whichever route it arrived by.
+ * One tool call as Orrery's policy sees it (#1119), whichever route it arrived by.
  *
  * The policy (`explainPermission`), the judged lane, the protected-path check and the
  * "always" recorder used to read ACP's `session/request_permission` shape directly. A second
@@ -14,7 +14,7 @@
  * context a route may know. The policy does not decide by it.
  */
 import type * as acp from "@agentclientprotocol/sdk";
-import { mcpToolClaimOf, type McpToolClaim } from "@orca/core";
+import { mcpToolClaimOf, type McpToolClaim } from "@orrery/core";
 
 export interface PolicyCall {
   /** The agent's own display title: matched by title rules, never trusted as a fact. */
@@ -25,7 +25,7 @@ export interface PolicyCall {
   readonly input?: unknown;
   /** The paths the call says it touches, as written: relative ones read against the call's cwd. */
   readonly locations: readonly string[];
-  /** An MCP tool the call's metadata claims to run and ORCA cannot verify (#1021). */
+  /** An MCP tool the call's metadata claims to run and Orrery cannot verify (#1021). */
   readonly mcpClaim?: McpToolClaim | undefined;
   /**
    * Other forms of the title the same call takes on another route (the hook's own, #1119
@@ -34,7 +34,7 @@ export interface PolicyCall {
    */
   readonly titleForms?: readonly string[] | undefined;
   /**
-   * ORCA cannot reproduce how an ACP ask would describe this call (its title, or the locations
+   * Orrery cannot reproduce how an ACP ask would describe this call (its title, or the locations
    * it would name), so a rule written against that ask may or may not hold for it (#1119
    * review). It is decided at least as strictly as the ask would be: no allow rule decides it,
    * a deny or ask title rule whose other conditions hold decides it, and a fallthrough `allow`
@@ -51,7 +51,7 @@ export interface PolicyCall {
    * What the route was told about the call beyond what the policy reads (#1155): the directory
    * a command runs in, how the agent itself reads the command, the network access or the MCP
    * tool it names, a grant it asks for. Shown to people and kept with the call, never decided
-   * by: every field is the agent's own account, which ORCA has not checked unless the field
+   * by: every field is the agent's own account, which Orrery has not checked unless the field
    * says so.
    */
   readonly context?: PolicyCallContext | undefined;
@@ -71,8 +71,8 @@ export interface PolicyCallContext {
   readonly network?: { readonly host: string; readonly protocol: string } | undefined;
   /**
    * The MCP tool the call is for, as the route names it. `verified: false`: the tool's name is
-   * the agent's claim, as are any title and description; only `serverConfigured` is ORCA's own
-   * check, that the server is one ORCA configured for the session (#1021, #1163).
+   * the agent's claim, as are any title and description; only `serverConfigured` is Orrery's own
+   * check, that the server is one Orrery configured for the session (#1021, #1163).
    */
   readonly mcp?:
     | {

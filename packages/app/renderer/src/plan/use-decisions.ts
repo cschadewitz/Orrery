@@ -5,7 +5,7 @@
  * `plan.changed`, which is what moves `revision`.
  */
 import { useCallback, useEffect, useState } from "react";
-import type { DecisionView, ProtocolError } from "@orca/protocol";
+import type { DecisionView, ProtocolError } from "@orrery/protocol";
 
 export type DecisionsState =
   | { phase: "loading" }
@@ -23,7 +23,7 @@ export function usePlanDecisions(
   useEffect(() => {
     if (planId === undefined) return;
     let live = true;
-    void window.orca.plan.decisions({ planId }).then((result) => {
+    void window.orrery.plan.decisions({ planId }).then((result) => {
       if (!live) return;
       setState(
         result.ok ? { phase: "ready", decisions: result.result.decisions } : { phase: "error", error: result.error },

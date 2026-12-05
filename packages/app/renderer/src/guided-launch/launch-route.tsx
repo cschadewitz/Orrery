@@ -31,7 +31,7 @@ export function GuidedLaunchRoute({
     };
   }, []);
   return (
-    <div ref={focus} tabIndex={-1} aria-label="Launch work workspace" className="orca-launch-route">
+    <div ref={focus} tabIndex={-1} aria-label="Launch work workspace" className="orrery-launch-route">
       {session.message && (
         <StateView
           kind="disconnected"
@@ -41,11 +41,11 @@ export function GuidedLaunchRoute({
         />
       )}
       {session.offer && (
-        <div className="orca-guided-launch__offer" role="group" aria-label="Launch link">
+        <div className="orrery-guided-launch__offer" role="group" aria-label="Launch link">
           <Text style="body" as="p">
             {`You have an unsent launch with work in it. Start a new launch of ${session.offer.workflowId} instead? Your current draft would be replaced.`}
           </Text>
-          <div className="orca-guided-launch__actions">
+          <div className="orrery-guided-launch__actions">
             <Button onClick={session.offer.replace}>{`Start a launch of ${session.offer.workflowId}`}</Button>
             <Button onClick={session.offer.keep}>Keep my draft</Button>
           </div>
@@ -63,7 +63,7 @@ export function GuidedLaunchRoute({
         <summary>Verified sample binding</summary>
         <Well style="mono-id">{`Sample ${FIRST_RUN_SAMPLE.id} / ${FIRST_RUN_SAMPLE.version} / ${FIRST_RUN_SAMPLE.revision}\nTask ${FIRST_RUN_SAMPLE_ASSETS.task.revision}\nInstruction ${FIRST_RUN_SAMPLE_ASSETS.instruction.revision}\nResult ${FIRST_RUN_SAMPLE_ASSETS.result.revision}`}</Well>
       </details>
-      <div className="orca-guided-launch__actions">
+      <div className="orrery-guided-launch__actions">
         <Button
           disabled={
             launchState?.busy === true ||
@@ -108,7 +108,7 @@ export function GuidedLaunchRoute({
               <Menu
                 label="Protected launch to restore"
                 triggerProps={control}
-                triggerClassName="orca-input orca-text-label"
+                triggerClassName="orrery-input orrery-text-label"
                 items={session.retained.map((intent) => ({
                   id: intent.intentId,
                   label: `${intent.workflowId} (${intent.mode})`,
@@ -131,14 +131,14 @@ export function GuidedLaunchRoute({
               ? {}
               : { overrideChoices: launchState.context.overrideChoices })}
             onConfiguration={onConfiguration}
-            onConnections={() => window.orca.daemonConnection?.show()}
+            onConnections={() => window.orrery.daemonConnection?.show()}
             onClose={close}
           />
         </>
       ) : (
         <>
           <Button onClick={onConfiguration}>Open Settings</Button>
-          <Button onClick={() => window.orca.daemonConnection?.show()}>Connection settings</Button>
+          <Button onClick={() => window.orrery.daemonConnection?.show()}>Connection settings</Button>
           <Button onClick={close}>Close</Button>
         </>
       )}

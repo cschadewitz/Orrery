@@ -24,9 +24,9 @@
   },
   {
     "name": "get_service_health",
-    "arguments": { "host": "agent-01", "service": "orca-daemon" },
+    "arguments": { "host": "agent-01", "service": "orrery-daemon" },
     "expectedSubset": {
-      "service": "orca-daemon",
+      "service": "orrery-daemon",
       "status": "not_supervised",
       "reason": "not_configured",
       "observedAt": null

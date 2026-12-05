@@ -21,7 +21,7 @@ import { AGAIN_PROBLEMS, ARTIFACT_BYTES } from "../benchmarks/memory/qualify.js"
 import { LOCK, archiveOf, holds, listingOf, made, qualified, runOf } from "./memory-benchmark-history-files.js";
 import { JOB, gate } from "./memory-benchmark-qualify-files.js";
 
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-collect-history-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-collect-history-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const repository = JOB.repository;
@@ -187,9 +187,9 @@ describe("memory benchmark: the history as lines", () => {
     );
     expect(lines).not.toContain(MARKER);
     // A verdict that passes, which no history gives today: the words for it, on one that is made up.
-    const passing = { pass: true, arms: { "orca-memory": { pass: true, streak: 3, needed: 3 } } };
+    const passing = { pass: true, arms: { "orrery-memory": { pass: true, streak: 3, needed: 3 } } };
     expect(render([], passing)).toBe(
-      "The latest 0 completed runs the schedule started, oldest first:\nThe gate passes:\n  orca-memory: passes, 3 of 3 runs in a row",
+      "The latest 0 completed runs the schedule started, oldest first:\nThe gate passes:\n  orrery-memory: passes, 3 of 3 runs in a row",
     );
   });
 });

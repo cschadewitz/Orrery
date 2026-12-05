@@ -27,11 +27,11 @@ import {
 export type { Connection } from "../connection.js";
 
 export function useConnection(): Connection {
-  const [snapshot, setSnapshot] = useState<ConnectionSnapshot>(() => window.orca.connection.read());
+  const [snapshot, setSnapshot] = useState<ConnectionSnapshot>(() => window.orrery.connection.read());
 
   useEffect(() => {
-    const unsubscribe = window.orca.connection.subscribe(setSnapshot);
-    setSnapshot(window.orca.connection.read());
+    const unsubscribe = window.orrery.connection.subscribe(setSnapshot);
+    setSnapshot(window.orrery.connection.read());
     return unsubscribe;
   }, []);
 
@@ -78,20 +78,20 @@ export function useMethodPresent(method: string): boolean {
  * the grant it read under, so a read from before a refusal never counts after the next hello.
  */
 export function useAuthority(): number | undefined {
-  const [authority, setAuthority] = useState(() => window.orca.connection.read().authority);
+  const [authority, setAuthority] = useState(() => window.orrery.connection.read().authority);
   useEffect(() => {
-    const off = window.orca.connection.subscribe((snapshot) => setAuthority(snapshot.authority));
-    setAuthority(window.orca.connection.read().authority);
+    const off = window.orrery.connection.subscribe((snapshot) => setAuthority(snapshot.authority));
+    setAuthority(window.orrery.connection.read().authority);
     return off;
   }, []);
   return authority;
 }
 
 export function useSubscriptionGeneration(): number {
-  const [generation, setGeneration] = useState(() => window.orca.connection.read().generation ?? 0);
+  const [generation, setGeneration] = useState(() => window.orrery.connection.read().generation ?? 0);
   useEffect(() => {
-    const read = () => setGeneration(window.orca.connection.read().generation ?? 0);
-    const off = window.orca.connection.subscribe((snapshot) => setGeneration(snapshot.generation ?? 0));
+    const read = () => setGeneration(window.orrery.connection.read().generation ?? 0);
+    const off = window.orrery.connection.subscribe((snapshot) => setGeneration(snapshot.generation ?? 0));
     read();
     return off;
   }, []);

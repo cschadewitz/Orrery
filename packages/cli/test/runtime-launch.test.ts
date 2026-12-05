@@ -3,8 +3,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { silentLogger } from "@orca/core";
-import { workflowRevision } from "@orca/engine";
+import { silentLogger } from "@orrery/core";
+import { workflowRevision } from "@orrery/engine";
 import { bootstrap } from "../src/bootstrap.js";
 import { commands, type CommandContext } from "../src/commands/index.js";
 import { parseVars, workflowGuards } from "../src/commands/launch-options.js";
@@ -21,10 +21,10 @@ function ctx(cwd: string, positionals: string[], flags: CommandContext["flags"] 
 }
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-runtime-launch-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-runtime-launch-"));
   dirs.push(dir);
   await writeFile(
-    join(dir, "orca.config.yaml"),
+    join(dir, "orrery.config.yaml"),
     "workflows: [typed.yaml]\ntemplates: []\nprogram: { workflow: typed, itemWorkflow: typed }\n",
   );
   const definition = {

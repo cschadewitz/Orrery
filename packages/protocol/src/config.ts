@@ -1,10 +1,10 @@
 /**
  * `config.get` and `config.set` - the workspace's configuration over the wire, so the app
  * can render and edit it without ever reading a file (ADR 0008: everything the app knows
- * about ORCA arrives as a protocol method).
+ * about Orrery arrives as a protocol method).
  *
  * **Two documents, not one (#266).** ADR 0009 moved written permission grants out of
- * `orca.config.yaml` and into `orca.permissions.json` beside it, and `layerPermissionPolicies`
+ * `orrery.config.yaml` and into `orrery.permissions.json` beside it, and `layerPermissionPolicies`
  * evaluates the configured rules first and the sidecar's after them. A `config.get` that
  * returned only the YAML could not show the effective policy, and a `config.set` that wrote
  * only the YAML would have nowhere to put an edited grant. So a `ConfigDocumentView` carries
@@ -35,7 +35,7 @@ import {
   PermissionRuleSchema,
   SAVED_JUDGED_KINDS,
   ToolKindSchema,
-} from "@orca/core/schemas";
+} from "@orrery/core/schemas";
 
 export const CONFIG_GET_METHOD = "config.get";
 export const CONFIG_SET_METHOD = "config.set";
@@ -44,7 +44,7 @@ export const CONFIG_SET_METHOD = "config.set";
  * The sidecar document itself, as a client composes it for `config.set { document:
  * "permissions", text }` (#176).
  *
- * Re-exported from `@orca/core` rather than restated here. The daemon validates the bytes a
+ * Re-exported from `@orrery/core` rather than restated here. The daemon validates the bytes a
  * client sends through `replacePermissionPolicyFile`, which parses against *this* schema, so
  * a second spelling of the shape in the protocol would be a second answer to "is this a
  * valid sidecar" and the two would drift on the first field either of them gained. What the
@@ -58,23 +58,23 @@ export {
   PermissionPolicyFileSchema,
   RecordedPermissionRuleSchema,
   PERMISSION_POLICY_FILENAME,
-} from "@orca/core/schemas";
-export type { PermissionPolicyFile, RecordedPermissionRule } from "@orca/core/schemas";
+} from "@orrery/core/schemas";
+export type { PermissionPolicyFile, RecordedPermissionRule } from "@orrery/core/schemas";
 
 /**
  * Experimental opt-ins (`experimental:` in the config, packages/core/src/features.ts): the flags a
  * candidate turns on that carry a warning, which an editor shows and has the person confirm before
  * saving. Re-exported so a renderer reads the same list the daemon enforces.
  */
-export { experimentalWarningsTurnedOn, featureWarning } from "@orca/core/schemas";
-export type { FeatureFlag } from "@orca/core/schemas";
+export { experimentalWarningsTurnedOn, featureWarning } from "@orrery/core/schemas";
+export type { FeatureFlag } from "@orrery/core/schemas";
 
 /**
  * The ten ACP tool kinds and the three decisions, as arrays rather than as a type.
  *
  * A form that edits a permission rule has to *draw* the choices, and a renderer may not
- * import `@orca/core` to get at `ToolKindSchema` (ADR 0008: the app imports `@orca/protocol`
- * and `@orca/design` and nothing else). These are the schemas' own option lists, so a kind
+ * import `@orrery/core` to get at `ToolKindSchema` (ADR 0008: the app imports `@orrery/protocol`
+ * and `@orrery/design` and nothing else). These are the schemas' own option lists, so a kind
  * added to the vocabulary appears in the control without this line being edited — and a
  * client that hard-coded ten strings could not say the same.
  */
@@ -82,7 +82,7 @@ export const TOOL_KINDS = ToolKindSchema.options;
 export const PERMISSION_DECISIONS = PermissionDecisionSchema.options;
 
 /**
- * Which of the workspace's two configuration documents. `config` is `orca.config.yaml` (or
+ * Which of the workspace's two configuration documents. `config` is `orrery.config.yaml` (or
  * `.yml`/`.json`, whichever discovery found); `permissions` is the ADR 0009 sidecar.
  */
 export const CONFIG_DOCUMENTS = ["config", "permissions"] as const;
@@ -259,7 +259,7 @@ export type ConfigFormSchema = z.infer<typeof ConfigFormSchemaSchema>;
 
 /**
  * Where an effective rule came from. The two documents, plus `default` — the built-in rules
- * `@orca/agents` appends last (#140). `default` is *not* a `ConfigDocument`: there is no file
+ * `@orrery/agents` appends last (#140). `default` is *not* a `ConfigDocument`: there is no file
  * behind it and `config.set` cannot address it, which is exactly why it needs its own name.
  * Adding it was the fix for the Config surface reporting rules nobody wrote as `config`.
  */
@@ -550,10 +550,10 @@ export type ConfigSetResult = z.infer<typeof ConfigSetResultSchema>;
  */
 export const PERMISSIONS_SAVE_JUDGED_RULE_METHOD = "permissions.saveJudgedRule";
 
-/** The kinds a saved judged rule may name; `SAVED_JUDGED_KINDS` in `@orca/core`. */
+/** The kinds a saved judged rule may name; `SAVED_JUDGED_KINDS` in `@orrery/core`. */
 export const SAVED_JUDGED_RULE_KINDS = SAVED_JUDGED_KINDS;
 
-/** The longest criterion a judged rule may carry; `JUDGED_CRITERION_MAX` in `@orca/core`. */
+/** The longest criterion a judged rule may carry; `JUDGED_CRITERION_MAX` in `@orrery/core`. */
 export const JUDGED_RULE_CRITERION_MAX = JUDGED_CRITERION_MAX;
 
 export const PermissionsSaveJudgedRuleParamsSchema = z

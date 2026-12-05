@@ -8,7 +8,7 @@ import {
   STATUS_PRESENTATION,
   type ConnectionState,
   type ScheduleClass,
-} from "@orca/design";
+} from "@orrery/design";
 import {
   Button,
   Chip,
@@ -35,7 +35,7 @@ describe("StatusChip", () => {
       const markup = html(<StatusChip status={status} />);
       expect(markup, status).toContain(glyph);
       expect(markup, status).toContain(word);
-      expect(markup, status).toContain(`orca-chip--${status}`);
+      expect(markup, status).toContain(`orrery-chip--${status}`);
     }
   });
 
@@ -64,14 +64,14 @@ describe("StatusChip", () => {
   it("is sized only by its own variants: content by default, the status column when aligned", () => {
     /* The column is the component's variant, not a surface's class: the run tree and the
        claims list each sized the chip themselves once, and only one of them was fixed. */
-    expect(html(<StatusChip status="succeeded" />)).not.toContain("orca-chip--aligned");
+    expect(html(<StatusChip status="succeeded" />)).not.toContain("orrery-chip--aligned");
     const aligned = html(<StatusChip status="succeeded" aligned />);
-    expect(aligned).toContain("orca-chip--aligned");
+    expect(aligned).toContain("orrery-chip--aligned");
     expect(aligned).toContain(`>${STATUS_PRESENTATION.succeeded.word}<`);
     // A glyph-only chip is already one fixed square; a column width would undo that.
     const square = html(<StatusChip status="succeeded" glyphOnly aligned />);
-    expect(square).toContain("orca-chip--glyph-only");
-    expect(square).not.toContain("orca-chip--aligned");
+    expect(square).toContain("orrery-chip--glyph-only");
+    expect(square).not.toContain("orrery-chip--aligned");
   });
 });
 
@@ -87,7 +87,7 @@ describe("ScheduleBadge", () => {
     for (const classification of Object.keys(SCHEDULE_PRESENTATION) as ScheduleClass[]) {
       const markup = html(<ScheduleBadge classification={classification} onExplain={() => {}} />);
       expect(markup, classification).toContain(SCHEDULE_PRESENTATION[classification].word);
-      expect(markup, classification).toContain("orca-badge__why");
+      expect(markup, classification).toContain("orrery-badge__why");
     }
   });
 
@@ -95,7 +95,7 @@ describe("ScheduleBadge", () => {
     const markup = html(<ScheduleBadge classification="waiting" onExplain={() => {}} aligned />);
     // The badge's ground closes before the button opens: two siblings, not one nested in the other.
     expect(markup).toMatch(
-      /^<span class="orca-badge [^"]*orca-badge--aligned"[^>]*>.*?<\/span><\/span><button[^>]*orca-badge__why/,
+      /^<span class="orrery-badge [^"]*orrery-badge--aligned"[^>]*>.*?<\/span><\/span><button[^>]*orrery-badge__why/,
     );
     // Without a callback there is no button at all: the badge is a label.
     expect(html(<ScheduleBadge classification="waiting" />)).not.toContain("<button");
@@ -105,8 +105,8 @@ describe("ScheduleBadge", () => {
 describe("StatusChip in the schedule column", () => {
   it("takes the aligned badge's width rather than the status column's", () => {
     const markup = html(<StatusChip status="succeeded" aligned="schedule" />);
-    expect(markup).toContain("orca-chip--aligned-schedule");
-    expect(markup).not.toMatch(/orca-chip--aligned(?!-)/);
+    expect(markup).toContain("orrery-chip--aligned-schedule");
+    expect(markup).not.toMatch(/orrery-chip--aligned(?!-)/);
   });
 });
 
@@ -116,7 +116,7 @@ describe("ConnectionIndicator", () => {
       const markup = html(<ConnectionIndicator state={state} since={new Date()} />);
       expect(markup, state).toContain(CONNECTION_PRESENTATION[state].glyph);
       expect(markup, state).toContain(CONNECTION_PRESENTATION[state].word);
-      expect(markup, state).toContain(`orca-conn--${state}`);
+      expect(markup, state).toContain(`orrery-conn--${state}`);
     }
   });
 
@@ -131,19 +131,19 @@ describe("ConnectionIndicator", () => {
 
 describe("Button", () => {
   it("maps tone and size onto the class layer", () => {
-    expect(html(<Button>Go</Button>)).toContain('class="orca-btn orca-text-label"');
-    expect(html(<Button tone="primary">Go</Button>)).toContain("orca-btn--primary");
-    expect(html(<Button tone="danger">Go</Button>)).toContain("orca-btn--danger");
-    expect(html(<Button size="sm">Go</Button>)).toContain("orca-btn--sm");
+    expect(html(<Button>Go</Button>)).toContain('class="orrery-btn orrery-text-label"');
+    expect(html(<Button tone="primary">Go</Button>)).toContain("orrery-btn--primary");
+    expect(html(<Button tone="danger">Go</Button>)).toContain("orrery-btn--danger");
+    expect(html(<Button size="sm">Go</Button>)).toContain("orrery-btn--sm");
   });
 
   it("takes the size its class layer expects, which the small button overrides (#211)", () => {
-    /* `.orca-btn` is noted `type: label`; `.orca-btn--sm` is noted `type: caption`. The
+    /* `.orrery-btn` is noted `type: label`; `.orrery-btn--sm` is noted `type: caption`. The
        class-layer sweep in type-classes.test.tsx is what holds every button to this — the
        assertion here is that the size prop is what picks, and that `lg` is a bigger box
        rather than bigger type. */
-    expect(html(<Button size="sm">Go</Button>)).toContain("orca-text-caption");
-    expect(html(<Button size="lg">Go</Button>)).toContain("orca-text-label");
+    expect(html(<Button size="sm">Go</Button>)).toContain("orrery-text-caption");
+    expect(html(<Button size="lg">Go</Button>)).toContain("orrery-text-label");
   });
 
   it("disables with aria-disabled and carries the reason, so it stays focusable", () => {
@@ -160,27 +160,27 @@ describe("Button", () => {
 
 describe("Chip and Well", () => {
   it("a non-status chip is always plain", () => {
-    expect(html(<Chip>plan</Chip>)).toContain("orca-chip--plain");
+    expect(html(<Chip>plan</Chip>)).toContain("orrery-chip--plain");
   });
 
   it("a well is sunken mono by default and keeps its whitespace", () => {
     const markup = html(<Well>{"a\n  b"}</Well>);
-    expect(markup).toContain("orca-well");
-    expect(markup).toContain("orca-text-mono-log");
+    expect(markup).toContain("orrery-well");
+    expect(markup).toContain("orrery-text-mono-log");
     expect(markup).toContain("a\n  b");
   });
 });
 
 describe("Text", () => {
   it("renders the generated type-style class and the element asked for", () => {
-    expect(html(<Text style="caption">6m ago</Text>)).toBe('<span class="orca-text-caption">6m ago</span>');
+    expect(html(<Text style="caption">6m ago</Text>)).toBe('<span class="orrery-text-caption">6m ago</span>');
     expect(
       html(
         <Text style="title" as="h1">
-          ORCA
+          Orrery
         </Text>,
       ),
-    ).toBe('<h1 class="orca-text-title">ORCA</h1>');
+    ).toBe('<h1 class="orrery-text-title">Orrery</h1>');
   });
 });
 
@@ -190,14 +190,14 @@ describe("StateView", () => {
       const markup = html(<StateView kind={kind} title="A title" body="A body" />);
       expect(markup, kind).toContain(STATE_VIEW_PRESENTATION[kind].glyph);
       expect(markup, kind).toContain("A body");
-      expect(markup, kind).toContain(`orca-state--${kind}`);
+      expect(markup, kind).toContain(`orrery-state--${kind}`);
     }
   });
 
   it("draws skeletons rather than a glyph while loading", () => {
     const markup = html(<StateView kind="loading" title="Loading runs" />);
-    expect(markup).toContain("orca-skeleton");
-    expect(markup).not.toContain("orca-state__glyph");
+    expect(markup).toContain("orrery-skeleton");
+    expect(markup).not.toContain("orrery-state__glyph");
   });
 
   it("offers the action as a primary button", () => {
@@ -209,7 +209,7 @@ describe("StateView", () => {
         action={{ label: "Start a run", onClick: () => {} }}
       />,
     );
-    expect(markup).toContain("orca-btn--primary");
+    expect(markup).toContain("orrery-btn--primary");
     expect(markup).toContain("Start a run");
   });
 });
@@ -222,25 +222,25 @@ describe("ObjectHeader", () => {
 
   it("labels every crumb with its type and leaves the current one unlinked", () => {
     const markup = html(<ObjectHeader crumbs={crumbs} onOpen={() => {}} />);
-    expect(markup).toContain('class="orca-crumb__type orca-text-eyebrow">item<');
-    expect(markup).toContain('class="orca-crumb__type orca-text-eyebrow">run<');
-    expect(markup).toContain("orca-crumb--current");
+    expect(markup).toContain('class="orrery-crumb__type orrery-text-eyebrow">item<');
+    expect(markup).toContain('class="orrery-crumb__type orrery-text-eyebrow">run<');
+    expect(markup).toContain("orrery-crumb--current");
     expect(markup).toContain('aria-current="page"');
     /* Exactly one crumb is a button: the one that is not current. */
-    expect(markup.match(/class="orca-crumb orca-text-label"/g)).toHaveLength(1);
+    expect(markup.match(/class="orrery-crumb orrery-text-label"/g)).toHaveLength(1);
   });
 
   it("follows each crumb's name and type with its id token, faint, the whole id in its title", () => {
     const markup = html(<ObjectHeader crumbs={crumbs} onOpen={() => {}} />);
     // Name, type, token: the token after the type word, never the raw id.
     expect(markup).toMatch(
-      /auth-sso-epic<\/span><span class="orca-crumb__type orca-text-eyebrow">item<\/span><span class="orca-objid orca-objid--faint orca-text-mono-id" title="wi_01M4M899VKJZRZSBHNDY5M579G">/,
+      /auth-sso-epic<\/span><span class="orrery-crumb__type orrery-text-eyebrow">item<\/span><span class="orrery-objid orrery-objid--faint orrery-text-mono-id" title="wi_01M4M899VKJZRZSBHNDY5M579G">/,
     );
-    expect(markup).toContain('<span class="orca-objid__tail">5M579G</span>');
-    expect(markup).toContain('<span class="orca-objid__tail">JH7X8P</span>');
+    expect(markup).toContain('<span class="orrery-objid__tail">5M579G</span>');
+    expect(markup).toContain('<span class="orrery-objid__tail">JH7X8P</span>');
     expect(markup).not.toContain(">wi_01M4M899VKJZRZSBHNDY5M579G<");
     // The type word beside it already says the kind, so the token does not say it again.
-    expect(markup).not.toContain("orca-visually-hidden");
+    expect(markup).not.toContain("orrery-visually-hidden");
   });
 
   it("draws a crumb with no name as its token, in the label's place", () => {
@@ -249,25 +249,25 @@ describe("ObjectHeader", () => {
     const id = "req_01M4M896DER1YQSTMV3G5BNH42";
     const markup = html(<ObjectHeader crumbs={[{ type: "request", id, label: id }, crumbs[0]]} onOpen={() => {}} />);
     expect(markup).not.toContain(`>${id}<`);
-    expect(markup).toContain('<span class="orca-objid__tail">5BNH42</span>');
+    expect(markup).toContain('<span class="orrery-objid__tail">5BNH42</span>');
     // Said as "request 5BNH42" once: the type word is hidden from the name, which has it.
-    expect(markup).toContain('<span class="orca-visually-hidden">request </span>');
-    expect(markup).toContain('class="orca-crumb__type orca-text-eyebrow" aria-hidden="true">request<');
+    expect(markup).toContain('<span class="orrery-visually-hidden">request </span>');
+    expect(markup).toContain('class="orrery-crumb__type orrery-text-eyebrow" aria-hidden="true">request<');
   });
 
   it("offers a menu on every crumb that has somewhere to go, and none on one that has not", () => {
-    /* Copy link alone is enough for a disclosure: every crumb with a canonical `orca://`
+    /* Copy link alone is enough for a disclosure: every crumb with a canonical `orrery://`
        URL is an address another tool can be handed (#165), handler or no handler. */
-    expect(html(<ObjectHeader crumbs={crumbs} />).match(/orca-crumb__more/g)).toHaveLength(2);
+    expect(html(<ObjectHeader crumbs={crumbs} />).match(/orrery-crumb__more/g)).toHaveLength(2);
     const withMenus = html(<ObjectHeader crumbs={crumbs} onOpenCounterpart={() => {}} />);
-    expect(withMenus.match(/orca-crumb__more/g)).toHaveLength(2);
+    expect(withMenus.match(/orrery-crumb__more/g)).toHaveLength(2);
 
     // A plan crumb: no URL to copy, no id a person is shown and no counterparts. (A step crumb
     // with no run above it has no URL either, but it has an id to copy, so it has a menu now.)
     const plan = [{ type: "plan", id: "plan-auth", label: "Auth rollout", current: true }] as const;
-    expect(html(<ObjectHeader crumbs={plan} onOpenCounterpart={() => {}} />)).not.toContain("orca-crumb__more");
+    expect(html(<ObjectHeader crumbs={plan} onOpenCounterpart={() => {}} />)).not.toContain("orrery-crumb__more");
     const steps = [{ type: "step", id: "build.2", label: "build", current: true }] as const;
-    expect(html(<ObjectHeader crumbs={steps} onOpenCounterpart={() => {}} />)).toContain("orca-crumb__more");
+    expect(html(<ObjectHeader crumbs={steps} onOpenCounterpart={() => {}} />)).toContain("orrery-crumb__more");
   });
 
   it("knows the four counterparts the information architecture names", () => {
@@ -287,7 +287,7 @@ describe("ConfigField", () => {
         error="Not a URL."
         onShowRaw={() => {}}
       >
-        {(control) => <input className="orca-input" {...control} />}
+        {(control) => <input className="orrery-input" {...control} />}
       </ConfigField>,
     );
     expect(markup).toContain("daemon.url");

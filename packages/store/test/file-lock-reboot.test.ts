@@ -26,7 +26,7 @@ afterEach(async () => {
 });
 
 async function lockDir() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-lock-reboot-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-lock-reboot-"));
   dirs.push(dir);
   const lock = join(dir, "catalog.lock");
   await mkdir(lock);
@@ -78,7 +78,7 @@ describe("a lock left by a power loss", () => {
     const { lock } = await leftBy({
       pid: process.pid,
       at: 0,
-      host: "orca-test-other-host.invalid",
+      host: "orrery-test-other-host.invalid",
       domain: OTHER_BOOT,
     });
     await expect(takes(lock)).rejects.toMatchObject(refused);
@@ -111,7 +111,7 @@ describe("a lock left by a power loss", () => {
   });
 
   it.runIf(linux)("names this boot and this machine in every new token", async () => {
-    const lock = join(await mkdtemp(join(tmpdir(), "orca-lock-reboot-")), "x.lock");
+    const lock = join(await mkdtemp(join(tmpdir(), "orrery-lock-reboot-")), "x.lock");
     dirs.push(join(lock, ".."));
     await withFileLock(lock, async () => {
       expect(await readdir(lock)).toEqual([

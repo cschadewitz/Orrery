@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from "@orca/protocol";
+import { PROTOCOL_VERSION } from "@orrery/protocol";
 import { expect, it } from "vitest";
 import { startDaemon } from "../src/index.js";
 import { z } from "zod";
@@ -9,7 +9,7 @@ it("closes admission atomically and guards both active operations and token owne
     entered = resolve;
   });
   const daemon = await startDaemon({
-    orcaVersion: "0.6.0",
+    orreryVersion: "0.6.0",
     capabilities: [],
     auth: { mode: "loopback-unauthenticated" },
     // Any inventoried method will do; an un-inventoried one is refused before admission (#328).
@@ -52,7 +52,7 @@ it("closes admission atomically and guards both active operations and token owne
 });
 it("starts closed for activation health checks", async () => {
   const daemon = await startDaemon({
-    orcaVersion: "0.6.0",
+    orreryVersion: "0.6.0",
     capabilities: [],
     maintenanceToken: "recovery",
     auth: { mode: "loopback-unauthenticated" },
@@ -69,7 +69,7 @@ it("starts closed for activation health checks", async () => {
     });
     expect(await response.json()).toMatchObject({
       ok: true,
-      result: { orcaVersion: "0.6.0", methods: ["hello", "maintenance"] },
+      result: { orreryVersion: "0.6.0", methods: ["hello", "maintenance"] },
     });
   } finally {
     await daemon.close();
@@ -80,10 +80,10 @@ it("keeps durable admission closed across daemon restarts and resume requests", 
   const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const dir = await mkdtemp(join(tmpdir(), "orca-admission-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-admission-"));
   const admissionFile = join(dir, "activation.json");
   const options = {
-    orcaVersion: "0.6.0",
+    orreryVersion: "0.6.0",
     capabilities: [],
     admissionFile,
     auth: { mode: "loopback-unauthenticated" as const },

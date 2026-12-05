@@ -102,7 +102,7 @@ jobs:
           npm install --no-audit --no-fund --ignore-scripts "@agentclientprotocol/claude-agent-acp@${CLAUDE_ADAPTER_VERSION}"
           entry="$d/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
           test -f "$entry"
-          echo "ORCA_CLAUDE_ADAPTER=$entry" >> "$GITHUB_ENV"
+          echo "ORRERY_CLAUDE_ADAPTER=$entry" >> "$GITHUB_ENV"
 
       - name: Install a Claude Code the adapter is not paired with
         shell: bash
@@ -115,12 +115,12 @@ jobs:
           npm install --no-audit --no-fund --ignore-scripts "@anthropic-ai/claude-agent-sdk-linux-x64@${OTHER_CLAUDE_SDK_VERSION}"
           bin="$d/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude"
           "$bin" --version
-          echo "ORCA_CLAUDE_OTHER_RUNTIME=$bin" >> "$GITHUB_ENV"
+          echo "ORRERY_CLAUDE_OTHER_RUNTIME=$bin" >> "$GITHUB_ENV"
 
       - name: Run the installed receipt test
         shell: bash
         env:
-          ORCA_ENFORCEMENT_RECEIPT_DIR: ${{ runner.temp }}/receipts
+          ORRERY_ENFORCEMENT_RECEIPT_DIR: ${{ runner.temp }}/receipts
         run: |
           set -euo pipefail
           pnpm exec vitest run tools/test/enforcement-installed-claude-1026.test.js \
@@ -174,12 +174,12 @@ jobs:
           test "$(node -p 'require("@openai/codex/package.json").version')" = "$CODEX_VERSION"
           entry="$d/node_modules/@agentclientprotocol/codex-acp/dist/index.js"
           test -f "$entry"
-          echo "ORCA_CODEX_ADAPTER=$entry" >> "$GITHUB_ENV"
+          echo "ORRERY_CODEX_ADAPTER=$entry" >> "$GITHUB_ENV"
 
       - name: Run the installed evidence test
         shell: bash
         env:
-          ORCA_ENFORCEMENT_RECEIPT_DIR: ${{ runner.temp }}/evidence
+          ORRERY_ENFORCEMENT_RECEIPT_DIR: ${{ runner.temp }}/evidence
         run: |
           set -euo pipefail
           pnpm exec vitest run packages/cli/test/codex-installed-evidence-1026.test.ts \

@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { fileStores, fileToolTelemetryStore, FileToolTelemetryStore, toolTelemetrySupported } from "@orca/store";
+import { fileStores, fileToolTelemetryStore, FileToolTelemetryStore, toolTelemetrySupported } from "@orrery/store";
 import { openHookTelemetrySpool, recordHookTelemetry, sweepHookTelemetrySpools } from "../src/index.js";
 
 const dirs: string[] = [];
@@ -25,7 +25,7 @@ describe.runIf(process.platform === "win32")("tool-call diagnostics on Windows",
   const refused = { code: "NOT_SUPPORTED", message: expect.stringContaining("not supported on Windows") };
 
   it("keeps no store, and a file store made anyway refuses everything and writes nothing", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-1000-win-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-1000-win-"));
     dirs.push(dir);
     expect(toolTelemetrySupported()).toBe(false);
     expect(fileToolTelemetryStore(dir)).toBeUndefined();
@@ -57,7 +57,7 @@ describe.runIf(process.platform === "win32")("tool-call diagnostics on Windows",
   });
 
   it("makes, sweeps and writes no spool", async () => {
-    const root = await mkdtemp(join(tmpdir(), "orca-1000-win-"));
+    const root = await mkdtemp(join(tmpdir(), "orrery-1000-win-"));
     dirs.push(root);
     const dir = join(root, "private-execution", "tool-hooks");
     await mkdir(dir, { recursive: true });

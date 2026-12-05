@@ -22,7 +22,7 @@ const target: DaemonTargetSnapshot = {
   source: "saved",
   environmentOverride: false,
 };
-const ROOT = "/home/casey/.local/share/orca-server";
+const ROOT = "/home/casey/.local/share/orrery-server";
 const saved: {
   id: string;
   name: string;
@@ -82,7 +82,7 @@ function setupProfiles(
     })),
     setUpServer: vi.fn(async () => {
       // As main does on success: the launcher in the confirmed directory, and no server config.
-      views = views.map((view) => ({ ...view, serverCommand: `${ROOT}/orca`, ...meanwhile }));
+      views = views.map((view) => ({ ...view, serverCommand: `${ROOT}/orrery`, ...meanwhile }));
       return { ok: true as const, value: { setup: { kind: "ready", version: "0.9.0", steps: [] }, signIn } };
     }),
     hostAgents: vi.fn(async () => ({ ok: true as const, value: [] })),
@@ -195,7 +195,7 @@ it("offers Add a machine on Machines only where this build can set a machine up"
   const h = harness();
   const fleet = { read: () => ({ machines: [] }), subscribe: () => () => {}, watch: vi.fn() };
   const connection = { ...boundaryRig(setupProfiles({ ok: true })), fleet, show: vi.fn() };
-  (window.orca as { daemonConnection?: unknown }).daemonConnection = connection;
+  (window.orrery as { daemonConnection?: unknown }).daemonConnection = connection;
   render(
     <h.Providers>
       <MachinesSurface onOpenRun={vi.fn()} onOpenInput={vi.fn()} />
@@ -207,7 +207,7 @@ it("offers Add a machine on Machines only where this build can set a machine up"
   cleanup();
 
   const { setUpServer: _none, ...plain } = setupProfiles({ ok: true });
-  (window.orca as { daemonConnection?: unknown }).daemonConnection = { ...connection, profiles: plain };
+  (window.orrery as { daemonConnection?: unknown }).daemonConnection = { ...connection, profiles: plain };
   render(
     <h.Providers>
       <MachinesSurface onOpenRun={vi.fn()} onOpenInput={vi.fn()} />
@@ -271,16 +271,16 @@ it("binds no next steps when the profile changed in anything but setup's own cha
 describe("Add to this workspace (#1233, with #1229's picker)", () => {
   const onTailnet = { ...saved, tailnet: { node: "nLab", name: "lab.example-tailnet.ts.net" } };
   const withRemotes = (run: () => Promise<void>) => async () => {
-    const orca = window.orca as unknown as Record<string, unknown> | undefined;
-    const before = orca?.remotes;
-    (window as unknown as { orca: Record<string, unknown> }).orca = {
-      ...(orca ?? {}),
+    const orrery = window.orrery as unknown as Record<string, unknown> | undefined;
+    const before = orrery?.remotes;
+    (window as unknown as { orrery: Record<string, unknown> }).orrery = {
+      ...(orrery ?? {}),
       remotes: { enrollFromTailnet: vi.fn() },
     };
     try {
       await run();
     } finally {
-      (window as unknown as { orca: Record<string, unknown> }).orca = { ...(orca ?? {}), remotes: before };
+      (window as unknown as { orrery: Record<string, unknown> }).orrery = { ...(orrery ?? {}), remotes: before };
       takeRemoteFromTailnetRequest();
     }
   };
@@ -309,7 +309,7 @@ describe("Add to this workspace (#1233, with #1229's picker)", () => {
       expect(takeRemoteFromTailnetRequest()).toMatchObject({
         node: "nLab",
         profileId: "lab",
-        binding: profileBinding({ ...onTailnet, serverCommand: `${ROOT}/orca` }),
+        binding: profileBinding({ ...onTailnet, serverCommand: `${ROOT}/orrery` }),
         epoch: 1,
       });
       expect(screen.queryByRole("dialog")).toBeNull();

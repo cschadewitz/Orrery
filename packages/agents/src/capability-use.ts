@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
-import type { Env, ResolvedMcpServerConfig } from "@orca/core";
+import type { Env, ResolvedMcpServerConfig } from "@orrery/core";
 import type { AgentHost } from "./host.js";
 
 /** One catalog MCP server a session is about to be given, on the agent's host. */
@@ -63,7 +63,7 @@ export function mcpServerDefinitionDigest(server: Pick<ResolvedMcpServerConfig, 
     .slice(0, 32)}`;
 }
 
-/** Resolves when the run may be given every one of `uses` now; throws an `OrcaError` when not. */
+/** Resolves when the run may be given every one of `uses` now; throws an `OrreryError` when not. */
 export type CapabilityUseCheck = (request: { runId: string; uses: CapabilityUse[] }) => Promise<void>;
 
 const AVAILABILITY_TIMEOUT_MS = 15_000;
@@ -118,7 +118,7 @@ export async function findLocalExecutable(
 
 /** The longest executable path a host's answer may name; anything else is not an answer. */
 const MAX_PATH_LENGTH = 4096;
-const PATH_MARKER = "__orca_path__=";
+const PATH_MARKER = "__orrery_path__=";
 
 /**
  * What a grant naming one MCP server requires of its executable before it covers it (#337):
@@ -185,7 +185,7 @@ async function trustedLocal(host: Pick<AgentHost, "exec">, command: string): Pro
 
 /**
  * The executable a catalog MCP server's command names on the host the agent runs on, found
- * the way ORCA defines it, so the agent can be handed exactly that and not search again:
+ * the way Orrery defines it, so the agent can be handed exactly that and not search again:
  *
  * - an absolute command is exactly that file, which must be an executable regular file;
  * - a relative path (`./server`) is resolved against the session's working directory;
@@ -194,7 +194,7 @@ async function trustedLocal(host: Pick<AgentHost, "exec">, command: string): Pro
  *
  * The answer is an absolute path, with whether it is a trusted executable (an absolute
  * command meeting `TRUSTED_EXECUTABLE_POLICY`), or `missing` (not found, not executable, or
- * not a file) or `unreachable` (the host did not answer). ORCA never installs or fetches one.
+ * not a file) or `unreachable` (the host did not answer). Orrery never installs or fetches one.
  * Finding the file is not proof the server works: the agent starts it, and a server that
  * fails after starting is the agent's to report.
  */
@@ -221,7 +221,7 @@ export async function resolveMcpServerCommand(
     'case $p in /*) ;; */*) p="$PWD/$p" ;; *) exit 3 ;; esac',
     '[ -f "$p" ] && [ -x "$p" ] || exit 3',
     ...(absolute ? [`if ( ${TRUST_CHECK}\n) >/dev/null 2>&1; then t=1; else t=0; fi`] : ["t=0"]),
-    'printf \'__orca_path__=%s:%s\\n\' "$t" "$p"',
+    'printf \'__orrery_path__=%s:%s\\n\' "$t" "$p"',
   ].join("\n");
   try {
     const { code, stdout } = await host.exec(script, { timeoutMs: AVAILABILITY_TIMEOUT_MS });

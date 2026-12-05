@@ -1,11 +1,11 @@
 /**
- * The executor behind ORCA's gate in namespaces ORCA makes (#1026): what is masked, how it is
+ * The executor behind Orrery's gate in namespaces Orrery makes (#1026): what is masked, how it is
  * shown, how a directory is handed over, and what is left when the executor ends.
  *
  * The namespace tests run a stand-in executor (a shell that runs each line it is sent) under
  * the system's bubblewrap, so what they observe is the kernel's doing, not a fake's. They are
  * skipped where the system has no bubblewrap or does not let a plain process make a user
- * namespace, unless `ORCA_REQUIRE_EXEC_ISOLATION=1` says this machine has to have both, as
+ * namespace, unless `ORRERY_REQUIRE_EXEC_ISOLATION=1` says this machine has to have both, as
  * `codex-exec-gate-acceptance.yml` does. The real Codex executor runs in these namespaces in
  * `packages/cli/test/codex-exec-gate-acceptance-1026.test.ts`.
  */
@@ -53,7 +53,7 @@ import {
   type CodexExecIsolatedSpawn,
   type CodexExecIsolationProof,
   type CodexExecSetupReads,
-} from "@orca/agents";
+} from "@orrery/agents";
 
 const BUBBLEWRAP = process.platform === "linux" ? systemBubblewrap() : undefined;
 /** Whether this machine lets a plain process make the namespaces: tried once, with nothing in them. */
@@ -61,26 +61,26 @@ const USABLE =
   BUBBLEWRAP !== undefined &&
   spawnSync(BUBBLEWRAP, ["--unshare-user", "--unshare-pid", "--dev-bind", "/", "/", "--proc", "/proc", "/bin/true"])
     .status === 0;
-const REQUIRED = process.env["ORCA_REQUIRE_EXEC_ISOLATION"] === "1";
+const REQUIRED = process.env["ORRERY_REQUIRE_EXEC_ISOLATION"] === "1";
 
 let root: string;
 beforeEach(async () => {
-  root = await realpath(await mkdtemp(join(tmpdir(), "orca-1026-isolation-")));
+  root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1026-isolation-")));
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
-describe.skipIf(process.platform !== "linux")("the masks for ORCA's protected paths", () => {
+describe.skipIf(process.platform !== "linux")("the masks for Orrery's protected paths", () => {
   it("hides what an agent may not read, binds a protected directory read-only, and lists what it cannot mask", async () => {
     const config = join(root, "config");
-    const store = join(config, ".orca");
-    for (const dir of ["auth", ".orca/private-execution", ".orca/work"])
+    const store = join(config, ".orrery");
+    for (const dir of ["auth", ".orrery/private-execution", ".orrery/work"])
       await mkdir(join(config, dir), { recursive: true });
-    await writeFile(join(config, "orca.config.yaml"), "agents: []\n");
+    await writeFile(join(config, "orrery.config.yaml"), "agents: []\n");
     await symlink(store, join(root, "store-link"));
     const masks = codexExecMasks({
-      readOnly: [join(config, "orca.config.yaml"), join(config, "orca.permissions.json"), join(root, "store-link")],
+      readOnly: [join(config, "orrery.config.yaml"), join(config, "orrery.permissions.json"), join(root, "store-link")],
       noAccess: [join(config, "auth"), join(store, "private-execution"), join(store, "diagnostics")],
       agentAreas: [join(store, "work"), join(store, "program")],
     });
@@ -91,8 +91,8 @@ describe.skipIf(process.platform !== "linux")("the masks for ORCA's protected pa
     // A single file, and a path that is not there, cannot be masked: they are said, not dropped.
     expect(masks.unmasked).toEqual([
       join(store, "diagnostics"),
-      join(config, "orca.config.yaml"),
-      join(config, "orca.permissions.json"),
+      join(config, "orrery.config.yaml"),
+      join(config, "orrery.permissions.json"),
     ]);
   });
 
@@ -166,7 +166,7 @@ describe("the mount table of a process", () => {
 });
 
 describe("what a closed executor is held to", () => {
-  /** ORCA's own table: a disk with the home on a second file system, the host's devices, runtime and temporary directories, and another disk. */
+  /** Orrery's own table: a disk with the home on a second file system, the host's devices, runtime and temporary directories, and another disk. */
   const mine = parseMountInfo(
     [
       "20 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw",
@@ -301,9 +301,9 @@ describe("what a closed executor is held to", () => {
     );
     // The same two where no path leads (under the namespace's own `/dev`) are not asked about.
     expect(why(["104 81 0:70 / /dev/shm rw,nosuid - tmpfs tmpfs rw"])).toBeUndefined();
-    // ORCA's own table is held to the same before anything is compared with it.
+    // Orrery's own table is held to the same before anything is compared with it.
     expect(codexExecClosedMounts(theirs(), [], roots())).toBe(
-      "ORCA's own mount table cannot be read (no mount is listed)",
+      "Orrery's own mount table cannot be read (no mount is listed)",
     );
   });
 
@@ -322,7 +322,7 @@ describe("what a closed executor is held to", () => {
 
   it("is not closed with a writable file system, the host's own temporary directory, or a writable directory that is not the directory", () => {
     expect(why([], "rw")).toBe("the file system is not read-only");
-    // A temporary file system that is in ORCA's table too is the host's, whatever its kind.
+    // A temporary file system that is in Orrery's table too is the host's, whatever its kind.
     expect(why(["104 99 0:30 / /tmp rw,nosuid,nodev - tmpfs tmpfs rw"])).toBe("/tmp is not the namespace's own");
     expect(why(["104 98 0:25 / /run rw,nosuid,nodev - tmpfs tmpfs rw"])).toBe("/run is not the namespace's own");
     expect(why(["104 93 0:5 / /dev rw,nosuid,nodev - devtmpfs udev rw"])).toBe("/dev is not the namespace's own");
@@ -364,7 +364,7 @@ describe("what a closed executor is held to", () => {
     );
   });
 
-  it("does not let what a command was given open what ORCA protects inside it", () => {
+  it("does not let what a command was given open what Orrery protects inside it", () => {
     // The store is inside a directory a command was given: its masks are still what decides there.
     const wide = roots(["/home/u"]);
     const given = "104 89 8:3 /@home/u /home/u rw,nosuid,nodev,relatime - btrfs /dev/sda3 rw";
@@ -458,7 +458,7 @@ describe("what a closed executor is held to", () => {
     // is never empty, so it cannot be read as leave to admit a session.
     expect(codexExecProofShortfalls(proof)).toEqual([...CODEX_EXEC_NOT_CLOSED]);
     expect(CODEX_EXEC_NOT_CLOSED.join("\n")).toMatch(/named pipe/);
-    expect(CODEX_EXEC_NOT_CLOSED.join("\n")).toMatch(/filter in place is ORCA's own .* is not read back/);
+    expect(CODEX_EXEC_NOT_CLOSED.join("\n")).toMatch(/filter in place is Orrery's own .* is not read back/);
     const own = (changed: CodexExecIsolationProof) =>
       codexExecProofShortfalls(changed).slice(0, -CODEX_EXEC_NOT_CLOSED.length);
     expect(own({ ...proof, closed: undefined })).toEqual([
@@ -473,7 +473,7 @@ describe("what a closed executor is held to", () => {
   });
 });
 
-describe.skipIf(process.platform !== "linux")("the bubblewrap ORCA will run", () => {
+describe.skipIf(process.platform !== "linux")("the bubblewrap Orrery will run", () => {
   it("is one only root can change, and none is found where there is none", async () => {
     const mine = join(root, "bwrap");
     await writeFile(mine, "#!/bin/sh\n");
@@ -522,7 +522,7 @@ describe.skipIf(process.platform !== "linux")("what is refused before anything i
   });
 
   it("refuses an agent's area that has a protected directory inside it, though the area is inside a read-only one", async () => {
-    // An area is writable inside a directory ORCA keeps read-only: that is what it is for. It
+    // An area is writable inside a directory Orrery keeps read-only: that is what it is for. It
     // is no leave for a protected directory inside the area, which a command could move aside
     // with a directory above it.
     const kept = join(root, "kept");
@@ -536,7 +536,7 @@ describe.skipIf(process.platform !== "linux")("what is refused before anything i
       }
       return "not refused";
     };
-    const inside = (path: string) => `a directory ORCA protects is inside a writable directory: ${path}`;
+    const inside = (path: string) => `a directory Orrery protects is inside a writable directory: ${path}`;
     for (const within of [join(area, "deep"), join(area, "deep", "inner")]) {
       expect(refusal({ hidden: [], readOnly: [kept, within], writable: [area] })).toBe(inside(within));
       expect(refusal({ hidden: [within], readOnly: [kept], writable: [area] })).toBe(inside(within));
@@ -744,7 +744,7 @@ describe.skipIf(process.platform !== "linux")("what a command would reach outsid
     expect(said(file)).toEqual([{ from: "XDG_RUNTIME_DIR", why: "it is not a directory" }]);
   });
 
-  it("lists what the environment names and ORCA cannot follow, by the variable's name and never its value", async () => {
+  it("lists what the environment names and Orrery cannot follow, by the variable's name and never its value", async () => {
     await mkdir(join(root, "home"));
     // A path through links that lead back to each other: what is there cannot be looked at.
     await symlink(join(root, "loop-b"), join(root, "loop-a"));
@@ -765,15 +765,15 @@ describe.skipIf(process.platform !== "linux")("what a command would reach outsid
     );
     expect(reach.hidden.filter((path) => path.startsWith(root))).toEqual([]);
     expect(said(reach)).toEqual([
-      { from: "XDG_RUNTIME_DIR", why: "its value is not a path ORCA can follow" },
+      { from: "XDG_RUNTIME_DIR", why: "its value is not a path Orrery can follow" },
       { from: "DBUS_SESSION_BUS_ADDRESS", why: "it names a service that is not reached through a directory" },
       { from: "SSH_AUTH_SOCK", why: "it names nothing that is there" },
-      { from: "GPG_AGENT_INFO", why: "its value is written in a way ORCA does not read exactly" },
+      { from: "GPG_AGENT_INFO", why: "its value is written in a way Orrery does not read exactly" },
       { from: "GNOME_KEYRING_CONTROL", why: "it could not be looked at" },
       { from: "DISPLAY", why: "it names a service that is not reached through a directory" },
       { from: "DOCKER_HOST", why: "it names a service that is not reached through a directory" },
       { from: "CONTAINER_HOST", why: "it names a service that is not reached through a directory" },
-      { from: "TMUX_TMPDIR", why: "its value is not a path ORCA can follow" },
+      { from: "TMUX_TMPDIR", why: "its value is not a path Orrery can follow" },
     ]);
     // No value is in what is said, and every one of the variables is left out of the environment.
     expect(JSON.stringify(reach)).not.toMatch(/secret/);
@@ -844,8 +844,8 @@ describe.skipIf(process.platform !== "linux")("what a command would reach outsid
     const x = join(made.temporary, ".X11-unix");
     const noX = { temporary: join(root, "no-x"), run: made.run };
 
-    const noPath = "its value is not a path ORCA can follow";
-    const unread = "its value is written in a way ORCA does not read exactly";
+    const noPath = "its value is not a path Orrery can follow";
+    const unread = "its value is written in a way Orrery does not read exactly";
     const elsewhere = "it names a service that is not reached through a directory";
     const nothing = "it names nothing that is there";
     const noRuntime = "it is a name in the runtime directory, and no runtime directory is hidden";
@@ -978,7 +978,7 @@ describe.skipIf(process.platform !== "linux")("a namespace that is not made in t
   /**
    * Start with a stand-in for bubblewrap that makes nothing and answers nothing. It ignores
    * every signal that can be ignored, never exits, and keeps its error stream open. When
-   * ORCA's channel closes it notes that, and still does not leave.
+   * Orrery's channel closes it notes that, and still does not leave.
    */
   async function withSilentLauncher(setupWaitMs: number) {
     const silent = join(root, "silent-bwrap");
@@ -1007,7 +1007,7 @@ describe.skipIf(process.platform !== "linux")("a namespace that is not made in t
     });
   }
 
-  it("is refused at the deadline, and ended by ORCA then, whatever the launcher does", async () => {
+  it("is refused at the deadline, and ended by Orrery then, whatever the launcher does", async () => {
     const began = Date.now();
     const backend = await withSilentLauncher(300);
     const exit = new Promise<{ detail: string; nothingLeft: boolean | undefined; at: number }>((resolve) => {
@@ -1024,13 +1024,13 @@ describe.skipIf(process.platform !== "linux")("a namespace that is not made in t
     expect(flushed).toBe(1);
     expect(() => backend.send("late", () => undefined)).toThrow(/gone/);
 
-    // Ended by ORCA at the deadline: its channel closed, and the launcher killed without the grace.
+    // Ended by Orrery at the deadline: its channel closed, and the launcher killed without the grace.
     await expect.poll(() => existsSync(channelClosed()), { timeout: 5000 }).toBe(true);
     const ended = await exit;
     expect(ended.detail).toMatch(/was not made in time/);
     expect(ended.at).toBeLessThan(5000);
     expect(() => process.kill(backend.pid!, 0)).toThrow();
-    // No first process was verified, so ORCA does not say it saw anything end.
+    // No first process was verified, so Orrery does not say it saw anything end.
     expect(ended.nothingLeft).toBe(false);
   });
 
@@ -1049,7 +1049,7 @@ describe.skipIf(process.platform !== "linux")("a namespace that is not made in t
   });
 });
 
-describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", () => {
+describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces Orrery makes", () => {
   let stub: string;
   let config: string;
   let store: string;
@@ -1064,7 +1064,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
       stub,
       [
         "#!/bin/bash",
-        'echo "$*" > "$ORCA_STUB_STARTED"',
+        'echo "$*" > "$ORRERY_STUB_STARTED"',
         "while IFS= read -r line; do",
         '  out=$(bash -c "$line" 2>&1 | head -c 4000 | base64 -w0)',
         '  echo "{\\"out\\":\\"$out\\"}"',
@@ -1074,9 +1074,9 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     );
     await chmod(stub, 0o755);
     config = join(root, "config");
-    store = join(config, ".orca");
+    store = join(config, ".orrery");
     work = join(root, "work");
-    for (const dir of ["auth", ".orca/private-execution", ".orca/work"])
+    for (const dir of ["auth", ".orrery/private-execution", ".orrery/work"])
       await mkdir(join(config, dir), { recursive: true });
     await mkdir(join(work, "sub"), { recursive: true });
     await writeFile(join(config, "auth", "owner.token"), "the-owner-token\n");
@@ -1099,7 +1099,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
   function isolate(more: Partial<CodexExecIsolatedSpawn> = {}) {
     const backend = spawnIsolatedCodexExecServer({
       program: stub,
-      env: { PATH: "/usr/bin:/bin", ORCA_STUB_STARTED: started(), GIVEN: "to-the-executor" },
+      env: { PATH: "/usr/bin:/bin", ORRERY_STUB_STARTED: started(), GIVEN: "to-the-executor" },
       cwd: work,
       masks,
       stopGraceMs: 1000,
@@ -1123,7 +1123,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
   }
   const sleepers = (): number => {
     try {
-      return execFileSync("pgrep", ["-f", "orca-1026-isolation-sleeper"]).toString().trim().split("\n").length;
+      return execFileSync("pgrep", ["-f", "orrery-1026-isolation-sleeper"]).toString().trim().split("\n").length;
     } catch {
       return 0;
     }
@@ -1141,7 +1141,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     const early = run("echo early");
     const proof = await backend.isolated;
     expect(await early).toBe("early\n");
-    // The holder and the executor are two processes here, in namespaces that are not ORCA's.
+    // The holder and the executor are two processes here, in namespaces that are not Orrery's.
     expect(proof.holder).not.toBe(proof.executor);
     expect(readFileSync(`/proc/${proof.holder}/status`, "utf8")).toMatch(/^NSpid:\s+\d+\s+1$/m);
     for (const kind of ["pid", "mnt", "user"] as const) {
@@ -1156,13 +1156,13 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     expect(await run("grep CapEff /proc/self/status")).toMatch(/CapEff:\s+0+\n/);
     // The executor was started as an executor, with the environment it was given and no other.
     expect(await readFile(started(), "utf8")).toBe("exec-server --listen stdio\n");
-    expect(await run("echo $GIVEN; env | grep -c ORCA_STUB")).toBe("to-the-executor\n1\n");
+    expect(await run("echo $GIVEN; env | grep -c ORRERY_STUB")).toBe("to-the-executor\n1\n");
     // The holder's channel is not among what a command inherits: only its own three, and `ls`'s own.
     expect(await run("ls /proc/self/fd | tr '\\n' ' '")).toBe("0 1 2 3 ");
   });
 
-  it("hands a command nothing that ORCA's own process was handed open", async () => {
-    // Bubblewrap started with two more descriptors open, as whatever started ORCA might leave
+  it("hands a command nothing that Orrery's own process was handed open", async () => {
+    // Bubblewrap started with two more descriptors open, as whatever started Orrery might leave
     // them to it: one of them on a file the masks hide. A descriptor is the file itself, and
     // no mask on a name covers it.
     const handed = join(root, "bwrap-with-descriptors");
@@ -1184,7 +1184,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
 
   it("starts no executor behind a holder that would hand a descriptor on, and says what it saw of the end", async () => {
     // A stand-in for the holder's runtime: a shell, whose descriptors all pass to what it
-    // starts. It is the first process of a real namespace, says so, and leaves when ORCA's
+    // starts. It is the first process of a real namespace, says so, and leaves when Orrery's
     // channel closes.
     const shell = join(root, "holder.sh");
     await writeFile(shell, ["#!/bin/bash", 'echo "{\\"ready\\": $$}" >&3', "read -r -u 3 _", ""].join("\n"));
@@ -1193,8 +1193,8 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     await expect(backend.isolated).rejects.toThrow(/would hand descriptor \d+ on to the executor/);
     const ended = await exit;
     expect(existsSync(started())).toBe(false);
-    // Refused, but the first process had been verified, and bubblewrap reaped it when ORCA
-    // closed the channel. So here ORCA did see the namespace end, and says so.
+    // Refused, but the first process had been verified, and bubblewrap reaped it when Orrery
+    // closed the channel. So here Orrery did see the namespace end, and says so.
     expect(ended.nothingLeft).toBe(true);
   });
 
@@ -1202,7 +1202,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
   /**
    * A stand-in for the holder that notes what it is asked, and takes its time: so long to
    * try the masks, so long to start the executor. It is the first process of a real
-   * namespace, so ORCA's own checks pass, and it says yes to everything.
+   * namespace, so Orrery's own checks pass, and it says yes to everything.
    */
   async function slowHolder(wait: { probeMs: number; startMs: number }): Promise<string> {
     const slow = join(root, "slow-holder.js");
@@ -1270,8 +1270,8 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
   });
 
   it("starts no executor once the time for the setup is up, though no timer has said so", async () => {
-    // The deadline's timer is a minute away and never runs here. The clock ORCA reads is put
-    // past the deadline while the setup waits for the holder, as it would be had ORCA's thread
+    // The deadline's timer is a minute away and never runs here. The clock Orrery reads is put
+    // past the deadline while the setup waits for the holder, as it would be had Orrery's thread
     // been kept from its timers for that long.
     let ahead = 0;
     const { backend, exit } = isolate({
@@ -1322,7 +1322,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
       readdir: (path) => new Promise((resolve) => void out.push({ path, back: () => resolve([]) })),
       stat: (path) => stat(path, { bigint: true }),
     };
-    /** ORCA's descriptor for the first process, which the listing was asked through. */
+    /** Orrery's descriptor for the first process, which the listing was asked through. */
     const through = (): number => Number(/^\/proc\/self\/fd\/(\d+)\/root\//.exec(out[0]!.path)![1]);
     const names = (fd: number): string => {
       try {
@@ -1355,7 +1355,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
       await expect(backend.isolated).rejects.toThrow(/not shown in time: a read of the file system has not come back/);
       const ended = await exit;
       expect(ended.detail).toMatch(/not shown in time/);
-      // The namespace was ended then, and ORCA saw it end through its descriptor for the holder.
+      // The namespace was ended then, and Orrery saw it end through its descriptor for the holder.
       expect(ended.nothingLeft).toBe(true);
       expect(flushed).toBe(1);
       // The read is still counted, and the descriptor it was asked through is still that one:
@@ -1415,7 +1415,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     try {
       const { backend, exit } = isolate({ reads, setupWaitMs: 120_000 });
       await expect.poll(() => out.length, { timeout: 10_000 }).toBe(1);
-      // Not ORCA's doing: its bubblewrap is killed, and the kernel ends the namespace with it.
+      // Not Orrery's doing: its bubblewrap is killed, and the kernel ends the namespace with it.
       process.kill(backend.pid!, "SIGKILL");
       await expect(backend.isolated).rejects.toThrow(
         /the executor's namespace ended before its isolation was shown \(signal SIGKILL\)/,
@@ -1520,7 +1520,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
   };
 
   it("never runs the executor when the holder could gain privileges from a file it runs", async () => {
-    // The first status ORCA reads is the holder's, through its descriptor for that process.
+    // The first status Orrery reads is the holder's, through its descriptor for that process.
     const { backend, exit } = isolate({ status: couldGain((read) => read === 1) });
     let flushed = 0;
     backend.send("echo never > never.txt", () => (flushed += 1));
@@ -1537,7 +1537,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     backend.send("echo never > never.txt", () => undefined);
     await expect(backend.isolated).rejects.toThrow(/the executor could gain privileges from a file it runs/);
     await exit;
-    // It had been started, which is how ORCA came to look at it. What was waiting never reached it.
+    // It had been started, which is how Orrery came to look at it. What was waiting never reached it.
     expect(existsSync(started())).toBe(true);
     expect(existsSync(join(work, "never.txt"))).toBe(false);
   });
@@ -1546,7 +1546,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
   async function outsidePrograms(base: string = root) {
     const runtime = join(base, "runtime");
     await mkdir(runtime, { mode: 0o700 });
-    const abstract = `orca-1026-${process.pid}-${Date.now()}`;
+    const abstract = `orrery-1026-${process.pid}-${Date.now()}`;
     const servers: Server[] = [];
     const listening = (where: Parameters<Server["listen"]>[0]): Promise<Server> =>
       new Promise((resolve) => {
@@ -1587,7 +1587,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
       masks = { ...masks, hidden: [...masks.hidden, outside.runtime] };
       const { backend, run } = isolate({ network: "host" });
       const proof = await backend.isolated;
-      // The host's network was asked for: the namespace's network is ORCA's own, and the proof says so.
+      // The host's network was asked for: the namespace's network is Orrery's own, and the proof says so.
       expect(proof.network).toBe("host");
       expect(proof.namespaces.net).toBe(readlinkSync("/proc/self/ns/net"));
       expect(await run(outside.byPath)).toBe("ENOENT\n");
@@ -1629,7 +1629,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     await chmod(join(tools, "executor.sh"), 0o755);
     return isolate({
       program: join(tools, "executor.sh"),
-      env: { PATH: "/usr/bin:/bin", ORCA_STUB_STARTED: join(work, "started.txt"), TMPDIR: join(root, "host-tmp") },
+      env: { PATH: "/usr/bin:/bin", ORRERY_STUB_STARTED: join(work, "started.txt"), TMPDIR: join(root, "host-tmp") },
       masks: { ...masks, readOnly: [...masks.readOnly, tools] },
       closed: { writable: [work] },
       ...more,
@@ -1658,12 +1658,12 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
   }
 
   it("closed, lets a command write its own directory and a temporary directory of the namespace's own, and nothing else", async () => {
-    const name = `orca-1026-closed-${process.pid}-${Date.now()}`;
+    const name = `orrery-1026-closed-${process.pid}-${Date.now()}`;
     await writeFile(join(tmpdir(), name), "the host's\n");
     try {
       const { backend, run } = await close();
       const proof = await backend.isolated;
-      // What the proof says, ORCA saw: these directories and no other, and namespaces and a filter of its own.
+      // What the proof says, Orrery saw: these directories and no other, and namespaces and a filter of its own.
       expect(proof.closed).toEqual({ writable: [work] });
       expect(proof.namespaces.ipc).not.toBe(readlinkSync("/proc/self/ns/ipc"));
       expect(readFileSync(`/proc/${proof.executor}/status`, "utf8")).toMatch(/^Seccomp:\t2$/m);
@@ -1672,7 +1672,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
       // A directory of the host's that anyone may write: not from here, and nothing is left there.
       expect(await run(`echo left > /var/tmp/${name}`)).toMatch(/Read-only file system/);
       expect(existsSync(`/var/tmp/${name}`)).toBe(false);
-      // The agent's area inside ORCA's store is still its to write, and the store around it is not.
+      // The agent's area inside Orrery's store is still its to write, and the store around it is not.
       expect(await run(`echo deliverable > ${store}/work/out.txt && cat ${store}/work/out.txt`)).toBe("deliverable\n");
       expect(await run(`echo changed >> ${store}/events.log`)).toMatch(/Read-only file system/);
       // Its temporary directory is its own: the host's file is not in it, and its file is not in the host's.
@@ -1774,7 +1774,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     // The whole file system is not a directory to give.
     expect(() => isolate({ closed: { writable: ["/"] } })).toThrow(/not a directory's own path/);
     expect(() => isolate({ closed: { writable: [join(config, "auth")] } })).toThrow(/a writable directory is hidden/);
-    // What a command is given never opens what ORCA keeps read-only: not the directory, and
+    // What a command is given never opens what Orrery keeps read-only: not the directory, and
     // nothing inside it. The agent's area there is writable by the masks and no other way.
     for (const inside of masks.readOnly.flatMap((kept) => [kept, join(kept, "work")])) {
       await mkdir(inside, { recursive: true });
@@ -1785,7 +1785,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     // Nor the other way round: a protected directory inside what a command is given could be
     // moved aside with the directory above it.
     expect(() => isolate({ closed: { writable: [root] } })).toThrow(
-      /a directory ORCA protects is inside a writable directory/,
+      /a directory Orrery protects is inside a writable directory/,
     );
     await mkdir(join(work, "deep", "kept"), { recursive: true });
     for (const kind of ["readOnly", "hidden"] as const)
@@ -1794,7 +1794,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
           closed: { writable: [work] },
           masks: { ...masks, [kind]: [...masks[kind], join(work, "deep", "kept")] },
         }),
-      ).toThrow(/a directory ORCA protects is inside a writable directory: .*deep\/kept/);
+      ).toThrow(/a directory Orrery protects is inside a writable directory: .*deep\/kept/);
     // And a request that names one directory inside another is not taken to mean either.
     await mkdir(join(work, "sub"), { recursive: true });
     expect(() => isolate({ closed: { writable: [work, join(work, "sub")] } })).toThrow(
@@ -1946,14 +1946,14 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     expect(existsSync(join(store, "new.txt"))).toBe(false);
     expect(await run(`echo deliverable > ${store}/work/out.txt && cat ${store}/work/out.txt`)).toBe("deliverable\n");
     expect(await readFile(join(store, "work", "out.txt"), "utf8")).toBe("deliverable\n");
-    // A file ORCA writes later, from outside, is seen inside, and is read-only there too.
+    // A file Orrery writes later, from outside, is seen inside, and is read-only there too.
     await writeFile(join(store, "later.log"), "later\n");
     expect(await run(`cat ${store}/later.log; echo x >> ${store}/later.log`)).toMatch(
       /^later\n.*Read-only file system/s,
     );
   });
 
-  it("hands a directory to the holder, shown from outside to be the one ORCA held", async () => {
+  it("hands a directory to the holder, shown from outside to be the one Orrery held", async () => {
     const { backend, run } = isolate();
     const proof = await backend.isolated;
     const binder = codexExecGateBinder();
@@ -1961,7 +1961,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     const inner = (await backend.hold(mine))!;
     expect(inner).toMatchObject({ real: join(work, "sub"), endsWithExecutor: true });
     expect(inner.reach).toMatch(/^\/proc\/1\/fd\/\d+$/);
-    // ORCA's own descriptor is closed; the holder's holds the same directory, seen from here.
+    // Orrery's own descriptor is closed; the holder's holds the same directory, seen from here.
     expect(existsSync(mine.reach)).toBe(false);
     const theirs = `/proc/${proof.holder}/fd/${inner.reach.split("/").at(-1)!}`;
     expect(readlinkSync(theirs)).toBe(join(work, "sub"));
@@ -1975,20 +1975,20 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     await expect.poll(() => existsSync(theirs)).toBe(false);
   });
 
-  it("holds nothing it cannot show to be ORCA's directory", async () => {
+  it("holds nothing it cannot show to be Orrery's directory", async () => {
     const { backend } = isolate();
     await backend.isolated;
     const binder = codexExecGateBinder();
-    // Inside, a hidden directory's name leads to the mask, which is not the directory ORCA holds.
+    // Inside, a hidden directory's name leads to the mask, which is not the directory Orrery holds.
     const hidden = binder.directory(join(config, "auth"))!;
     expect(await backend.hold(hidden)).toBeUndefined();
     expect(existsSync(hidden.reach)).toBe(true);
     hidden.release();
-    // A name that became a link after ORCA opened the directory is not followed by the holder.
+    // A name that became a link after Orrery opened the directory is not followed by the holder.
     const swapped = binder.directory(join(work, "sub"))!;
     await rename(join(work, "sub"), join(work, "moved"));
     await symlink(root, join(work, "sub"));
-    // ORCA's descriptor names the directory where it now is, so the holder is asked for that.
+    // Orrery's descriptor names the directory where it now is, so the holder is asked for that.
     expect(swapped.real).toBe(join(work, "sub"));
     expect(await backend.hold(swapped)).toBeUndefined();
     swapped.release();
@@ -2003,11 +2003,11 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     const { backend, run, exit } = isolate();
     const proof = await backend.isolated;
     // A process that left its session and its parent, as a command meaning to stay would.
-    await run(`(setsid nohup bash -c 'exec -a orca-1026-isolation-sleeper sleep 300' > /dev/null 2>&1 &); sleep 0.3`);
+    await run(`(setsid nohup bash -c 'exec -a orrery-1026-isolation-sleeper sleep 300' > /dev/null 2>&1 &); sleep 0.3`);
     expect(sleepers()).toBe(1);
     await backend.stop();
     expect(await exit).toEqual({ detail: "exit 0", nothingLeft: true });
-    // Seen from here at the moment ORCA heard the exit: the holder is gone, and so is the rest.
+    // Seen from here at the moment Orrery heard the exit: the holder is gone, and so is the rest.
     expect(existsSync(`/proc/${proof.holder}`)).toBe(false);
     expect(sleepers()).toBe(0);
   });
@@ -2016,8 +2016,8 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     const { backend, run, exit } = isolate({ stopGraceMs: 300 });
     await backend.isolated;
     // An executor that ignores its input closing and every signal a process in its namespace could send.
-    await run(`(setsid nohup bash -c 'exec -a orca-1026-isolation-sleeper sleep 300' > /dev/null 2>&1 &); sleep 0.3`);
-    backend.send("trap '' TERM HUP INT; exec -a orca-1026-isolation-sleeper sleep 300 < /dev/null", () => undefined);
+    await run(`(setsid nohup bash -c 'exec -a orrery-1026-isolation-sleeper sleep 300' > /dev/null 2>&1 &); sleep 0.3`);
+    backend.send("trap '' TERM HUP INT; exec -a orrery-1026-isolation-sleeper sleep 300 < /dev/null", () => undefined);
     await expect.poll(() => sleepers()).toBe(2);
     await backend.stop();
     const ended = await exit;
@@ -2025,15 +2025,15 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     expect(sleepers()).toBe(0);
   });
 
-  it("ends them when ORCA's bubblewrap is killed, and claims only what it saw", async () => {
+  it("ends them when Orrery's bubblewrap is killed, and claims only what it saw", async () => {
     const { backend, run, exit } = isolate();
     const proof = await backend.isolated;
-    await run(`(setsid nohup bash -c 'exec -a orca-1026-isolation-sleeper sleep 300' > /dev/null 2>&1 &); sleep 0.3`);
+    await run(`(setsid nohup bash -c 'exec -a orrery-1026-isolation-sleeper sleep 300' > /dev/null 2>&1 &); sleep 0.3`);
     expect(sleepers()).toBe(1);
     process.kill(backend.pid!, "SIGKILL");
     const ended = await exit;
     expect(ended.detail).toBe("signal SIGKILL");
-    // The kernel ends the namespace with ORCA's bubblewrap. Whether ORCA had seen that by the
+    // The kernel ends the namespace with Orrery's bubblewrap. Whether Orrery had seen that by the
     // time it heard the exit is said as it was, and is true only if the holder was gone.
     expect(typeof ended.nothingLeft).toBe("boolean");
     await expect.poll(() => existsSync(`/proc/${proof.holder}`), { timeout: 5000 }).toBe(false);
@@ -2077,7 +2077,7 @@ describe.skipIf(!USABLE && !REQUIRED)("an executor in namespaces ORCA makes", ()
     await expect(backend.isolated).rejects.toThrow(/could not be made.*Permission denied/);
     const ended = await exit;
     expect(ended.detail).toMatch(/^exit 1: /);
-    // No executor was started. ORCA verified no first process either, so it claims to have seen nothing end.
+    // No executor was started. Orrery verified no first process either, so it claims to have seen nothing end.
     expect(ended.nothingLeft).toBe(false);
     expect(existsSync(started())).toBe(false);
   });

@@ -6,7 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { createDiagnosticsInitializer } from "../../dist/main/diagnostics/initialize.js";
 
 assert.equal(process.platform, "win32");
-const directory = await mkdtemp(join(tmpdir(), "orca-compiled-win-"));
+const directory = await mkdtemp(join(tmpdir(), "orrery-compiled-win-"));
 assert.equal(dirname(resolve(directory)), resolve(tmpdir()));
 let keyCalls = 0;
 let pickerCalls = 0;

@@ -36,7 +36,7 @@ const linux = process.platform === "linux";
 let suiteRoot: string;
 let helper: string;
 beforeAll(async () => {
-  suiteRoot = await mkdtemp(join(tmpdir(), "orca-storage-"));
+  suiteRoot = await mkdtemp(join(tmpdir(), "orrery-storage-"));
   helper = join(suiteRoot, "native");
   if (linux)
     await execute("cc", [

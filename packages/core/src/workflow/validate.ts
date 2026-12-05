@@ -1,6 +1,6 @@
 /**
  * Static validation of workflow definitions. Runs at load time and from
- * `orca validate` so authoring mistakes surface before any agent is spawned.
+ * `orrery validate` so authoring mistakes surface before any agent is spawned.
  */
 import { validateRevisionCapability } from "../model/revision-input.js";
 import { stepOutputSchemaProblem } from "../model/artifact.js";
@@ -54,7 +54,7 @@ export interface ValidationContext {
   /**
    * Resolve one agent step's scoped capabilities (#335) with the same resolver a launch and a
    * session open use. `workflowPath` and `nodePath` prefix the issues it returns. Absent (no
-   * config at hand, as in a bare `orca validate` of one file) skips the check.
+   * config at hand, as in a bare `orrery validate` of one file) skips the check.
    */
   checkCapabilities?: (input: CapabilityCheck) => { errors: ValidationIssue[]; warnings: ValidationIssue[] };
 }

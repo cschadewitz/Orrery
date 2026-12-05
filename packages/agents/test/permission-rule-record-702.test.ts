@@ -9,21 +9,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { DEFAULT_PERMISSION_POLICY, type PermissionPolicy } from "@orca/core";
+import { DEFAULT_PERMISSION_POLICY, type PermissionPolicy } from "@orrery/core";
 import {
   explainPermission,
   loadEffectivePermissionPolicy,
   permissionRuleRecord,
   readPermissionPolicyFileRevision,
   resolvePermission,
-} from "@orca/agents";
+} from "@orrery/agents";
 
 const dirs: string[] = [];
 afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 async function temp(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "orca-rule-record-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-rule-record-"));
   dirs.push(dir);
   return dir;
 }
@@ -64,12 +64,12 @@ describe("explainPermission", () => {
     });
   });
 
-  it("says when ORCA's own files were the reason, ahead of every rule", () => {
+  it("says when Orrery's own files were the reason, ahead of every rule", () => {
     const allowAll: PermissionPolicy = { default: "allow", rules: [] };
     const explained = explainPermission(
       allowAll,
-      call({ toolCallId: "t", kind: "edit", title: "e", locations: [{ path: "/cfg/orca.config.yaml" }] }),
-      { protectedPaths: { readOnly: ["/cfg/orca.config.yaml"], noAccess: [] } },
+      call({ toolCallId: "t", kind: "edit", title: "e", locations: [{ path: "/cfg/orrery.config.yaml" }] }),
+      { protectedPaths: { readOnly: ["/cfg/orrery.config.yaml"], noAccess: [] } },
     );
     expect(explained).toEqual({ decision: "deny", basis: "protected" });
   });
@@ -135,7 +135,7 @@ describe("loadEffectivePermissionPolicy records each rule's origin", () => {
 
   it("config by index, sidecar by its own index and revision, defaults last", async () => {
     const dir = await temp();
-    const file = join(dir, "orca.permissions.json");
+    const file = join(dir, "orrery.permissions.json");
     await writeFile(
       file,
       JSON.stringify({

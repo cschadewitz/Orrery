@@ -1,5 +1,5 @@
 /**
- * @orca/core - domain model, event schema, expression language and templating.
+ * @orrery/core - domain model, event schema, expression language and templating.
  * No I/O beyond reading template/workflow files and the JSONL file helpers; no agent or engine code.
  */
 // The domain model and event schemas, which are also the `./schemas` subpath: node-free,
@@ -24,6 +24,7 @@ export * from "./util/glob.js";
 export * from "./util/hash.js";
 export * from "./util/path-get.js";
 export * from "./util/jsonl.js";
+export * from "./util/legacy-names.js";
 
 export * from "./model/run-provenance.js";
 export * from "./model/recovery.js";

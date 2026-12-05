@@ -1,5 +1,5 @@
 /**
- * Host abstraction: where an agent process runs and how ORCA reaches its files.
+ * Host abstraction: where an agent process runs and how Orrery reaches its files.
  *
  * ACP's stdio transport is newline-delimited JSON-RPC over a child process's
  * stdin/stdout. That is exactly what `ssh -T host command` gives us, so a
@@ -10,7 +10,7 @@
 import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
-import type { AgentSpec, HostSpec, SecretSource } from "@orca/core";
+import type { AgentSpec, HostSpec, SecretSource } from "@orrery/core";
 import type { OwnedFsBinding } from "./owned-fs-io.js";
 
 /** A child spawned with `stdio: ["pipe", "pipe", "pipe"]`: all three streams present. */
@@ -95,7 +95,7 @@ export interface HostFileSystem {
   mkdirp(path: string): Promise<void>;
   /**
    * Reads and writes bound to a file's identity (#703): only a host whose files are this
-   * machine's has them. ORCA's own file executor uses them for a local host and refuses a
+   * machine's has them. Orrery's own file executor uses them for a local host and refuses a
    * local `fs/*` request on a host without them, since the binding cannot be established.
    */
   readonly bound?: {

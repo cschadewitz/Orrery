@@ -1,6 +1,6 @@
 /**
  * Repositories pushed to this managed server, on its Config surface (#1235). Shown only while the
- * app is connected to a saved SSH profile whose server has a repository `orca-cli remote
+ * app is connected to a saved SSH profile whose server has a repository `orrery remote
  * push-repo` put there. **Use as workspace** puts the `workspace:` settings that make the daemon
  * work in that repository's checkout into the draft, as this computer built them from what it
  * checked on the server: a `git-worktree` workspace on the checkout, branching from the branch the
@@ -12,12 +12,12 @@
  */
 import type { JSX } from "react";
 import type { HostRepositoryView } from "../../../src/daemon-connection.js";
-import { workspacePlan } from "@orca/protocol";
+import { workspacePlan } from "@orrery/protocol";
 import { Button, Text } from "../ui/index.js";
 import { useServerReport } from "./server-report.js";
 
 // The plan is the protocol's, so the zero-touch setup (#1233) writes exactly what this offers.
-export { workspacePlan, type WorkspacePlan } from "@orca/protocol";
+export { workspacePlan, type WorkspacePlan } from "@orrery/protocol";
 
 export function HostRepositoriesSection(): JSX.Element | null {
   const { studio, profile, report, stillCurrent } = useServerReport((profiles) => profiles.hostRepositories);
@@ -29,7 +29,7 @@ export function HostRepositoriesSection(): JSX.Element | null {
     if (plan.kind === "use" || plan.kind === "allow") studio.edit(plan.edits);
   };
   return (
-    <section className="orca-connection-stack" aria-label={`Repositories on ${profile.name}`}>
+    <section className="orrery-connection-stack" aria-label={`Repositories on ${profile.name}`}>
       <Text style="caption" as="p">
         Repositories pushed to {profile.name}. Using one puts the workspace settings that work in its checkout into this
         configuration&apos;s draft; review, save and apply it as usual.
@@ -44,7 +44,7 @@ export function HostRepositoriesSection(): JSX.Element | null {
               : studio.editAccess(plan.edits);
         const count = repository.branches.length;
         return (
-          <div key={repository.name} className="orca-dialog__actions">
+          <div key={repository.name} className="orrery-dialog__actions">
             <Text style="caption" as="span">
               {repository.name} ({count} {count === 1 ? "branch" : "branches"})
             </Text>

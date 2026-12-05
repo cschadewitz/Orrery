@@ -1,6 +1,6 @@
 /**
  * The Attention surface's own layout. Everything a card, a row or a chip looks like is the
- * design layer's (`@orca/design`'s `components.css`); what is here is how the two regions
+ * design layer's (`@orrery/design`'s `components.css`); what is here is how the two regions
  * of this screen sit on the page, and nothing else.
  *
  * No literal colours, sizes, radii or durations — every value is a token (RULES.md rule 1),
@@ -12,8 +12,8 @@
    cards are explicitly not fixed-height and not virtualised, so five gates with consequence
    lists are taller than the window — and the one screen whose whole job is "things blocked
    on you" must not be able to hide the thing blocking you. `flex: 1` is what gives it the
-   pane's height to scroll against; `.orca-main` is bounded by the window for it. */
-.orca-attn-surface {
+   pane's height to scroll against; `.orrery-main` is bounded by the window for it. */
+.orrery-attn-surface {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -23,13 +23,13 @@
   overflow-y: auto;
 }
 
-.orca-attn__head {
+.orrery-attn__head {
   display: flex;
   align-items: baseline;
   gap: var(--space-3);
 }
 
-.orca-attn__section {
+.orrery-attn__section {
   display: flex;
   flex-direction: column;
   /* Waiting cards keep their intrinsic height inside the root scroller. Shrinking
@@ -43,7 +43,7 @@
 /* The waiting cards. A card is a declared block rather than a row: it carries a question,
    its consequences and its controls, so it is the one list on this screen that is not
    fixed-height and not virtualised (rule 9 is about rows). */
-.orca-attn__cards {
+.orrery-attn__cards {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -52,12 +52,12 @@
 /* The card body is the tab stop (`J`/`K` move between them), so its focus ring is the
    design's: 2px `--border-focus` at a hairline offset, drawn with `outline` so it never
    changes layout (RULES.md rule 10). */
-.orca-attn__card-body:focus-visible {
+.orrery-attn__card-body:focus-visible {
   outline: var(--stroke-focus) solid var(--border-focus);
   outline-offset: var(--stroke-hairline);
 }
 
-.orca-attn__consequences {
+.orrery-attn__consequences {
   list-style: none;
   margin: var(--space-2) 0 0;
   padding: 0;
@@ -67,22 +67,22 @@
   color: var(--ink-secondary);
 }
 
-.orca-attn__consequence-for {
+.orrery-attn__consequence-for {
   color: var(--ink-primary);
 }
 
-.orca-attn__note,
-.orca-attn__free {
+.orrery-attn__note,
+.orrery-attn__free {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   margin-top: var(--space-2);
 }
 
-/* `.orca-attn__row--listed` used to live here: a modifier whose only job was to bind
+/* `.orrery-attn__row--listed` used to live here: a modifier whose only job was to bind
    `--row-h` on a design-layer class that was padded rather than row-height bound. The
-   correction went where it belonged, into `.orca-attn__row` itself (#278), so the rows now
-   pass `orca-attn__row` alone and this surface states no row height at all. */
+   correction went where it belonged, into `.orrery-attn__row` itself (#278), so the rows now
+   pass `orrery-attn__row` alone and this surface states no row height at all. */
 
 /* The floor is what keeps the list from being squeezed out of existence now that the root
    scrolls (#275). Both of these hold a `VirtualList`, which needs a bounded height to
@@ -90,16 +90,16 @@
    shrink them to nothing — a "Failed" heading with no failures under it. Six rows is the
    smallest list worth the heading, stated as a ratio to the bound row height and never as a
    number of pixels; past that the root scrolls, which is the point. */
-.orca-attn__failures,
+.orrery-attn__failures,
 /* What is in flight, drawn where the empty state would be and only then (#256): it takes
    the height the failures list would have had, because the two are never both on screen. */
-.orca-attn__running {
+.orrery-attn__running {
   min-height: calc(var(--row-h) * 6);
   flex: 1;
 }
 
 /* type: label */
-.orca-attn__run-name {
+.orrery-attn__run-name {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -107,27 +107,27 @@
 }
 
 /* type: caption */
-.orca-attn__report {
+.orrery-attn__report {
   color: var(--ink-secondary);
 }
 
 /* Composing a pending correction (#398): mode, copy, preview and earlier versions. */
-.orca-attn__compose {
+.orrery-attn__compose {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   margin-top: var(--space-2);
 }
-.orca-attn__compose-preview,
-.orca-attn__compose-history {
+.orrery-attn__compose-preview,
+.orrery-attn__compose-history {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   margin-top: var(--space-2);
   min-width: 0;
 }
-.orca-attn__compose-list {
+.orrery-attn__compose-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -135,10 +135,10 @@
   flex-direction: column;
   gap: var(--space-2);
 }
-.orca-attn__diff-line {
+.orrery-attn__diff-line {
   overflow-wrap: anywhere;
 }
-.orca-attn__diff-gutter {
+.orrery-attn__diff-gutter {
   display: inline-block;
   width: 2ch;
   color: var(--ink-tertiary);
@@ -147,7 +147,7 @@
 
 /* The standing-rule review an always-button opens (#702): the exact rule, its lifetime and
    the save. Spaced like the note field it sits beside. */
-.orca-attn__standing {
+.orrery-attn__standing {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -155,7 +155,7 @@
 }
 
 /* type: mono-log — the rules are machine text, verbatim (rule 8). */
-.orca-attn__standing-rules {
+.orrery-attn__standing-rules {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -166,7 +166,7 @@
 
 /* The judge's note on a permission ask (#701): what a plain-language rule's judge said, under
    the command it is about. Secondary ink: it informs the answer and never is one. */
-.orca-attn__judge {
+.orrery-attn__judge {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -176,19 +176,19 @@
   color: var(--ink-secondary);
 }
 
-.orca-attn__judge-reason {
+.orrery-attn__judge-reason {
   color: var(--ink-primary);
 }
 
 /* An agent's question (#1133): the form that stands in for the option buttons. */
-.orca-attn__form {
+.orrery-attn__form {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   margin-top: var(--space-2);
 }
 
-.orca-attn__field {
+.orrery-attn__field {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -197,7 +197,7 @@
   border: 0;
 }
 
-.orca-attn__legend {
+.orrery-attn__legend {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -205,14 +205,14 @@
   margin-bottom: var(--space-1);
 }
 
-.orca-attn__option {
+.orrery-attn__option {
   display: flex;
   flex-direction: row;
   align-items: flex-start;
   gap: var(--space-2);
 }
 
-.orca-attn__option-text {
+.orrery-attn__option-text {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);

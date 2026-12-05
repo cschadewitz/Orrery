@@ -19,17 +19,17 @@ beforeAll(async () => {
 
 it("collapses distinct shell executables and startup flags into the same presentation", () => {
   const commands = [
-    "printf orca-594",
-    "/bin/bash -c 'printf orca-594'",
-    "/bin/bash -lc 'printf orca-594'",
-    "/bin/zsh -c 'printf orca-594'",
-    "/bin/sh -c 'printf orca-594'",
+    "printf orrery-594",
+    "/bin/bash -c 'printf orrery-594'",
+    "/bin/bash -lc 'printf orrery-594'",
+    "/bin/zsh -c 'printf orrery-594'",
+    "/bin/sh -c 'printf orrery-594'",
   ];
   expect(new Set(commands).size).toBe(5);
-  expect(new Set(commands.map(stripShellPrefix))).toEqual(new Set(["printf orca-594"]));
+  expect(new Set(commands.map(stripShellPrefix))).toEqual(new Set(["printf orrery-594"]));
 });
 
-it.each(["/usr/bin/bash -c 'printf orca-594'", "python -c 'print(594)'"])(
+it.each(["/usr/bin/bash -c 'printf orrery-594'", "python -c 'print(594)'"])(
   "retains the unrecognized wrapper as a control: %s",
   (command) => {
     expect(stripShellPrefix(command)).toBe(command);
@@ -37,7 +37,7 @@ it.each(["/usr/bin/bash -c 'printf orca-594'", "python -c 'print(594)'"])(
 );
 
 it("also erases surrounding quotes without a shell prefix", () => {
-  expect(stripShellPrefix("'printf orca-594'")).toBe(stripShellPrefix("printf orca-594"));
+  expect(stripShellPrefix("'printf orrery-594'")).toBe(stripShellPrefix("printf orrery-594"));
 });
 
 it("leaves embedded text uninterpreted, including a newline", () => {

@@ -8,10 +8,10 @@
  * (configuration the daemon supplies). Never from the public log, workflow vars, params or any
  * field a caller writes: nothing here takes a person from its input. Today a run is one of:
  * - started by a verified principal (a daemon client): its sealed root carries `actor`;
- * - started in process by the CLI (`orca run`): its root has no actor;
+ * - started in process by the CLI (`orrery run`): its root has no actor;
  * - delegated from another daemon (#883): its root carries `origin`, and its actor is the parent
  *   daemon's enrolment principal, which is not a person here (delegation across daemons is #1410).
- * ORCA has no schedule or trigger that starts runs on its own yet, so "a run nobody started by
+ * Orrery has no schedule or trigger that starts runs on its own yet, so "a run nobody started by
  * hand" is today exactly a root with no actor or with an origin. Both work for nobody and read
  * shared entries only, and so does a root whose principal maps to no person.
  *
@@ -59,7 +59,7 @@ import {
   MemoryVisibilitySchema,
   newId,
   repoIdentity,
-  OrcaError,
+  OrreryError,
   searchMemory,
   selectMemory,
   systemClock,
@@ -81,9 +81,9 @@ import {
   type MemoryState,
   type MemoryVisibility,
   type MutationActor,
-  type OrcaEvent,
+  type OrreryEvent,
   type ScopedMemory,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   executionEvents,
   type ExecutionStore,
@@ -92,7 +92,7 @@ import {
   type MemoryPinDecline,
   type MemoryUsageLog,
   type UserMemoryHome,
-} from "@orca/store";
+} from "@orrery/store";
 
 /** A configuration's `memory` settings, as far as the brief reads them. */
 export interface MemoryBriefConfig {
@@ -236,7 +236,7 @@ export interface MemoryWrite {
 export interface MemoryServiceOptions {
   journal: MemoryJournal;
   /** Where runs' `run.created` events are read from, to resolve their person. */
-  events: { readTypes(runId: string, types: readonly OrcaEvent["type"][]): Promise<OrcaEvent[]> };
+  events: { readTypes(runId: string, types: readonly OrreryEvent["type"][]): Promise<OrreryEvent[]> };
   /** The private execution record, whose sealed `run.created` holds the verified actor. */
   execution: ExecutionStore;
   /** The workspace identity: the workspace journal's id and every `project` place here. */
@@ -262,7 +262,7 @@ const MAX_RUN_DEPTH = 64;
 const claimed = new WeakSet<MemoryJournal>();
 
 const refuse = (reason: string, message: string, details: Record<string, unknown> = {}): never => {
-  throw new OrcaError("MEMORY_INVALID", message, { reason, ...details });
+  throw new OrreryError("MEMORY_INVALID", message, { reason, ...details });
 };
 
 /**
@@ -472,7 +472,7 @@ export class MemoryService {
         if (there.length) await home.usage.record(home.id, there, at, homeLive);
       }
     } catch {
-      // Counts are advisory (`@orca/store` memory-usage): the step has its brief either way.
+      // Counts are advisory (`@orrery/store` memory-usage): the step has its brief either way.
     }
   }
 
@@ -857,7 +857,7 @@ export class MemoryService {
       } catch (error) {
         // Only the journal's refusal (it moved, or took the key meanwhile) is tried again; a guard
         // that refused, or any other failure, ends the write with nothing written.
-        if (!(error instanceof OrcaError && error.code === "MEMORY_INVALID") || attempt >= 2) throw error;
+        if (!(error instanceof OrreryError && error.code === "MEMORY_INVALID") || attempt >= 2) throw error;
       }
     }
   }
@@ -1102,7 +1102,7 @@ export class MemoryService {
   /**
    * What was learned for `actor` in a period (#1403): the notes the admission policy made active,
    * each with whether it can still be undone, and the proposals still waiting for a person. Read
-   * when asked; ORCA has no clock of its own to send it weekly.
+   * when asked; Orrery has no clock of its own to send it weekly.
    */
   async digest(actor: MutationActor, options: { since?: string; until?: string } = {}): Promise<MemoryDigest> {
     this.open();

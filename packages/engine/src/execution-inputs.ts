@@ -1,6 +1,6 @@
 /** Admission sensitivity and public projections; only execution contexts may retain authoritative values. */
-import type { Logger, WorkflowDefinition, WorkflowInputDeclaration } from "@orca/core";
-import { redactExecutionValue, type ExecutionInputs } from "@orca/store";
+import type { Logger, WorkflowDefinition, WorkflowInputDeclaration } from "@orrery/core";
+import { redactExecutionValue, type ExecutionInputs } from "@orrery/store";
 
 function containsSensitive(decl: WorkflowInputDeclaration): boolean {
   return (

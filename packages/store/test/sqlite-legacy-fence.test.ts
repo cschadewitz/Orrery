@@ -1,5 +1,5 @@
 /**
- * The legacy fence of a switch to SQLite (#339): released ORCA versions that never read the
+ * The legacy fence of a switch to SQLite (#339): released Orrery versions that never read the
  * format marker are kept out by markers in place of every path they open first, every step can
  * be undone until the marker is written, an interrupted switch is finished or undone by the next
  * start, and a SQLite store takes back only its own database. The released binaries themselves
@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { childBundle } from "@orca/testing/child-bundle";
+import { childBundle } from "@orrery/testing/child-bundle";
 import {
   backupSqliteMetadata,
   enterStoreFormat,
@@ -28,7 +28,7 @@ import {
   sqliteStores,
   STORE_FORMAT_EPOCH,
   switchStoreToSqlite,
-} from "@orca/store";
+} from "@orrery/store";
 import { writePrivateJson } from "../src/protected-file.js";
 import {
   contents,
@@ -41,11 +41,11 @@ import {
 } from "./fixtures/sqlite-store-fixture.js";
 
 describe("legacy fence (#339)", () => {
-  it("replaces every path a released ORCA opens first with a marker, and runs on SQLite with nothing lost", async () => {
+  it("replaces every path a released Orrery opens first with a marker, and runs on SQLite with nothing lost", async () => {
     const dir = await populated();
     expect(await switchStoreToSqlite(dir, { appVersion: "0.8.0" })).toMatchObject({ status: "switched" });
     await expectFenced(dir);
-    // The keys moved to where only this ORCA looks; the originals are no longer anywhere live.
+    // The keys moved to where only this Orrery looks; the originals are no longer anywhere live.
     for (const sub of ["private-execution", "private-workflows"])
       expect((await lstat(join(dir, sub, SQLITE_KEY_FILE))).size).toBe(32);
     expect((await readdir(join(dir, "workflows.sqlite"))).sort()).toEqual(["old@v1.json"]);
@@ -107,7 +107,7 @@ describe("legacy fence (#339)", () => {
     await expectReadsOnSqlite(dir);
   });
 
-  it("refuses, and puts everything back, when a released ORCA writes while the fence goes in", async () => {
+  it("refuses, and puts everything back, when a released Orrery writes while the fence goes in", async () => {
     const dir = await populated();
     await expect(
       switchStoreToSqlite(dir, {
@@ -141,7 +141,7 @@ describe("legacy fence (#339)", () => {
       });
 
     for (const point of ["private-execution/.execution-key", "requests.json", "runs", "beforeMarker"])
-      it(`before the marker (${point}): keeps released ORCA out meanwhile, and the next start undoes it`, async () => {
+      it(`before the marker (${point}): keeps released Orrery out meanwhile, and the next start undoes it`, async () => {
         const dir = await populated();
         const before = await contents(dir);
         expect(await killedAt(dir, point)).toBeNull();
@@ -247,7 +247,7 @@ describe("legacy fence (#339)", () => {
     await switchStoreToSqlite(dir, { appVersion: "0.8.0" });
     const other = await populated();
     await switchStoreToSqlite(other, { appVersion: "0.8.0" });
-    const backups = await mkdtemp(join(tmpdir(), "orca-legacy-fence-backups-"));
+    const backups = await mkdtemp(join(tmpdir(), "orrery-legacy-fence-backups-"));
     await backupSqliteMetadata(dir, join(backups, "own"));
     await backupSqliteMetadata(other, join(backups, "other"));
     // A mirror built beside the files before any switch: bound to no store.

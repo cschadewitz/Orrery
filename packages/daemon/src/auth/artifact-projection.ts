@@ -3,8 +3,8 @@
  * stored events and frames shared with artifact readers must keep their original references.
  * This covers schema-defined artifact links, not arbitrary strings in user-authored data.
  */
-import type { OrcaEvent, PlanOrigin } from "@orca/core";
-import type { JournalListResult, PlanJournalEntryView, RunsGetResult } from "@orca/protocol";
+import type { OrreryEvent, PlanOrigin } from "@orrery/core";
+import type { JournalListResult, PlanJournalEntryView, RunsGetResult } from "@orrery/protocol";
 
 /** Events whose whole purpose is artifact data, metadata or references are withheld. */
 export function artifactEvent(type: string): boolean {
@@ -20,7 +20,7 @@ export function runWithoutArtifacts(result: RunsGetResult): RunsGetResult {
 }
 
 /** Keep lifecycle events and their cursors, but clear their schema-defined artifact links. */
-export function eventWithoutArtifacts(event: OrcaEvent): OrcaEvent {
+export function eventWithoutArtifacts(event: OrreryEvent): OrreryEvent {
   switch (event.type) {
     case "step.started":
       return { ...event, payload: { ...event.payload, inputArtifactIds: [] } };

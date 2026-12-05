@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OrcaError, parseOrcaConfig, silentLogger } from "@orca/core";
-import { createRevisionInputServices, createRevisionRuntime, PausingHumanInput } from "@orca/engine";
-import { ControlModel, ReadModel, openAuthDirectory, orchestratorResolver, startDaemon } from "@orca/daemon";
+import { OrreryError, parseOrreryConfig, silentLogger } from "@orrery/core";
+import { createRevisionInputServices, createRevisionRuntime, PausingHumanInput } from "@orrery/engine";
+import { ControlModel, ReadModel, openAuthDirectory, orchestratorResolver, startDaemon } from "@orrery/daemon";
 import {
   CLIENT_PROTOCOL,
   PROTOCOL_VERSION,
@@ -16,7 +16,7 @@ import {
   type PendingRevisionView,
   type RevisionBoundaryView,
   type RevisionCommand,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { bootstrap } from "../src/bootstrap.js";
 import type { CommandContext } from "../src/commands/index.js";
 import { revisionsCommand as executeRevisionsCommand } from "../src/commands/revisions.js";
@@ -32,9 +32,9 @@ const main = (...args: Parameters<typeof executeMain>) => lifetime.run(() => exe
 const writeFile = (...args: Parameters<typeof writeFixtureFile>) => lifetime.run(() => writeFixtureFile(...args));
 beforeEach(() => {
   lifetime = new FixtureLifetime();
-  vi.stubEnv("ORCA_DAEMON_URL", undefined);
-  vi.stubEnv("ORCA_DAEMON_TOKEN", undefined);
-  vi.stubEnv("ORCA_DAEMON_TOKEN_FILE", undefined);
+  vi.stubEnv("ORRERY_DAEMON_URL", undefined);
+  vi.stubEnv("ORRERY_DAEMON_TOKEN", undefined);
+  vi.stubEnv("ORRERY_DAEMON_TOKEN_FILE", undefined);
 });
 afterEach(closeFixture);
 async function closeFixture() {
@@ -48,7 +48,7 @@ async function closeFixture() {
 }
 async function temp() {
   return lifetime.run(async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-revision-cli-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-revision-cli-"));
     lifetime.root(() => rm(dir, { recursive: true, force: true }));
     return dir;
   });
@@ -81,7 +81,7 @@ const methods = ["hello", "inputs.list", "inputs.revise", "inputs.revisionPendin
 const hello = {
   identity: { workspaceId: randomUUID(), instanceId: randomUUID() },
   protocol: PROTOCOL_VERSION,
-  orcaVersion: "test",
+  orreryVersion: "test",
   capabilities: ["runs.read", "inputs.revise", "inputs.revisionPending", "inputs.replaceRevision"],
   methods,
 };
@@ -149,7 +149,7 @@ async function inputFile(dir: string, input: unknown = command) {
 
 async function wireContext(endpoint: string, input: unknown = command, action = "submit") {
   const dir = await temp();
-  vi.stubEnv("ORCA_DAEMON_TOKEN", "explicit-test-credential");
+  vi.stubEnv("ORRERY_DAEMON_TOKEN", "explicit-test-credential");
   return context(dir, [action], {
     endpoint,
     "body-file": await inputFile(dir, input),
@@ -196,7 +196,7 @@ edges:
   });
   const app = await bootstrap({
     configDir: dir,
-    config: parseOrcaConfig({
+    config: parseOrreryConfig({
       workflows: ["*.yaml"],
       templates: [],
       agents: [{ id: "worker", command: process.execPath }],
@@ -224,12 +224,12 @@ edges:
     journal: runtime!.journal,
     retries: runtime!.fenceRetries(app.retryClaims!),
     assertRetryFence: runtime!.assertRetryFence,
-    stale: () => new OrcaError("REVISION_STALE", "stale"),
+    stale: () => new OrreryError("REVISION_STALE", "stale"),
   });
   services.register(app.retryClaims!);
   const reads = new ReadModel({ orchestrator: app.orchestrator });
   const daemon = await startDaemon({
-    orcaVersion: "test",
+    orreryVersion: "test",
     workspaceId: randomUUID(),
     capabilities: ["runs.read", "runs.control"],
     reads,
@@ -246,7 +246,7 @@ edges:
   lifetime.own(() => daemon.close());
   const invoke = async (action: string, body?: unknown, key?: string, token = writer.token, endpoint = daemon.url) => {
     return lifetime.run(async () => {
-      vi.stubEnv("ORCA_DAEMON_TOKEN", token);
+      vi.stubEnv("ORRERY_DAEMON_TOKEN", token);
       const ctx = context(dir, action === "discover" ? [action, runId] : [action], {
         endpoint,
         ...(body ? { "body-file": await inputFile(dir, body) } : {}),
@@ -313,7 +313,7 @@ describe("interrupted direct revision calls", () => {
         ),
       );
       const dir = await temp();
-      vi.stubEnv("ORCA_DAEMON_TOKEN", "explicit-test-credential");
+      vi.stubEnv("ORRERY_DAEMON_TOKEN", "explicit-test-credential");
       const entered = deferred<void>();
       const resume = deferred<void>();
       const originalFetch = globalThis.fetch;
@@ -549,8 +549,8 @@ describe("closed revision wire boundary", () => {
             },
       ),
     );
-    vi.stubEnv("ORCA_DAEMON_URL", server.endpoint);
-    vi.stubEnv("ORCA_DAEMON_TOKEN", "explicit");
+    vi.stubEnv("ORRERY_DAEMON_URL", server.endpoint);
+    vi.stubEnv("ORRERY_DAEMON_TOKEN", "explicit");
     const ctx = context(await temp(), ["discover", "owned"]);
     expect(await revisionsCommand(ctx)).toBe(0);
     expect(server.requests[1]!.params).toEqual({ runId: "owned", revisionRunIds: ["owned"] });
@@ -579,13 +579,13 @@ describe("closed revision wire boundary", () => {
     const dir = await temp();
     const tokenFile = join(dir, "local-client.token");
     await writeFile(tokenFile, "DO NOT READ THIS TOKEN");
-    vi.stubEnv("ORCA_DAEMON_TOKEN_FILE", tokenFile);
+    vi.stubEnv("ORRERY_DAEMON_TOKEN_FILE", tokenFile);
     for (const flags of [{}, { endpoint: "http://127.0.0.1:6722" }]) {
       await expect(revisionsCommand(context(dir, ["discover", "owned"], flags))).rejects.toMatchObject({
         code: "CONFIG_INVALID",
       });
     }
-    vi.stubEnv("ORCA_DAEMON_TOKEN", "malformed credential");
+    vi.stubEnv("ORRERY_DAEMON_TOKEN", "malformed credential");
     await expect(
       revisionsCommand(context(dir, ["discover", "owned"], { endpoint: "http://127.0.0.1:6722" })),
     ).rejects.toMatchObject({ code: "AUTH_INVALID" });
@@ -814,7 +814,7 @@ describe("closed revision wire boundary", () => {
     const server = await wire((request, response) =>
       reply(response, request, request.method === "hello" ? hello : { inputs: [], waiting: 0, asOf: "now" }),
     );
-    vi.stubEnv("ORCA_DAEMON_TOKEN", "explicit");
+    vi.stubEnv("ORRERY_DAEMON_TOKEN", "explicit");
     const ctx = context(await temp(), ["discover", "owned"], { endpoint: server.endpoint });
     await expect(revisionsCommand(ctx)).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
     expect(ctx.lines).toEqual([]);

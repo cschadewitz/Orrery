@@ -2,13 +2,13 @@
 import type { RuntimeActivity } from "./runtime-activity.js";
 import type { RetryOptions, RetryResult } from "../../core/src/model/admission-retry.js";
 import {
-  OrcaError,
+  OrreryError,
   type SubmissionAuthority,
   type SubmissionCommand,
   type SubmissionResult,
   type SubmissionService,
-} from "@orca/core";
-import { executeAcceptedSubmission, type ExecutionResumeAuthority } from "@orca/engine";
+} from "@orrery/core";
+import { executeAcceptedSubmission, type ExecutionResumeAuthority } from "@orrery/engine";
 import { authForbidden, workflowNotFound } from "./auth/errors.js";
 import { holds, workflowAllowed, type Principal } from "./auth/principal.js";
 import type { Authorizer } from "./auth/guard.js";
@@ -49,7 +49,7 @@ export function submissionAuthority(opts: {
       opts.authorizer.attributeRun(runId, principal);
       await ownership.flush(runId);
       if (ownership.owner(runId) !== principal.id)
-        throw new OrcaError("STORE_WRITE", "Request ownership could not be persisted");
+        throw new OrreryError("STORE_WRITE", "Request ownership could not be persisted");
     },
   };
 }
@@ -64,7 +64,7 @@ export class RequestSubmissionModel {
   constructor(
     private readonly opts: {
       runtimeActivity?: RuntimeActivity | undefined;
-      orchestrator?: import("@orca/engine").Orchestrator | undefined;
+      orchestrator?: import("@orrery/engine").Orchestrator | undefined;
       service: SubmissionService & {
         submit(
           command: SubmissionCommand,
@@ -110,7 +110,7 @@ export class RequestSubmissionModel {
   ): Promise<RetryResult<SubmissionResult>> {
     const release = this.opts.runtimeActivity?.enter("dispatch", true);
     try {
-      if (!this.opts.service.submitRetry) throw new OrcaError("NOT_SUPPORTED", "Retry admission is not configured");
+      if (!this.opts.service.submitRetry) throw new OrreryError("NOT_SUPPORTED", "Retry admission is not configured");
       const response = await this.opts.service.submitRetry(command, retry, authority);
       if (response.state === "resolved" && response.result.state === "accepted") this.start(response.result, authority);
       return response;

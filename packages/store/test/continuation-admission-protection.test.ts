@@ -3,12 +3,12 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
-import type { OrcaEventInput } from "@orca/core";
-import { FileExecutionStore, JsonlEventStore, ProtectedEventStore, executionEvents } from "@orca/store";
+import type { OrreryEventInput } from "@orrery/core";
+import { FileExecutionStore, JsonlEventStore, ProtectedEventStore, executionEvents } from "@orrery/store";
 
 const directories: string[] = [];
 const secret = "private-continuation-note-fixture";
-const input: OrcaEventInput = {
+const input: OrreryEventInput = {
   type: "continuation.recorded",
   runId: "run-fixture",
   payload: {
@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-continuation-protection-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-continuation-protection-"));
   directories.push(dir);
   const execution = new FileExecutionStore(dir);
   await execution.putInputs({

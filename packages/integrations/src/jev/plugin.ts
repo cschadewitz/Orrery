@@ -1,10 +1,10 @@
 /**
- * The JEV evaluation plugin. Its default export is what `plugins:` in orca.config.yaml loads:
- * an `OrcaPlugin` that registers `custom:jev-eval`, configured from the environment
- * (`TYPESAFE_API_KEY`, `ORCA_JEV_MODEL`, `TYPESAFE_BASE_URL`) at the moment a node runs, so
+ * The JEV evaluation plugin. Its default export is what `plugins:` in orrery.config.yaml loads:
+ * an `OrreryPlugin` that registers `custom:jev-eval`, configured from the environment
+ * (`TYPESAFE_API_KEY`, `ORRERY_JEV_MODEL`, `TYPESAFE_BASE_URL`) at the moment a node runs, so
  * loading the plugin without credentials costs nothing and only an evaluation fails.
  */
-import { definePlugin, type OrcaPlugin } from "@orca/engine";
+import { definePlugin, type OrreryPlugin } from "@orrery/engine";
 import { jevEvalExecutor, type JevEvalOptions } from "./executor.js";
 import {
   createJevEvalRestorationAdapter,
@@ -15,7 +15,7 @@ import {
 
 export * from "./restoration.js";
 
-export function createJevEvalPlugin(options: JevEvalOptions = {}): OrcaPlugin {
+export function createJevEvalPlugin(options: JevEvalOptions = {}): OrreryPlugin {
   return definePlugin({
     name: "jev-eval",
     register(api) {
@@ -32,7 +32,7 @@ export function createRestorableJevEvalPlugin(
   options: JevEvalOptions,
   context: JevRestorationContext,
   bridge: JevRestorationBridge = createJevRestorationBridge(context),
-): OrcaPlugin {
+): OrreryPlugin {
   const adapter = createJevEvalRestorationAdapter(options, context);
   const captured = adapter.capture();
   if (!captured.ok) throw new Error(`JEV restoration ${captured.reason}: ${captured.remediation}`);
@@ -49,7 +49,7 @@ export function createRestorableJevEvalPlugin(
   );
 }
 
-/** The environment-configured plugin: `plugins: ["@orca/integrations/jev-eval"]`. */
-export const jevEvalPlugin: OrcaPlugin = createJevEvalPlugin();
+/** The environment-configured plugin: `plugins: ["@orrery/integrations/jev-eval"]`. */
+export const jevEvalPlugin: OrreryPlugin = createJevEvalPlugin();
 
 export default jevEvalPlugin;

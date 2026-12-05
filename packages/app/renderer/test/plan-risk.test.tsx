@@ -11,7 +11,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { THEMES } from "@orca/design";
+import { THEMES } from "@orrery/design";
 import { RiskMatrix } from "../src/ui/index.js";
 import { journalAbout, mentions, risksForRail } from "../src/plan/risk-model.js";
 import { riskRowId } from "../src/plan/index.js";
@@ -56,7 +56,7 @@ describe("the matrix", () => {
     for (const risk of RISKS) {
       const pin = within(matrix).getByRole("button", { name: new RegExp(`^${risk.key},`) });
       // The key in mono and the title in sans, on the pin itself rather than in a tooltip.
-      expect(within(pin).getByText(risk.key).className).toContain("orca-text-mono-id");
+      expect(within(pin).getByText(risk.key).className).toContain("orrery-text-mono-id");
       expect(pin.textContent).toContain(risk.title);
       // A pin is as wide as its cell and cut at its end (#1112), so its whole text is in its
       // title as well (rule 15).
@@ -90,7 +90,7 @@ describe("the matrix", () => {
     // Top row, likelihood 3: 3, 6, 9 — medium, critical, critical on this plan's cuts.
     expect(levels.slice(0, 3)).toEqual(["medium", "critical", "critical"]);
     // Appetite medium: high and critical cells are outlined, medium and low are not.
-    const outlined = cells(matrix).filter((cell) => cell.classList.contains("orca-risk__appetite"));
+    const outlined = cells(matrix).filter((cell) => cell.classList.contains("orrery-risk__appetite"));
     expect(outlined.map((cell) => cell.getAttribute("data-level")).sort()).toEqual([
       "critical",
       "critical",
@@ -103,7 +103,7 @@ describe("the matrix", () => {
     const matrix = await openRisks();
     // `high` is the fixture's appetite, so only the critical cells are above it.
     for (const cell of cells(matrix)) {
-      expect(cell.classList.contains("orca-risk__appetite")).toBe(cell.getAttribute("data-level") === "critical");
+      expect(cell.classList.contains("orrery-risk__appetite")).toBe(cell.getAttribute("data-level") === "critical");
     }
     expect(screen.getByText(/above the plan's risk appetite \(high\)/)).toBeTruthy();
   });
@@ -149,7 +149,7 @@ describe("the detail, in the docked panel", () => {
     fireEvent.click(within(matrix).getByRole("button", { name: /^key-leak,/ }));
 
     const detail = await screen.findByLabelText("Risk key-leak");
-    expect(document.querySelector(".orca-panel .orca-pane__head")!.textContent).toContain("Risk");
+    expect(document.querySelector(".orrery-panel .orrery-pane__head")!.textContent).toContain("Risk");
     expect(detail.textContent).toContain("status open");
     expect(within(detail).getByLabelText("Holds").textContent).toContain("auth-crypto");
     // The journal entries that name it — `risk.raised` carries the risk whole — and no other.
@@ -167,7 +167,7 @@ describe("the detail, in the docked panel", () => {
     const detail = await screen.findByLabelText("Risk key-leak");
     fireEvent.click(within(within(detail).getByLabelText("Holds")).getByRole("button", { name: "auth-crypto" }));
     expect(await screen.findByLabelText("Work item auth-crypto")).toBeTruthy();
-    expect(document.querySelector(".orca-panel .orca-pane__head")!.textContent).toContain("Work item");
+    expect(document.querySelector(".orrery-panel .orrery-pane__head")!.textContent).toContain("Work item");
   });
 });
 

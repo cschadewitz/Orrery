@@ -123,7 +123,7 @@ beforeEach(() => {
     },
     fleet,
   };
-  (window.orca as { daemonConnection?: DaemonConnectionBridge }).daemonConnection = connection;
+  (window.orrery as { daemonConnection?: DaemonConnectionBridge }).daemonConnection = connection;
   h = harness();
 });
 afterEach(() => {
@@ -228,7 +228,7 @@ describe("the Machines surface", () => {
       "3 steps · 2 done · 1 waiting · Waiting for an agent slot: cap 2 · Held on build-box",
     );
     // A run its machine sent no facts for has no line, not zeros.
-    expect(rows[1]!.querySelector(".orca-machine__console")).toBeNull();
+    expect(rows[1]!.querySelector(".orrery-machine__console")).toBeNull();
   });
 
   it("follows pushed snapshots", () => {

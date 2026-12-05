@@ -1,5 +1,5 @@
 /** Existing native installer handoff backed by the smaller fixed-path closed-window proof. */
-import type { ClosedUpdateWindow } from "@orca/protocol/update-window";
+import type { ClosedUpdateWindow } from "@orrery/protocol/update-window";
 import type { MacNativeCommitOwner, MacNativeCommitRequest } from "./mac-native-handoff.js";
 import type { MacReplacementAuthorization } from "./mac-replacement-commit.js";
 import type { MacFixedPathRecovery } from "./mac-fixed-path-recovery.js";

@@ -88,17 +88,17 @@ it("sets pending values as their indented JSON in a sunken well, and pending tex
   };
   const view = render(<RevisionInputCard {...p} />);
   // Machine text, so the system's ground for it (rule 8), rather than a bare inline-styled block.
-  const well = document.querySelector("pre.orca-well")!;
+  const well = document.querySelector("pre.orrery-well")!;
   expect(well).toBeTruthy();
-  expect(well.classList.contains("orca-text-mono-log")).toBe(true);
+  expect(well.classList.contains("orrery-text-mono-log")).toBe(true);
   expect(well.textContent).toBe(JSON.stringify(values, null, 2));
 
   view.rerender(
     <RevisionInputCard {...p} pending={{ ...p.pending, payload: { kind: "text", text: "Use the token bucket" } }} />,
   );
   const prose = screen.getByText("Use the token bucket", { selector: "pre" });
-  expect(prose.classList.contains("orca-well")).toBe(false);
-  expect(prose.classList.contains("orca-text-body")).toBe(true);
+  expect(prose.classList.contains("orrery-well")).toBe(false);
+  expect(prose.classList.contains("orrery-text-body")).toBe(true);
 });
 it("shows pending text before replacement and preserves stale drafts until explicit review", async () => {
   const p = props();

@@ -113,6 +113,6 @@ export function revealWhenReady(
  */
 export function revealWarning(reason: RevealReason): string | undefined {
   return reason === "deadline"
-    ? "[orca] window shown by the deadline fallback; the page did not report loading or a first paint"
+    ? "[orrery] window shown by the deadline fallback; the page did not report loading or a first paint"
     : undefined;
 }

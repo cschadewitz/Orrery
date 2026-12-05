@@ -7,8 +7,8 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SshHost, secretHostBinding, type AgentHost } from "@orca/agents";
-import { HostSpecSchema, type HostSpec, type SecretsConfig } from "@orca/core";
+import { SshHost, secretHostBinding, type AgentHost } from "@orrery/agents";
+import { HostSpecSchema, type HostSpec, type SecretsConfig } from "@orrery/core";
 import { LOCAL_PRINCIPAL, PRESETS, UNRESTRICTED, SecretsReadModel, type Principal } from "../src/index.js";
 
 const dirs: string[] = [];
@@ -48,9 +48,9 @@ const principal = (secrets: Principal["secrets"], configRead = false): Principal
 });
 
 const catalog: SecretsConfig = {
-  token: { host: "local", provider: "env", name: "ORCA_T_336", description: "CI token" },
-  key: { host: "box", provider: "file", path: "/etc/orca/key" },
-  other: { host: "local", provider: "env", name: "ORCA_OTHER_336" },
+  token: { host: "local", provider: "env", name: "ORRERY_T_336", description: "CI token" },
+  key: { host: "box", provider: "file", path: "/etc/orrery/key" },
+  other: { host: "local", provider: "env", name: "ORRERY_OTHER_336" },
 };
 
 describe("secrets.list", () => {
@@ -65,7 +65,7 @@ describe("secrets.list", () => {
       id: "key",
       host: "box",
       provider: "file",
-      path: "/etc/orca/key",
+      path: "/etc/orrery/key",
     });
     expect(PRESETS.owner.permissions).toContain("secrets.read");
   });
@@ -89,7 +89,7 @@ describe("secrets.list", () => {
 
 describe("secrets.check", () => {
   it("checks a local variable and file without returning a value", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-secrets-check-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-secrets-check-"));
     dirs.push(dir);
     await writeFile(join(dir, "full"), "v");
     await writeFile(join(dir, "empty"), "");
@@ -102,8 +102,8 @@ describe("secrets.check", () => {
       }),
     );
     const all = principal("*");
-    vi.stubEnv("ORCA_T_336", "the-value");
-    vi.stubEnv("ORCA_OTHER_336", "");
+    vi.stubEnv("ORRERY_T_336", "the-value");
+    vi.stubEnv("ORRERY_OTHER_336", "");
     const token = await model.check(all, "token");
     expect(token).toEqual({ id: "token", host: "local", available: true });
     expect(JSON.stringify(token)).not.toContain("the-value");
@@ -131,7 +131,7 @@ describe("secrets.check", () => {
     const all = principal("*");
     expect(await model.check(all, "key")).toEqual({ id: "key", host: "box", available: true });
     expect(commands[0]).toMatch(/^\{ set \+xv && exec 2>\/dev\/null; \} \|\| exit 4; /);
-    expect(commands[0]).toContain("test -s '/etc/orca/key'");
+    expect(commands[0]).toContain("test -s '/etc/orrery/key'");
     code = 3;
     expect((await model.check(all, "key")).reason).toBe("missing");
     code = 255;
@@ -148,7 +148,7 @@ describe("secrets.check", () => {
       // The probe runs in a real login-like shell with tracing on, as a profile might leave it.
       const exec: AgentHost["exec"] = async (command) => {
         const run = spawnSync(shell, ["-x", "-c", `${prefix}${command}`], {
-          env: { PATH: process.env.PATH, ORCA_SET: value, ORCA_EMPTY: "" },
+          env: { PATH: process.env.PATH, ORRERY_SET: value, ORRERY_EMPTY: "" },
           encoding: "utf8",
         });
         // The fixture's own setup assignment is traced too; only the probe's output counts.
@@ -159,10 +159,10 @@ describe("secrets.check", () => {
       const model = new SecretsReadModel(
         source(
           {
-            set: { host: "box", provider: "env", name: "ORCA_SET" },
-            empty: { host: "box", provider: "env", name: "ORCA_EMPTY" },
-            unset: { host: "box", provider: "env", name: "ORCA_UNSET" },
-            local: { host: "box", provider: "env", name: "ORCA_SHELL_ONLY" },
+            set: { host: "box", provider: "env", name: "ORRERY_SET" },
+            empty: { host: "box", provider: "env", name: "ORRERY_EMPTY" },
+            unset: { host: "box", provider: "env", name: "ORRERY_UNSET" },
+            local: { host: "box", provider: "env", name: "ORRERY_SHELL_ONLY" },
           },
           exec,
         ),
@@ -172,7 +172,7 @@ describe("secrets.check", () => {
       expect((await model.check(all, "empty")).reason).toBe("missing");
       expect((await model.check(all, "unset")).reason).toBe("missing");
       // A shell variable that is not exported is not what delivery reads: not present.
-      prefix = "ORCA_SHELL_ONLY=shell-only-value; ";
+      prefix = "ORRERY_SHELL_ONLY=shell-only-value; ";
       expect((await model.check(all, "local")).reason).toBe("missing");
       prefix = "";
       expect(seen).not.toContain(value);
@@ -193,7 +193,7 @@ describe("secrets.check", () => {
 
   it("bounds remote checks in flight: an excess check is busy and starts no SSH process", async () => {
     if (process.platform === "win32") return;
-    const dir = await mkdtemp(join(tmpdir(), "orca-secrets-bound-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-secrets-bound-"));
     dirs.push(dir);
     // A stand-in `ssh` that counts each start and holds it until the test lets go.
     const ssh = join(dir, "ssh");
@@ -208,7 +208,7 @@ describe("secrets.check", () => {
     const host = new SshHost(spec as never, { sftp: false });
     const model = new SecretsReadModel(
       () => ({
-        secrets: () => ({ key: { host: "box", provider: "file", path: "/etc/orca/key" } }),
+        secrets: () => ({ key: { host: "box", provider: "file", path: "/etc/orrery/key" } }),
         hasHost: (id) => id === "box",
         host: () => host,
       }),
@@ -237,7 +237,7 @@ describe("secrets.check", () => {
   it("does not probe a host that cannot answer with an exit status alone", async () => {
     const exec = vi.fn(async () => ({ code: 0, stdout: "", stderr: "" }));
     const model = new SecretsReadModel(() => ({
-      secrets: () => ({ key: { host: "box", provider: "file", path: "/etc/orca/key" } }),
+      secrets: () => ({ key: { host: "box", provider: "file", path: "/etc/orrery/key" } }),
       hasHost: () => true,
       host: () => ({ id: "box", spec: BOX, exec }) as unknown as AgentHost,
     }));

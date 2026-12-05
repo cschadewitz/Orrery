@@ -3,8 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OrcaError } from "@orca/core";
-import { fileStores } from "@orca/store";
+import { OrreryError } from "@orrery/core";
+import { fileStores } from "@orrery/store";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import { RegisteredRetryClaims } from "../src/admission-retry.js";
 import { DirectAdmissionService } from "../src/direct-admission.js";
@@ -18,13 +18,13 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-accepted-evidence-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-accepted-evidence-"));
   dirs.push(dir);
   const f = submissionFixture(fileStores(dir), new FileAdmissionStore(dir), { nativeCorrelation: true });
   await f.ready();
   const faults = {
-    conflict: () => new OrcaError("RUN_STATE", "conflict"),
-    limit: () => new OrcaError("RUN_STATE", "limit"),
+    conflict: () => new OrreryError("RUN_STATE", "conflict"),
+    limit: () => new OrreryError("RUN_STATE", "limit"),
   };
   const ledger = new FileRetryClaimStore({ storeDir: dir, execution: f.stores.execution, faults });
   const claims = new RegisteredRetryClaims(ledger, faults);
@@ -221,7 +221,7 @@ it.each(["request", "direct"] as const)("%s rechecks current authority on cached
   const f = await fixture();
   const first = accepted(await f.submit(kind));
   const authority = kind === "request" ? f.authority : f.directAuthority;
-  vi.mocked(authority.authorize).mockRejectedValue(new OrcaError("RUN_STATE", "revoked"));
+  vi.mocked(authority.authorize).mockRejectedValue(new OrreryError("RUN_STATE", "revoked"));
   const mutations = writes(f);
   await expect(f.submit(kind)).rejects.toMatchObject({ code: "RUN_STATE" });
   await expect(f.inspect(kind, first.operationId)).rejects.toMatchObject({ code: "RUN_STATE" });
@@ -233,7 +233,7 @@ it.each(["request", "direct"] as const)(
   async (kind) => {
     const f = await fixture();
     vi.spyOn(f.stores.events, "synchronizeEvent").mockRejectedValue(
-      new OrcaError("RUN_STATE", "synchronization unavailable"),
+      new OrreryError("RUN_STATE", "synchronization unavailable"),
     );
     const first = await f.submit(kind);
     expect(first).toMatchObject({ state: "resolved", result: { state: "recoverable-failure" } });
@@ -257,7 +257,7 @@ it.each(["request", "direct"] as const)(
     const synchronize = f.stores.events.synchronizeEvent!.bind(f.stores.events);
     vi.spyOn(f.stores.events, "synchronizeEvent").mockImplementation(async (event) => {
       const original = await synchronize(event);
-      vi.mocked(authority.authorize).mockRejectedValue(new OrcaError("RUN_STATE", "revoked during synchronization"));
+      vi.mocked(authority.authorize).mockRejectedValue(new OrreryError("RUN_STATE", "revoked during synchronization"));
       return original;
     });
     const mutations = writes(f);

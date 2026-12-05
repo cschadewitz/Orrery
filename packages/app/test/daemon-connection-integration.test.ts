@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
-import { PROTOCOL_VERSION } from "@orca/protocol";
+import { PROTOCOL_VERSION } from "@orrery/protocol";
 import type { DaemonClient } from "../src/client/daemon-client.js";
 import type { Workspace } from "../src/main/workspace.js";
 import { DaemonSubscription } from "../src/client/subscription.js";
@@ -42,7 +42,7 @@ const shell = vi.hoisted(() => ({
   hasWindow: true,
   nativeEnabled: true,
   createWindow: vi.fn(),
-  openDialog: vi.fn(async () => ({ canceled: false, filePaths: ["/archive/.orca"] })),
+  openDialog: vi.fn(async () => ({ canceled: false, filePaths: ["/archive/.orrery"] })),
   sent: vi.fn(),
   stop: vi.fn(async () => {}),
   badge: vi.fn(),
@@ -77,15 +77,15 @@ vi.mock("electron", async () => {
     off: (event: string, listener: () => void) => contentEvents.off(event, listener),
     send: (channel: string, value: unknown) => {
       shell.sent(channel, value);
-      if (channel === "orca:macUpdate.prepare")
+      if (channel === "orrery:macUpdate.prepare")
         events.emit(
-          "orca:macUpdate.prepared",
+          "orrery:macUpdate.prepared",
           { sender: webContents, senderFrame: webContents.mainFrame },
           { ...(value as object), ready: shell.ready },
         );
-      if (channel === "orca:update.prepare" && typeof value === "string")
+      if (channel === "orrery:update.prepare" && typeof value === "string")
         events.emit(
-          "orca:update.prepared",
+          "orrery:update.prepared",
           { sender: webContents, senderFrame: webContents.mainFrame },
           { nonce: value, ready: shell.ready },
         );
@@ -119,7 +119,7 @@ vi.mock("electron", async () => {
       getPath: (name: string) => (name === "userData" ? shell.userData : shell.home || "/launch-workspace"),
       requestSingleInstanceLock: () => true,
       getVersion: () => "0.6.0",
-      getName: () => "ORCA",
+      getName: () => "Orrery",
       get isPackaged() {
         return shell.packaged;
       },
@@ -243,7 +243,7 @@ beforeEach(() => {
 });
 
 it("mounts closed template commands and gates same-boot setup throughout an updater reservation", async () => {
-  directory = await mkdtemp(join(tmpdir(), "orca-composed-authoring-ipc-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-composed-authoring-ipc-"));
   shell.userData = directory;
   const { FirstRunSetup } = await import("../src/main/first-run/setup.js");
   const { DaemonClient } = await import("../src/client/daemon-client.js");
@@ -268,19 +268,23 @@ it("mounts closed template commands and gates same-boot setup throughout an upda
   const review = "11111111-1111-4111-8111-111111111111";
   const inputs = [undefined, review, review, undefined, undefined, review];
   for (const [index, method] of operations.entries()) {
-    expect(await shell.handlers.get(`orca:workspace.firstRun.${method}`)!(event, inputs[index], epoch)).toMatchObject({
-      ok: false,
-    });
+    expect(await shell.handlers.get(`orrery:workspace.firstRun.${method}`)!(event, inputs[index], epoch)).toMatchObject(
+      {
+        ok: false,
+      },
+    );
     expect(calls[index]).not.toHaveBeenCalled();
   }
   reserved.mockReturnValue(false);
   for (const [index, method] of operations.entries()) {
-    expect(await shell.handlers.get(`orca:workspace.firstRun.${method}`)!(event, inputs[index], epoch)).toMatchObject({
-      ok: true,
-    });
+    expect(await shell.handlers.get(`orrery:workspace.firstRun.${method}`)!(event, inputs[index], epoch)).toMatchObject(
+      {
+        ok: true,
+      },
+    );
     expect(calls[index]).toHaveBeenCalledOnce();
   }
-  const templates = shell.handlers.get("orca:templates")!;
+  const templates = shell.handlers.get("orrery:templates")!;
   expect(await templates(event, { method: "runs.start", params: {} }, epoch)).toMatchObject({ ok: false });
   expect(rpc).not.toHaveBeenCalled();
   expect(await templates(event, { method: "templates.get", params: {} }, epoch + 1)).toMatchObject({ ok: false });
@@ -290,7 +294,7 @@ it("mounts closed template commands and gates same-boot setup throughout an upda
 });
 
 it("dispatches verified opt-out before diagnostics initialization while opt-in waits", async () => {
-  directory = await mkdtemp(join(tmpdir(), "orca-diagnostics-revocation-ipc-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-diagnostics-revocation-ipc-"));
   shell.userData = directory;
   const { RecoveryController } = await import("../src/main/diagnostics/recovery-controller.js");
   let release!: () => void;
@@ -305,7 +309,7 @@ it("dispatches verified opt-out before diagnostics initialization while opt-in w
   const event = { sender, senderFrame: sender.mainFrame };
   const epoch = shell.workspace!.connectionTarget.epoch;
   const invoke = (enabled: boolean) =>
-    shell.handlers.get("orca:diagnostics.setEnabled")!(event, { enabled, scopeVersion: 1 }, epoch);
+    shell.handlers.get("orrery:diagnostics.setEnabled")!(event, { enabled, scopeVersion: 1 }, epoch);
   const off = invoke(false);
   expect(revoked).toHaveBeenCalledOnce();
   expect(initialize).not.toHaveBeenCalled();
@@ -325,7 +329,7 @@ it("dispatches verified opt-out before diagnostics initialization while opt-in w
 });
 
 it("a verified newer Off fences an older Enable waiting at the main initialization boundary", async () => {
-  directory = await mkdtemp(join(tmpdir(), "orca-diagnostics-consent-ipc-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-diagnostics-consent-ipc-"));
   shell.userData = directory;
   const { RecoveryController } = await import("../src/main/diagnostics/recovery-controller.js");
   let release!: () => void;
@@ -339,7 +343,7 @@ it("a verified newer Off fences an older Enable waiting at the main initializati
   const event = { sender, senderFrame: sender.mainFrame };
   const epoch = shell.workspace!.connectionTarget.epoch;
   const invoke = (enabled: boolean) =>
-    shell.handlers.get("orca:diagnostics.setEnabled")!(event, { enabled, scopeVersion: 1 }, epoch);
+    shell.handlers.get("orrery:diagnostics.setEnabled")!(event, { enabled, scopeVersion: 1 }, epoch);
   const enabling = invoke(true);
   expect(choices).not.toHaveBeenCalled();
   await invoke(false);
@@ -353,15 +357,15 @@ it("a verified newer Off fences an older Enable waiting at the main initializati
 it("renderer-process-gone fences a preview waiting at main initialization without a reload", async () => {
   const { DaemonClient } = await import("../src/client/daemon-client.js");
   const { RecoveryController } = await import("../src/main/diagnostics/recovery-controller.js");
-  directory = await mkdtemp(join(tmpdir(), "orca-renderer-loss-ipc-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-renderer-loss-ipc-"));
   shell.userData = directory;
-  vi.stubEnv("ORCA_DAEMON_URL", "http://localhost:9999");
+  vi.stubEnv("ORRERY_DAEMON_URL", "http://localhost:9999");
   vi.spyOn(DaemonClient.prototype, "subscribe").mockReturnValue({ close: vi.fn() } as unknown as DaemonSubscription);
   await import("../src/main/index.js");
   const workspace = shell.workspace!;
   await workspace.connect();
   shell.hasWindow = false;
-  await shell.handlers.get("orca:workspace.open")!({}, {}, workspace.connectionTarget.epoch);
+  await shell.handlers.get("orrery:workspace.open")!({}, {}, workspace.connectionTarget.epoch);
   expect(shell.createWindow).toHaveBeenCalledOnce();
   let release!: () => void;
   const waiting = new Promise<void>((resolve) => {
@@ -371,7 +375,7 @@ it("renderer-process-gone fences a preview waiting at main initialization withou
   const prepare = vi.spyOn(RecoveryController.prototype, "prepareExport");
   const disposed = vi.spyOn(RecoveryController.prototype, "rendererDisposed");
   const sender = shell.webContents!;
-  const preparing = shell.handlers.get("orca:diagnostics.prepareExport")!(
+  const preparing = shell.handlers.get("orrery:diagnostics.prepareExport")!(
     { sender, senderFrame: sender.mainFrame },
     { source: "previous" },
     workspace.connectionTarget.epoch,
@@ -384,9 +388,9 @@ it("renderer-process-gone fences a preview waiting at main initialization withou
 });
 
 it("permits old-target preview disposal only from the current window document without initializing diagnostics", async () => {
-  directory = await mkdtemp(join(tmpdir(), "orca-diagnostics-disposal-ipc-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-diagnostics-disposal-ipc-"));
   shell.userData = directory;
-  vi.stubEnv("ORCA_DAEMON_URL", "http://localhost:9999");
+  vi.stubEnv("ORRERY_DAEMON_URL", "http://localhost:9999");
   const { RecoveryController } = await import("../src/main/diagnostics/recovery-controller.js");
   const initialize = vi.spyOn(RecoveryController.prototype, "initialize");
   const choices = vi.spyOn(RecoveryController.prototype, "setEnabled");
@@ -395,7 +399,7 @@ it("permits old-target preview disposal only from the current window document wi
   const oldEpoch = workspace.connectionTarget.epoch;
   const hello: Awaited<ReturnType<DaemonClient["hello"]>> = {
     protocol: PROTOCOL_VERSION,
-    orcaVersion: "test",
+    orreryVersion: "test",
     capabilities: [],
     identity: { workspaceId: "synthetic-workspace", instanceId: "synthetic-boot-a" },
   };
@@ -411,7 +415,7 @@ it("permits old-target preview disposal only from the current window document wi
   const handle = "00000000-0000-4000-8000-000000000001";
   const token = "00000000-0000-4000-8000-000000000002";
   const invoke = (method: string, params: unknown, epoch = oldEpoch, caller: unknown = event) =>
-    shell.handlers.get(`orca:diagnostics.${method}`)!(caller, params, epoch);
+    shell.handlers.get(`orrery:diagnostics.${method}`)!(caller, params, epoch);
 
   expect(await invoke("cancelExport", { handle })).toMatchObject({
     ok: true,
@@ -440,7 +444,7 @@ it("permits old-target preview disposal only from the current window document wi
   expect(await invoke("cancelExport", { handle: "invalid-handle" })).toEqual({ ok: false, code: "refused" });
   // Cancellation crosses a stale target only for the same verified document.
   for (const removed of ["preparePreview", "readPreviewBlock", "releasePreviewBlock", "closePreview"])
-    expect(shell.handlers.has("orca:diagnostics." + removed)).toBe(false);
+    expect(shell.handlers.has("orrery:diagnostics." + removed)).toBe(false);
   expect(initialize).not.toHaveBeenCalled();
   expect(choices).not.toHaveBeenCalled();
   expect(shell.keyWrap).not.toHaveBeenCalled();
@@ -467,13 +471,13 @@ afterEach(async () => {
 
 it("returns env → read-only store → env through IPC, honoring drafts and preserving the saved endpoint", async () => {
   const { DaemonClient, DaemonClientError } = await import("../src/client/daemon-client.js");
-  directory = await mkdtemp(join(tmpdir(), "orca-connection-integration-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-connection-integration-"));
   shell.userData = directory;
   const preferences = join(directory, "preferences.json");
   const saved = JSON.stringify({ daemonUrl: "http://localhost:7777" });
   await writeFile(preferences, saved);
-  vi.stubEnv("ORCA_DAEMON_URL", "http://localhost:9999");
-  vi.stubEnv("ORCA_WORKSPACE", "/launch-workspace");
+  vi.stubEnv("ORRERY_DAEMON_URL", "http://localhost:9999");
+  vi.stubEnv("ORRERY_WORKSPACE", "/launch-workspace");
   // Preserve the real Workspace and client creation; no sockets are needed to verify routing.
   vi.spyOn(DaemonClient.prototype, "subscribe").mockImplementation(
     () =>
@@ -489,13 +493,13 @@ it("returns env → read-only store → env through IPC, honoring drafts and pre
   await workspace.connect();
   const readTarget = () => {
     const event = { returnValue: undefined as DaemonTargetSnapshot | undefined };
-    shell.events!.emit("orca:daemon.read", event);
+    shell.events!.emit("orrery:daemon.read", event);
     return event.returnValue!;
   };
   const invoke = async (channel: string, params?: unknown) =>
     (await shell.handlers.get(channel)!({}, params, readTarget().epoch)) as BridgeResult<WorkspaceSnapshot>;
   expect(readTarget()).toMatchObject({ source: "env", url: "http://localhost:9999", environmentOverride: true });
-  expect(await invoke("orca:workspace.open", { path: "/archive/.orca" })).toMatchObject({
+  expect(await invoke("orrery:workspace.open", { path: "/archive/.orrery" })).toMatchObject({
     ok: true,
     result: { path: "/archive", readOnly: true, source: "chosen" },
   });
@@ -507,7 +511,7 @@ it("returns env → read-only store → env through IPC, honoring drafts and pre
   const closeStream = vi.spyOn(oldStream!, "close");
   const hello: Awaited<ReturnType<DaemonClient["hello"]>> = {
     protocol: PROTOCOL_VERSION,
-    orcaVersion: "test",
+    orreryVersion: "test",
     capabilities: ["runs.read", "runs.subscribe"],
   };
   const probe = vi.spyOn(DaemonClient.prototype, "hello").mockResolvedValue(hello);
@@ -522,19 +526,19 @@ it("returns env → read-only store → env through IPC, honoring drafts and pre
   };
   for (const code of ["AUTH_REQUIRED", "AUTH_INVALID", "AUTH_FORBIDDEN"] as const) {
     probe.mockRejectedValueOnce(new DaemonClientError({ code, message: "private credential detail" }));
-    const result = await invoke("orca:workspace.connectLive");
+    const result = await invoke("orrery:workspace.connectLive");
     expect(result).toMatchObject({ ok: false });
     expect(JSON.stringify(result)).not.toContain("private credential detail");
     await expectStorePreserved();
   }
   probe.mockResolvedValueOnce({ ...hello, protocol: { major: PROTOCOL_VERSION.major + 1, minor: 0 } });
-  expect(await invoke("orca:workspace.connectLive")).toMatchObject({
+  expect(await invoke("orrery:workspace.connectLive")).toMatchObject({
     ok: false,
     error: { message: expect.stringContaining("protocol mismatch") },
   });
   await expectStorePreserved();
   probe.mockResolvedValueOnce({ ...hello, capabilities: [] });
-  expect(await invoke("orca:workspace.connectLive")).toMatchObject({ ok: false });
+  expect(await invoke("orrery:workspace.connectLive")).toMatchObject({ ok: false });
   await expectStorePreserved();
 
   let finish!: (value: typeof hello) => void;
@@ -544,28 +548,28 @@ it("returns env → read-only store → env through IPC, honoring drafts and pre
         finish = resolve;
       }),
   );
-  const cancelled = invoke("orca:workspace.connectLive");
+  const cancelled = invoke("orrery:workspace.connectLive");
   await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
-  shell.events!.emit("orca:daemon.cancel");
+  shell.events!.emit("orrery:daemon.cancel");
   finish(hello);
   expect(await cancelled).toMatchObject({ ok: false, error: { message: "Connection cancelled." } });
   await expectStorePreserved();
 
   shell.ready = false;
-  expect(await invoke("orca:workspace.connectLive")).toMatchObject({
+  expect(await invoke("orrery:workspace.connectLive")).toMatchObject({
     ok: false,
     error: { message: "Save or discard pending edits before changing daemons." },
   });
   await expectStorePreserved();
-  expect(shell.sent).toHaveBeenLastCalledWith("orca:update.prepare", null);
+  expect(shell.sent).toHaveBeenLastCalledWith("orrery:update.prepare", null);
 
   // Environment precedence still rejects both arbitrary targets and bundled return.
   for (const url of ["http://localhost:1234", null])
-    expect(await shell.handlers.get("orca:daemon.connect")!({}, url)).toMatchObject({ ok: false });
+    expect(await shell.handlers.get("orrery:daemon.connect")!({}, url)).toMatchObject({ ok: false });
   expect(readTarget()).toEqual(store);
 
   shell.ready = true;
-  expect(await invoke("orca:workspace.connectLive")).toMatchObject({
+  expect(await invoke("orrery:workspace.connectLive")).toMatchObject({
     ok: true,
     result: { path: "/launch-workspace", readOnly: false, source: "env" },
   });
@@ -576,22 +580,22 @@ it("returns env → read-only store → env through IPC, honoring drafts and pre
   expect(
     probe.mock.contexts.every((client) => client instanceof DaemonClient && client.url === "http://localhost:9999"),
   ).toBe(true);
-  expect(shell.sent).toHaveBeenLastCalledWith("orca:update.prepare", null);
-  expect(shell.sent.mock.calls.some(([channel]) => channel === "orca:daemon.show")).toBe(false);
+  expect(shell.sent).toHaveBeenLastCalledWith("orrery:update.prepare", null);
+  expect(shell.sent.mock.calls.some(([channel]) => channel === "orrery:daemon.show")).toBe(false);
   expect(await readFile(preferences, "utf8")).toBe(saved);
 });
 
 it("opens a store with no windows and still refuses drafts when a window exists", async () => {
   const { DaemonClient } = await import("../src/client/daemon-client.js");
-  directory = await mkdtemp(join(tmpdir(), "orca-no-window-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-no-window-"));
   shell.userData = directory;
-  vi.stubEnv("ORCA_DAEMON_URL", "http://localhost:9999");
+  vi.stubEnv("ORRERY_DAEMON_URL", "http://localhost:9999");
   vi.spyOn(DaemonClient.prototype, "subscribe").mockReturnValue({ close: vi.fn() } as unknown as DaemonSubscription);
   await import("../src/main/index.js");
   const workspace = shell.workspace!;
   await workspace.connect();
   shell.hasWindow = false;
-  const invoke = () => shell.handlers.get("orca:workspace.open")!({}, {}, workspace.connectionTarget.epoch);
+  const invoke = () => shell.handlers.get("orrery:workspace.open")!({}, {}, workspace.connectionTarget.epoch);
   const initial = workspace.connectionTarget;
   shell.openDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
   expect(await invoke()).toMatchObject({ ok: true });
@@ -600,7 +604,7 @@ it("opens a store with no windows and still refuses drafts when a window exists"
   expect(await invoke()).toMatchObject({ ok: true, result: { path: "/archive", readOnly: true } });
   expect(shell.openDialog).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Open a store" }));
   expect(shell.createWindow).toHaveBeenCalledOnce();
-  expect(shell.sent.mock.calls.some(([channel]) => channel === "orca:update.prepare")).toBe(true);
+  expect(shell.sent.mock.calls.some(([channel]) => channel === "orrery:update.prepare")).toBe(true);
   shell.ready = false;
   const old = workspace.connectionTarget;
   expect(await invoke()).toMatchObject({
@@ -615,10 +619,10 @@ it.each(["env", "bundled", "store"] as const)(
   "preserves %s permission alerts when first hello arrives after the renderer update",
   async (source) => {
     const { DaemonClient } = await import("../src/client/daemon-client.js");
-    directory = await mkdtemp(join(tmpdir(), "orca-alert-epoch-"));
+    directory = await mkdtemp(join(tmpdir(), "orrery-alert-epoch-"));
     shell.userData = directory;
-    vi.stubEnv("ORCA_DAEMON_URL", source === "env" ? "http://localhost:9999" : "");
-    vi.stubEnv("ORCA_WORKSPACE", "/launch-workspace");
+    vi.stubEnv("ORRERY_DAEMON_URL", source === "env" ? "http://localhost:9999" : "");
+    vi.stubEnv("ORRERY_WORKSPACE", "/launch-workspace");
     vi.spyOn(DaemonClient.prototype, "subscribe").mockReturnValue({ close: vi.fn() } as unknown as DaemonSubscription);
     await import("../src/main/index.js");
     const workspace = shell.workspace!;
@@ -642,11 +646,11 @@ it.each(["env", "bundled", "store"] as const)(
     };
     const grant = () => {
       const event = { returnValue: undefined as unknown };
-      shell.events!.emit("orca:connection.read", event);
+      shell.events!.emit("orrery:connection.read", event);
       return (event.returnValue as ConnectionSnapshot).authority;
     };
     const publish = (atEpoch = workspace.connectionTarget.epoch) =>
-      shell.events!.emit("orca:alerts.update", {}, update, atEpoch, grant());
+      shell.events!.emit("orrery:alerts.update", {}, update, atEpoch, grant());
     // Model inputs.list finishing while the subscription's verify hello is pending.
     publish();
     expect(shell.badge).toHaveBeenLastCalledWith(1);
@@ -654,14 +658,14 @@ it.each(["env", "bundled", "store"] as const)(
     const badgeCalls = shell.badge.mock.calls.length;
     const hello: Awaited<ReturnType<DaemonClient["hello"]>> = {
       protocol: PROTOCOL_VERSION,
-      orcaVersion: "test",
+      orreryVersion: "test",
       capabilities: ["runs.read", "runs.subscribe"],
       identity: { workspaceId: "workspace-1", instanceId: "boot-1" },
     };
     workspace.observeHello(workspace.client, hello);
     expect(workspace.connectionTarget.epoch).toBe(epoch);
     expect(shell.sent).toHaveBeenLastCalledWith(
-      "orca:daemon.target",
+      "orrery:daemon.target",
       expect.objectContaining({ epoch, identity: hello.identity }),
     );
     expect(shell.badge).toHaveBeenCalledTimes(badgeCalls);
@@ -696,7 +700,7 @@ it.each(["env", "bundled", "store"] as const)(
     expect(shell.notificationShow).toHaveBeenCalledOnce();
     // A different ask on the new target is new.
     shell.events!.emit(
-      "orca:alerts.update",
+      "orrery:alerts.update",
       {},
       { waiting: 1, items: [{ ...update.items[0]!, id: "permission-2", inputId: "permission-2" }] },
       workspace.connectionTarget.epoch,
@@ -704,7 +708,13 @@ it.each(["env", "bundled", "store"] as const)(
     );
     expect(shell.notificationShow).toHaveBeenCalledTimes(2);
     const closed = shell.notificationClose.mock.calls.length;
-    shell.events!.emit("orca:alerts.update", {}, { waiting: 0, items: [] }, workspace.connectionTarget.epoch, grant());
+    shell.events!.emit(
+      "orrery:alerts.update",
+      {},
+      { waiting: 0, items: [] },
+      workspace.connectionTarget.epoch,
+      grant(),
+    );
     expect(shell.badge).toHaveBeenLastCalledWith(0);
     expect(shell.notificationClose).toHaveBeenCalledTimes(closed + 1);
   },
@@ -712,9 +722,9 @@ it.each(["env", "bundled", "store"] as const)(
 
 it("drops a report read under a grant a refusal ended, even after a same-store hello grants a new one (#882)", async () => {
   const { DaemonClient } = await import("../src/client/daemon-client.js");
-  directory = await mkdtemp(join(tmpdir(), "orca-alert-grant-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-alert-grant-"));
   shell.userData = directory;
-  vi.stubEnv("ORCA_DAEMON_URL", "http://localhost:9999");
+  vi.stubEnv("ORRERY_DAEMON_URL", "http://localhost:9999");
   vi.spyOn(DaemonClient.prototype, "subscribe").mockReturnValue({ close: vi.fn() } as unknown as DaemonSubscription);
   await import("../src/main/index.js");
   const workspace = shell.workspace!;
@@ -724,14 +734,14 @@ it("drops a report read under a grant a refusal ended, even after a same-store h
   };
   const hello: Awaited<ReturnType<DaemonClient["hello"]>> = {
     protocol: PROTOCOL_VERSION,
-    orcaVersion: "test",
+    orreryVersion: "test",
     capabilities: ["runs.read", "runs.subscribe"],
     identity: { workspaceId: "workspace-1", instanceId: "boot-1" },
   };
   client.options.onHello(hello);
   const read = () => {
     const event = { returnValue: undefined as unknown };
-    shell.events!.emit("orca:connection.read", event);
+    shell.events!.emit("orrery:connection.read", event);
     return event.returnValue as ConnectionSnapshot;
   };
   const epoch = workspace.connectionTarget.epoch;
@@ -760,13 +770,13 @@ it("drops a report read under a grant a refusal ended, even after a same-store h
   expect(fresh).toBeDefined();
   expect(fresh).not.toBe(old);
   // A late report from a read that ran under the old grant: not posted, no badge.
-  shell.events!.emit("orca:alerts.update", {}, ask("stale"), epoch, old);
+  shell.events!.emit("orrery:alerts.update", {}, ask("stale"), epoch, old);
   // An unstamped one is not either.
-  shell.events!.emit("orca:alerts.update", {}, ask("stale"), epoch, undefined);
+  shell.events!.emit("orrery:alerts.update", {}, ask("stale"), epoch, undefined);
   expect(shell.notificationShow).not.toHaveBeenCalled();
   expect(shell.badge).not.toHaveBeenLastCalledWith(1);
   // Read under the new grant: posted.
-  shell.events!.emit("orca:alerts.update", {}, ask("fresh"), epoch, fresh);
+  shell.events!.emit("orrery:alerts.update", {}, ask("fresh"), epoch, fresh);
   expect(shell.notificationShow).toHaveBeenCalledOnce();
   expect(shell.badge).toHaveBeenLastCalledWith(1);
 });
@@ -775,9 +785,9 @@ it.each(["localhost:6722", "not-a-url-private-token", "https://owner:private-tok
   "installs synchronous IPC and disconnects safely for malformed configuration %s",
   async (url) => {
     const { DaemonClient } = await import("../src/client/daemon-client.js");
-    directory = await mkdtemp(join(tmpdir(), "orca-invalid-url-"));
+    directory = await mkdtemp(join(tmpdir(), "orrery-invalid-url-"));
     shell.userData = directory;
-    vi.stubEnv("ORCA_DAEMON_URL", url);
+    vi.stubEnv("ORRERY_DAEMON_URL", url);
     const subscribe = vi.spyOn(DaemonClient.prototype, "subscribe");
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     await import("../src/main/index.js");
@@ -786,32 +796,32 @@ it.each(["localhost:6722", "not-a-url-private-token", "https://owner:private-tok
       shell.events!.emit(channel, event);
       return event.returnValue;
     };
-    expect(read("orca:daemon.read")).toMatchObject({ source: "env", url: "", environmentOverride: true });
+    expect(read("orrery:daemon.read")).toMatchObject({ source: "env", url: "", environmentOverride: true });
     await shell.workspace!.connect();
-    expect(read("orca:connection.read")).toMatchObject({ state: "disconnected" });
-    expect(read("orca:daemon.read")).toMatchObject({ source: "env", url: "" });
+    expect(read("orrery:connection.read")).toMatchObject({ state: "disconnected" });
+    expect(read("orrery:daemon.read")).toMatchObject({ source: "env", url: "" });
     expect(subscribe).not.toHaveBeenCalled();
     expect(JSON.stringify(errors.mock.calls)).not.toContain("private-token");
     expect(
-      await shell.handlers.get("orca:workspace.connectLive")!({}, {}, shell.workspace!.connectionTarget.epoch),
+      await shell.handlers.get("orrery:workspace.connectLive")!({}, {}, shell.workspace!.connectionTarget.epoch),
     ).toMatchObject({ ok: false, error: { message: expect.stringContaining("HTTP or HTTPS") } });
   },
 );
 
 it("composes the Mac window lease with main IPC while installation stays unavailable", async () => {
-  directory = await mkdtemp(join(tmpdir(), "orca-main-mac-window-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-main-mac-window-"));
   shell.userData = directory;
   const main = await import("../src/main/index.js");
   const prepared = await main.macUpdateGuards.prepareDrafts();
   if (prepared.outcome !== "ready") throw new Error("Expected ready");
   expect(shell.nativeEnabled).toBe(false);
   const workspace = shell.workspace!;
-  const read = await shell.handlers.get("orca:runs.list")!({}, {}, workspace.connectionTarget.epoch);
+  const read = await shell.handlers.get("orrery:runs.list")!({}, {}, workspace.connectionTarget.epoch);
   expect(read).toMatchObject({ ok: false, error: { message: "Update window preparation is in progress" } });
-  const connect = await shell.handlers.get("orca:daemon.connect")!({}, "http://localhost:7890");
+  const connect = await shell.handlers.get("orrery:daemon.connect")!({}, "http://localhost:7890");
   expect(connect).toMatchObject({ ok: false });
   expect(shell.stop).not.toHaveBeenCalled();
-  const open = await shell.handlers.get("orca:workspace.open")!(
+  const open = await shell.handlers.get("orrery:workspace.open")!(
     {},
     { path: "/other" },
     workspace.connectionTarget.epoch,
@@ -826,7 +836,7 @@ it("composes the Mac window lease with main IPC while installation stays unavail
 it.skipIf(typeof process.getuid !== "function")(
   "mounts first-run selection/preparation before hello and rejects paths, stale frames, epochs and pending drafts",
   async () => {
-    directory = await mkdtemp(join(tmpdir(), "orca-main-first-run-ipc-"));
+    directory = await mkdtemp(join(tmpdir(), "orrery-main-first-run-ipc-"));
     shell.userData = directory;
     shell.home = join(directory, "home");
     const project = join(directory, "project"),
@@ -857,7 +867,7 @@ it.skipIf(typeof process.getuid !== "function")(
     const event = { sender, senderFrame: sender.mainFrame };
     const epoch = shell.workspace!.connectionTarget.epoch;
     const invoke = (method: string, input?: unknown, caller = event, callerEpoch = epoch) =>
-      shell.handlers.get(`orca:workspace.firstRun.${method}`)!(caller, input, callerEpoch);
+      shell.handlers.get(`orrery:workspace.firstRun.${method}`)!(caller, input, callerEpoch);
     expect(await invoke("status")).toMatchObject({ ok: true, result: { state: "selection-required" } });
     expect(probe).not.toHaveBeenCalled();
     expect(await invoke("choose", { path: project })).toMatchObject({ ok: false });
@@ -900,12 +910,12 @@ it.skipIf(typeof process.getuid !== "function")(
     sender.mainFrame = {};
     complete({ canceled: false, filePaths: [project] });
     expect(await choosing).toMatchObject({ ok: false });
-    expect((await readdir(selected)).sort()).toEqual(["first-run", "orca.config.yaml", "templates", "workflows"]);
+    expect((await readdir(selected)).sort()).toEqual(["first-run", "orrery.config.yaml", "templates", "workflows"]);
   },
 );
 
 it("native replacement bootstrap blocks protected main IPC before its journal inspection", async () => {
-  directory = await mkdtemp(join(tmpdir(), "orca-native-bootstrap-ipc-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-native-bootstrap-ipc-"));
   shell.userData = directory;
   shell.replacementBootstrap = { ordinaryAllowed: false, inspect: vi.fn(async () => ({ outcome: "unknown" })) };
   vi.stubGlobal("process", { ...process, platform: "darwin" });
@@ -922,12 +932,14 @@ it("native replacement bootstrap blocks protected main IPC before its journal in
   const event = { sender, senderFrame: sender.mainFrame };
   const epoch = shell.workspace!.connectionTarget.epoch;
   const invoke = (channel: string, value?: unknown) => shell.handlers.get(channel)!(event, value, epoch);
-  expect(await invoke("orca:preferences.write", { theme: "dark" })).toMatchObject({ ok: false });
-  expect(await invoke("orca:guidedLaunch.submit", {})).toMatchObject({ ok: false });
-  expect(await invoke("orca:workspace.firstRun.prepare", "11111111-1111-4111-8111-111111111111")).toMatchObject({
+  expect(await invoke("orrery:preferences.write", { theme: "dark" })).toMatchObject({ ok: false });
+  expect(await invoke("orrery:guidedLaunch.submit", {})).toMatchObject({ ok: false });
+  expect(await invoke("orrery:workspace.firstRun.prepare", "11111111-1111-4111-8111-111111111111")).toMatchObject({
     ok: false,
   });
-  expect(await invoke("orca:diagnostics.setEnabled", { enabled: true, scopeVersion: 1 })).toMatchObject({ ok: false });
+  expect(await invoke("orrery:diagnostics.setEnabled", { enabled: true, scopeVersion: 1 })).toMatchObject({
+    ok: false,
+  });
   await expect(shell.workspace!.prepareConnection(null)).rejects.toThrow("closed");
   expect(shell.keyWrap).not.toHaveBeenCalled();
   expect(shell.stop).not.toHaveBeenCalled();
@@ -935,7 +947,7 @@ it("native replacement bootstrap blocks protected main IPC before its journal in
 });
 
 it("native replacement unknown startup paints recovery without normal diagnostics or child bootstrap", async () => {
-  directory = await mkdtemp(join(tmpdir(), "orca-native-bootstrap-ready-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-native-bootstrap-ready-"));
   shell.userData = directory;
   shell.startReady = true;
   const inspect = vi.fn(async () => ({ outcome: "unknown" }));
@@ -955,7 +967,7 @@ it("native replacement unknown startup paints recovery without normal diagnostic
 });
 
 it("unpackaged macOS Electron never constructs or waits on the native replacement bootstrap", async () => {
-  directory = await mkdtemp(join(tmpdir(), "orca-unpackaged-mac-startup-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-unpackaged-mac-startup-"));
   shell.userData = directory;
   shell.startReady = true;
   vi.stubGlobal("process", { ...process, platform: "darwin" });
@@ -971,14 +983,14 @@ it("unpackaged macOS Electron never constructs or waits on the native replacemen
   expect(shell.recoveryMessage).not.toHaveBeenCalled();
   const sender = shell.webContents!;
   const event = { sender, senderFrame: sender.mainFrame };
-  expect(await shell.handlers.get("orca:preferences.write")!(event, { theme: "dark" })).toMatchObject({ ok: true });
+  expect(await shell.handlers.get("orrery:preferences.write")!(event, { theme: "dark" })).toMatchObject({ ok: true });
 });
 
 it.each([
   ["keeps startup closed", 0],
   ["resets and relaunches", 1],
 ] as const)("a resettable recovery shell %s on the person's choice", async (_, response) => {
-  directory = await mkdtemp(join(tmpdir(), "orca-native-bootstrap-reset-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-native-bootstrap-reset-"));
   shell.userData = directory;
   shell.startReady = true;
   shell.replacementBootstrap = { ordinaryAllowed: false, inspect: vi.fn(async () => ({ outcome: "unknown" })) };
@@ -1003,7 +1015,7 @@ it.each([
 });
 
 it("main pause refuses new writes and retains its app writer until a dispatched RPC settles", async () => {
-  directory = await mkdtemp(join(tmpdir(), "orca-native-pause-ipc-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-native-pause-ipc-"));
   shell.userData = directory;
   shell.replacementBootstrap = { ordinaryAllowed: true, inspect: vi.fn(async () => "ordinary") };
   vi.stubGlobal("process", { ...process, platform: "darwin" });
@@ -1017,10 +1029,10 @@ it("main pause refuses new writes and retains its app writer until a dispatched 
   const sender = shell.webContents!,
     event = { sender, senderFrame: sender.mainFrame };
   const epoch = shell.workspace!.connectionTarget.epoch;
-  const dispatched = shell.handlers.get("orca:templates")!(event, { method: "templates.get", params: {} }, epoch);
+  const dispatched = shell.handlers.get("orrery:templates")!(event, { method: "templates.get", params: {} }, epoch);
   await vi.waitFor(() => expect(rpc).toHaveBeenCalledOnce());
   const paused = main.pauseMacUpdateAppWriters(new AbortController().signal);
-  expect(await shell.handlers.get("orca:preferences.write")!(event, { theme: "dark" })).toMatchObject({ ok: false });
+  expect(await shell.handlers.get("orrery:preferences.write")!(event, { theme: "dark" })).toMatchObject({ ok: false });
   expect(shell.replacementReleased).not.toHaveBeenCalled();
   finish({});
   // The actual RPC settled; Workspace deliberately discards its now-closed projection.
@@ -1032,7 +1044,7 @@ it("main pause refuses new writes and retains its app writer until a dispatched 
 });
 
 it("durable admission closure retains completion only for the reserved live drain", async () => {
-  directory = await mkdtemp(join(tmpdir(), "orca-native-completion-ipc-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-native-completion-ipc-"));
   shell.userData = directory;
   shell.replacementBootstrap = {
     ordinaryAllowed: false,
@@ -1048,28 +1060,28 @@ it("durable admission closure retains completion only for the reserved live drai
     sender = shell.webContents!;
   const event = { sender, senderFrame: sender.mainFrame };
   const invoke = (channel: string) => shell.handlers.get(channel)!(event, {}, workspace.connectionTarget.epoch);
-  expect(await invoke("orca:inputs.answer")).toMatchObject({ ok: false });
+  expect(await invoke("orrery:inputs.answer")).toMatchObject({ ok: false });
   Reflect.set(workspace, "macUpdateHold", Symbol("held-runtime"));
-  expect(await invoke("orca:inputs.answer")).toMatchObject({ ok: true });
-  expect(await invoke("orca:runs.get")).toMatchObject({ ok: true });
+  expect(await invoke("orrery:inputs.answer")).toMatchObject({ ok: true });
+  expect(await invoke("orrery:runs.get")).toMatchObject({ ok: true });
   expect(rpc).toHaveBeenCalledTimes(2);
   for (const channel of [
-    "orca:runs.start",
-    "orca:recoveryIntents.start",
-    "orca:recoveryIntents.finish",
-    "orca:templates",
-    "orca:config.apply",
-    "orca:guidedLaunch.submit",
+    "orrery:runs.start",
+    "orrery:recoveryIntents.start",
+    "orrery:recoveryIntents.finish",
+    "orrery:templates",
+    "orrery:config.apply",
+    "orrery:guidedLaunch.submit",
   ])
     expect(await invoke(channel)).toMatchObject({ ok: false });
-  expect(await shell.handlers.get("orca:preferences.write")!(event, { theme: "dark" })).toMatchObject({ ok: false });
+  expect(await shell.handlers.get("orrery:preferences.write")!(event, { theme: "dark" })).toMatchObject({ ok: false });
   shell.replacementBootstrap.existingWorkAllowed = false;
-  expect(await invoke("orca:inputs.answer")).toMatchObject({ ok: false });
+  expect(await invoke("orrery:inputs.answer")).toMatchObject({ ok: false });
   expect(rpc).toHaveBeenCalledTimes(2);
 });
 
 it("quit retains app ownership until dispatch and background storage both settle", async () => {
-  directory = await mkdtemp(join(tmpdir(), "orca-native-quit-ipc-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-native-quit-ipc-"));
   shell.userData = directory;
   shell.replacementBootstrap = { ordinaryAllowed: true, inspect: vi.fn(async () => "ordinary") };
   vi.stubGlobal("process", { ...process, platform: "darwin" });
@@ -1084,7 +1096,7 @@ it("quit retains app ownership until dispatch and background storage both settle
   await import("../src/main/index.js");
   const sender = shell.webContents!,
     event = { sender, senderFrame: sender.mainFrame };
-  const dispatched = shell.handlers.get("orca:runs.get")!(event, {}, shell.workspace!.connectionTarget.epoch);
+  const dispatched = shell.handlers.get("orrery:runs.get")!(event, {}, shell.workspace!.connectionTarget.epoch);
   await vi.waitFor(() => expect(rpc).toHaveBeenCalledOnce());
   const closeWorkspace = vi.spyOn(shell.workspace!, "close");
   shell.appEvents!.emit("will-quit", { preventDefault: vi.fn() });
@@ -1101,7 +1113,7 @@ it("quit retains app ownership until dispatch and background storage both settle
 });
 
 it("main pause tracks first-run receipt work before releasing its app writer", async () => {
-  directory = await mkdtemp(join(tmpdir(), "orca-native-first-run-pause-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-native-first-run-pause-"));
   shell.userData = directory;
   shell.replacementBootstrap = { ordinaryAllowed: true, inspect: vi.fn(async () => "ordinary") };
   vi.stubGlobal("process", { ...process, platform: "darwin" });
@@ -1116,7 +1128,7 @@ it("main pause tracks first-run receipt work before releasing its app writer", a
   const main = await import("../src/main/index.js");
   const sender = shell.webContents!,
     event = { sender, senderFrame: sender.mainFrame };
-  const dispatched = shell.handlers.get("orca:workspace.firstRun.prepareRecovery")!(
+  const dispatched = shell.handlers.get("orrery:workspace.firstRun.prepareRecovery")!(
     event,
     undefined,
     shell.workspace!.connectionTarget.epoch,
@@ -1131,9 +1143,9 @@ it("main pause tracks first-run receipt work before releasing its app writer", a
 });
 
 it("main forwards only current-client and current-subscription diagnostic facts", async () => {
-  directory = await mkdtemp(join(tmpdir(), "orca-owner-facts-ipc-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-owner-facts-ipc-"));
   shell.userData = directory;
-  vi.stubEnv("ORCA_DAEMON_URL", "http://localhost:9999");
+  vi.stubEnv("ORRERY_DAEMON_URL", "http://localhost:9999");
   const { DaemonClient } = await import("../src/client/daemon-client.js");
   const { RecoveryController } = await import("../src/main/diagnostics/recovery-controller.js");
   const record = vi.spyOn(RecoveryController.prototype, "record");
@@ -1165,7 +1177,7 @@ it("main forwards only current-client and current-subscription diagnostic facts"
     ["admission", "admission_uncertain"],
     ["run", "run_failed"],
   ]);
-  await workspace.open("/archive/.orca");
+  await workspace.open("/archive/.orrery");
   record.mockClear();
   oldObserver("connection", "authentication_invalid");
   notifications[0]!(failure);
@@ -1189,7 +1201,7 @@ it("main forwards only current-client and current-subscription diagnostic facts"
 it.each(["quit", "updater pause"] as const)(
   "main removes power observation on %s and suppresses later facts",
   async (stop) => {
-    directory = await mkdtemp(join(tmpdir(), "orca-power-facts-ipc-"));
+    directory = await mkdtemp(join(tmpdir(), "orrery-power-facts-ipc-"));
     shell.userData = directory;
     shell.startReady = true;
     vi.stubGlobal("process", { ...process, platform: stop === "quit" ? "win32" : "darwin" });
@@ -1230,7 +1242,7 @@ it.each(["quit", "updater pause"] as const)(
 );
 
 it("late diagnostic initialization cannot publish app_started after quit", async () => {
-  directory = await mkdtemp(join(tmpdir(), "orca-late-start-facts-ipc-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-late-start-facts-ipc-"));
   shell.userData = directory;
   shell.startReady = true;
   const { RecoveryController } = await import("../src/main/diagnostics/recovery-controller.js");
@@ -1253,7 +1265,7 @@ it("late diagnostic initialization cannot publish app_started after quit", async
 });
 
 it("writes no watched-machine choice while an update holds the app (#882)", async () => {
-  directory = await mkdtemp(join(tmpdir(), "orca-fleet-watch-ipc-"));
+  directory = await mkdtemp(join(tmpdir(), "orrery-fleet-watch-ipc-"));
   shell.userData = directory;
   const { PreferencesFile } = await import("../src/preferences/preferences-file.js");
   const { RemoteProfiles } = await import("../src/main/remote-profiles.js");
@@ -1262,7 +1274,7 @@ it("writes no watched-machine choice while an update holds the app (#882)", asyn
   const observe = vi.spyOn(RemoteProfiles.prototype, "observe").mockRejectedValue(new Error("offline"));
   await import("../src/main/index.js");
   const workspace = shell.workspace!;
-  const watch = shell.handlers.get("orca:fleet.watch")!;
+  const watch = shell.handlers.get("orrery:fleet.watch")!;
   const reserved = vi.spyOn(workspace, "macUpdateReserved", "get").mockReturnValue(true);
   expect(await watch({}, "lab", true)).toMatchObject({ ok: false });
   expect(saved).not.toHaveBeenCalled();

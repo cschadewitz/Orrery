@@ -4,24 +4,24 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
-import { AgentRegistry } from "@orca/agents";
+import { AgentRegistry } from "@orrery/agents";
 import {
-  OrcaError,
+  OrreryError,
   parseWorkflow,
   reduceRun,
   silentLogger,
   systemClock,
   TemplateRegistry,
   WorkflowRegistry,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   createRevisionInputServices,
   createRevisionRuntime,
   Orchestrator,
   workflowRevision,
   type RevisionBoundary,
-} from "@orca/engine";
-import { executionEvents, fileStores } from "@orca/store";
+} from "@orrery/engine";
+import { executionEvents, fileStores } from "@orrery/store";
 import {
   HelloResultSchema,
   InputsListResultSchema,
@@ -32,7 +32,7 @@ import {
   PROTOCOL_VERSION,
   RevisionResultSchema,
   type ResponseMessage,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { RegisteredRetryClaims } from "../../engine/src/admission-retry.js";
 import { RunContext } from "../../engine/src/run-context.js";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
@@ -50,8 +50,8 @@ afterEach(async () => {
 const required: Permission[] = ["runs.read", "inputs.answer", "runs.control"];
 const revisionMethods = ["inputs.revise", "inputs.revisionPending", "inputs.replaceRevision"] as const;
 const faults = {
-  conflict: () => new OrcaError("RETRY_CONFLICT", "conflict"),
-  limit: () => new OrcaError("RETRY_LIMIT", "limit"),
+  conflict: () => new OrreryError("RETRY_CONFLICT", "conflict"),
+  limit: () => new OrreryError("RETRY_LIMIT", "limit"),
 };
 function result(response: ResponseMessage): unknown {
   expect(response.ok, JSON.stringify(response)).toBe(true);
@@ -117,7 +117,7 @@ function openState(dir: string, instanceId: string) {
  * directory that outlives the file's tests.
  */
 async function seedState() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-revision-transport-seed-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-revision-transport-seed-"));
   const { stores, credentials, ownership, execution, adapter } = openState(dir, "revision-transport");
   const issue = (permissions: Permission[], principal = "alice") =>
     credentials.issue({ principal, permissions, scope: { workflows: ["revise"], runs: "owned" } });
@@ -213,7 +213,7 @@ afterAll(async () => {
 
 async function fixture(mode: "enabled" | "missing" | "read-only" | "loopback" | "no-identity" = "enabled") {
   if (!seeded) throw new Error("the seeded state was not built");
-  const dir = await mkdtemp(join(tmpdir(), "orca-revision-transport-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-revision-transport-"));
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
   await cp(seeded.dir, dir, { recursive: true });
   const { stores, credentialFile, credentials, ownership, orc, execution, adapter } = openState(
@@ -232,16 +232,16 @@ async function fixture(mode: "enabled" | "missing" | "read-only" | "loopback" | 
     readJournal: adapter.readJournal,
     retries: adapter.fenceRetries(retries),
     assertRetryFence: adapter.assertRetryFence,
-    stale: () => new OrcaError("REVISION_STALE", "stale"),
+    stale: () => new OrreryError("REVISION_STALE", "stale"),
   });
   services.register(retries);
   const readBoundaries = vi.fn((runId: string) => adapter.readBoundaries(runId));
   const placeholder = vi.fn(async () => {
-    throw new OrcaError("NOT_SUPPORTED", "no revision service");
+    throw new OrreryError("NOT_SUPPORTED", "no revision service");
   });
   const reads = new ReadModel({ orchestrator: orc });
   const daemonOptions: DaemonOptions = {
-    orcaVersion: "test",
+    orreryVersion: "test",
     capabilities: ["runs.read", "runs.subscribe", "runs.control", ...revisionMethods],
     ...(mode === "no-identity" ? {} : { workspaceId: "eb09f154-67b9-42f7-9f58-36c919e9d3d3" }),
     reads,
@@ -294,7 +294,7 @@ async function fixture(mode: "enabled" | "missing" | "read-only" | "loopback" | 
       readJournal: restoredAdapter.readJournal,
       retries: restoredAdapter.fenceRetries(restoredRetries),
       assertRetryFence: restoredAdapter.assertRetryFence,
-      stale: () => new OrcaError("REVISION_STALE", "stale"),
+      stale: () => new OrreryError("REVISION_STALE", "stale"),
     });
     restoredServices.register(restoredRetries);
     const restoredReads = new ReadModel({ orchestrator: restoredOrc });
@@ -322,7 +322,7 @@ async function fixture(mode: "enabled" | "missing" | "read-only" | "loopback" | 
     return (await response.json()) as ResponseMessage;
   };
   const socket = async (token = alice.token) => {
-    const ws = new WebSocket(daemon.socketUrl!, ["orca.v1", `orca.bearer.${token}`]);
+    const ws = new WebSocket(daemon.socketUrl!, ["orrery.v1", `orrery.bearer.${token}`]);
     await new Promise<void>((resolve, reject) => {
       ws.addEventListener("open", () => resolve(), { once: true });
       ws.addEventListener("error", () => reject(new Error("WebSocket failed")), { once: true });
@@ -630,14 +630,14 @@ it("observes an actively leased boundary but surfaces unexpected store failures"
   } finally {
     await f.stores.leases.release(lease);
   }
-  f.readBoundaries.mockRejectedValueOnce(new OrcaError("STORE_WRITE", "failed"));
+  f.readBoundaries.mockRejectedValueOnce(new OrreryError("STORE_WRITE", "failed"));
   expect(await f.http("inputs.list", { runId: "owned" })).toMatchObject({ ok: false, error: { code: "STORE_WRITE" } });
 });
 
 it("observes a busy run again, and reports one that never settles as an omission, not a failure (#1213)", async () => {
   const f = await fixture();
   const moved = () =>
-    new OrcaError("RUN_STATE", "Event observation history changed", { reason: "observation-changed" });
+    new OrreryError("RUN_STATE", "Event observation history changed", { reason: "observation-changed" });
   // Twice moved under the read, then still: the third observation answers.
   f.readBoundaries.mockRejectedValueOnce(moved()).mockRejectedValueOnce(moved());
   const settled = InputsListResultSchema.parse(result(await f.http("inputs.list", { runId: "owned" })));
@@ -868,7 +868,7 @@ it("keeps global discovery incomplete while exact leased observations remain rea
     await f.stores.leases.release(lease);
   }
   f.readBoundaries.mockRejectedValueOnce(
-    new OrcaError("RUN_STATE", "uncertain protected journal", { reason: "revision-publication-uncertain" }),
+    new OrreryError("RUN_STATE", "uncertain protected journal", { reason: "revision-publication-uncertain" }),
   );
   expect(await f.http("inputs.list", { runId: "owned" })).toMatchObject({
     ok: false,

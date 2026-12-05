@@ -17,13 +17,13 @@ import { isDeepStrictEqual } from "node:util";
 import {
   EventJournalCorrelationSchema,
   newId,
-  OrcaError,
-  OrcaEventSchema,
+  OrreryError,
+  OrreryEventSchema,
   type Clock,
   type EventJournalCorrelation,
-  type OrcaEvent,
-  type OrcaEventInput,
-} from "@orca/core";
+  type OrreryEvent,
+  type OrreryEventInput,
+} from "@orrery/core";
 import {
   BaseEventStore,
   matchesRange,
@@ -41,7 +41,7 @@ interface Row {
 const CHUNK = 256;
 
 /** Insert one event row; the caller's transaction has chosen `event.seq`. Shared with import. */
-export function insertEvent(db: SqliteDatabase, event: OrcaEvent): void {
+export function insertEvent(db: SqliteDatabase, event: OrreryEvent): void {
   db.prepare("INSERT OR IGNORE INTO runs (run_id) VALUES (?)").run(event.runId);
   db.prepare(
     "INSERT INTO events (run_id, seq, id, type, journal_kind, journal_id, journal_revision, body) " +
@@ -66,8 +66,8 @@ export class SqliteEventStore extends BaseEventStore {
     super(clock);
   }
 
-  private parse(body: string): OrcaEvent {
-    return OrcaEventSchema.parse(JSON.parse(body));
+  private parse(body: string): OrreryEvent {
+    return OrreryEventSchema.parse(JSON.parse(body));
   }
 
   private nextSeq(runId: string): number {
@@ -77,7 +77,7 @@ export class SqliteEventStore extends BaseEventStore {
     return row.seq === null ? 0 : Number(row.seq) + 1;
   }
 
-  protected write(runId: string, build: (seq: number) => OrcaEvent): Promise<OrcaEvent> {
+  protected write(runId: string, build: (seq: number) => OrreryEvent): Promise<OrreryEvent> {
     return this.db.write(() => {
       const event = build(this.nextSeq(runId));
       insertEvent(this.db, event);
@@ -85,7 +85,7 @@ export class SqliteEventStore extends BaseEventStore {
     });
   }
 
-  read(runId: string): Promise<OrcaEvent[]> {
+  read(runId: string): Promise<OrreryEvent[]> {
     return this.db.read(() =>
       (this.db.prepare("SELECT body FROM events WHERE run_id = ? ORDER BY seq").all(runId) as unknown as Row[]).map(
         (r) => this.parse(r.body),
@@ -93,7 +93,7 @@ export class SqliteEventStore extends BaseEventStore {
     );
   }
 
-  override readTypes(runId: string, types: readonly OrcaEvent["type"][]): Promise<OrcaEvent[]> {
+  override readTypes(runId: string, types: readonly OrreryEvent["type"][]): Promise<OrreryEvent[]> {
     if (types.length === 0) return Promise.resolve([]);
     const marks = types.map(() => "?").join(", ");
     return this.db.read(() =>
@@ -110,11 +110,11 @@ export class SqliteEventStore extends BaseEventStore {
    * read in chunks and filtered here until it has `limit` matching events - the same answer,
    * still bounded by how far the matches are from the anchor rather than by the log.
    */
-  override async readRange(runId: string, range: EventRange = {}): Promise<OrcaEvent[]> {
+  override async readRange(runId: string, range: EventRange = {}): Promise<OrreryEvent[]> {
     const { after, before, limit } = range;
     const backward = before !== undefined;
     const types = range.types?.length ? range.types : undefined;
-    const out: OrcaEvent[] = [];
+    const out: OrreryEvent[] = [];
     let cursor: number | undefined = backward ? before : after;
     for (;;) {
       const want = range.match ? CHUNK : limit;
@@ -162,7 +162,7 @@ export class SqliteEventStore extends BaseEventStore {
 
   // ---------------------------------------------------------------- journal publication
 
-  private marker(runId: string, correlation: EventJournalCorrelation): OrcaEvent[] {
+  private marker(runId: string, correlation: EventJournalCorrelation): OrreryEvent[] {
     return (
       this.db
         .prepare(
@@ -173,29 +173,29 @@ export class SqliteEventStore extends BaseEventStore {
   }
 
   /** Caller holds the run fence; the unique correlation index and the transaction do the rest. */
-  async appendDurableUnique(input: OrcaEventInput, options: DurableEventAppend): Promise<OrcaEvent> {
+  async appendDurableUnique(input: OrreryEventInput, options: DurableEventAppend): Promise<OrreryEvent> {
     const snapshot = structuredClone(input);
     const correlation = EventJournalCorrelationSchema.parse(structuredClone(options.correlation));
     if (!Number.isSafeInteger(options.expectedSeq) || options.expectedSeq < -1)
-      throw new OrcaError("RUN_STATE", "Invalid durable journal boundary");
-    const replay = async (existing: OrcaEvent): Promise<OrcaEvent> => {
+      throw new OrreryError("RUN_STATE", "Invalid durable journal boundary");
+    const replay = async (existing: OrreryEvent): Promise<OrreryEvent> => {
       if (existing.runId !== snapshot.runId || existing.type !== snapshot.type || !(await options.equivalent(existing)))
-        throw new OrcaError("RETRY_CONFLICT", "The durable journal correlation has different material");
+        throw new OrreryError("RETRY_CONFLICT", "The durable journal correlation has different material");
       return existing;
     };
     for (;;) {
       const [existing] = await this.db.read(() => this.marker(snapshot.runId, correlation));
       if (existing) return replay(existing);
-      const outcome = await this.db.write((): { event: OrcaEvent; fresh: boolean } => {
+      const outcome = await this.db.write((): { event: OrreryEvent; fresh: boolean } => {
         const [raced] = this.marker(snapshot.runId, correlation);
         if (raced) return { event: raced, fresh: false };
         const seq = this.nextSeq(snapshot.runId);
         if (seq !== options.expectedSeq + 1)
-          throw new OrcaError(
+          throw new OrreryError(
             correlation.kind === "continuation" ? "CONTINUATION_STALE" : "REVISION_STALE",
             "The durable journal boundary changed",
           );
-        const event = OrcaEventSchema.parse({
+        const event = OrreryEventSchema.parse({
           ...snapshot,
           journal: correlation,
           id: newId("evt", this.clock.now()),
@@ -215,30 +215,30 @@ export class SqliteEventStore extends BaseEventStore {
   async synchronizeJournal(runId: string, correlation: EventJournalCorrelation): Promise<void> {
     const expected = EventJournalCorrelationSchema.parse(correlation);
     const found = await this.db.read(() => this.marker(runId, expected));
-    if (found.length === 0) throw new OrcaError("RUN_STATE", "The durable journal marker is missing");
-    if (found.length > 1) throw new OrcaError("RUN_STATE", "Durable journal contains duplicate correlations");
-    if (found[0]!.runId !== runId) throw new OrcaError("RUN_STATE", "Durable journal run identity is inconsistent");
+    if (found.length === 0) throw new OrreryError("RUN_STATE", "The durable journal marker is missing");
+    if (found.length > 1) throw new OrreryError("RUN_STATE", "Durable journal contains duplicate correlations");
+    if (found[0]!.runId !== runId) throw new OrreryError("RUN_STATE", "Durable journal run identity is inconsistent");
   }
 
-  async synchronizeEvent(expected: OrcaEvent): Promise<OrcaEvent> {
-    const snapshot = OrcaEventSchema.parse(structuredClone(expected));
+  async synchronizeEvent(expected: OrreryEvent): Promise<OrreryEvent> {
+    const snapshot = OrreryEventSchema.parse(structuredClone(expected));
     const rows = await this.db.read(
       () =>
         this.db
           .prepare("SELECT body FROM events WHERE run_id = ? AND (id = ? OR seq = ?)")
           .all(snapshot.runId, snapshot.id, snapshot.seq) as unknown as Row[],
     );
-    if (rows.length === 0) throw new OrcaError("RUN_STATE", "The durable event is missing");
+    if (rows.length === 0) throw new OrreryError("RUN_STATE", "The durable event is missing");
     const event = this.parse(rows[0]!.body);
     if (rows.length > 1 || !isDeepStrictEqual(event, snapshot))
-      throw new OrcaError("RUN_STATE", "The durable event has different material");
+      throw new OrreryError("RUN_STATE", "The durable event has different material");
     return event;
   }
 
   async readObservation(runId: string, limits: { maxEvents: number; maxBytes: number }): Promise<EventObservation> {
     const { maxEvents, maxBytes } = limits;
     if (!Number.isSafeInteger(maxEvents) || maxEvents < 1 || !Number.isSafeInteger(maxBytes) || maxBytes < 1)
-      throw new OrcaError("RUN_STATE", "Invalid event observation limits");
+      throw new OrreryError("RUN_STATE", "Invalid event observation limits");
     const read = () =>
       this.db.read(() => {
         // Both bounds are checked in SQL, in the same snapshot, before a single body is read:
@@ -250,27 +250,28 @@ export class SqliteEventStore extends BaseEventStore {
               "FROM (SELECT body FROM events WHERE run_id = ? ORDER BY seq LIMIT ?)",
           )
           .get(runId, maxEvents + 1) as { n: number; bytes: number };
-        if (Number(size.n) === 0) throw new OrcaError("RUN_STATE", "Event observation requires an existing history");
-        if (Number(size.n) > maxEvents) throw new OrcaError("RUN_STATE", "Event observation exceeds its event limit");
-        if (Number(size.bytes) > maxBytes) throw new OrcaError("RUN_STATE", "Event observation exceeds its byte limit");
+        if (Number(size.n) === 0) throw new OrreryError("RUN_STATE", "Event observation requires an existing history");
+        if (Number(size.n) > maxEvents) throw new OrreryError("RUN_STATE", "Event observation exceeds its event limit");
+        if (Number(size.bytes) > maxBytes)
+          throw new OrreryError("RUN_STATE", "Event observation exceeds its byte limit");
         const rows = this.db
           .prepare("SELECT body FROM events WHERE run_id = ? ORDER BY seq")
           .all(runId) as unknown as Row[];
-        const events: OrcaEvent[] = [];
+        const events: OrreryEvent[] = [];
         const ids = new Set<string>();
         let bytes = 0;
         for (const row of rows) {
           bytes += Buffer.byteLength(row.body) + 1;
-          if (bytes > maxBytes) throw new OrcaError("RUN_STATE", "Event observation exceeds its byte limit");
+          if (bytes > maxBytes) throw new OrreryError("RUN_STATE", "Event observation exceeds its byte limit");
           const event = this.parse(row.body);
           if (event.runId !== runId || event.seq !== events.length || ids.has(event.id))
-            throw new OrcaError("RUN_STATE", "Event observation history is inconsistent");
+            throw new OrreryError("RUN_STATE", "Event observation history is inconsistent");
           ids.add(event.id);
           events.push(event);
         }
         return events;
       });
-    const digest = (history: readonly OrcaEvent[]) => {
+    const digest = (history: readonly OrreryEvent[]) => {
       const hash = createHash("sha256");
       for (const event of history) hash.update(JSON.stringify(event)).update("\n");
       return hash.digest("hex");
@@ -281,7 +282,7 @@ export class SqliteEventStore extends BaseEventStore {
       events,
       verifyUnchanged: async () => {
         if (digest(await read()) !== expected)
-          throw new OrcaError("RUN_STATE", "Event observation history changed", { reason: "observation-changed" });
+          throw new OrreryError("RUN_STATE", "Event observation history changed", { reason: "observation-changed" });
       },
     };
   }

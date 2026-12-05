@@ -1,13 +1,13 @@
 # Copy to wrangler.toml (not committed), set your bucket and route, then `npx wrangler deploy`
 # from this directory. Add the token map with `npx wrangler secret put FEED_TOKENS`.
-name = "orca-feed"
+name = "orrery-feed"
 main = "worker.js"
 compatibility_date = "2026-11-01"
 workers_dev = false
 
 [[r2_buckets]]
 binding = "FEED"
-bucket_name = "orca-feed"
+bucket_name = "orrery-feed"
 
 [[routes]]
 pattern = "updates.example.net"

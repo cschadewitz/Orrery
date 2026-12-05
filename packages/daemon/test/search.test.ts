@@ -4,9 +4,15 @@
  * read model and once over `dispatch`, the way a client reaches it.
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { OrcaError } from "@orca/core";
-import { SearchResultSchema, READ_METHODS, SEARCH_METHOD, type SearchParams, type SearchResult } from "@orca/protocol";
-import { ReadModel, dispatch, methods, type MethodContext } from "@orca/daemon";
+import { OrreryError } from "@orrery/core";
+import {
+  SearchResultSchema,
+  READ_METHODS,
+  SEARCH_METHOD,
+  type SearchParams,
+  type SearchResult,
+} from "@orrery/protocol";
+import { ReadModel, dispatch, methods, type MethodContext } from "@orrery/daemon";
 import { eventText, excerpt, searchStore } from "../src/search-model.js";
 import {
   Authorizer,
@@ -162,7 +168,7 @@ describe("search over the store", () => {
     const readRange = f.stores.events.readRange.bind(f.stores.events);
     const gate = vi.spyOn(f.stores.events, "readRange").mockImplementation(async (runId, range) => {
       if (runId === "run-new" && range?.limit === 1 && !range.match)
-        throw new OrcaError("RUN_STATE", "legacy sensitive execution requires explicit migration");
+        throw new OrreryError("RUN_STATE", "legacy sensitive execution requires explicit migration");
       return readRange(runId, range);
     });
     const body = vi.spyOn(f.stores.artifacts, "content");
@@ -192,7 +198,7 @@ describe("search over the store", () => {
 });
 
 describe("search over dispatch", () => {
-  const ctx = (): MethodContext => ({ orcaVersion: "search-test", capabilities: ["runs.read"], reads });
+  const ctx = (): MethodContext => ({ orreryVersion: "search-test", capabilities: ["runs.read"], reads });
   const call = (p: unknown) =>
     dispatch(JSON.stringify({ kind: "request", id: 1, method: SEARCH_METHOD, params: p }), methods, ctx());
 
@@ -233,7 +239,7 @@ describe("search through the guard", () => {
   const ask = (p: Principal, query: Record<string, unknown>) =>
     guarded()[SEARCH_METHOD]!.handle(
       { limit: 20, ...query },
-      bindPrincipal({ orcaVersion: "t", capabilities: ["runs.read"], reads }, p, meta),
+      bindPrincipal({ orreryVersion: "t", capabilities: ["runs.read"], reads }, p, meta),
     ) as Promise<SearchResult>;
 
   it("refuses a restricted caller's search across the store without reading any run", async () => {
@@ -300,7 +306,7 @@ describe("search through the guard with the production resolver", () => {
       .guard({ [SEARCH_METHOD]: methods[SEARCH_METHOD]! })
       [SEARCH_METHOD]!.handle(
         { limit: 20, ...query },
-        bindPrincipal({ orcaVersion: "t", capabilities: ["runs.read"], reads }, principal, meta),
+        bindPrincipal({ orreryVersion: "t", capabilities: ["runs.read"], reads }, principal, meta),
       ) as Promise<SearchResult>;
   const stable = ({ asOf: _asOf, ...rest }: SearchResult) => rest;
 

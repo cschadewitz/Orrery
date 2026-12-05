@@ -7,13 +7,13 @@ import { randomUUID } from "node:crypto";
 import { inspect } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  OrcaError,
+  OrreryError,
   validateSecretReferences,
   type ApprovedJudgePayloadV1,
   type HostSpec,
   type JudgeRequestV1,
   type SecretsConfig,
-} from "@orca/core";
+} from "@orrery/core";
 import { LOCAL_ADVICE_SCHEMA, LOCAL_EVIDENCE_SCHEMA } from "../src/review-judge/adapter.js";
 import {
   ENDPOINT_FRAME_FIELDS,
@@ -57,7 +57,7 @@ const make = (
 
 const envVars: string[] = [];
 function freshEnvSecret() {
-  const name = `ORCA_TEST_JUDGE_KEY_${randomUUID().replace(/-/g, "_").toUpperCase()}`;
+  const name = `ORRERY_TEST_JUDGE_KEY_${randomUUID().replace(/-/g, "_").toUpperCase()}`;
   const value = `judge-key-${randomUUID()}`;
   process.env[name] = value;
   envVars.push(name);
@@ -267,7 +267,7 @@ describe("#701 BYOK through a pinned #336 secret reference", () => {
     expect(await run()).toMatchObject({ execution: "unavailable", result: "indeterminate" });
     h.setGranted(true);
     h.authorize.mockImplementation(async () => {
-      throw new OrcaError("CONFIG_INVALID", "not granted");
+      throw new OrreryError("CONFIG_INVALID", "not granted");
     });
     expect(await run()).toMatchObject({ execution: "unavailable", result: "indeterminate" });
     expect(h.send).toHaveBeenCalledTimes(2);
@@ -286,7 +286,7 @@ describe("#701 BYOK through a pinned #336 secret reference", () => {
   it("refuses a file-backed key: a path cannot yet be bound to the file a read opens", async () => {
     const read = vi.fn(async () => "value");
     const catalog: SecretsConfig = {
-      "judge-key": { host: "local", provider: "file", path: "/etc/orca/judge-key", destination: DESTINATION },
+      "judge-key": { host: "local", provider: "file", path: "/etc/orrery/judge-key", destination: DESTINATION },
     };
     const credentials = make({ secrets: () => catalog, host: local, authorize: async () => {}, agentId: "a", read });
     expect(await credentials.describe(judgeSecretRef("judge-key"), new AbortController().signal)).toMatchObject({
@@ -407,7 +407,7 @@ describe("#701 BYOK refusals: no fallback to another value, host or destination"
     ).rejects.toMatchObject({ code: "unauthorized" });
     expect(read).not.toHaveBeenCalled();
 
-    const name = `ORCA_TEST_UNSET_${randomUUID().replace(/-/g, "_")}`;
+    const name = `ORRERY_TEST_UNSET_${randomUUID().replace(/-/g, "_")}`;
     const missing = make({
       secrets: () => ({ "judge-key": { host: "local", provider: "env", name, destination: DESTINATION } }),
       host: local,
@@ -655,7 +655,7 @@ describe("#701 a second declaration of the same source cannot side-step a pin", 
     }
     const host = { id: "local", spec: local.spec, deliversSecrets: true } as unknown as AgentHost;
     const agent = { id: "a", env: { K: { secret: "plain" } }, mcpServers: [] } as never;
-    expect(() => planSessionSecrets(host, agent, aliased)).toThrow(OrcaError);
+    expect(() => planSessionSecrets(host, agent, aliased)).toThrow(OrreryError);
   });
 });
 
@@ -740,7 +740,7 @@ describe("#701 a pinned secret never reaches an agent or MCP server", () => {
     } catch (e) {
       error = e;
     }
-    expect(error).toBeInstanceOf(OrcaError);
-    expect((error as OrcaError).details).toMatchObject({ secret: "judge-key", reason: "unsupported" });
+    expect(error).toBeInstanceOf(OrreryError);
+    expect((error as OrreryError).details).toMatchObject({ secret: "judge-key", reason: "unsupported" });
   });
 });

@@ -4,10 +4,10 @@
  *
  * Three decisions worth knowing before changing anything here.
  *
- * **Every row returns a canonical `orca://` URL and opens it through the route table.** A
+ * **Every row returns a canonical `orrery://` URL and opens it through the route table.** A
  * palette that navigated by calling a surface directly would be a second resolver, and the
  * information architecture requires the palette's entries to *be* links — "#206's entries
- * are required to return canonical `orca://` URLs" is what makes one route table possible.
+ * are required to return canonical `orrery://` URLs" is what makes one route table possible.
  *
  * **These sources are the store's, not a surface's.** `sources.tsx` says a source is
  * registered for as long as its surface is mounted, which is right for a source that is a
@@ -23,7 +23,7 @@
  * scans a log: the `contents` source asks the daemon's `search` method, which reads the store
  * within a limit and a deadline and answers with places — a run and a `seq`, with the step
  * that event belongs to, or a run, an artifact name and a version — so each row is still a
- * canonical `orca://` URL. It waits a moment after the last keystroke and drops an answer
+ * canonical `orrery://` URL. It waits a moment after the last keystroke and drops an answer
  * for a query that has moved on, and a daemon that does not list `search` in
  * `hello.methods` gets the names-only search below and nothing else. A scan the daemon cut
  * short says so in a disabled last row rather than implying it found everything.
@@ -36,7 +36,7 @@ import {
   type RunSummaryView,
   type SearchHit,
   type StepView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { useMethodPresent } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 import { artifactUrl, agentUrl, runUrl, stepUrl } from "../route-table.js";
@@ -56,7 +56,7 @@ export const CONTENT_SEARCH_DELAY_MS = 150;
 export const CONTENT_SEARCH_LIMIT = 20;
 
 export interface PaletteObjectSourcesProps {
-  /** Open an `orca://` URL — `App`'s `navigate`, which is the route table. */
+  /** Open an `orrery://` URL — `App`'s `navigate`, which is the route table. */
   onOpen: (url: string) => void;
 }
 
@@ -89,7 +89,7 @@ export function PaletteObjectSources({ onOpen }: PaletteObjectSourcesProps): JSX
   }, [stream]);
 
   const recentRuns = useCallback(async (): Promise<readonly RunSummaryView[]> => {
-    runs.current ??= window.orca.runs
+    runs.current ??= window.orrery.runs
       .list({ limit: RECENT_RUNS })
       .then((result) => (result.ok ? result.result.runs : []));
     return runs.current;
@@ -121,7 +121,7 @@ export function PaletteObjectSources({ onOpen }: PaletteObjectSourcesProps): JSX
     "navigation",
     useCallback(
       async (query: string) => {
-        agents.current ??= window.orca.agents
+        agents.current ??= window.orrery.agents
           .list()
           .then((result) =>
             result.ok
@@ -189,7 +189,7 @@ export function PaletteObjectSources({ onOpen }: PaletteObjectSourcesProps): JSX
         // A pause, then only the newest query goes to the daemon: typing is not a stream of scans.
         await new Promise((resolve) => setTimeout(resolve, CONTENT_SEARCH_DELAY_MS));
         if (ask !== latest.current) return [];
-        const answer = await window.orca.search.query({ query: needle, limit: CONTENT_SEARCH_LIMIT });
+        const answer = await window.orrery.search.query({ query: needle, limit: CONTENT_SEARCH_LIMIT });
         if (!answer.ok) return [];
         const rows: SourceEntry[] = answer.result.hits.map((hit) => hitEntry(hit, onOpen));
         if (answer.result.truncated)
@@ -254,7 +254,10 @@ interface RunContents {
 function contentsOf(cache: Map<string, Promise<RunContents>>, run: RunSummaryView): Promise<RunContents> {
   const held = cache.get(run.id);
   if (held) return held;
-  const reading = Promise.all([window.orca.runs.get({ runId: run.id }), window.orca.artifacts.list({ runId: run.id })])
+  const reading = Promise.all([
+    window.orrery.runs.get({ runId: run.id }),
+    window.orrery.artifacts.list({ runId: run.id }),
+  ])
     .then(([detail, artifacts]) => ({
       run,
       steps: detail.ok ? detail.result.steps : [],

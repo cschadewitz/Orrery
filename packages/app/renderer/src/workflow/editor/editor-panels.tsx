@@ -5,7 +5,7 @@
  * - **The palette** is drag-and-drop *and* click: drag an entry onto the canvas or an edge,
  *   or press it to add that node after the selected one. Each entry is a button, so the
  *   keyboard reaches every node type with Tab and Enter (`⌘⏎` on the canvas brings focus here).
- * - **The outline** is the node list (`.orca-nodelist`): file order, which is not execution
+ * - **The outline** is the node list (`.orrery-nodelist`): file order, which is not execution
  *   order. Click a row to select the node everywhere; drag a row by its grip, or `⌥↑`/`⌥↓`
  *   on the canvas, to reorder the file.
  * - **The validation panel is always there**, empty when the draft is clean - "a panel that
@@ -16,7 +16,7 @@
  *   never says the draft is clean.
  */
 import { forwardRef, useImperativeHandle, useRef, useState, type DragEvent, type JSX } from "react";
-import { draftGraphKey, type DraftGraphPath, type DraftIssue } from "@orca/protocol";
+import { draftGraphKey, type DraftGraphPath, type DraftIssue } from "@orrery/protocol";
 import { Text, WorkflowNodeIcon, asNodeType, counted, textClass } from "../../ui/index.js";
 import { paletteWith, type EditorGraph } from "./draft-model.js";
 import { NODE_TYPE_MIME, type EditorSelection } from "./editor-canvas.js";
@@ -56,20 +56,20 @@ export const EditorSidebar = forwardRef<PaletteHandle, EditorSidebarProps>(funct
   const ghosts = graph.nodes.filter((node) => node.state === "removed");
 
   return (
-    <aside className="orca-wfedit__sidebar" aria-label="Palette and outline">
+    <aside className="orrery-wfedit__sidebar" aria-label="Palette and outline">
       {!readOnly && (
-        <section aria-labelledby="orca-wfedit-palette">
-          <h2 id="orca-wfedit-palette" className={`orca-inspector__group ${textClass("eyebrow")}`}>
+        <section aria-labelledby="orrery-wfedit-palette">
+          <h2 id="orrery-wfedit-palette" className={`orrery-inspector__group ${textClass("eyebrow")}`}>
             Add a node
           </h2>
-          <ul className="orca-wfedit__palette">
+          <ul className="orrery-wfedit__palette">
             {paletteWith(customNodeTypes).map((entry, index) => (
               <li key={entry.type}>
                 <button
                   ref={index === 0 ? first : undefined}
                   type="button"
                   draggable
-                  className={`orca-bare orca-wfedit__palette-item ${textClass("label")}`}
+                  className={`orrery-bare orrery-wfedit__palette-item ${textClass("label")}`}
                   aria-description={`${entry.detail}. Press to add after the selected node, or drag onto the canvas.`}
                   onDragStart={(event) => startPaletteDrag(event, entry.type)}
                   onClick={() => onAdd(entry.type)}
@@ -83,11 +83,11 @@ export const EditorSidebar = forwardRef<PaletteHandle, EditorSidebarProps>(funct
         </section>
       )}
 
-      <section aria-labelledby="orca-wfedit-outline">
-        <h2 id="orca-wfedit-outline" className={`orca-inspector__group ${textClass("eyebrow")}`}>
+      <section aria-labelledby="orrery-wfedit-outline">
+        <h2 id="orrery-wfedit-outline" className={`orrery-inspector__group ${textClass("eyebrow")}`}>
           Outline
         </h2>
-        <ul className="orca-nodelist" aria-label="Nodes, in file order">
+        <ul className="orrery-nodelist" aria-label="Nodes, in file order">
           {[...live, ...ghosts].map((node) => {
             const errors = (issues.byNode.get(node.id) ?? []).filter((issue) => issue.severity === "error").length;
             const selected = selection?.kind === "node" && selection.id === node.id;
@@ -95,7 +95,7 @@ export const EditorSidebar = forwardRef<PaletteHandle, EditorSidebarProps>(funct
             return (
               <li
                 key={node.id}
-                className={`orca-nodelist__row${selected ? " orca-nodelist__row--selected" : ""}${dragging === node.id ? " orca-wfedit__row--dragging" : ""}`}
+                className={`orrery-nodelist__row${selected ? " orrery-nodelist__row--selected" : ""}${dragging === node.id ? " orrery-wfedit__row--dragging" : ""}`}
                 onDragOver={(event) => {
                   if (dragging !== undefined && dragging !== node.id && movable) event.preventDefault();
                 }}
@@ -107,7 +107,7 @@ export const EditorSidebar = forwardRef<PaletteHandle, EditorSidebarProps>(funct
               >
                 {movable && (
                   <span
-                    className="orca-nodelist__grip"
+                    className="orrery-nodelist__grip"
                     draggable
                     aria-hidden="true"
                     title="Drag to reorder"
@@ -122,7 +122,7 @@ export const EditorSidebar = forwardRef<PaletteHandle, EditorSidebarProps>(funct
                 )}
                 <button
                   type="button"
-                  className="orca-bare orca-wfedit__outline-item"
+                  className="orrery-bare orrery-wfedit__outline-item"
                   aria-current={selected ? "true" : undefined}
                   onClick={() => onSelect({ kind: "node", id: node.id })}
                 >
@@ -130,16 +130,16 @@ export const EditorSidebar = forwardRef<PaletteHandle, EditorSidebarProps>(funct
                       truncate at their ends when they do not fit — whole in their titles,
                       and whole in the button's accessible name (components.css, the node
                       list). */}
-                  <span className={`orca-nodelist__type ${textClass("eyebrow")}`} title={node.type}>
+                  <span className={`orrery-nodelist__type ${textClass("eyebrow")}`} title={node.type}>
                     {node.type}
                   </span>
                   <span
-                    className={`orca-nodelist__name ${textClass("mono-strong")}${node.state === "removed" ? " orca-wfedit__struck" : ""}`}
+                    className={`orrery-nodelist__name ${textClass("mono-strong")}${node.state === "removed" ? " orrery-wfedit__struck" : ""}`}
                     title={node.id}
                   >
                     {node.id}
                   </span>
-                  <span className={`orca-nodelist__meta ${textClass("caption")}`}>
+                  <span className={`orrery-nodelist__meta ${textClass("caption")}`}>
                     {[node.id === graph.start ? "start" : "", node.state ?? "", errors ? counted(errors, "error") : ""]
                       .filter(Boolean)
                       .join(" · ")}
@@ -170,9 +170,9 @@ export function ValidationPanel({ issues, path, checking = false, onGo }: Valida
   const notes = count("note");
   const here = draftGraphKey(path);
   return (
-    <section className="orca-validation orca-wfedit__validation" aria-labelledby="orca-wfedit-validation">
-      <header className="orca-wfedit__validation-head">
-        <h2 id="orca-wfedit-validation" className={`${textClass("label-strong")} orca-wfedit__heading`}>
+    <section className="orrery-validation orrery-wfedit__validation" aria-labelledby="orrery-wfedit-validation">
+      <header className="orrery-wfedit__validation-head">
+        <h2 id="orrery-wfedit-validation" className={`${textClass("label-strong")} orrery-wfedit__heading`}>
           Validation
         </h2>
         <Text style="caption">
@@ -180,21 +180,21 @@ export function ValidationPanel({ issues, path, checking = false, onGo }: Valida
         </Text>
       </header>
       {checking && issues.length === 0 ? (
-        <div className={`orca-validation__row orca-validation__row--note ${textClass("caption")}`}>
-          <span className="orca-validation__glyph" aria-hidden="true">
+        <div className={`orrery-validation__row orrery-validation__row--note ${textClass("caption")}`}>
+          <span className="orrery-validation__glyph" aria-hidden="true">
             ◷
           </span>
           <span>Checking the draft against the running configuration.</span>
         </div>
       ) : issues.length === 0 ? (
-        <div className={`orca-validation__row orca-validation__row--ok ${textClass("caption")}`}>
-          <span className="orca-validation__glyph" aria-hidden="true">
+        <div className={`orrery-validation__row orrery-validation__row--ok ${textClass("caption")}`}>
+          <span className="orrery-validation__glyph" aria-hidden="true">
             ✓
           </span>
           <span>No problems. The draft validates against the running configuration.</span>
         </div>
       ) : (
-        <ul className="orca-wfedit__validation-list" aria-label="Problems">
+        <ul className="orrery-wfedit__validation-list" aria-label="Problems">
           {issues.map((issue, index) => {
             const key = draftGraphKey(issue.graph);
             const where = [
@@ -206,17 +206,17 @@ export function ValidationPanel({ issues, path, checking = false, onGo }: Valida
             return (
               <li
                 key={index}
-                className={`orca-validation__row orca-validation__row--${issue.severity === "error" ? "error" : issue.severity === "warning" ? "warn" : "note"} ${textClass("caption")}`}
+                className={`orrery-validation__row orrery-validation__row--${issue.severity === "error" ? "error" : issue.severity === "warning" ? "warn" : "note"} ${textClass("caption")}`}
               >
-                <span className="orca-validation__glyph" aria-hidden="true">
+                <span className="orrery-validation__glyph" aria-hidden="true">
                   {SEVERITY_GLYPH[issue.severity]}
                 </span>
-                <span className="orca-visually-hidden">{SEVERITY_WORD[issue.severity]}: </span>
+                <span className="orrery-visually-hidden">{SEVERITY_WORD[issue.severity]}: </span>
                 <span>{issue.message}</span>
                 {where !== "" && (
                   <button
                     type="button"
-                    className={`orca-bare orca-validation__where ${textClass("mono-id")}`}
+                    className={`orrery-bare orrery-validation__where ${textClass("mono-id")}`}
                     onClick={() => onGo(issue)}
                   >
                     {where}

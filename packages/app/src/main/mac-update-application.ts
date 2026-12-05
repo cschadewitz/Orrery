@@ -3,7 +3,7 @@ import type { BridgeResult } from "../bridge.js";
 import type { MacUpdateCommand, MacUpdateView } from "../mac-update-contract.js";
 import type { MacCandidateSession } from "./mac-update-candidates.js";
 import type { BrowserWindow, IpcMain, IpcMainEvent, IpcMainInvokeEvent } from "electron";
-import type { ClosedUpdateWindow } from "@orca/protocol/update-window";
+import type { ClosedUpdateWindow } from "@orrery/protocol/update-window";
 
 export interface MacUpdateCaller {
   readonly ownedMainFrame: boolean;
@@ -126,16 +126,16 @@ export function installMacUpdateIPC(
     for (const win of boundary.windows())
       if (!win.isDestroyed()) {
         try {
-          win.webContents.send("orca:macUpdate.changed", state);
+          win.webContents.send("orrery:macUpdate.changed", state);
         } catch {
           /* Window disposal cannot release update guards. */
         }
       }
   });
-  boundary.ipc.on("orca:macUpdate.read", (event) => {
+  boundary.ipc.on("orrery:macUpdate.read", (event) => {
     event.returnValue = owns(event) ? application.state : { phase: "unavailable" };
   });
-  boundary.ipc.handle("orca:macUpdate.act", (event, input: unknown, epoch: number) =>
+  boundary.ipc.handle("orrery:macUpdate.act", (event, input: unknown, epoch: number) =>
     application.act(input, {
       ownedMainFrame: owns(event),
       epoch,

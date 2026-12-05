@@ -1,27 +1,27 @@
 /**
- * ORCA-run MCP servers on the Claude Agent SDK route (#1125), served to Claude as in-process SDK
+ * Orrery-run MCP servers on the Claude Agent SDK route (#1125), served to Claude as in-process SDK
  * MCP servers (`type: "sdk"`, so Claude sees `mcpServer.source: "sdk"`).
  *
- * Claude is given only each server's name. Every request it makes goes to ORCA's MCP relay
+ * Claude is given only each server's name. Every request it makes goes to Orrery's MCP relay
  * (`mcp-relay.ts`, the same one the ACP route uses) through `McpRelay.serve`, with the same
- * checks: the relay starts the real server on ORCA's side, with its secrets and the session's
+ * checks: the relay starts the real server on Orrery's side, with its secrets and the session's
  * withheld environment, only for a request `authorize` allows; every request has its deadline;
  * a tool call is decided again at the handoff to the server. What reaches Claude for a refusal or
  * a failure is the relay's code and bounded message. A server's answer passes `redact` before it
- * leaves ORCA, so a secret value the session read (a server's own credential included) never
+ * leaves Orrery, so a secret value the session read (a server's own credential included) never
  * reaches Claude's context or its saved transcript, even when the server echoes it.
  *
  * The in-process server speaks the MCP version Claude Code connects with (`initialize` is
  * answered here, from the configured name, with tools only), and relays `tools/list` and
  * `tools/call`: the same requests the relay serves over ACP. Claude names the tool use each call
  * belongs to in `_meta["claudecode/toolUseId"]`, which is passed on so the call can be tied to
- * the permission decision Claude asked ORCA for.
+ * the permission decision Claude asked Orrery for.
  */
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, McpError } from "@modelcontextprotocol/sdk/types.js";
 import * as acpUnstable from "@agentclientprotocol/sdk/unstable";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import type { McpRelay, RelayedMcpServer } from "../mcp-relay.js";
 
 /**
@@ -38,22 +38,22 @@ export function checkClaudeSdkMcpServers(agentId: string, servers: readonly Pick
   const seen = new Set<string>();
   for (const { name } of servers) {
     if (!SDK_SERVER_NAME.test(name) || name.length > 64)
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
         `agent ${agentId} has driver: claude-agent-sdk and an MCP server named "${name}"; on this route a server's name ` +
           `may hold only letters, digits, "-" and single "_", at most 64, so Claude's tool names stay unambiguous.`,
         { agentId, server: name },
       );
-    // ORCA's own tools are served under this name on this route (#1142, `orca-tools.ts`).
-    if (name === "orca")
-      throw new OrcaError(
+    // Orrery's own tools are served under this name on this route (#1142, `orrery-tools.ts`).
+    if (name === "orrery")
+      throw new OrreryError(
         "CONFIG_INVALID",
-        `agent ${agentId} has driver: claude-agent-sdk and an MCP server named "orca", the name ORCA's own tools ` +
+        `agent ${agentId} has driver: claude-agent-sdk and an MCP server named "orrery", the name Orrery's own tools ` +
           `are served under on this route. Rename that server.`,
         { agentId, server: name },
       );
     if (seen.has(name))
-      throw new OrcaError("CONFIG_INVALID", `agent ${agentId} has two MCP servers named "${name}"`, {
+      throw new OrreryError("CONFIG_INVALID", `agent ${agentId} has two MCP servers named "${name}"`, {
         agentId,
         server: name,
       });
@@ -92,7 +92,7 @@ export function claudeSdkMcpServers(
       const params = { ...(request.params as unknown as Record<string, unknown>) };
       const meta = params["_meta"] as Record<string, unknown> | undefined;
       const toolUseId = typeof meta?.[TOOL_USE_META] === "string" ? meta[TOOL_USE_META] : undefined;
-      // Claude's own key is for ORCA, not for the server.
+      // Claude's own key is for Orrery, not for the server.
       if (meta && TOOL_USE_META in meta) {
         const { [TOOL_USE_META]: _omit, ...rest } = meta;
         params["_meta"] = rest;

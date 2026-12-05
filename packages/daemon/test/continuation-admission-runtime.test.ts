@@ -3,10 +3,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { AgentRegistry } from "@orca/agents";
-import { OrcaError, parseOrcaConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { fileStores, executionEvents } from "@orca/store";
-import { builtinExecutors, completed, LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orca/engine";
+import { AgentRegistry } from "@orrery/agents";
+import { OrreryError, parseOrreryConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { fileStores, executionEvents } from "@orrery/store";
+import { builtinExecutors, completed, LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
 import { ConfigurationGenerations } from "../../engine/src/configuration-generation.js";
 import { RegisteredRetryClaims } from "../../engine/src/admission-retry.js";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
@@ -29,12 +29,12 @@ function latch() {
   return { wait, release };
 }
 const faults = {
-  conflict: () => new OrcaError("RETRY_CONFLICT", "conflict"),
-  limit: () => new OrcaError("RETRY_LIMIT", "limit"),
+  conflict: () => new OrreryError("RETRY_CONFLICT", "conflict"),
+  limit: () => new OrreryError("RETRY_LIMIT", "limit"),
 };
 /** Real file stores, registered claims, generation capture and interpreter. Only credential runtime is a labelled fixture. */
 async function fixture(runtimeActivity?: RuntimeActivity) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-continuation-runtime-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-continuation-runtime-"));
   dirs.push(dir);
   const stores = fileStores(dir);
   const finish = latch(),
@@ -56,7 +56,7 @@ edges:
   - {from: gate, to: work}
   - {from: work, to: end}
 `);
-  const config = parseOrcaConfig({ agents: [] });
+  const config = parseOrreryConfig({ agents: [] });
   const executors = builtinExecutors().register({
     type: "custom:work",
     execute: async () => {
@@ -425,7 +425,7 @@ it("records missing execution authority as blocked without executing or answerin
   const f = await fixture();
   const receipt = await f.admit();
   f.executionRuntime.checkResumeAuthority.mockRejectedValueOnce(
-    new OrcaError("RUN_STATE", "expired", { executionResumeRequired: true }),
+    new OrreryError("RUN_STATE", "expired", { executionResumeRequired: true }),
   );
   expect(await f.model.reconcile(receipt.continuationId, f.access)).toMatchObject({
     state: "blocked",
@@ -805,7 +805,7 @@ it.each(["replay", "startup"] as const)(
       try {
         return await reconcile(...args);
       } catch (error) {
-        if (error instanceof OrcaError && error.code === "RUN_LEASED") {
+        if (error instanceof OrreryError && error.code === "RUN_LEASED") {
           leaseRefused.release();
           await releaseRefusal.wait;
         }
@@ -849,11 +849,11 @@ it.each(["replay", "startup"] as const)(
 );
 
 it.each([
-  ["unknown journal failure", new OrcaError("RUN_STATE", "uncertain journal"), "accepted"],
+  ["unknown journal failure", new OrreryError("RUN_STATE", "uncertain journal"), "accepted"],
   ["current authority refusal", authForbidden(), "blocked"],
   [
     "current execution authority refusal",
-    new OrcaError("RUN_STATE", "resume unavailable", { executionResumeRequired: true }),
+    new OrreryError("RUN_STATE", "resume unavailable", { executionResumeRequired: true }),
     "blocked",
   ],
 ] as const)("classifies scheduled %s without inventing authority loss", async (_name, error, expected) => {
@@ -935,7 +935,7 @@ it.each(["fence", "store", "store-after-append"] as const)(
       vi.spyOn(f.stores.leases, "acquire")
         .mockImplementationOnce(async () => {
           refused();
-          throw new OrcaError("RUN_LEASED", "settlement fence refused");
+          throw new OrreryError("RUN_LEASED", "settlement fence refused");
         })
         .mockImplementation(acquire);
     } else {
@@ -943,7 +943,7 @@ it.each(["fence", "store", "store-after-append"] as const)(
       vi.spyOn(f.stores.events, "appendDurableUnique").mockImplementationOnce(async (...args) => {
         refused();
         if (failure === "store-after-append") await append(...args);
-        throw new OrcaError("RUN_STATE", "settlement publication uncertain");
+        throw new OrreryError("RUN_STATE", "settlement publication uncertain");
       });
     }
     f.finish.release();
@@ -971,7 +971,7 @@ it("uses terminal history when the execution wrapper rejects after completion", 
   const runtime = wrapper.getMockImplementation()!;
   wrapper.mockImplementation(async (...args) => {
     await runtime(...args);
-    throw new OrcaError("RUN_STATE", "wrapper cleanup refused after completion");
+    throw new OrreryError("RUN_STATE", "wrapper cleanup refused after completion");
   });
   const receipt = await f.admit();
   await f.model.reconcile(receipt.continuationId, f.access);

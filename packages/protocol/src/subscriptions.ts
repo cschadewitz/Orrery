@@ -40,7 +40,7 @@ import { ConfigGenerationStatusSchema } from "./config.js";
 
 import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
-import { AgentUpdateSummarySchema, GateOptionSchema, OrcaEventSchema, RunOutcomeSchema } from "@orca/core/schemas";
+import { AgentUpdateSummarySchema, GateOptionSchema, OrreryEventSchema, RunOutcomeSchema } from "@orrery/core/schemas";
 import { AgentViewSchema } from "./agents.js";
 import { ConfigDocumentSchema } from "./config.js";
 import { ProtocolVersionSchema } from "./version.js";
@@ -56,7 +56,7 @@ export const UNSUBSCRIBE_METHOD = "unsubscribe";
 /**
  * The path a daemon upgrades a WebSocket on. Part of the wire contract rather than the
  * daemon's own business: a client has to know where to connect, and `packages/app` may not
- * import `@orca/daemon` (ADR 0008). `/rpc` and `/health` stay ordinary HTTP on the same port.
+ * import `@orrery/daemon` (ADR 0008). `/rpc` and `/health` stay ordinary HTTP on the same port.
  */
 export const SOCKET_PATH = "/socket";
 
@@ -231,7 +231,7 @@ export type InputInvalidatedParams = z.infer<typeof InputInvalidatedParamsSchema
  * notification instead of once per line (see the file header).
  */
 export const EventAppendedParamsSchema = notification({
-  event: OrcaEventSchema,
+  event: OrreryEventSchema,
 });
 export type EventAppendedParams = z.infer<typeof EventAppendedParamsSchema>;
 
@@ -290,8 +290,8 @@ export type AgentChangedParams = z.infer<typeof AgentChangedParamsSchema>;
  * `agent.changed` it is about the process rather than about a run, so it carries neither
  * `runId` nor `seq` and there is nothing to resume from: a client re-reads `workflows.get`.
  *
- * **Nothing emits this yet, and that is deliberate (#174).** ORCA loads workflows once, at
- * bootstrap, from the glob in `orca.config.yaml`; there is no file watcher and no reload
+ * **Nothing emits this yet, and that is deliberate (#174).** Orrery loads workflows once, at
+ * bootstrap, from the glob in `orrery.config.yaml`; there is no file watcher and no reload
  * path, so a daemon has no cheap moment at which it could honestly say a workflow changed.
  * Inventing a watcher to fill this in would be a runtime feature smuggled in behind a
  * notification, and polling every workflow file to find out would be the firehose the agent
@@ -322,7 +322,7 @@ export type WorkflowsChangedParams = z.infer<typeof WorkflowsChangedParamsSchema
  * subscription reach it, there is nothing to replay, and a client reconnecting re-reads
  * `config.get` rather than resuming from a cursor.
  *
- * It fires on a successful `config.set` **and** when ORCA writes the sidecar itself - an
+ * It fires on a successful `config.set` **and** when Orrery writes the sidecar itself - an
  * `inputs.answer` with `always` appends a standing grant (ADR 0009), and a config screen
  * that only heard about its own writes would show a stale policy the moment a run answered
  * a prompt. Both writers announce, which is what makes "the sidecar is machine-written" a

@@ -10,12 +10,12 @@ and the same staged daemon bytes to `make_fixture.py`:
 
 ```sh
 python3 tools/deploy/tests/native-mac/make_fixture.py \
-  --producer-output /tmp/orca-producer-output \
-  --daemon packages/app/dist/daemon/orca-daemon.mjs \
-  /tmp/orca-produced-fixture
+  --producer-output /tmp/orrery-producer-output \
+  --daemon packages/app/dist/daemon/orrery-daemon.mjs \
+  /tmp/orrery-produced-fixture
 python3 tools/deploy/native-mac-verify.py --mode fixture \
-  --fixture-app /tmp/orca-produced-fixture/ORCA.app \
-  /tmp/orca-produced-fixture/delivery
+  --fixture-app /tmp/orrery-produced-fixture/Orrery.app \
+  /tmp/orrery-produced-fixture/delivery
 ```
 
 The adapter checks the producer's local fixture receipt and byte hashes before
@@ -28,11 +28,11 @@ test is `tools/test/native-mac-validator-integration.test.js` (run with Vitest).
 From the repository root:
 
 ```sh
-python3 tools/deploy/tests/native-mac/make_fixture.py /tmp/orca-native-mac-fixture
+python3 tools/deploy/tests/native-mac/make_fixture.py /tmp/orrery-native-mac-fixture
 python3 tools/deploy/native-mac-verify.py \
   --mode fixture \
-  --fixture-app /tmp/orca-native-mac-fixture/ORCA.app \
-  /tmp/orca-native-mac-fixture/delivery
+  --fixture-app /tmp/orrery-native-mac-fixture/Orrery.app \
+  /tmp/orrery-native-mac-fixture/delivery
 
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover \
   -s tools/deploy/tests/native-mac -p 'test_*.py' -v
@@ -48,8 +48,8 @@ no production switch, unsigned fallback or promotion output.
 
 The original baseline is `e94bf699d9f3000de8822ed3434c1dce92b6ce19`, reconciled with
 main at `94a02bd3f5421991f4a8b7a5c6f352151dc5fbbb`. The field names and
-semantics come exclusively from the [delivery v1 artifact contract](../../../../docs/preparation/native-mac-delivery/artifact-contract.md).
-The [testing fixture contract](../../../../docs/preparation/native-mac-testing/fixture-contracts.md)
+semantics come exclusively from the [delivery v1 artifact contract](../../../../docs/archive/preparation/native-mac-delivery/artifact-contract.md).
+The [testing fixture contract](../../../../docs/archive/preparation/native-mac-testing/fixture-contracts.md)
 supplies negative cases. There is no second delivery manifest or extension field.
 The separate `--fixture-app` input is a test-side observation, not a manifest field.
 
@@ -61,7 +61,7 @@ certificate/authority verification, macOS support (D4), version mapping (D5), an
 review/ownership decisions (D6) are not established by these fixtures. Synthetic
 values do not resolve them. In particular:
 
-- `com.schadewitz.orca`, `darwin`, `arm64`, the `gha:RUN_ID:RUN_ATTEMPT:mac-arm64`
+- `com.schadewitz.orrery`, `darwin`, `arm64`, the `gha:RUN_ID:RUN_ATTEMPT:mac-arm64`
   syntax and daemon resource path are the documented v1 constants.
 - `bundleShortVersion` and `bundleVersion` are opaque strings compared **verbatim**
   with the synthetic plist. No mapping from SemVer is inferred. `0007.02` is
@@ -89,7 +89,7 @@ JavaScript program; materialization only removes that `.txt` suffix. It does not
 build or package anything. Use an unused temporary destination when rerunning.
 
 The checked-in fixture is deliberately recognizable as synthetic. Its `.dmg` and
-`.zip` files are short plain-text stubs, not archives. `ORCA.app` contains only an
+`.zip` files are short plain-text stubs, not archives. `Orrery.app` contains only an
 identity JSON, a plist and a comment-only daemon stub; it cannot launch. The fixture
 reports say that no signing, submission or ticket validation occurred. They have
 real SHA-256 hashes of these **synthetic** bytes.

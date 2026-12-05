@@ -15,7 +15,7 @@ import { MacReplacementBootstrap } from "../src/main/mac-replacement-recovery.js
 import type { MacReplacementRecord } from "../src/main/mac-replacement-journal.js";
 import { SyntheticKeys } from "./recovery-preparation/implementation-fixture.js";
 
-const headers = process.env.ORCA_REPLACEMENT_NATIVE_TEST_HEADERS;
+const headers = process.env.ORRERY_REPLACEMENT_NATIVE_TEST_HEADERS;
 const roots: string[] = [];
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -23,7 +23,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 async function directory() {
-  const root = await mkdtemp(join(tmpdir(), "orca-replacement-native-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-replacement-native-"));
   roots.push(root);
   return root;
 }
@@ -99,7 +99,7 @@ describe.runIf(process.platform === "linux" && headers)("disposable native repla
   let build: string;
   let addon: string;
   beforeAll(async () => {
-    build = await mkdtemp(join(tmpdir(), "orca-replacement-addon-"));
+    build = await mkdtemp(join(tmpdir(), "orrery-replacement-addon-"));
     addon = join(build, "storage.node");
     const source = fileURLToPath(new URL("../native/diagnostics/storage.c", import.meta.url));
     await promisify(execFile)(

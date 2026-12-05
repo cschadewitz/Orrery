@@ -4,7 +4,7 @@
  * than hardcoded here — a CSS media query cannot reference a custom property, so this is
  * the one place they have to be plain numbers.
  */
-import { BREAKPOINTS } from "@orca/design";
+import { BREAKPOINTS } from "@orrery/design";
 import { useMediaQuery } from "./use-media-query.js";
 
 export function useSidebarCollapsed(): boolean {

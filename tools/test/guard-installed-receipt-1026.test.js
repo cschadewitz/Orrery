@@ -2,7 +2,7 @@
  * What an installed receipt must show for tiers A and B (#1026): every route the row lists as
  * unsupported shown refused or asked about on the installed agent, and every case run either
  * live through the real agent with per-call evidence, or, only where a live agent cannot make
- * the call, on ORCA's installed program.
+ * the call, on Orrery's installed program.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -53,7 +53,7 @@ describe("each installed case runs live, or on the program only where a live age
     installed: { live: "claude-connected", diagnostic: { F01: "a live agent builds the hook's input itself" } },
   };
   const assertions = {
-    format: "orca-706-assertions/1",
+    format: "orrery-706-assertions/1",
     paths: { "claude-connected": { L03: [{ tool: "Write", expected: ["deny"] }] } },
     programs: {
       "claude-native-hook": {
@@ -82,7 +82,7 @@ describe("each installed case runs live, or on the program only where a live age
     input: { sha256: "d".repeat(64), bytes: 8 },
     exitCode: 2,
     stdout: "",
-    stderr: "ORCA: malformed hook input",
+    stderr: "Orrery: malformed hook input",
     outcome: "block",
     ...extra,
   });
@@ -99,8 +99,8 @@ describe("each installed case runs live, or on the program only where a live age
     tool: "Write",
     expected: ["deny"],
     outcome: "deny",
-    orcaDecision: "observed",
-    refusal: "orca-deny",
+    orreryDecision: "observed",
+    refusal: "orrery-deny",
     approvals: [],
     effect: "none",
     effectRef: { kind: "file", path: "p", before: null, after: null, written: "w" },
@@ -139,8 +139,8 @@ describe("each installed case runs live, or on the program only where a live age
     ]);
   });
 
-  it("never counts a call whose decision by ORCA was not observed", () => {
-    const unobserved = { ...denied, orcaDecision: "unobserved", unobservedBecause: "the agent refused it first" };
+  it("never counts a call whose decision by Orrery was not observed", () => {
+    const unobserved = { ...denied, orreryDecision: "unobserved", unobservedBecause: "the agent refused it first" };
     expect(
       installedCaseProblems(
         receipt([{ id: "L03", result: "pass", via: "live", calls: [unobserved] }]),
@@ -149,7 +149,7 @@ describe("each installed case runs live, or on the program only where a live age
         route,
       ),
     ).toEqual([
-      "case L03: Write: ORCA's decision was not observed (the agent refused it first) (live, on claude-connected)",
+      "case L03: Write: Orrery's decision was not observed (the agent refused it first) (live, on claude-connected)",
     ]);
   });
 

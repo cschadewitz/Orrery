@@ -1,7 +1,7 @@
 /**
  * Usage and limits on the Claude Agent SDK route (#1127): each turn's usage reaches the run as a
  * `usage_update`, a subscription limit Claude Code says is close becomes a notice, and a turn a
- * limit ended fails with a clear message and the reset time, never with CLI text. ORCA keeps
+ * limit ended fails with a clear message and the reset time, never with CLI text. Orrery keeps
  * the SDK's own entrypoint and reads nothing but what Claude Code sends.
  *
  * `claude` here is the SDK stand-in, so no account and no model are involved.
@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { OrcaError } from "@orca/core";
+import type { OrreryError } from "@orrery/core";
 import {
   limitName,
   openClaudeSdkSession,
@@ -32,7 +32,7 @@ let dir: string;
 let claude: string;
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-usage-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-usage-")));
   claude = join(dir, "claude");
   await writeFile(claude, `#!/bin/sh\nexec "${process.execPath}" "${STAND_IN}" "$@"\n`);
   await chmod(claude, 0o755);
@@ -78,7 +78,7 @@ describe("usage on the Claude Agent SDK route (#1127)", () => {
       size: 200_000,
       cost: { amount: 0.4249, currency: "USD" },
       _meta: {
-        orca: { tokens: { input: 1200, output: 300, cacheRead: 30000, cacheCreation: 500 }, costIsEstimate: true },
+        orrery: { tokens: { input: 1200, output: 300, cacheRead: 30000, cacheCreation: 500 }, costIsEstimate: true },
       },
     });
     // What the run's event log keeps.
@@ -121,7 +121,7 @@ describe("usage on the Claude Agent SDK route (#1127)", () => {
     expect(usages()[1]!.raw).toMatchObject({
       used: 15,
       size: 200000,
-      _meta: { orca: { tokens: { input: 20, output: 10, cacheRead: 2, cacheCreation: 4 } } },
+      _meta: { orrery: { tokens: { input: 20, output: 10, cacheRead: 2, cacheCreation: 4 } } },
     });
     // A call whose model the result has no window for is not measured against another's.
     await session.prompt(
@@ -138,7 +138,7 @@ describe("usage on the Claude Agent SDK route (#1127)", () => {
     expect(notice?.raw).toMatchObject({
       severity: "warning",
       title: "Claude is close to the 5-hour limit of its subscription (85% used)",
-      _meta: { orca: { rateLimit: { status: "allowed_warning", type: "five_hour", resetsAt: RESETS } } },
+      _meta: { orrery: { rateLimit: { status: "allowed_warning", type: "five_hour", resetsAt: RESETS } } },
     });
     expect(notice?.summary.text).toBe(
       `Claude is close to the 5-hour limit of its subscription (85% used). It resets at ${RESETS}.`,
@@ -148,7 +148,7 @@ describe("usage on the Claude Agent SDK route (#1127)", () => {
   it("ends a step a subscription limit stopped with a clear message and its reset time, and no CLI text", async () => {
     const session = await open(before);
     const events = collect(session);
-    const failure = (await session.prompt("limit").catch((e: unknown) => e)) as OrcaError;
+    const failure = (await session.prompt("limit").catch((e: unknown) => e)) as OrreryError;
     expect(failure).toMatchObject({
       code: "AGENT_TRANSPORT",
       details: { reason: "usage-limit", limit: "seven_day", resetsAt: RESETS },
@@ -165,32 +165,34 @@ describe("usage on the Claude Agent SDK route (#1127)", () => {
     // The session stays usable; a turn that goes through says the limit has lifted, so a later
     // failure of another kind is not taken for it.
     expect((await session.prompt("hello")).stopReason).toBe("end_turn");
-    const other = (await session.prompt("fail now").catch((e: unknown) => e)) as OrcaError;
+    const other = (await session.prompt("fail now").catch((e: unknown) => e)) as OrreryError;
     expect(other.code).toBe("AGENT_PROTOCOL");
   });
 
   it("says when Claude Code gave no reset time, and tells an API key's 429 apart", async () => {
     const session = await open(before);
-    const noReset = (await session.prompt("limit none").catch((e: unknown) => e)) as OrcaError;
+    const noReset = (await session.prompt("limit none").catch((e: unknown) => e)) as OrreryError;
     expect(noReset.details).toMatchObject({ reason: "usage-limit", limit: "seven_day" });
     expect(noReset.details).not.toHaveProperty("resetsAt");
     expect(noReset.message).toMatch(/did not say when it resets/);
     // Right after it, a failure with no rate-limit evidence of its own is not taken for the limit.
-    const unrelated = (await session.prompt("fail now").catch((e: unknown) => e)) as OrcaError;
+    const unrelated = (await session.prompt("fail now").catch((e: unknown) => e)) as OrreryError;
     expect(unrelated.code).toBe("AGENT_PROTOCOL");
 
-    // A limit type ORCA does not know is not kept: it is just "the usage limit".
+    // A limit type Orrery does not know is not kept: it is just "the usage limit".
     const events = collect(session);
-    const unknown = (await session.prompt("limit 1795000000 SENTINEL_1127_type").catch((e: unknown) => e)) as OrcaError;
+    const unknown = (await session
+      .prompt("limit 1795000000 SENTINEL_1127_type")
+      .catch((e: unknown) => e)) as OrreryError;
     expect(unknown.details).toMatchObject({ reason: "usage-limit", resetsAt: RESETS });
     expect(unknown.details).not.toHaveProperty("limit");
     expect(unknown.message).toMatch(/reached the usage limit of its subscription/);
     const notice = events.find((e) => e.raw.sessionUpdate === "notice");
-    expect(notice?.raw).toMatchObject({ _meta: { orca: { rateLimit: { status: "rejected", resetsAt: RESETS } } } });
+    expect(notice?.raw).toMatchObject({ _meta: { orrery: { rateLimit: { status: "rejected", resetsAt: RESETS } } } });
     expect(JSON.stringify([unknown, notice])).not.toContain("SENTINEL_1127_type");
 
     const api = await open(before);
-    const throttled = (await api.prompt("throttle").catch((e: unknown) => e)) as OrcaError;
+    const throttled = (await api.prompt("throttle").catch((e: unknown) => e)) as OrreryError;
     expect(throttled).toMatchObject({ code: "AGENT_TRANSPORT", details: { reason: "rate-limit" } });
     expect(throttled.message).toMatch(/API rate limit was hit \(HTTP 429\)/);
     expect(JSON.stringify(throttled)).not.toContain(CLI_TEXT);
@@ -199,12 +201,12 @@ describe("usage on the Claude Agent SDK route (#1127)", () => {
   it("does not call a failure a limit when the limit lifted or expired within the same turn (#1319 review)", async () => {
     const session = await open(before);
     // Reached, then allowed again, then the turn fails for another reason.
-    const lifted = (await session.prompt("flip allowed").catch((e: unknown) => e)) as OrcaError;
+    const lifted = (await session.prompt("flip allowed").catch((e: unknown) => e)) as OrreryError;
     expect(lifted.code).toBe("AGENT_PROTOCOL");
     // Reached with a reset already past, then the turn fails for another reason.
     const expired = (await session
       .prompt(`flip ${Math.floor((Date.parse(RESETS) - 120_000) / 1000)}`)
-      .catch((e: unknown) => e)) as OrcaError;
+      .catch((e: unknown) => e)) as OrreryError;
     expect(expired.code).toBe("AGENT_PROTOCOL");
     expect(JSON.stringify([lifted, expired])).not.toMatch(/HTTP 429|usage-limit|rate-limit/);
   });
@@ -214,18 +216,18 @@ describe("usage on the Claude Agent SDK route (#1127)", () => {
     const session = await open({ now: () => now });
     await session.prompt("limit").catch(() => undefined);
     now = Date.parse(RESETS) + 60_000;
-    const later = (await session.prompt("fail now").catch((e: unknown) => e)) as OrcaError;
+    const later = (await session.prompt("fail now").catch((e: unknown) => e)) as OrreryError;
     expect(later.code).toBe("AGENT_PROTOCOL");
   });
 
-  it("keeps the SDK's own entrypoint: ORCA sets none", async () => {
+  it("keeps the SDK's own entrypoint: Orrery sets none", async () => {
     const session = await open();
     const events = collect(session);
     await session.prompt("env");
     const text = events.map((e) => e.summary.text ?? "").join("");
     const env = JSON.parse(text) as Record<string, string>;
     expect(env["CLAUDE_CODE_ENTRYPOINT"]).toBe("sdk-ts");
-    // Nor does ORCA's own source name another product's.
+    // Nor does Orrery's own source name another product's.
     const source = await readFile(fileURLToPath(new URL("../src/claude-sdk/launch.ts", import.meta.url)), "utf8");
     expect(source).not.toMatch(/CLAUDE_CODE_ENTRYPOINT\s*[:=]/);
   });

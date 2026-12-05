@@ -36,8 +36,8 @@
  *   the same card be mounted inline in a run and bring its keys with it.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from "react";
-import type { ConnectionState } from "@orca/design";
-import { elicitationOf, type OpenInputView, type RunSummaryView } from "@orca/protocol";
+import type { ConnectionState } from "@orrery/design";
+import { elicitationOf, type OpenInputView, type RunSummaryView } from "@orrery/protocol";
 import { useWritability } from "../chrome/use-connection.js";
 import { useKeyboard } from "../keyboard-context.js";
 import { usePaletteWrites, type PaletteWrite } from "../palette/use-write-actions.js";
@@ -192,14 +192,14 @@ export function AttentionSurface({ connection, onOpenRun, onOpenConfig, feed }: 
   return (
     /* The region survives the final card and is focusable from script without adding a
        Tab stop, just like the Agents claims section. */
-    <section ref={region} className="orca-attn-surface" aria-label="Attention" tabIndex={-1} data-testid="attention">
+    <section ref={region} className="orrery-attn-surface" aria-label="Attention" tabIndex={-1} data-testid="attention">
       {!live && (
-        <div className={`orca-banner ${textClass("caption")} orca-banner--stale`} role="status">
+        <div className={`orrery-banner ${textClass("caption")} orrery-banner--stale`} role="status">
           <Text style="caption">Not connected — this is the last the daemon said about these.</Text>
         </div>
       )}
 
-      <div className="orca-attn__head">
+      <div className="orrery-attn__head">
         <Text style="heading" as="h1">
           Attention
         </Text>
@@ -210,7 +210,7 @@ export function AttentionSurface({ connection, onOpenRun, onOpenConfig, feed }: 
       </div>
 
       {report && !onCard && (
-        <p className={`orca-attn__report ${textClass("caption")}`} role="status">
+        <p className={`orrery-attn__report ${textClass("caption")}`} role="status">
           {report.message}
         </p>
       )}
@@ -238,8 +238,8 @@ export function AttentionSurface({ connection, onOpenRun, onOpenConfig, feed }: 
           />
         )
       ) : (
-        <section className="orca-attn__section" aria-label="Waiting">
-          <div className="orca-attn__cards">
+        <section className="orrery-attn__section" aria-label="Waiting">
+          <div className="orrery-attn__cards">
             {waits.map((input, index) => (
               <Wait
                 key={input.id}
@@ -267,7 +267,7 @@ export function AttentionSurface({ connection, onOpenRun, onOpenConfig, feed }: 
         </div>
       )}
       {feed.revisions && (feed.revisions.items.length > 0 || feed.revisions.notice) && (
-        <section className="orca-attn__section" aria-label="Recorded corrections">
+        <section className="orrery-attn__section" aria-label="Recorded corrections">
           <Text style="eyebrow" as="h2">
             Recorded corrections
           </Text>
@@ -286,16 +286,16 @@ export function AttentionSurface({ connection, onOpenRun, onOpenConfig, feed }: 
       <MemorySection review={memory} />
 
       {failures.length > 0 && (
-        <section className="orca-attn__section orca-attn__failures" aria-label="Failed runs">
+        <section className="orrery-attn__section orrery-attn__failures" aria-label="Failed runs">
           <Text style="eyebrow" as="h2">
             Failed
           </Text>
           <VirtualList
             items={failures}
             label="Failed runs"
-            className="orca-attn__failure-list"
+            className="orrery-attn__failure-list"
             rowId={(run) => `attention-failure-${run.id}`}
-            rowClassName={() => "orca-attn__row"}
+            rowClassName={() => "orrery-attn__row"}
             renderRow={(run) => <FailedRow run={run} live={live} />}
             selectedIndex={failureIndex}
             onSelect={setFailureIndex}
@@ -360,7 +360,7 @@ function Running({
   }, [keyboard, navigable]);
 
   return (
-    <section className="orca-attn__section orca-attn__running" aria-label="Running runs">
+    <section className="orrery-attn__section orrery-attn__running" aria-label="Running runs">
       <Text style="eyebrow" as="h2">
         Running
       </Text>
@@ -368,9 +368,9 @@ function Running({
       <VirtualList
         items={runs}
         label="Running runs"
-        className="orca-attn__running-list"
+        className="orrery-attn__running-list"
         rowId={(run) => `attention-running-${run.id}`}
-        rowClassName={() => "orca-attn__row"}
+        rowClassName={() => "orrery-attn__row"}
         renderRow={(run) => <RunningRow run={run} live={live} />}
         selectedIndex={index}
         onSelect={setIndex}
@@ -387,7 +387,7 @@ function RunningRow({ run, live }: { run: RunSummaryView; live: boolean }): JSX.
   return (
     <>
       <StatusChip status={run.status} />
-      <span className={`orca-attn__run-name ${textClass("label")}`}>{run.name}</span>
+      <span className={`orrery-attn__run-name ${textClass("label")}`}>{run.name}</span>
       {/* Accruing while the daemon is answering; frozen at what it last said when it is
           not, because a duration that kept ticking off a dead socket would be invented. */}
       {live && run.startedAt !== undefined ? (
@@ -456,7 +456,7 @@ function FailedRow({ run, live }: { run: RunSummaryView; live: boolean }): JSX.E
       {/* The glyph and the word are `StatusChip`'s (rule 4); nothing here says "failed" in
           colour alone or in a second voice. */}
       <StatusChip status={run.status} />
-      <span className={`orca-attn__run-name ${textClass("label")}`}>{run.name}</span>
+      <span className={`orrery-attn__run-name ${textClass("label")}`}>{run.name}</span>
       {run.error && <Text style="caption">{run.error.message}</Text>}
       <Time at={new Date(run.finishedAt ?? run.createdAt)} show={live ? "both" : "absolute"} />
     </>

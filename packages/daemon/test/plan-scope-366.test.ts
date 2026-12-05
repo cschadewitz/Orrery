@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { PLAN_CHANGED, type HelloResult, type ItemsListResult, type JournalListResult } from "@orca/protocol";
+import { PLAN_CHANGED, type HelloResult, type ItemsListResult, type JournalListResult } from "@orrery/protocol";
 import { methodsFor, type MethodContext } from "../src/index.js";
 import {
   Authorizer,
@@ -50,7 +50,7 @@ async function setup() {
     payload: {
       workflowId: "sdlc-item",
       workflowVersion: "1",
-      workspace: { hostId: "local", cwd: "/work/orca", repo: "orca", branch: "main" },
+      workspace: { hostId: "local", cwd: "/work/orrery", repo: "orrery", branch: "main" },
       vars: {},
     },
   });
@@ -66,7 +66,7 @@ async function setup() {
   const audit = new MemoryAuditSink();
   const authorizer = new Authorizer({ resolver: orchestratorResolver(f.orchestrator), ownership, audit });
   const ctx: MethodContext = {
-    orcaVersion: "0.9.0",
+    orreryVersion: "0.9.0",
     capabilities: ["runs.read", "runs.control", "plan.read", "plan.write"],
     reads: f.reads,
     control: f.runControl,
@@ -315,7 +315,7 @@ describe("issuing a plan-scoped credential", () => {
   });
 
   it("is read by a daemon from before #366 as holding no plan grant, and other credentials survive", async () => {
-    const file = join(mkdtempSync(join(tmpdir(), "orca-366-")), "credentials.json");
+    const file = join(mkdtempSync(join(tmpdir(), "orrery-366-")), "credentials.json");
     const store = new CredentialStore({ file });
     const plain = await store.issue({ principal: "viewer", preset: "viewer" });
     const scoped = await store.issue({

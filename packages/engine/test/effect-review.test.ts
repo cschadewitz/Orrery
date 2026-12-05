@@ -5,8 +5,8 @@
  * by a refusal.
  */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost } from "@orca/agents";
-import { parseWorkflow, TemplateRegistry, WorkflowRegistry, type OrcaEventInput } from "@orca/core";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
+import { parseWorkflow, TemplateRegistry, WorkflowRegistry, type OrreryEventInput } from "@orrery/core";
 import {
   LocalWorkspaceProvider,
   Orchestrator,
@@ -15,8 +15,8 @@ import {
   completed,
   previewRecovery,
   runLeaseResource,
-} from "@orca/engine";
-import { memoryStores, type Stores } from "@orca/store";
+} from "@orrery/engine";
+import { memoryStores, type Stores } from "@orrery/store";
 
 const WORKFLOW = `
 id: deploys
@@ -51,7 +51,8 @@ function make(stores: Stores = memoryStores()) {
 /** A run whose interpreter died inside `deploy`: started, never finished, lease long gone. */
 async function interrupted(app: ReturnType<typeof make>): Promise<string> {
   const runId = await app.orchestrator.startRun({ workflowId: "deploys" });
-  const e = (event: Omit<OrcaEventInput, "runId">) => app.stores.events.append({ ...event, runId } as OrcaEventInput);
+  const e = (event: Omit<OrreryEventInput, "runId">) =>
+    app.stores.events.append({ ...event, runId } as OrreryEventInput);
   await e({ type: "run.started", payload: {} } as never);
   await e({
     type: "step.scheduled",

@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { childBundle } from "@orca/testing/child-bundle";
+import { childBundle } from "@orrery/testing/child-bundle";
 
 import { runBenchmark } from "../benchmarks/memory/harness.js";
 import { validateReport } from "../benchmarks/memory/report.js";
@@ -22,7 +22,7 @@ import { environment, files, run, sameAccount, succeed, workAnswer } from "../be
 import { hasEnded } from "./memory-benchmark-processes.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const scratch = await mkdtemp(join(tmpdir(), "orca-memory-side-test-"));
+const scratch = await mkdtemp(join(tmpdir(), "orrery-memory-side-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 const node = process.execPath;
 
@@ -40,11 +40,11 @@ describe("memory benchmark: a command on the agents' side", () => {
   const side = sameAccount();
 
   it("runs with the side's PATH, a fixed locale and what it is given, and nothing else", async () => {
-    process.env.ORCA_SIDE_TEST_AMBIENT = "not passed on";
+    process.env.ORRERY_SIDE_TEST_AMBIENT = "not passed on";
     const { status, stdout } = await run(side, [node, "-e", "console.log(JSON.stringify(process.env))"], {
       env: { HOME: "/somewhere" },
     });
-    delete process.env.ORCA_SIDE_TEST_AMBIENT;
+    delete process.env.ORRERY_SIDE_TEST_AMBIENT;
     expect(status).toBe(0);
     expect(JSON.parse(stdout)).toEqual({ PATH: side.path, LANG: "C.UTF-8", HOME: "/somewhere" });
     expect(environment({ path: "/bin" }, { A: "1" })).toEqual({ PATH: "/bin", LANG: "C.UTF-8", A: "1" });
@@ -316,7 +316,7 @@ describe("memory benchmark: a run through the door", () => {
     const built = childBundle("memory-benchmark-daemon", {
       entries: { main: join(here, "fixtures/memory-benchmark/daemon-entry.js") },
     });
-    if (!built?.main) throw new Error("the ORCA CLI could not be bundled for this run");
+    if (!built?.main) throw new Error("the Orrery CLI could not be bundled for this run");
     cli = built.main;
   });
 
@@ -339,7 +339,7 @@ describe("memory benchmark: a run through the door", () => {
       seeds: [1],
       scratch: runs,
       side,
-      orca: { command: [node, cli], commit: "0".repeat(40), dirty: false },
+      orrery: { command: [node, cli], commit: "0".repeat(40), dirty: false },
     });
     expect(validateReport(report)).toEqual([]);
     const [made] = report.runs;
@@ -348,7 +348,7 @@ describe("memory benchmark: a run through the door", () => {
 
     const what = ({ command }) =>
       command[1] === cli
-        ? `orca ${command[2]}`
+        ? `orrery ${command[2]}`
         : command[0] === node && command[1].endsWith("side-files.js")
           ? "files"
           : command[0] === node && command[1].endsWith("stand-in/agent.js")
@@ -356,10 +356,10 @@ describe("memory benchmark: a run through the door", () => {
             : command[0];
     const kinds = new Set(spawned.map(what));
     // `env` is `git` too, asked about a repository's store and no other (leaks.js).
-    expect([...kinds].sort()).toEqual(["agent --version", "env", "files", "git", "orca serve"]);
+    expect([...kinds].sort()).toEqual(["agent --version", "env", "files", "git", "orrery serve"]);
     expect(spawned.filter((each) => what(each) === "env").every((each) => each.command[2] === "git")).toBe(true);
     // Two repositories, so two daemons; and every process got the side's PATH and no other.
-    const daemons = spawned.filter((each) => what(each) === "orca serve");
+    const daemons = spawned.filter((each) => what(each) === "orrery serve");
     expect(daemons).toHaveLength(2);
     expect(daemons.every((each) => each.options.lasting === true)).toBe(true);
     for (const { options } of spawned) {
@@ -394,7 +394,7 @@ describe("memory benchmark: a run through the door", () => {
         seeds: [1],
         scratch: join(scratch, name),
         side: sideSaying(came),
-        orca: { command: [node, cli], commit: "0".repeat(40), dirty: false },
+        orrery: { command: [node, cli], commit: "0".repeat(40), dirty: false },
       });
     /** What the hosted job asks of a report before it counts its runs: every one complete. */
     const everyRunCompleted = (report) =>
@@ -465,7 +465,7 @@ describe("memory benchmark: a run through the door", () => {
         seeds: [1],
         scratch: join(scratch, name),
         side,
-        orca: { command: [node, cli], commit: "0".repeat(40), dirty: false },
+        orrery: { command: [node, cli], commit: "0".repeat(40), dirty: false },
       });
       return report.then((made) => ({ report: made, run: made.runs[0], state }));
     };

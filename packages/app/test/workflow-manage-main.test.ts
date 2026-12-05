@@ -34,7 +34,7 @@ function gate() {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), "orca-manage-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-manage-"));
   dirs.push(dir);
   const key = randomBytes(32);
   const encryption: IntentEncryption = {

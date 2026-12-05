@@ -1,23 +1,23 @@
 # Recovering interrupted work (#357)
 
-Phase 1 is **assessment and preview**. `orca recovery <runId>` says how a run could be
+Phase 1 is **assessment and preview**. `orrery recovery <runId>` says how a run could be
 recovered and what each way would reuse, repeat or leave uncertain. It takes no lease, appends no
 event, starts nothing and carries no approval or permission forward.
 
 Phase 2 adds **side-effect review** (below): a step that may have acted and never finished is
-never run again on its own, and `orca recovery review` records an operator's decision about it.
-It also adds **starting a checkpoint attempt** (`orca recovery start`, below), and the app's
+never run again on its own, and `orrery recovery review` records an operator's decision about it.
+It also adds **starting a checkpoint attempt** (`orrery recovery start`, below), and the app's
 recovery section (below). Host reconnection and reassignment stay with #344.
 
 ```sh
-orca recovery <runId>                       # options, reasons, uncertain effects, checkpoints
-orca recovery <runId> --checkpoint <stepRunId|nodeId> # one checkpoint: what it reuses and repeats
-orca recovery <runId> --json                # the RecoveryAssessment, for tools
-orca recovery review <runId> <stepRunId> --run-again [--note text]  # checked it; it may run again
-orca recovery review <runId> <stepRunId> --abandon [--note text]    # it must not; end the run here
-orca recovery restore-files <runId> <stepRunId> --exclusive [--json] # put back Claude's edits in place (claudeCode.fileCheckpoints)
-orca recovery start <runId> [--checkpoint <stepRunId|nodeId>] [--idempotency-key k]  # start a checkpoint attempt and follow it
-orca recovery retire <runId> <attemptRunId> # retire an attempt that was reserved and never created
+orrery recovery <runId>                       # options, reasons, uncertain effects, checkpoints
+orrery recovery <runId> --checkpoint <stepRunId|nodeId> # one checkpoint: what it reuses and repeats
+orrery recovery <runId> --json                # the RecoveryAssessment, for tools
+orrery recovery review <runId> <stepRunId> --run-again [--note text]  # checked it; it may run again
+orrery recovery review <runId> <stepRunId> --abandon [--note text]    # it must not; end the run here
+orrery recovery restore-files <runId> <stepRunId> --exclusive [--json] # put back Claude's edits in place (claudeCode.fileCheckpoints)
+orrery recovery start <runId> [--checkpoint <stepRunId|nodeId>] [--idempotency-key k]  # start a checkpoint attempt and follow it
+orrery recovery retire <runId> <attemptRunId> # retire an attempt that was reserved and never created
 ```
 
 The preview does not go through `bootstrap`: it takes no writer claim, stamps no store format,
@@ -33,9 +33,9 @@ that feeds it is `previewRecovery` in `packages/engine/src/recovery-preview.ts`.
 
 | Option | What it is | Available when |
 | --- | --- | --- |
-| **Resume** | Re-drives the existing run from its own log, exactly as `orca resume` does. The topmost paused ancestor is the run actually re-driven, and it re-attaches down to this one and every other unfinished run below it; each of them attempts its unfinished last step again. | The run has not ended, and for every run resume drives: no live lease held by another process, readable launch inputs, a readable pinned definition, and no interrupted step that may have acted and has not been reviewed. |
+| **Resume** | Re-drives the existing run from its own log, exactly as `orrery resume` does. The topmost paused ancestor is the run actually re-driven, and it re-attaches down to this one and every other unfinished run below it; each of them attempts its unfinished last step again. | The run has not ended, and for every run resume drives: no live lease held by another process, readable launch inputs, a readable pinned definition, and no interrupted step that may have acted and has not been reviewed. |
 | **New run** | An intentional fresh execution of the workflow. Reuses nothing. | Always. The preview lists what the old run did so it is visible what would run again. |
-| **Checkpoint attempt** | A separately identified new run that would start after a completed step of a failed run, reusing that step's and its predecessors' recorded results and artifacts, linked to the original. Started with `orca recovery start` (below). | The run failed, it is a top-level run, the asker is the principal that started it (when the run recorded one), its workflow version is pinned and readable, its launch inputs are readable, it is not leased, every artifact the checkpoint reuses reads back, and every step after it that may have acted has been reviewed. |
+| **Checkpoint attempt** | A separately identified new run that would start after a completed step of a failed run, reusing that step's and its predecessors' recorded results and artifacts, linked to the original. Started with `orrery recovery start` (below). | The run failed, it is a top-level run, the asker is the principal that started it (when the run recorded one), its workflow version is pinned and readable, its launch inputs are readable, it is not leased, every artifact the checkpoint reuses reads back, and every step after it that may have acted has been reviewed. |
 
 Each option and checkpoint has a **readiness**: `available` (nothing blocks it and nothing is
 unconfirmed), `unverified` (nothing blocks it, but the read path cannot confirm something the
@@ -56,15 +56,15 @@ exception.
 Each step in a preview carries one effect:
 
 - **uncertain**: it started, did not complete, was not paused on purpose, and can act outside
-  ORCA (an agent, a plugin's custom node, a decision an agent made). It may have changed the
-  workspace or external systems, and nothing in ORCA can confirm whether it did. Until it is
+  Orrery (an agent, a plugin's custom node, a decision an agent made). It may have changed the
+  workspace or external systems, and nothing in Orrery can confirm whether it did. Until it is
   reviewed, these are listed together under "Review before anything runs these again", and any
   option that would run one again is blocked (`effect-unreviewed`).
 - **reviewed**: uncertain, and an operator checked it and marked it to run again.
 - **repeats**: it completed, or it paused on purpose (an agent waiting on a person's answer);
   running it again repeats its work on top of the changes it already made.
 - **reused**: its recorded result and artifacts are reused and it does not run.
-- **restarts**: it started and did not complete, but it acts only inside ORCA (a gate waiting on
+- **restarts**: it started and did not complete, but it acts only inside Orrery (a gate waiting on
   a person, a container waiting on its children, a `set`), so it starts again with nothing outside
   to review. A container's children are assessed as runs of their own.
 - **not-started**: it was scheduled or skipped and never ran.
@@ -78,9 +78,9 @@ recorded decision there is history, not new authority.
 ## Side-effect review
 
 A step attempt that began, never reported an outcome, was not paused on purpose, and can act
-outside ORCA is an *uncertain effect*: a crash, a lost connection or a broken lease mid-step
+outside Orrery is an *uncertain effect*: a crash, a lost connection or a broken lease mid-step
 leaves one, and so does a failed step that reported its failure after it may already have
-acted. ORCA cannot know whether its change happened, so it never runs that step again on its own:
+acted. Orrery cannot know whether its change happened, so it never runs that step again on its own:
 
 - The interpreter refuses to re-attempt such a step as a run's last step
   (`EFFECT_REVIEW_REQUIRED`, naming the run, step run and node). The refusal comes before
@@ -89,7 +89,7 @@ acted. ORCA cannot know whether its change happened, so it never runs that step 
   another live interpreter holds is left to it: its open step is in flight, not interrupted, and
   the lease refuses on its own.
 - An operator checks what the step did, then records a review, `step.effect.reviewed`, with
-  `orca recovery review <runId> <stepRunId>`:
+  `orrery recovery review <runId> <stepRunId>`:
   - `--run-again`: it may run again. Resume (or a checkpoint attempt) runs it as a new attempt;
     its earlier changes stay.
   - `--abandon`: it must not run again. The decision alone is a denial: from the moment it is
@@ -106,7 +106,7 @@ acted. ORCA cannot know whether its change happened, so it never runs that step 
   land on a later attempt.
 
 The retry budget follows the same rule. A failed attempt is retried automatically
-(`maxAttempts`) only on durable evidence that it did nothing outside ORCA:
+(`maxAttempts`) only on durable evidence that it did nothing outside Orrery:
 
 - An agent step (or a decision or other step an agent answers) records `agent.turn.started`
   before each prompt is sent, on its own session or the run's pooled one. Once one is recorded
@@ -116,7 +116,7 @@ The retry budget follows the same rule. A failed attempt is retried automaticall
   storage (`synchronizeEvent`, an fsync on the file and SQLite stores) before the prompt goes
   out, so a crash or power loss cannot lose the evidence of a prompt that was sent; a store that
   cannot sync it refuses the turn (`NOT_SUPPORTED`) and no prompt is sent.
-- Any other node that can act outside ORCA (a plugin's custom node) is retried only when its
+- Any other node that can act outside Orrery (a plugin's custom node) is retried only when its
   executor states the attempt did nothing outside, `failed(code, message, details, true,
   "none")`; `step.failed` records that as `effect: "none"`. Without it the attempt is assumed to
   have acted. An executor can instead pass `"repeatable"`: the attempt may have acted but
@@ -124,12 +124,12 @@ The retry budget follows the same rule. A failed attempt is retried automaticall
   attempt left when the budget is spent waits for review like any other. `custom:jev-eval`
   states `none` for failures before its request is sent, and `repeatable` after that only when
   the node sets `repeatable: true`; an invalid or wrong-model answer comes after the request too.
-- Steps that act only inside ORCA (gates, `set`, containers) are retried as before.
+- Steps that act only inside Orrery (gates, `set`, containers) are retried as before.
 
 A step paused on purpose is different: an agent that asked a person, or a container waiting on a
 child, is recorded as `parked` when the run pauses, and resume re-attempts it by design, as
 before. Reconciling the effect itself (proving it happened, or undoing it) is not something
-ORCA does; the review records the operator's decision and who made it.
+Orrery does; the review records the operator's decision and who made it.
 
 ## Checkpoints
 
@@ -145,7 +145,7 @@ describe the named checkpoint, and without one the latest checkpoint that is not
 
 ## Starting a checkpoint attempt
 
-`orca recovery start <runId>` creates the attempt and follows it as `orca run` does (exit 0 on
+`orrery recovery start <runId>` creates the attempt and follows it as `orrery run` does (exit 0 on
 success, 2 on failure or cancellation, 3 when it pauses for input). `--checkpoint` names the
 checkpoint as in the preview; without it, the latest one that is not blocked is used.
 
@@ -172,7 +172,7 @@ checkpoint as in the preview; without it, the latest one that is not blocked is 
   while the last one has not finished, because they share the workspace. The record is written
   before the attempt's run, so an attempt that was reserved and never created (the process
   stopped in between) also holds the workspace: only its own admission, reconciled, creates
-  it, or `orca recovery retire <runId> <attemptRunId>` retires it, after which its admission can
+  it, or `orrery recovery retire <runId> <attemptRunId>` retires it, after which its admission can
   never create it and another attempt may start. A reservation whose private inputs were
   written without a log (creation may have begun) cannot be retired; only reconciling ends it. The source's log is never changed.
 - **Retry-safe.** With a persistent store, the command goes through retry-safe admission
@@ -198,14 +198,14 @@ Protocol 2.5 carries the same three actions for the app:
   (`artifacts-unchecked`) on that point rather than blocked, and the attempt checks its
   artifacts when it is created.
 - `runs.reviewEffect` (`runs.control`) records a review of one uncertain step attempt, as
-  `orca recovery review` does, and returns the run. It touches no file.
+  `orrery recovery review` does, and returns the run. It touches no file.
 - `runs.restoreFiles` (`runs.control`) restores the files Claude's edit tools changed in one
-  uncertain step attempt to its Claude Code file checkpoint, as `orca recovery restore-files`
+  uncertain step attempt to its Claude Code file checkpoint, as `orrery recovery restore-files`
   does: only with `exclusive: true` (the operator states nothing else is editing them), only
   while every file still holds what Claude's last edit left, checked again at the handoff, and
   Claude Code is asked at most once per attempt (see [Restoring a step's edits](agents/claude-agent-sdk.md#restoring-a-steps-edits)).
 - `runs.recover` (`runs.start`, on a daemon with retry-safe admission) starts a checkpoint
-  attempt as `orca recovery start` does: one attempt per idempotency key, authorized as a new
+  attempt as `orrery recovery start` does: one attempt per idempotency key, authorized as a new
   run of the source's workflow and only for the principal that started the source. The daemon
   then drives it once, under the same first-attachment policy as `runs.admit`, and its receipt
   reads back and reconciles through `admissions.get` and `admissions.reconcile`. A caller

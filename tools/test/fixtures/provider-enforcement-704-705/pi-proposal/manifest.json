@@ -1,7 +1,7 @@
 {
-  "format": "orca.pi-final-authorization-proposal/1",
+  "format": "orrery.pi-final-authorization-proposal/1",
   "status": "proposal-only-not-submitted-not-capability-negotiation",
-  "issue": "https://github.com/cschadewitz/Project_Orca/issues/705",
+  "issue": "https://github.com/cschadewitz/Orrery/issues/705",
   "checkedAt": "2026-10-26",
   "nativePin": {
     "repository": "earendil-works/pi",

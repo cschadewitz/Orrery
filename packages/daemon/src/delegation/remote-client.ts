@@ -1,5 +1,5 @@
 /**
- * JSON-RPC to another ORCA daemon over connections handed out one at a time (#883): each one
+ * JSON-RPC to another Orrery daemon over connections handed out one at a time (#883): each one
  * is a stream from the profile's `SshTunnel.connect()`, an authenticated `ssh -W` channel to
  * the daemon's loopback port, so a request that carries the credential is bound to that exact
  * channel and is never sent to whatever might listen on a local port. Requests that arrive
@@ -11,7 +11,7 @@
  */
 import { Agent, request, type ClientRequestArgs } from "node:http";
 import type { Duplex } from "node:stream";
-import { ResponseMessageSchema, type ProtocolError } from "@orca/protocol";
+import { ResponseMessageSchema, type ProtocolError } from "@orrery/protocol";
 
 export type StreamConnect = () => Duplex;
 
@@ -192,7 +192,7 @@ export class RemoteDaemonClient {
             const answer = ResponseMessageSchema.safeParse(parsed);
             if (!answer.success) {
               finish(() =>
-                reject(new RemoteUnreachable(method, new Error(`HTTP ${res.statusCode} with no ORCA answer`))),
+                reject(new RemoteUnreachable(method, new Error(`HTTP ${res.statusCode} with no Orrery answer`))),
               );
               return;
             }

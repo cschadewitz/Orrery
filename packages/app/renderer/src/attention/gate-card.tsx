@@ -12,7 +12,7 @@
  * about as chips that open the docked panel, and the options with their consequences.
  */
 import type { JSX, Ref } from "react";
-import type { OpenInputView } from "@orca/protocol";
+import type { OpenInputView } from "@orrery/protocol";
 import { ArtifactRefs } from "./artifact-refs.js";
 import { textClass } from "../ui/index.js";
 import { GateRevision } from "./revision-card.js";
@@ -61,7 +61,7 @@ export function GateCard({ input, artifactsReady, revisions, ...rest }: GateCard
         question={input.question}
         subtitle={
           <>
-            <span className={`orca-id ${textClass("mono-id")}`}>{input.runName}</span>
+            <span className={`orrery-id ${textClass("mono-id")}`}>{input.runName}</span>
             {input.workItem ? ` · ${input.workItem.title}` : ""}
             {input.nodeId ? ` · ${input.nodeId}` : ""}
           </>

@@ -1,5 +1,5 @@
 /**
- * An agent question's form and the check of its answer (#1133, #1169): what ORCA keeps of an
+ * An agent question's form and the check of its answer (#1133, #1169): what Orrery keeps of an
  * agent's `requestedSchema`, what it declines, and which answers it accepts.
  */
 import { describe, expect, it } from "vitest";
@@ -10,7 +10,7 @@ import {
   encodeElicitationAnswer,
   parseElicitationAnswer,
   type ElicitationForm,
-} from "@orca/core";
+} from "@orrery/core";
 
 const form = (schema: unknown): ElicitationForm => {
   const out = elicitationForm("Question?", schema);
@@ -72,8 +72,8 @@ describe("elicitationForm", () => {
     ["a pattern on text", { k: { type: "string", pattern: "^a+$" } }, "'pattern'"],
     ["an exclusive bound on a number", { k: { type: "number", exclusiveMinimum: 0 } }, "'exclusiveMinimum'"],
     ["a multipleOf", { k: { type: "integer", multipleOf: 2 } }, "'multipleOf'"],
-    ["a text format ORCA does not check", { k: { type: "string", format: "ipv4" } }, "format"],
-    ["a bound ORCA cannot read", { k: { type: "string", maxLength: -1 } }, "'maxLength'"],
+    ["a text format Orrery does not check", { k: { type: "string", format: "ipv4" } }, "format"],
+    ["a bound Orrery cannot read", { k: { type: "string", maxLength: -1 } }, "'maxLength'"],
     ["a constraint on a choice", { k: { type: "string", enum: ["a"], pattern: "a" } }, "'pattern'"],
     ["a constraint on list items", { k: { type: "array", items: { enum: ["a"], maxLength: 1 } } }, "items"],
     ["a list of non-text values", { k: { type: "array", items: { type: "number", enum: ["a"] } } }, "not text"],

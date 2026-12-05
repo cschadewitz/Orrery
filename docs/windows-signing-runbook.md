@@ -1,6 +1,6 @@
 # Windows signing runbook
 
-Prepared 30 October 2026 against ORCA source `85b7ceb99aa63a4f17fc2b50cc3546410321fe68`.
+Prepared 30 October 2026 against Orrery source `85b7ceb99aa63a4f17fc2b50cc3546410321fe68`.
 This is a preparation and implementation plan. It does not provision Azure, accept
 agreements, purchase a service, create credentials, change CI permissions, sign a
 candidate, publish a release or prove Windows acceptance.
@@ -27,7 +27,7 @@ The largest external wait is identity verification. We can draft/review the CI c
 while waiting, but cannot call the signing path accepted until real signed candidates
 pass. Windows signing is independent of Apple signing/notarization.
 
-## What is true in ORCA today
+## What is true in Orrery today
 
 | Source | Current behavior |
 | --- | --- |
@@ -42,7 +42,7 @@ names, architecture channels and update controls. A certificate publisher name i
 different identity from `appId`; adding signing does not require changing that ID.
 See [existing-installation constraints](RELEASING.md#approved-application-identity-and-existing-installations).
 
-Unsigned means Windows cannot authenticate ORCA's publisher through an Authenticode
+Unsigned means Windows cannot authenticate Orrery's publisher through an Authenticode
 signature. Signing adds publisher authentication and tamper detection. SmartScreen
 also evaluates reputation; a valid signature does not guarantee a warning-free download.
 EV certificates no longer grant an automatic SmartScreen bypass. Windows/enterprise
@@ -55,7 +55,7 @@ is authoritative here; the v26 builder guide still contains an older EV reputati
 
 | Decision | Recommended starting point | Record before proceeding |
 | --- | --- | --- |
-| Publisher identity | A stable legal identity Casey is comfortable displaying publicly | Individual legal name or exact organization legal name; do not assume the product name “ORCA” is an eligible legal publisher |
+| Publisher identity | A stable legal identity Casey is comfortable displaying publicly | Individual legal name or exact organization legal name; do not assume the product name “Orrery” is an eligible legal publisher |
 | Eligibility | Check Public Trust availability for that entity | Individual developers: US/Canada. Organizations: US, Canada, EU, UK, Australia, New Zealand, Japan, South Korea, Singapore, Switzerland, Norway or Israel, per current quickstart; recheck at enrollment |
 | Billing and ownership | Owner-controlled Azure tenant and eligible paid subscription; Basic plan initially | Billing owner, subscription type, account administrator, monthly budget and terms approval |
 | Certificate disclosure | Review Azure's certificate subject preview | Approved CN/organization/location fields and any optional address disclosure |
@@ -123,7 +123,7 @@ the former “Trusted Signing” name; verify the role's actual permissions.
 
 ## Future step 2: restricted CI identity using OIDC
 
-1. Create a dedicated Entra application/service principal for ORCA Windows signing; no
+1. Create a dedicated Entra application/service principal for Orrery Windows signing; no
    client secret, user password or exported signing key. Assign only the profile-scoped
    signer role. Keep publishing/feed identities separate.
 2. Create a protected GitHub signing environment, proposed name `windows-signing`. Limit
@@ -195,7 +195,7 @@ or the preinstalled node_modules directory prove the locked implementation works
 
 Perform an authorized unpublished signing spike with OIDC and **no client secret**.
 The module uses DefaultAzureCredential and supports Azure CLI credentials; Microsoft's
-action documents that OIDC-to-CLI approach. This is a supported direction, not an ORCA
+action documents that OIDC-to-CLI approach. This is a supported direction, not an Orrery
 acceptance claim. Check the installed module/runtime versions, actual selected identity,
 PowerShell parameter handling and signed output. The builder's minimum-version module
 install floats: merely preinstalling a pinned module does not pin what it subsequently
@@ -214,9 +214,9 @@ compatible SDK SignTool, matching dlib architecture and .NET runtime. Resolve/pi
 versions at implementation rather than downloading “latest” on each release.
 [Microsoft signing integrations](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations).
 
-Inventory every executable in both outputs: installer, uninstaller, ORCA executable,
+Inventory every executable in both outputs: installer, uninstaller, Orrery executable,
 helpers, DLLs and native `.node` PE libraries. Builder defaults do not prove every DLL or
-addon is signed. ORCA's [native packaging hook](../packages/app/scripts/diagnostics-native-package.js)
+addon is signed. Orrery's [native packaging hook](../packages/app/scripts/diagnostics-native-package.js)
 records exact addon byte counts/hashes with `stage: before-signing`; signing changes
 those bytes. Adding `signExts` for `.node` without reconciling the manifest/hook order can
 invalidate that evidence. Design and verify the before/after-signing evidence boundary
@@ -243,9 +243,9 @@ in the reviewed executable inventory. Example verification only, after substitut
 exact candidate path:
 
 ```powershell
-signtool verify /pa /all /v /tw "C:\ORCA-test\candidate.exe"
+signtool verify /pa /all /v /tw "C:\Orrery-test\candidate.exe"
 if ($LASTEXITCODE -ne 0) { throw "Signature or timestamp verification failed" }
-Get-AuthenticodeSignature -LiteralPath "C:\ORCA-test\candidate.exe" |
+Get-AuthenticodeSignature -LiteralPath "C:\Orrery-test\candidate.exe" |
   Select-Object Status, StatusMessage, SignerCertificate, TimeStamperCertificate
 ```
 

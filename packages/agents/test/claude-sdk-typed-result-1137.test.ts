@@ -28,7 +28,7 @@ let dir: string;
 let claude: string;
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-typed-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-typed-")));
   claude = join(dir, "claude");
   await writeFile(claude, `#!/bin/sh\nexec "${process.execPath}" "${STAND_IN}" "$@"\n`);
   await chmod(claude, 0o755);

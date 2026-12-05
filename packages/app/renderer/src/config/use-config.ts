@@ -52,7 +52,7 @@ import type {
   ConfigSetResult,
   ConfigValidationError,
   ProtocolError,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useNotifications } from "../notifications-context.js";
 import { patchFrom, type Draft } from "./config-model.js";
@@ -194,10 +194,10 @@ export function useConfigFeed(): ConfigFeed {
 
   useEffect(() => {
     let live = true;
-    const target = currentEditorTarget(window.orca);
-    void window.orca.config.get({ flatSchema: false }).then((result) => {
+    const target = currentEditorTarget(window.orrery);
+    void window.orrery.config.get({ flatSchema: false }).then((result) => {
       if (!live) return;
-      const currentTarget = currentEditorTarget(window.orca);
+      const currentTarget = currentEditorTarget(window.orrery);
       if ((target || currentTarget) && !sameEditorTarget(target, currentTarget)) return;
       if (!result.ok) {
         setState({ phase: "error", error: result.error });
@@ -211,9 +211,9 @@ export function useConfigFeed(): ConfigFeed {
   }, [attempt, hold]);
 
   useEffect(() => {
-    let observed = currentEditorTarget(window.orca);
-    return window.orca.daemonConnection?.subscribe(() => {
-      const target = currentEditorTarget(window.orca);
+    let observed = currentEditorTarget(window.orrery);
+    return window.orrery.daemonConnection?.subscribe(() => {
+      const target = currentEditorTarget(window.orrery);
       if (target && !sameEditorTarget(target, observed)) reload();
       observed = target;
     });
@@ -319,7 +319,7 @@ export function useConfigFeed(): ConfigFeed {
       if (body.patch?.length === 0) return;
 
       const sendOnto = (onto: ConfigDocumentView, edit: Pick<ConfigSetParams, "text" | "patch">) =>
-        window.orca.config.set({
+        window.orrery.config.set({
           document,
           expectedRevision: onto.revision,
           ...edit,
@@ -335,9 +335,9 @@ export function useConfigFeed(): ConfigFeed {
         retries: number,
       ): Promise<BridgeResult<ConfigSetResult> | undefined> => {
         if (result.ok || result.error.code !== "CONFIG_STALE" || sent.kind !== "grants" || retries === 0) return result;
-        const target = currentEditorTarget(window.orca);
-        const read = await window.orca.config.get({ flatSchema: false });
-        const currentTarget = currentEditorTarget(window.orca);
+        const target = currentEditorTarget(window.orrery);
+        const read = await window.orrery.config.get({ flatSchema: false });
+        const currentTarget = currentEditorTarget(window.orrery);
         if (!read.ok || ((target || currentTarget) && !sameEditorTarget(target, currentTarget))) return result;
         hold(read.result, target);
         const again = bodyOf(sent, read.result[document]);

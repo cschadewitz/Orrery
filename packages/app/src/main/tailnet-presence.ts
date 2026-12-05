@@ -10,8 +10,8 @@
  *
  * Electron-free, so its timing and watcher bookkeeping are a plain test.
  */
-import type { TailnetBinding, TailnetPresence, TailnetRead } from "@orca/protocol/tailnet";
-import { tailnetPresence } from "@orca/protocol/tailnet";
+import type { TailnetBinding, TailnetPresence, TailnetRead } from "@orrery/protocol/tailnet";
+import { tailnetPresence } from "@orrery/protocol/tailnet";
 
 /** How often the client is asked while the view is open. */
 export const PRESENCE_INTERVAL_MS = 30_000;

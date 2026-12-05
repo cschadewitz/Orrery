@@ -1,12 +1,12 @@
 /**
  * Recovery of a run (#357, protocol 2.5): the three calls behind the app's recovery panel.
  *
- * - `runs.recovery` reads. It is the same assessment `orca recovery <runId>` prints - Resume,
+ * - `runs.recovery` reads. It is the same assessment `orrery recovery <runId>` prints - Resume,
  *   New run and Checkpoint attempt, each with why it is or is not available, the steps whose
  *   effects nobody can confirm, and each checkpoint's reuse and repeat lists. It writes
  *   nothing and takes no lease, so a read-only daemon answers it.
  * - `runs.reviewEffect` records an operator's review of one step attempt that may have acted
- *   outside ORCA and never finished: `run-again` lets resume or a checkpoint attempt run it
+ *   outside Orrery and never finished: `run-again` lets resume or a checkpoint attempt run it
  *   again, `abandon` ends the run there. Nothing repeats such a step without one.
  * - `runs.recover` starts a checkpoint attempt of a failed run through retry-safe admission:
  *   one attempt per idempotency key, created and then driven by the daemon, as `runs.admit`
@@ -26,7 +26,7 @@ import {
   FileRestoreOutcomeSchema,
   FileRestoreStatusSchema,
   RecoveryAssessmentSchema,
-} from "@orca/core/schemas";
+} from "@orrery/core/schemas";
 import { AdmissionExpectedScopeSchema, AdmissionInProgressSchema, RetryKeySchema } from "./admission-retry.js";
 import { RunSummaryViewSchema } from "./runs.js";
 
@@ -40,7 +40,7 @@ export {
   type RecoveryOption,
   type RecoveryStep,
   type RecoveryUnverified,
-} from "@orca/core/schemas";
+} from "@orrery/core/schemas";
 
 export const RUNS_RECOVERY_METHOD = "runs.recovery";
 export const RUNS_REVIEW_EFFECT_METHOD = "runs.reviewEffect";
@@ -88,7 +88,7 @@ export const RunsRestoreFilesParamsSchema = z.strictObject({
   stepRunId: z.string().min(1),
   /**
    * The operator states that nothing else writes the step's files until the restore ends.
-   * Claude Code puts them back in place and ORCA cannot keep other writers out of a workspace,
+   * Claude Code puts them back in place and Orrery cannot keep other writers out of a workspace,
    * so without it nothing is restored (`refused`).
    */
   exclusive: z.boolean().optional(),

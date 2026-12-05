@@ -1,11 +1,11 @@
 /**
- * #1645: `orca serve --tailnet-ingress` refuses to start unless the ingress may be enabled
+ * #1645: `orrery serve --tailnet-ingress` refuses to start unless the ingress may be enabled
  * (flag on, token authentication, a vetted Tailscale release), and prints the serve command.
  */
 import { describe, expect, it } from "vitest";
 import { tailnetIngressRequest } from "../src/commands/tailnet-ingress.js";
 
-const ON = { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } };
+const ON = { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } };
 const vetted = {
   features: ON,
   platform: "linux" as const,
@@ -32,20 +32,20 @@ describe("tailnetIngressRequest", () => {
   it("returns the socket and the root serve command on a vetted host", async () => {
     expect(
       await tailnetIngressRequest(
-        { "tailnet-ingress": "/srv/orca/run/ingress.sock", "tailnet-app-capability": "example.com/cap/orca" },
+        { "tailnet-ingress": "/srv/orrery/run/ingress.sock", "tailnet-app-capability": "example.com/cap/orrery" },
         vetted,
       ),
     ).toEqual({
-      socketPath: "/srv/orca/run/ingress.sock",
-      appCapability: "example.com/cap/orca",
+      socketPath: "/srv/orrery/run/ingress.sock",
+      appCapability: "example.com/cap/orrery",
       serveCommand:
-        "sudo /usr/bin/tailscale serve --bg --https=443 --accept-app-caps=example.com/cap/orca unix:/srv/orca/run/ingress.sock",
+        "sudo /usr/bin/tailscale serve --bg --https=443 --accept-app-caps=example.com/cap/orrery unix:/srv/orrery/run/ingress.sock",
     });
   });
 
   it("warns when the tailnet has no HTTPS certificate domain", async () => {
     const r = await tailnetIngressRequest(
-      { "tailnet-ingress": "/srv/orca/run/ingress.sock" },
+      { "tailnet-ingress": "/srv/orrery/run/ingress.sock" },
       {
         ...vetted,
         run: async (_file, args) => ({
@@ -63,12 +63,12 @@ describe("tailnetIngressRequest", () => {
   });
 
   it("quotes a socket path with spaces in the printed command", async () => {
-    const r = await tailnetIngressRequest({ "tailnet-ingress": "/srv/my orca/ingress.sock" }, vetted);
-    expect(r?.serveCommand).toBe("sudo /usr/bin/tailscale serve --bg --https=443 'unix:/srv/my orca/ingress.sock'");
+    const r = await tailnetIngressRequest({ "tailnet-ingress": "/srv/my orrery/ingress.sock" }, vetted);
+    expect(r?.serveCommand).toBe("sudo /usr/bin/tailscale serve --bg --https=443 'unix:/srv/my orrery/ingress.sock'");
   });
 
   it("refuses without the feature flag, with the unauthenticated mode, or on an unvetted release", async () => {
-    const flags = { "tailnet-ingress": "/srv/orca/run/ingress.sock" };
+    const flags = { "tailnet-ingress": "/srv/orrery/run/ingress.sock" };
     await expect(tailnetIngressRequest(flags, { ...vetted, features: { env: {} } })).rejects.toThrow(/tailnet-hosts/);
     await expect(tailnetIngressRequest({ ...flags, "unauthenticated-loopback": true }, vetted)).rejects.toThrow(
       /token authentication/,

@@ -34,13 +34,13 @@ export function checkWorkflowIdentity(policy, env, host) {
   requireValue(
     policy?.kind === "candidate" &&
       env.GITHUB_ACTIONS === "true" &&
-      env.GITHUB_REPOSITORY === "cschadewitz/Project_Orca" &&
+      env.GITHUB_REPOSITORY === "cschadewitz/Orrery" &&
       /^[1-9][0-9]*$/.test(env.GITHUB_RUN_ID ?? "") &&
       /^[1-9][0-9]*$/.test(env.GITHUB_RUN_ATTEMPT ?? "") &&
       policy.sourceCommit === env.GITHUB_SHA &&
       policy.buildId === `gha:${env.GITHUB_RUN_ID}:${env.GITHUB_RUN_ATTEMPT}:mac-arm64` &&
       typeof policy.workflowRef === "string" &&
-      /^cschadewitz\/Project_Orca\/\.github\/workflows\/[A-Za-z0-9_-]+\.ya?ml@.+$/.test(policy.workflowRef) &&
+      /^cschadewitz\/Orrery\/\.github\/workflows\/[A-Za-z0-9_-]+\.ya?ml@.+$/.test(policy.workflowRef) &&
       policy.workflowRef === env.GITHUB_WORKFLOW_REF &&
       /^[a-f0-9]{40}$/.test(policy.workflowSha ?? "") &&
       policy.workflowSha === env.GITHUB_WORKFLOW_SHA,
@@ -71,7 +71,7 @@ export function checkPackagedFacts(policy, source, plist, packageVersion, macos,
     ["CFBundleShortVersionString", policy.bundleShortVersion],
     ["CFBundleVersion", policy.bundleVersion],
     ["LSMinimumSystemVersion", policy.minimumMacOS],
-    ["CFBundleExecutable", "ORCA"],
+    ["CFBundleExecutable", "Orrery"],
   ])
     requireValue(typeof plist?.[field] === "string" && plist[field] === expected, "PACKAGED_PLIST_MISMATCH");
   return observed;
@@ -111,7 +111,7 @@ export function verifyCompiledApp(app, compiledRoot = appRoot, protocolRoot = jo
   const packedProtocol = new Set();
   for (const name of asar.listPackage(path)) {
     requireValue(++files <= 100_000, "ASAR_ENTRY_LIMIT");
-    const isProtocol = name.startsWith("/node_modules/@orca/protocol/dist/") && name.endsWith(".js");
+    const isProtocol = name.startsWith("/node_modules/@orrery/protocol/dist/") && name.endsWith(".js");
     if (!name.startsWith("/dist/") && !isProtocol) continue;
     const entry = asar.statFile(path, name.slice(1), false);
     if (entry.files) continue;
@@ -122,7 +122,7 @@ export function verifyCompiledApp(app, compiledRoot = appRoot, protocolRoot = jo
     bytes += entry.size;
     requireValue(bytes <= 512 * 1024 * 1024, "ASAR_BUILD_BYTES");
     const base = isProtocol ? protocolRoot : compiledRoot;
-    const file = isProtocol ? name.slice("/node_modules/@orca/protocol/".length) : name.slice(1);
+    const file = isProtocol ? name.slice("/node_modules/@orrery/protocol/".length) : name.slice(1);
     const local = join(base, file);
     requireValue(relative(base, local).startsWith("dist/"), "ASAR_BUILD_PATH");
     (isProtocol ? packedProtocol : packed).add(file);
@@ -179,7 +179,7 @@ export async function produceCandidateIdentity({ policy, app, output }) {
   checkWorkflowIdentity(policy, process.env, { platform: process.platform, arch: process.arch });
   const source = readSelectedSource(root, policy.sourceCommit);
   app = resolve(app);
-  requireValue(app.endsWith("/ORCA.app") && lstatSync(app).isDirectory(), "PACKAGED_APP_REQUIRED");
+  requireValue(app.endsWith("/Orrery.app") && lstatSync(app).isDirectory(), "PACKAGED_APP_REQUIRED");
   for (const suffix of ["Contents", "Contents/Resources", "Contents/MacOS", "Contents/Resources/daemon"])
     requireValue(lstatSync(join(app, suffix)).isDirectory(), "PACKAGED_DIRECTORY_REQUIRED");
   const unsigned = spawnSync("/usr/bin/codesign", ["--display", app], {
@@ -210,12 +210,12 @@ export async function produceCandidateIdentity({ policy, app, output }) {
   );
   const electronPlistBytes = boundedFile(electronPlistPath, 1024 * 1024);
   const electronPlist = JSON.parse(native("/usr/bin/plutil", ["-convert", "json", "-o", "-", electronPlistPath]));
-  const executable = join(app, "Contents/MacOS/ORCA");
+  const executable = join(app, "Contents/MacOS/Orrery");
   requireValue(
     lstatSync(executable).isFile() && native("/usr/bin/lipo", ["-archs", executable]).trim() === "arm64",
     "PACKAGED_ARCH",
   );
-  const daemonPath = join(app, "Contents/Resources/daemon/orca-daemon.mjs");
+  const daemonPath = join(app, "Contents/Resources/daemon/orrery-daemon.mjs");
   const expectedDaemonSha256 = hash(boundedFile(daemonPath, 64 * 1024 * 1024));
   const { identity, tools } = await collectBuildIdentity({
     source,
@@ -240,7 +240,7 @@ export async function produceCandidateIdentity({ policy, app, output }) {
   requireValue(output !== app && !output.startsWith(app + "/"), "DETACHED_RECEIPT_REQUIRED");
   mkdirSync(output); // New detached receipt directory; failed partial output never promotes.
   const bytes = Buffer.from(JSON.stringify(identity, null, 2) + "\n");
-  writeFileSync(join(app, "Contents/Resources/orca-build.json"), bytes, { flag: "wx" });
+  writeFileSync(join(app, "Contents/Resources/orrery-build.json"), bytes, { flag: "wx" });
   writeFileSync(
     join(output, "candidate-provenance.json"),
     JSON.stringify(
@@ -273,11 +273,11 @@ export async function produceCandidateIdentity({ policy, app, output }) {
 export default async function afterPackCandidate(context) {
   requireValue(context.electronPlatformName === "darwin", "MAC_ONLY");
   verifyPackagedDiagnostics(context);
-  const policyPath = process.env.ORCA_MAC_IDENTITY_POLICY;
-  const output = process.env.ORCA_MAC_IDENTITY_RECEIPT;
+  const policyPath = process.env.ORRERY_MAC_IDENTITY_POLICY;
+  const output = process.env.ORRERY_MAC_IDENTITY_RECEIPT;
   requireValue(policyPath && output, "EXPLICIT_POLICY_REQUIRED");
   const policy = JSON.parse(boundedFile(resolve(policyPath), 1024 * 1024).toString("utf8"));
-  return produceCandidateIdentity({ policy, app: join(context.appOutDir, "ORCA.app"), output });
+  return produceCandidateIdentity({ policy, app: join(context.appOutDir, "Orrery.app"), output });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

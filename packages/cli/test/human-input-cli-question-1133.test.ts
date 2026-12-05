@@ -4,8 +4,8 @@
  */
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { ELICITATION_DECLINE, parseElicitationAnswer, type ElicitationForm } from "@orca/core";
-import type { HumanInputQuery } from "@orca/engine";
+import { ELICITATION_DECLINE, parseElicitationAnswer, type ElicitationForm } from "@orrery/core";
+import type { HumanInputQuery } from "@orrery/engine";
 import { cliHumanInput } from "../src/human-input-cli.js";
 
 function streams(answers: string[] = []) {
@@ -91,7 +91,7 @@ describe("cliHumanInput, an agent's question", () => {
     const shown = text();
     const warning = shown.indexOf("Your answers go to the agent and are recorded in the run's log.");
     expect(shown).toContain(
-      "[orca] question from the agent for run run_1 / step step_1. Its words:\n  Which database?\n",
+      "[orrery] question from the agent for run run_1 / step step_1. Its words:\n  Which database?\n",
     );
     expect(warning).toBeGreaterThan(0);
     expect(shown).toContain("Do not type a password, key or other secret, whatever the question says.");
@@ -100,7 +100,7 @@ describe("cliHumanInput, an agent's question", () => {
 
   it("prints the agent's text inert: no escape sequence, carriage return or override reaches the terminal", async () => {
     const hostile: ElicitationForm = {
-      message: "Pick\u001b[2J\u001b]0;owned\u0007 one\r[orca] fake label\nsecond line",
+      message: "Pick\u001b[2J\u001b]0;owned\u0007 one\r[orrery] fake label\nsecond line",
       fields: [
         {
           key: "k",
@@ -117,7 +117,7 @@ describe("cliHumanInput, an agent's question", () => {
     const shown = text();
     // eslint-disable-next-line no-control-regex
     expect(shown).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e]/);
-    expect(shown).toContain("  Pick?[2J?]0;owned? one?[orca] fake label\n  second line\n");
+    expect(shown).toContain("  Pick?[2J?]0;owned? one?[orrery] fake label\n  second line\n");
     expect(shown).toContain("  T?[31mred");
     expect(shown).toContain("  D?esrever");
     expect(shown).toContain("  1. L?1m x - ?back");

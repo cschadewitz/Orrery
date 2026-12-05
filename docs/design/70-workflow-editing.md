@@ -113,7 +113,7 @@ theirs read-only rather than a competing one: no palette, no keys that write, no
 ### A new workflow (#1373)
 
 A workflow is created from the Workflows list: **New workflow** in its header, the empty
-list's action and a palette command (`orca://workflows?new`), or **Duplicate** on a row. The
+list's action and a palette command (`orrery://workflows?new`), or **Duplicate** on a row. The
 sheet asks for a name, derives the id from it (checked against the id pattern and every id
 already taken, and again by the daemon), and offers blank (start, one agent step on the first
 configured agent, end) or a copy of a registered workflow. It says where the file will be
@@ -125,7 +125,7 @@ configuration directory; the list shows it as "Draft, not published" and discard
 the row. Its base is empty, so the editor opens on it as a new workflow and review publishes
 it as **v1**, with an exclusive create that never overwrites a file. After publishing, the
 viewer's **Launch this workflow** opens Launch work with it chosen
-(`orca://launch?workflow=<id>`).
+(`orrery://launch?workflow=<id>`).
 
 **Starters (#1377).** Where the daemon takes them (protocol 2.75 on main; numbered 2.31 on the configuration branch, so a 2.42-2.74 daemon from before it landed does not), "Start from" also offers the
 standard workflows the app ships (`ai-sdlc`, `program`, `plan-resume`), read from the app's
@@ -211,7 +211,7 @@ names; a link is the way to one.
 started afterwards; a run already executing finishes against the version it began on. The
 draft bar states this in numbers — `3 runs pinned to v11` — and each is a link.
 
-> This requires ORCA to record a workflow version on the run when it starts, and to be able
+> This requires Orrery to record a workflow version on the run when it starts, and to be able
 > to execute a version other than the newest. **As of v0.6.0 it can (#179):** the engine
 > keeps every version a run starts on in the store and resumes the run on that definition;
 > `WorkflowView.pinned` and `RunSummaryView.workflowPinned` (on `runs.get`) are what the
@@ -250,13 +250,13 @@ and the two things a reader of this file would otherwise get wrong:
 - **A run pinned to an older version says so twice.** The `◷ pinned` chip is in the object
   header, and a caption on the control rail names the version the run recorded *and* the
   version on screen: "This run is pinned to v2. The graph drawn is v3, the definition on
-  disk — ORCA keeps no copy of the one that ran." The warning-only fallback this section
-  contemplates is not what shipped, but neither is the pinned model: ORCA records the version
+  disk — Orrery keeps no copy of the one that ran." The warning-only fallback this section
+  contemplates is not what shipped, but neither is the pinned model: Orrery records the version
   and cannot execute an older one, so the viewer states both facts rather than implying it is
   showing what ran. *As of 10 October 2026 the viewer still draws the definition on disk and
-  still says this, although ORCA has kept the pinned version since v0.6.0 and
+  still says this, although Orrery has kept the pinned version since v0.6.0 and
   `workflows.get({ id, version })` serves it ("Runs in flight", above): the sentence is now the
-  viewer's out-of-date claim, not ORCA's limit, and moving the viewer to the pinned version is
+  viewer's out-of-date claim, not Orrery's limit, and moving the viewer to the pinned version is
   the design-conformance review's follow-up 7.*
 - **The run header carries the version, and not the chip.** `Crumb.version` (#177) prints
   `ai-sdlc v11` on the run crumb, from the `workflowVersion` the run recorded — that is the
@@ -281,14 +281,14 @@ and the two things a reader of this file would otherwise get wrong:
 
 ## What the editor reuses
 
-The canvas draws the viewer's `.orca-node` boxes and `.orca-edge` paths with the design
-system's draft states (`--added`, `--changed`, `--removed`, `--invalid`, `.orca-port`,
-`.orca-edge--draft`), and routes edges with the viewer's `layout.ts`. The inspector is
+The canvas draws the viewer's `.orrery-node` boxes and `.orrery-edge` paths with the design
+system's draft states (`--added`, `--changed`, `--removed`, `--invalid`, `.orrery-port`,
+`.orrery-edge--draft`), and routes edges with the viewer's `layout.ts`. The inspector is
 `ConfigField` at the inspector's narrower label column, and every field shows its YAML path.
-The validation rows are `.orca-validation`, and the draft bar is `.orca-draftbar` with Undo,
+The validation rows are `.orrery-validation`, and the draft bar is `.orrery-draftbar` with Undo,
 Redo, Tidy, Discard and Review and publish — one line, its name and buttons keeping their
 width while its summary ("your draft · 4 changes") and status give way, cut at their end and
-whole in their `title` (RULES.md rule 15). The outline is `.orca-nodelist`. Choice fields are
+whole in their `title` (RULES.md rule 15). The outline is `.orrery-nodelist`. Choice fields are
 `Menu`s, and structured values the form has no control for (artifact inputs, completion, a
 decision's source) are edited as YAML in place and parsed before anything is sent.
 

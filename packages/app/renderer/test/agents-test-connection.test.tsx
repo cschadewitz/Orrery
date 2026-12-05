@@ -20,7 +20,7 @@ const teardown: (() => void)[] = [];
 const withPing = (state: ConnectionSnapshot["state"] = "live"): ConnectionSnapshot => ({
   state,
   since: AS_OF,
-  orcaVersion: HELLO.orcaVersion,
+  orreryVersion: HELLO.orreryVersion,
   capabilities: HELLO.capabilities,
   methods: [...(HELLO.methods ?? []), "agents.ping"],
 });
@@ -38,7 +38,9 @@ function renderAgents(connection: ConnectionSnapshot, state: "live" | "disconnec
 }
 
 const card = (id: string): HTMLElement => {
-  const found = screen.queryAllByRole("article").find((c) => c.querySelector(".orca-agent__name")?.textContent === id);
+  const found = screen
+    .queryAllByRole("article")
+    .find((c) => c.querySelector(".orrery-agent__name")?.textContent === id);
   if (!found) throw new Error(`no card for ${id}`);
   return found;
 };
@@ -100,7 +102,7 @@ describe("Test connection on an agent card", () => {
     expect(after.textContent).toContain("Check the agent's command in Settings.");
     expect(after.textContent).toContain("AGENT_SPAWN");
     // The test's failure is the one the daemon recorded, so it is said once.
-    expect(after.querySelectorAll(".orca-agents__error")).toHaveLength(1);
+    expect(after.querySelectorAll(".orrery-agents__error")).toHaveLength(1);
     expect(after.getAttribute("aria-label")).toMatch(/command not found/);
   });
 
@@ -128,7 +130,7 @@ describe("Test connection on an agent card", () => {
     await waitFor(() => expect(card("codex").textContent).toContain("Not tested: this agent uses secret references"));
     const after = card("codex");
     // Not a failure: no error block, and the state is still the honest `unknown`.
-    expect(after.querySelector(".orca-agents__error")).toBeNull();
+    expect(after.querySelector(".orrery-agents__error")).toBeNull();
     expect(after.textContent).not.toContain("CONFIG_INVALID");
     expect(after.getAttribute("aria-label")).toMatch(/^unknown, codex/i);
   });
@@ -174,7 +176,9 @@ describe("Test connection on an agent card", () => {
   it("reports a rejected ping as a failure on the card and clears the in-progress state", async () => {
     renderAgents(withPing());
     await screen.findByText("4 agents on 2 hosts");
-    fake.script({ "agents.ping": () => Promise.reject(new Error("Error invoking remote method 'orca:agents.ping'")) });
+    fake.script({
+      "agents.ping": () => Promise.reject(new Error("Error invoking remote method 'orrery:agents.ping'")),
+    });
 
     fireEvent.click(testButton("codex"));
     await waitFor(() => expect(card("codex").textContent).toContain("APP_IPC"));
@@ -190,7 +194,9 @@ describe("Test connection on an agent card", () => {
     const before = card("sandbox");
     expect(before.textContent).toContain("connection refused");
     expect(before.querySelector("[data-test-error]")).toBeNull();
-    fake.script({ "agents.ping": () => Promise.reject(new Error("Error invoking remote method 'orca:agents.ping'")) });
+    fake.script({
+      "agents.ping": () => Promise.reject(new Error("Error invoking remote method 'orrery:agents.ping'")),
+    });
 
     fireEvent.click(testButton("sandbox"));
     await waitFor(() => expect(card("sandbox").querySelector("[data-test-error]")).not.toBeNull());

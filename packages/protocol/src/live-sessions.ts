@@ -26,7 +26,7 @@ const Label = z.string().max(400);
 /** The most guidance one `steer` control carries (#1174). */
 export const LIVE_STEER_MAX_BYTES = 16_384;
 
-/** The permission modes a person may set: never one whose calls skip ORCA's policy. */
+/** The permission modes a person may set: never one whose calls skip Orrery's policy. */
 export const LivePermissionModeSchema = z.enum(["default", "plan"]);
 
 export const LiveSessionControlSchema = z.discriminatedUnion("kind", [

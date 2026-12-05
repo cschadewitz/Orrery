@@ -3,7 +3,7 @@
  *
  *   cd <checkout> && node --import tsx <this file> <checkout> <storeDir>
  *
- * Run from inside the checkout so that its own `tsx`, `zod` and `@orca/core` source answer.
+ * Run from inside the checkout so that its own `tsx`, `zod` and `@orrery/core` source answer.
  * Only `readFileSync` touches the store: no store class is constructed, so no lock, journal
  * repair, key creation or identity initialization can happen. The JSON report says, per
  * record family, how many records that checkout refuses and which fields it would silently
@@ -24,7 +24,7 @@ if (!checkout || !store) {
 const core = await import(pathToFileURL(join(checkout, "packages/core/src/index.ts")).href);
 
 const families = [
-  { name: "run events", dir: "runs", schema: "OrcaEventSchema", label: (r) => r.type },
+  { name: "run events", dir: "runs", schema: "OrreryEventSchema", label: (r) => r.type },
   { name: "plan journal", dir: "plans", schema: "PlanEventSchema", label: (r) => r.type },
   { name: "artifact index", file: "artifacts/index.jsonl", schema: "ArtifactSchema", lines: true },
   { name: "requests", file: "requests.json", schema: "RequestSchema" },

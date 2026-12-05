@@ -28,7 +28,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { promisify } from "node:util";
-import { PROTOCOL_VERSION, ResponseMessageSchema, RunsGetResultSchema } from "@orca/protocol";
+import { PROTOCOL_VERSION, ResponseMessageSchema, RunsGetResultSchema } from "@orrery/protocol";
 
 const appDir = resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const repo = resolve(appDir, "../..");
@@ -37,7 +37,7 @@ const electronExecutable = join(dirname(requireFromApp.resolve("electron")), "di
 const { parse: parseYaml, stringify: stringifyYaml } = requireFromApp("yaml");
 const execute = promisify(execFile);
 const cli = join(repo, "packages/cli/dist/main.js");
-const bundle = join(appDir, "dist/daemon/orca-daemon.mjs");
+const bundle = join(appDir, "dist/daemon/orrery-daemon.mjs");
 const clientModule = join(appDir, "dist/client/daemon-client.js");
 const receiptFile = join(repo, "test-results/milestone21/windows-acceptance.json");
 const REFUSAL_ONLY = process.argv.includes("--first-run-refusal-only");
@@ -171,12 +171,12 @@ async function waitUntil(action, milliseconds = TIMEOUT) {
   throw new SafeFailure("condition-timeout");
 }
 function environment() {
-  // Inherited ORCA/Git overrides and provider credential variables cannot redirect this fixture.
+  // Inherited Orrery/Git overrides and provider credential variables cannot redirect this fixture.
   return Object.fromEntries(
     Object.entries(process.env).filter(
       ([key, value]) =>
         value !== undefined &&
-        !/^(ORCA_|GIT_|ELECTRON_RUN_AS_NODE$|ANTHROPIC_|OPENAI_|AZURE_OPENAI_|GOOGLE_API_|GEMINI_|CODEX_API_|CLAUDE_)/i.test(
+        !/^(ORRERY_|GIT_|ELECTRON_RUN_AS_NODE$|ANTHROPIC_|OPENAI_|AZURE_OPENAI_|GOOGLE_API_|GEMINI_|CODEX_API_|CLAUDE_)/i.test(
           key,
         ),
     ),
@@ -281,14 +281,14 @@ async function firstRunRefusal() {
 }
 
 async function makeFixture() {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "orca-m21-windows-")));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "orrery-m21-windows-")));
   const project = join(root, "project"),
     workspace = join(root, "workspace"),
     profile = join(root, "profile");
   await Promise.all([mkdir(project), mkdir(workspace), mkdir(profile)]);
   fixture = { root, project, workspace, profile };
   await writeFile(join(root, "git-empty.config"), "");
-  await writeFile(join(project, ".gitignore"), ".orca/\nauth/\n.orca-template-history.json\n");
+  await writeFile(join(project, ".gitignore"), ".orrery/\nauth/\n.orrery-template-history.json\n");
   await writeFile(join(project, "README.txt"), "Disposable M21 acceptance project. No agents may execute.\n");
   await git(project, "init", "--initial-branch=m21-acceptance");
   await git(project, "add", ".gitignore", "README.txt");
@@ -365,7 +365,7 @@ async function writeAssets() {
   );
   const config = {
     version: 1,
-    storeDir: ".orca",
+    storeDir: ".orrery",
     hosts: [{ id: "local", type: "local" }],
     agents: ["worker-a", "worker-b"].map((id) => ({
       id,
@@ -385,7 +385,7 @@ async function writeAssets() {
     humanInput: { mode: "pause" },
     plugins: [],
   };
-  await writeFile(join(fixture.workspace, "orca.config.yaml"), `${COMMENT}\n${stringifyYaml(config)}`);
+  await writeFile(join(fixture.workspace, "orrery.config.yaml"), `${COMMENT}\n${stringifyYaml(config)}`);
 }
 
 let nextRpc = 1;
@@ -415,7 +415,7 @@ async function rpc(method, params = {}) {
 async function cliBootstrap() {
   const child = spawn(
     process.execPath,
-    [cli, "--config", join(fixture.workspace, "orca.config.yaml"), "serve", "--port", "0"],
+    [cli, "--config", join(fixture.workspace, "orrery.config.yaml"), "serve", "--port", "0"],
     {
       cwd: fixture.workspace,
       env: environment(),
@@ -429,7 +429,7 @@ async function cliBootstrap() {
       let pending = "";
       child.stdout.on("data", (bytes) => {
         pending = (pending + bytes.toString()).slice(-8192);
-        const match = /orca daemon \S+ listening on (http:\/\/127\.0\.0\.1:\d+)\s/.exec(pending);
+        const match = /orrery daemon \S+ listening on (http:\/\/127\.0\.0\.1:\d+)\s/.exec(pending);
         if (match) ready(match[1]);
       });
       child.stderr.on("data", () => {}); // drain; raw output never enters evidence
@@ -438,7 +438,7 @@ async function cliBootstrap() {
     }),
   );
   fixture.url = url;
-  const hello = await rpc("hello", { client: "orca-m21-windows/0", protocol: PROTOCOL_VERSION });
+  const hello = await rpc("hello", { client: "orrery-m21-windows/0", protocol: PROTOCOL_VERSION });
   const discovery = await rpc("operator.discover");
   check(discovery.authentication === "credential", "fixture-cli-authenticated");
   check(
@@ -624,10 +624,10 @@ $flags | ConvertTo-Json -Compress
         const recovery = [...root.querySelectorAll("button")].find(
           (button) => button.textContent.trim() === "Recover original launch",
         );
-        const taskPath = [...root.querySelectorAll(".orca-field__path")].find(
+        const taskPath = [...root.querySelectorAll(".orrery-field__path")].find(
           (path) => path.textContent === "vars.task",
         );
-        const task = taskPath?.closest(".orca-field")?.querySelector("input");
+        const task = taskPath?.closest(".orrery-field")?.querySelector("input");
         return {
           retainedIntentCleared: recovery === undefined,
           originalReceiptCleared: !root.textContent.includes(originalAdmissionId),
@@ -749,7 +749,7 @@ async function launchApp(restart = false) {
     executablePath: electronExecutable,
     args: [`--user-data-dir=${fixture.profile}`, appDir],
     cwd: fixture.workspace,
-    env: { ...environment(), ORCA_WORKSPACE: fixture.workspace },
+    env: { ...environment(), ORRERY_WORKSPACE: fixture.workspace },
     timeout: TIMEOUT,
   });
   nativeMainPid = app.process().pid;
@@ -787,9 +787,10 @@ async function launchApp(restart = false) {
   });
   await page.waitForLoadState("domcontentloaded");
   await page.waitForFunction(
-    () => window.orca?.connection.read().state === "live" && window.orca.daemonConnection.read().identity !== undefined,
+    () =>
+      window.orrery?.connection.read().state === "live" && window.orrery.daemonConnection.read().identity !== undefined,
   );
-  const target = await page.evaluate(() => window.orca.daemonConnection.read());
+  const target = await page.evaluate(() => window.orrery.daemonConnection.read());
   check(
     target.source === "bundled" && !target.environmentOverride,
     restart ? "restart-source-bundled-daemon" : "source-bundled-daemon",
@@ -833,7 +834,7 @@ async function closeApp(requireGraceful = false) {
 
 // PrimaryPane also carries data-surface for density. Pin the actual mounted editor,
 // whose one direct body owns scrolling while its save bar stays outside that body.
-const CONFIG_SURFACE = '.orca-config[data-surface="config"]';
+const CONFIG_SURFACE = '.orrery-config[data-surface="config"]';
 const surface = () => page.locator(CONFIG_SURFACE);
 /** Runs, where Launch work's entry is and where it stands while open (#1366). */
 const RUNS_PANE = 'main[data-surface="runs"]';
@@ -851,7 +852,7 @@ async function openPrompts() {
 async function chooseTemplate(id) {
   await page
     .getByRole("navigation", { name: "Prompt templates", exact: true })
-    .locator(".orca-tree-row__name")
+    .locator(".orrery-tree-row__name")
     .getByText(id, { exact: true })
     .click();
 }
@@ -859,8 +860,8 @@ const guided = () => page.getByRole("region", { name: "Guided launch", exact: tr
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const field = (path) =>
   surface()
-    .locator(".orca-field")
-    .filter({ has: page.locator(".orca-field__path").filter({ hasText: new RegExp(`^${escapeRegex(path)}$`) }) })
+    .locator(".orrery-field")
+    .filter({ has: page.locator(".orrery-field__path").filter({ hasText: new RegExp(`^${escapeRegex(path)}$`) }) })
     .locator("input, select, textarea")
     .first();
 async function navigate(label) {
@@ -876,7 +877,7 @@ async function choose(scope, label, item, keyboard = false, operation, exactMenu
   const option = exactMenuLabel
     ? page
         .getByRole("menu", { name: label, exact: true })
-        .locator(`[role="menuitem"][data-orca-menu-label=${JSON.stringify(item)}]`)
+        .locator(`[role="menuitem"][data-orrery-menu-label=${JSON.stringify(item)}]`)
     : page.getByRole("menuitem", { name: item, exact: true });
   if (operation) {
     await option.waitFor();
@@ -902,7 +903,7 @@ async function configForm() {
   await field("roles.builder").waitFor();
   const before = await rpc("config.get");
   check(before.formSchema !== undefined, "mounted-rich-config-form");
-  const sourceBefore = await readFile(join(fixture.workspace, "orca.config.yaml"), "utf8");
+  const sourceBefore = await readFile(join(fixture.workspace, "orrery.config.yaml"), "utf8");
   await choose(surface(), "Add hosts entry", "local");
   await field("hosts[1].id").fill("m21-local");
   await surface().getByRole("button", { name: "Add agents entry", exact: true }).click();
@@ -919,7 +920,7 @@ async function configForm() {
   await pressTwice(reviewGroup.getByRole("button", { name: "Validate and review", exact: true }));
   await reviewGroup.getByRole("heading", { name: "Review configuration changes", exact: true }).waitFor();
   check(
-    (await readFile(join(fixture.workspace, "orca.config.yaml"), "utf8")) === sourceBefore,
+    (await readFile(join(fixture.workspace, "orrery.config.yaml"), "utf8")) === sourceBefore,
     "config-validate-writes-nothing",
   );
   await field("hosts[1].id").fill("");
@@ -928,7 +929,7 @@ async function configForm() {
     "config-edit-invalidates-review",
   );
   await reviewGroup.getByRole("button", { name: "Validate and review", exact: true }).click();
-  await field("hosts[1].id").locator("..").locator(".orca-field__error").waitFor();
+  await field("hosts[1].id").locator("..").locator(".orrery-field__error").waitFor();
   check(
     await reviewGroup.getByRole("button", { name: "Save and apply", exact: true }).isDisabled(),
     "config-invalid-cannot-save",
@@ -943,8 +944,8 @@ async function configForm() {
   // Ctrl+S is Save and apply (#1363): one press saves the reviewed bytes and applies them.
   await page.keyboard.press("Control+s");
   await waitUntil(async () => ((await observation()).methods["config.apply"] ?? 0) > applyCount);
-  await reviewGroup.getByText(/^Applied\. (Quit and reopen the app|Restart orca serve)/).waitFor();
-  const source = await readFile(join(fixture.workspace, "orca.config.yaml"), "utf8");
+  await reviewGroup.getByText(/^Applied\. (Quit and reopen the app|Restart orrery serve)/).waitFor();
+  const source = await readFile(join(fixture.workspace, "orrery.config.yaml"), "utf8");
   const parsed = parseYaml(source);
   check(source.includes(COMMENT), "config-preserves-comments");
   check(
@@ -1002,7 +1003,7 @@ async function configRestartAndRoleApply() {
       applied.generation.activeRevision === saved.config.revision,
     "config-role-apply-activates-exact-save",
   );
-  const source = await readFile(join(fixture.workspace, "orca.config.yaml"), "utf8");
+  const source = await readFile(join(fixture.workspace, "orrery.config.yaml"), "utf8");
   check(
     source.includes(COMMENT) && parseYaml(source).roles.builder === "worker-b",
     "config-role-save-preserves-comment",
@@ -1109,7 +1110,7 @@ async function setTheme(theme) {
 }
 async function audit(label, selector) {
   const root = page.locator(selector);
-  const scrollBody = surface().locator(":scope > .orca-config__body");
+  const scrollBody = surface().locator(":scope > .orrery-config__body");
   check((await root.count()) === 1 && (await root.isVisible()), `audit-root-unique-${label}`);
   check((await scrollBody.count()) === 1 && (await scrollBody.isVisible()), `audit-scroll-owner-unique-${label}`);
   const result = await new AxeBuilder({ page })
@@ -1119,7 +1120,7 @@ async function audit(label, selector) {
     .analyze();
   check(result.violations.length === 0, `axe-${label}`);
   const geometry = await root.evaluate((root) => {
-    const controls = [...root.querySelectorAll("input, select, textarea, .orca-draftbar")].filter(
+    const controls = [...root.querySelectorAll("input, select, textarea, .orrery-draftbar")].filter(
       (control) => control.getClientRects().length > 0,
     );
     const fits = controls.every((control) => {
@@ -1264,10 +1265,10 @@ async function diagnoseRequestControls() {
           (element) => element.getAttribute("aria-label") === label || element.textContent.trim() === label,
         );
       const field = (path) => {
-        const marker = [...(root?.querySelectorAll(".orca-field__path") ?? [])].find(
+        const marker = [...(root?.querySelectorAll(".orrery-field__path") ?? [])].find(
           (element) => element.textContent === path,
         );
-        return marker?.closest(".orca-field")?.querySelector("input, textarea");
+        return marker?.closest(".orrery-field")?.querySelector("input, textarea");
       };
       status("launch-entry", button(config, "Launch work"));
       for (const [name, label] of [
@@ -1300,7 +1301,7 @@ async function diagnoseRequestControls() {
       ]) {
         const option = [...document.querySelectorAll('[role="menuitem"]')].find(
           (element) =>
-            element.querySelector("[data-orca-menu-label]")?.textContent === label ||
+            element.querySelector("[data-orrery-menu-label]")?.textContent === label ||
             element.textContent.trim() === label,
         );
         status(name, option);
@@ -1370,7 +1371,7 @@ async function admitted(method, previous) {
   );
   // Read only the settled public event log in this disposable store. Protected inputs
   // and executable-generation material are never opened or returned by this check.
-  const events = (await readFile(join(fixture.workspace, ".orca/runs", `${result.runId}.jsonl`), "utf8"))
+  const events = (await readFile(join(fixture.workspace, ".orrery/runs", `${result.runId}.jsonl`), "utf8"))
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line));
@@ -1549,7 +1550,7 @@ async function diagnoseRestartRecovery() {
         }
         const menu = workspace?.querySelector('[role="menu"][aria-label="Protected launch to restore"]');
         const options = [...(menu?.querySelectorAll('[role="menuitem"]') ?? [])];
-        const requested = options.filter((element) => element.getAttribute("data-orca-menu-label") === expectedLabel);
+        const requested = options.filter((element) => element.getAttribute("data-orrery-menu-label") === expectedLabel);
         flags["retained-menu-mounted"] = Boolean(menu);
         flags["retained-options-present"] = options.length > 0;
         flags["retained-options-single"] = options.length === 1;
@@ -1685,9 +1686,9 @@ async function restartChecks() {
           ({ requestId }) => {
             const runs = document.querySelector('main[data-surface="runs"]');
             const selectedSurface = document.querySelector(
-              'nav[aria-label="Surfaces"] button[aria-current="page"] .orca-nav__label',
+              'nav[aria-label="Surfaces"] button[aria-current="page"] .orrery-nav__label',
             );
-            const selectedTitle = runs?.querySelector(".orca-runs__detail .orca-inspector__title");
+            const selectedTitle = runs?.querySelector(".orrery-runs__detail .orrery-inspector__title");
             return Boolean(
               selectedSurface?.textContent === "Runs" &&
               selectedTitle?.textContent === "M21 synthetic Request" &&
@@ -1743,7 +1744,7 @@ async function cleanup() {
     const canonical = await realpath(fixture.root);
     const temporary = await realpath(tmpdir());
     check(
-      dirname(canonical) === temporary && /^orca-m21-windows-[A-Za-z0-9]+$/.test(basename(canonical)),
+      dirname(canonical) === temporary && /^orrery-m21-windows-[A-Za-z0-9]+$/.test(basename(canonical)),
       "cleanup-exact-disposable-root",
     );
     await rm(canonical, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

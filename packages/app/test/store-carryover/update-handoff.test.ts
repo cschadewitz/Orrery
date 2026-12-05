@@ -7,15 +7,15 @@ import { mkdirSync, readdirSync } from "node:fs";
 import { mkdir, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { enterFirstRunWriter } from "@orca/protocol/first-run-fence";
+import { enterFirstRunWriter } from "@orrery/protocol/first-run-fence";
 import {
   publishUpdateHandoff,
   readUpdateHandoff,
   UPDATE_HANDOFF_FILE,
   writeUpdateHandoff,
   type UpdateHandoff,
-} from "@orca/protocol/update-handoff";
-import { enterStoreFormat, readStoreFormat, STORE_FORMAT_EPOCH, STORE_UPDATE_HANDOFF_FILE } from "@orca/store";
+} from "@orrery/protocol/update-handoff";
+import { enterStoreFormat, readStoreFormat, STORE_FORMAT_EPOCH, STORE_UPDATE_HANDOFF_FILE } from "@orrery/store";
 import { desktopCarryover, enterDaemonStoreFormat } from "../../../cli/src/desktop-carryover.js";
 import { handOffStoreForUpdate } from "../../src/main/first-run/update-handoff.js";
 import {
@@ -71,7 +71,7 @@ it("the store module skips every record the updater writes", () => {
 it("carries the store forward on the first start after the update, under the new daemon's fence", async () => {
   const path = await selected();
   const stopped = launch(path); // The 0.8.0 daemon ran, was stopped for the update, and its exit was observed.
-  const store = join(path, ".orca");
+  const store = join(path, ".orrery");
   await legacy(store);
   handOffStoreForUpdate(path, stopped, "0.8.0", "0.9.0");
   expect(only(store)).toMatchObject({ from: "0.8.0", to: "0.9.0", attempts: 0 });
@@ -95,7 +95,7 @@ it("carries the store forward on the first start after the update, under the new
 it("does not write the marker when the real fence is lost at commit time", async () => {
   const path = await selected();
   const stopped = launch(path);
-  const store = join(path, ".orca");
+  const store = join(path, ".orrery");
   await legacy(store);
   handOffStoreForUpdate(path, stopped, "0.8.0", "0.9.0");
   const owner = reserveFirstRunOwnership(path);
@@ -123,7 +123,7 @@ it("does not write the marker when the real fence is lost at commit time", async
 it("settles only the exact handoff it claimed, and only while its fence holds", async () => {
   const path = await selected();
   const stopped = launch(path);
-  const store = join(path, ".orca");
+  const store = join(path, ".orrery");
   await legacy(store);
   handOffStoreForUpdate(path, stopped, "0.8.0", "0.9.0");
   const owner = reserveFirstRunOwnership(path);
@@ -149,7 +149,7 @@ it("settles only the exact handoff it claimed, and only while its fence holds", 
 it("the daemon's gate leaves a record it did not claim, after a carryover", async () => {
   const path = await selected();
   const stopped = launch(path);
-  const store = join(path, ".orca");
+  const store = join(path, ".orrery");
   await legacy(store);
   handOffStoreForUpdate(path, stopped, "0.8.0", "0.9.0");
   const owner = reserveFirstRunOwnership(path);
@@ -168,7 +168,7 @@ it("the daemon's gate leaves a record it did not claim, after a carryover", asyn
 it("the daemon's gate spends a same-format update's record only when this writer owns it", async () => {
   const path = await selected();
   const stopped = launch(path);
-  const store = join(path, ".orca");
+  const store = join(path, ".orrery");
   await mkdir(store, { recursive: true });
   // A store already in this build's format: the update keeps it.
   await enterStoreFormat(store, { appVersion: "0.8.0", mode: "write" });
@@ -195,7 +195,7 @@ it("the daemon's gate spends a same-format update's record only when this writer
 it("keeps refusing without the proof: another launch in between, or the version that was not installed", async () => {
   const path = await selected();
   const stopped = launch(path);
-  const store = join(path, ".orca");
+  const store = join(path, ".orrery");
   await legacy(store);
   handOffStoreForUpdate(path, stopped, "0.8.0", "0.9.0");
   // Anything launched after the updater stopped the daemon breaks the chain.
@@ -216,7 +216,7 @@ it("is written only after an observed exit; nothing installed leaves it for the 
   expect(inspectFirstRunOwnership(path, true).latest?.settled).toBe(false);
   const other = await selected();
   const stoppedOther = launch(other);
-  const store = join(other, ".orca");
+  const store = join(other, ".orrery");
   await mkdir(store, { recursive: true });
   await enterStoreFormat(store, { appVersion: "0.8.0", mode: "write" });
   const issued = handOffStoreForUpdate(other, stoppedOther, "0.8.0", "0.9.0");
@@ -233,7 +233,7 @@ it("is written only after an observed exit; nothing installed leaves it for the 
 it("a record the update did not use is inert for every later reservation", async () => {
   const path = await selected();
   const stopped = launch(path);
-  const store = join(path, ".orca");
+  const store = join(path, ".orrery");
   await legacy(store);
   const issued = handOffStoreForUpdate(path, stopped, "0.8.0", "0.9.0");
   // Something else started after the stop and before the installed version: the chain breaks.
@@ -251,7 +251,7 @@ it("a record the update did not use is inert for every later reservation", async
 it("refuses, leaving the record, when the journal advances while it writes", async () => {
   const path = await selected();
   const stopped = launch(path);
-  const store = join(path, ".orca");
+  const store = join(path, ".orrery");
   await mkdir(store, { recursive: true });
   expect(() => handOffStoreForUpdate(path, stopped, "0.8.0", "0.9.0", undefined, () => launch(path))).toThrow();
   // The updater removes nothing: the record stays for the fenced writer that follows its claim.
@@ -261,7 +261,7 @@ it("refuses, leaving the record, when the journal advances while it writes", asy
 it("a stale updater cannot replace the newer update's handoff, which the next start carries under", async () => {
   const path = await selected();
   const stopped = launch(path);
-  const store = join(path, ".orca");
+  const store = join(path, ".orrery");
   await legacy(store);
   const stale = handOffStoreForUpdate(path, stopped, "0.8.0", "0.9.0");
   // That update was abandoned; the daemon ran again and a newer update stopped it.
@@ -284,7 +284,7 @@ it("a stale updater cannot replace the newer update's handoff, which the next st
 it("refuses to hand off when another daemon's attempt settled after this update's stop", async () => {
   const path = await selected();
   const stopped = launch(path); // This update's own drained, stopped daemon.
-  const store = join(path, ".orca");
+  const store = join(path, ".orrery");
   await legacy(store);
   // Before publication, another participating daemon ran and settled: the latest attempt is
   // settled by an observed exit too, but it is not the one this update drained.

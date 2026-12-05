@@ -7,15 +7,15 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadEffectivePermissionPolicy } from "@orca/agents";
-import { AgentSpecSchema, FakeClock } from "@orca/core";
+import { loadEffectivePermissionPolicy } from "@orrery/agents";
+import { AgentSpecSchema, FakeClock } from "@orrery/core";
 import {
   PERMISSIONS_SAVE_JUDGED_RULE_METHOD,
   PROTOCOL_VERSION,
   PermissionsSaveJudgedRuleParamsSchema,
   PermissionsSaveJudgedRuleResultSchema,
-} from "@orca/protocol";
-import { ConfigModel, dispatch, methodsFor, type MethodContext } from "@orca/daemon";
+} from "@orrery/protocol";
+import { ConfigModel, dispatch, methodsFor, type MethodContext } from "@orrery/daemon";
 
 const CONFIG = `version: 1
 agents:
@@ -31,13 +31,13 @@ afterEach(async () => {
 });
 
 async function workspace() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-save-judged-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-save-judged-"));
   dirs.push(dir);
-  const configFile = join(dir, "orca.config.yaml");
+  const configFile = join(dir, "orrery.config.yaml");
   await writeFile(configFile, CONFIG, "utf8");
   const clock = new FakeClock(Date.UTC(2026, 10, 23, 12, 0, 0));
   const model = new ConfigModel({ configDir: dir, configFile, clock });
-  return { dir, model, clock, sidecar: join(dir, "orca.permissions.json") };
+  return { dir, model, clock, sidecar: join(dir, "orrery.permissions.json") };
 }
 
 const RULE = {
@@ -155,7 +155,7 @@ describe("permissions.saveJudgedRule", () => {
   it("is advertised only by a daemon that writes, and is unknown on a read-only one", async () => {
     const { model } = await workspace();
     const context = (readOnly: boolean): MethodContext => ({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: readOnly ? ["runs.read"] : ["runs.read", "runs.control"],
       reads: { runsList: () => ({}) } as never,
       config: model,
@@ -307,7 +307,7 @@ describe("config.set and judged rules (#701 review: same authority on both route
 
   it("fences a config write against the file it replaces, so a stale ordinary edit cannot drop a judged change", async () => {
     const { model, dir } = await workspace();
-    const configFile = join(dir, "orca.config.yaml");
+    const configFile = join(dir, "orrery.config.yaml");
     const withJudged = `${CONFIG}      rules:\n        - match: { kind: read, scope: workspace }\n          judge: { criterion: "Reading the docs." }\n`;
     const current = await model.read("config");
     let calls = 0;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Load or build the two-machine test's packages layer (base.Dockerfile) as orca-machine-base:ci,
+# Load or build the two-machine test's packages layer (base.Dockerfile) as orrery-machine-base:ci,
 # and save it to $1 for actions/cache. Used by the PR job (.github/workflows/two-daemons.yml) and
 # by the trusted main-branch warm job (.github/workflows/machine-base-cache.yml), so both produce
 # the same image under the same cache key.
@@ -14,16 +14,16 @@ here="$(cd "$(dirname "$0")" && pwd)"
 digest="$(sed -n 's/^ARG BASE=ubuntu@\(sha256:[0-9a-f]\{64\}\)$/\1/p' "$here/base.Dockerfile")"
 [ -n "$digest" ] || { echo "::error::no pinned base digest in base.Dockerfile"; exit 1; }
 # Per-attempt time for the package install; the main warm job, which nothing waits on, allows more.
-build_timeout="${ORCA_BASE_BUILD_TIMEOUT:-300}"
+build_timeout="${ORRERY_BASE_BUILD_TIMEOUT:-300}"
 if [ -s "$tar_path" ] && docker load -i "$tar_path"; then exit 0; fi
 # Which Ubuntu mirror to take packages from. Hosted runners do not always come with a nearby
 # one configured, so each candidate (this host's own apt source first) is timed fetching the
-# release file, and attempts go to the fastest first. ORCA_UBUNTU_MIRRORS, a space-separated list,
+# release file, and attempts go to the fastest first. ORRERY_UBUNTU_MIRRORS, a space-separated list,
 # replaces the candidates and is tried in its own order (still dropping any that do not answer).
 # Packages are verified against the image's archive keys whichever mirror serves them.
 candidates=()
-if [ -n "${ORCA_UBUNTU_MIRRORS:-}" ]; then
-  read -r -a candidates <<<"$ORCA_UBUNTU_MIRRORS"
+if [ -n "${ORRERY_UBUNTU_MIRRORS:-}" ]; then
+  read -r -a candidates <<<"$ORRERY_UBUNTU_MIRRORS"
   order=(cat)
 else
   for list in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
@@ -64,8 +64,8 @@ for attempt in 1 2 3; do
     echo "::warning::pulling $repo@$digest failed or timed out"
   done
   if [ -n "$base" ] && timeout --kill-after=30 "$build_timeout" docker build --progress=plain \
-    --build-arg "BASE=$base" --build-arg "UBUNTU_MIRROR=$mirror" -t orca-machine-base:ci -f "$here/base.Dockerfile" "$here"; then
-    docker save -o "$tar_path" orca-machine-base:ci
+    --build-arg "BASE=$base" --build-arg "UBUNTU_MIRROR=$mirror" -t orrery-machine-base:ci -f "$here/base.Dockerfile" "$here"; then
+    docker save -o "$tar_path" orrery-machine-base:ci
     exit 0
   fi
   echo "::warning::machine base build attempt $attempt failed or timed out"

@@ -1,25 +1,30 @@
 /**
- * The rest of the zero-touch host setup (#1233), after `orca remote add --tailnet` has
+ * The rest of the zero-touch host setup (#1233), after `orrery remote add --tailnet` has
  * installed and started the server: join this workspace's pool, enroll it as a delegation
  * worker, push a repository, install and sign in agents, and set the server's own configuration
  * (its workspace, those agents and workflows copied from this workspace), in that order, from
  * this computer.
  *
- * Each step that finishes is written to a journal under `$XDG_STATE_HOME/orca/host-setup/`,
+ * Each step that finishes is written to a journal under `$XDG_STATE_HOME/orrery/host-setup/`,
  * bound to the tailnet node, the account, the directory and the host keys the person confirmed
- * (`@orca/protocol/host-setup`). Running the same command again resumes after the last finished
+ * (`@orrery/protocol/host-setup`). Running the same command again resumes after the last finished
  * step; a journal for that node with anything else is refused, never reused.
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { OrcaError, remoteIdFor, withRemote, type RemoteDaemonSpec } from "@orca/core";
-import { ConfigModel } from "@orca/daemon";
-import { assertNoUnownedFirstRunMutation } from "@orca/protocol/first-run-fence";
-import { hostSetupDone, markHostSetupStep, type HostSetupJournal, type HostSetupStep } from "@orca/protocol/host-setup";
-import type { ConnectionProfile } from "@orca/protocol/remote-access";
-import { launcherCommand } from "@orca/protocol/server-setup";
+import { OrreryError, remoteIdFor, withRemote, type RemoteDaemonSpec } from "@orrery/core";
+import { ConfigModel } from "@orrery/daemon";
+import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
+import {
+  hostSetupDone,
+  markHostSetupStep,
+  type HostSetupJournal,
+  type HostSetupStep,
+} from "@orrery/protocol/host-setup";
+import type { ConnectionProfile } from "@orrery/protocol/remote-access";
+import { launcherCommand } from "@orrery/protocol/server-setup";
 import { loadConfig } from "../bootstrap.js";
 import type { CommandContext } from "./index.js";
 import { enrollConfiguredRemote } from "./remote-enroll.js";
@@ -31,7 +36,7 @@ export function hostSetupJournalFile(node: string, stateDir = defaultStateDir())
 
 function defaultStateDir(): string {
   const base = process.env.XDG_STATE_HOME || join(homedir(), ".local", "state");
-  return join(base, "orca", "host-setup");
+  return join(base, "orrery", "host-setup");
 }
 
 /** The stored journal, or undefined when there is none. Unparseable JSON is returned as text. */
@@ -79,7 +84,7 @@ export function hostSetupPlan(ctx: CommandContext): HostSetupPlan {
   const text = (flag: string): string | undefined => {
     const value = ctx.flags[flag];
     if (value === undefined) return undefined;
-    if (typeof value !== "string") throw new OrcaError("CONFIG_INVALID", `--${flag} takes a value`);
+    if (typeof value !== "string") throw new OrreryError("CONFIG_INVALID", `--${flag} takes a value`);
     return value;
   };
   const list = (value: CommandContext["flags"][string]) =>
@@ -103,11 +108,11 @@ export function hostSetupRequested(plan: HostSetupPlan): boolean {
 }
 
 export interface HostSetupSteps {
-  /** `orca remote push-repo <destination>` with `--repo`, as the person would run it. */
+  /** `orrery remote push-repo <destination>` with `--repo`, as the person would run it. */
   pushRepo: (ctx: CommandContext) => Promise<number>;
-  /** `orca remote agent <action> <destination> --agent <id>`. */
+  /** `orrery remote agent <action> <destination> --agent <id>`. */
   agent: (ctx: CommandContext, action: "install" | "login") => Promise<number>;
-  /** Whether ORCA signs this agent in (Claude Code is signed in by the person). */
+  /** Whether Orrery signs this agent in (Claude Code is signed in by the person). */
   signsIn: (agentId: string) => boolean;
   /**
    * Write and apply the server's own `workspace:` and `agents:` for what this run pushed and
@@ -166,7 +171,7 @@ export async function continueHostSetup(
       } catch (error) {
         if (error instanceof Error && /no workflow|No agent delegates/i.test(error.message)) {
           ctx.err(
-            `Not enrolled yet: no agent delegates to ${remoteId}${plan.pool ? ` or the pool ${plan.pool}` : ""}. Add an orca-daemon agent with ${plan.pool ? `pool: ${plan.pool}` : `profile: ${remoteId}`}, then run this again; it resumes here.`,
+            `Not enrolled yet: no agent delegates to ${remoteId}${plan.pool ? ` or the pool ${plan.pool}` : ""}. Add an orrery-daemon agent with ${plan.pool ? `pool: ${plan.pool}` : `profile: ${remoteId}`}, then run this again; it resumes here.`,
           );
           return 4;
         }
@@ -216,14 +221,14 @@ async function joinWorkspace(
 ): Promise<string | undefined> {
   const { config, configDir, configFile } = await loadConfig(ctx.cwd, ctx.configPath);
   if (!configFile)
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
-      "There is no orca.config.yaml here to add the machine to. Run this in your workspace, or pass --config.",
+      "There is no orrery.config.yaml here to add the machine to. Run this in your workspace, or pass --config.",
     );
   try {
     assertNoUnownedFirstRunMutation(configDir);
   } catch (error) {
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
       `${(error as Error).message}. This workspace was set up by the desktop app, so only its own daemon may change it: add the machine from the app's Machines surface.`,
     );

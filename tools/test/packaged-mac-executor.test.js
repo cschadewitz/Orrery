@@ -96,12 +96,12 @@ it.each([0, 1, 2])("contains a rejected system probe at stage %s", async (stage)
 const paths = { accountHome: "/Users/Disposable α", temporaryDirectory: "/private/tmp/owned-run/Scratch β" };
 it("constructs only reviewed app keys and preserves spaces/non-ASCII without inheriting canaries", () => {
   for (const key of [
-    "ORCA_DAEMON_URL",
-    "ORCA_DAEMON_TOKEN",
-    "ORCA_DAEMON_TOKEN_FILE",
-    "ORCA_RENDERER_URL",
-    "ORCA_WORKSPACE",
-    "ORCA_SMOKE_NO_SANDBOX",
+    "ORRERY_DAEMON_URL",
+    "ORRERY_DAEMON_TOKEN",
+    "ORRERY_DAEMON_TOKEN_FILE",
+    "ORRERY_RENDERER_URL",
+    "ORRERY_WORKSPACE",
+    "ORRERY_SMOKE_NO_SANDBOX",
     "CSC_LINK",
     "APPLE_API_KEY",
     "NODE_OPTIONS",
@@ -121,7 +121,7 @@ it("constructs only reviewed app keys and preserves spaces/non-ASCII without inh
   });
   expect(JSON.stringify(env)).not.toContain("synthetic-secret-canary");
   expect(Object.isFrozen(env)).toBe(true);
-  expect(process.env.ORCA_DAEMON_TOKEN).toBe("synthetic-secret-canary");
+  expect(process.env.ORRERY_DAEMON_TOKEN).toBe("synthetic-secret-canary");
 });
 
 it.each([
@@ -143,7 +143,7 @@ it.each([
   undefined,
   null,
   {},
-  { ...paths, env: { ORCA_WORKSPACE: "override" } },
+  { ...paths, env: { ORRERY_WORKSPACE: "override" } },
   { ...paths, locale: "C\nsecret" },
   { ...paths, temporaryDirectory: paths.accountHome },
   { ...paths, temporaryDirectory: "/Users" },
@@ -168,7 +168,7 @@ it("the real CLI refuses extra arguments before any system observations", () => 
 });
 
 it("a real tooling subprocess receives the explicit environment without parent canaries", () => {
-  vi.stubEnv("ORCA_DAEMON_TOKEN", "synthetic-secret-canary");
+  vi.stubEnv("ORRERY_DAEMON_TOKEN", "synthetic-secret-canary");
   vi.stubEnv("NODE_OPTIONS", "--require=synthetic-injection-canary");
   const env = createMacAppEnvironment(paths);
   const result = spawnSync(

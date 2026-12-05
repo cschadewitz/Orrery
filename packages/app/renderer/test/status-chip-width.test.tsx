@@ -6,7 +6,7 @@
  * tree and the claims list each handed `StatusChip` a class that set `width: 12ch`, and twelve
  * zeros of Plex at caption size are narrower than the glyph, the gap, the word and the chip's
  * padding together. The run tree's copy was fixed in the run tree's own stylesheet, so the
- * claims list kept its copy of the bug. The fix now lives in the component: `.orca-chip`
+ * claims list kept its copy of the bug. The fix now lives in the component: `.orrery-chip`
  * refuses to be narrower than its content, a column of statuses is `StatusChip`'s `aligned`,
  * and `StatusChip` takes no `className` to size it with.
  *
@@ -25,7 +25,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RUN_STATUSES, STATUS_PRESENTATION, type RunStatus } from "@orca/design";
+import { RUN_STATUSES, STATUS_PRESENTATION, type RunStatus } from "@orrery/design";
 import { AgentsSurface } from "../src/agents/agents-surface.js";
 import { RunsSurface } from "../src/runs/runs-surface.js";
 import { AGENTS_LIST } from "./fixtures-agents.js";
@@ -79,14 +79,14 @@ const componentRule = (selector: string): string => {
 const SIZING = ["width", "min-width", "max-width", "flex", "flex-shrink", "flex-basis", "overflow", "overflow-x"];
 
 /**
- * The chip itself or one of its parts — `orca-chip`, `orca-chip--failed`, `orca-chip__label` —
- * and not `orca-chips`, the run of them that wraps, which a surface composes on purpose.
+ * The chip itself or one of its parts — `orrery-chip`, `orrery-chip--failed`, `orrery-chip__label` —
+ * and not `orrery-chips`, the run of them that wraps, which a surface composes on purpose.
  */
-const CHIP_CLASS = /\borca-chip(?![a-z0-9])/;
+const CHIP_CLASS = /\borrery-chip(?![a-z0-9])/;
 
 describe("the chip's box", () => {
   it("is never narrower than its glyph and word, by the component rule itself", () => {
-    const chip = componentRule(".orca-chip");
+    const chip = componentRule(".orrery-chip");
     /* A minimum beats a `width` and a `max-width` both, so this is the declaration that
        makes a `width: 12ch` from anywhere harmless; `flex: none` is the same promise to a
        flex row that runs out of room. `nowrap` is what makes "content" one line. */
@@ -100,7 +100,7 @@ describe("the chip's box", () => {
   });
 
   it("lines a column up with a floor that the base rule still beats", () => {
-    const aligned = componentRule(".orca-chip--aligned");
+    const aligned = componentRule(".orrery-chip--aligned");
     /* The floor is a `width`, never a `min-width` (which would replace the base rule's
        guarantee) or a `max-width` (which would be the bug again): `min-width: max-content`
        wins over it, so a longer label grows its chip. */
@@ -113,9 +113,9 @@ describe("the chip's box", () => {
     expect(declaration(aligned, "width")).toBe("var(--chip-aligned-width)");
     // The longest word's room plus exactly the chip's other parts, each by its token.
     const root = rules(componentsCssSource).find(
-      (rule) => rule.selector === ".orca" && declaration(rule.body, "--chip-aligned-width") !== undefined,
+      (rule) => rule.selector === ".orrery" && declaration(rule.body, "--chip-aligned-width") !== undefined,
     );
-    expect(root, "components.css defines --chip-aligned-width on .orca").toBeDefined();
+    expect(root, "components.css defines --chip-aligned-width on .orrery").toBeDefined();
     const floor = (declaration(root!.body, "--chip-aligned-width") ?? "").replace(/\s+/g, " ");
     expect(floor).toMatch(/^calc\( ?\d+ch \+ /);
     for (const part of ["--icon-sm", "--space-0-5", "--space-1-5", "--stroke-hairline"]) {
@@ -130,13 +130,13 @@ describe("the chip's box", () => {
        custom property — and the chip's type, because `ch` resolves in the face of the element
        that uses it, so only the chip's type makes it the same number of pixels. */
     const runsCss = sources([".css"]).find((sheet) => sheet.name === "runs/runs.css")!.text;
-    const placeholder = rules(runsCss).find((rule) => rule.selector === ".orca-runs__skipped")!.body;
+    const placeholder = rules(runsCss).find((rule) => rule.selector === ".orrery-runs__skipped")!.body;
     expect(declaration(placeholder, "width")).toBe("var(--chip-aligned-width)");
     expect(declaration(placeholder, "flex")).toBe("none");
     // The chip's weight; its size comes from the type class the run tree puts beside it.
-    expect(declaration(placeholder, "font-weight")).toBe(declaration(componentRule(".orca-chip"), "font-weight"));
+    expect(declaration(placeholder, "font-weight")).toBe(declaration(componentRule(".orrery-chip"), "font-weight"));
     const tree = sources([".tsx"]).find((file) => file.name === "runs/tree/run-tree.tsx")!.text;
-    expect(tree).toMatch(/className=\{`orca-runs__skipped \$\{textClass\("caption"\)\}`\}/);
+    expect(tree).toMatch(/className=\{`orrery-runs__skipped \$\{textClass\("caption"\)\}`\}/);
     // And no stylesheet restates the arithmetic: the property is defined once.
     const definitions = [componentsCssSource, ...sources([".css"]).map((sheet) => sheet.text)].flatMap((css) => [
       ...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/--chip-aligned-width\s*:/g),
@@ -160,23 +160,23 @@ describe("the chip's box", () => {
     /* The two classes that used to size a chip from a surface — the run tree's, fixed in
        place, and the claims list's, which was not — are gone rather than corrected, so
        there is no second statement of the chip's width left to drift. */
-    const retired = /\.orca-runs__chip\b|\.orca-agents__claim-status\b/;
+    const retired = /\.orrery-runs__chip\b|\.orrery-agents__claim-status\b/;
     expect(sources([".css"]).filter((sheet) => retired.test(sheet.text.replace(/\/\*[\s\S]*?\*\//g, "")))).toEqual([]);
   });
 });
 
 /** The class list `StatusChip` draws, and nothing a surface added to it. */
 function expectSharedStatusChip(chip: Element, where: string): RunStatus {
-  const status = RUN_STATUSES.find((s) => chip.classList.contains(`orca-chip--${s}`));
+  const status = RUN_STATUSES.find((s) => chip.classList.contains(`orrery-chip--${s}`));
   expect(status, `${where}: a chip with no status modifier`).toBeDefined();
-  const allowed = new Set(["orca-chip", "orca-text-caption", `orca-chip--${status}`, "orca-chip--aligned"]);
+  const allowed = new Set(["orrery-chip", "orrery-text-caption", `orrery-chip--${status}`, "orrery-chip--aligned"]);
   expect(
     [...chip.classList].filter((name) => !allowed.has(name)),
     `${where}: a class the component did not put there`,
   ).toEqual([]);
   // Glyph and word, from the one map (rule 4).
-  expect(chip.querySelector(".orca-chip__glyph")?.textContent, where).toBe(STATUS_PRESENTATION[status!].glyph);
-  expect(chip.querySelector(".orca-chip__label")?.textContent, where).toBe(STATUS_PRESENTATION[status!].word);
+  expect(chip.querySelector(".orrery-chip__glyph")?.textContent, where).toBe(STATUS_PRESENTATION[status!].glyph);
+  expect(chip.querySelector(".orrery-chip__label")?.textContent, where).toBe(STATUS_PRESENTATION[status!].word);
   return status!;
 }
 
@@ -206,10 +206,10 @@ describe("every status on the lists that had the bug is the shared chip", () => 
     const items = within(screen.getByRole("region", { name: "Claimed work" })).getAllByRole("listitem");
     expect(items).toHaveLength(AGENTS_LIST.claims.length);
     items.forEach((item, index) => {
-      const chips = item.querySelectorAll(".orca-chip");
+      const chips = item.querySelectorAll(".orrery-chip");
       expect(chips, `claim ${index}`).toHaveLength(1);
       expect(expectSharedStatusChip(chips[0]!, `claim ${index}`)).toBe(AGENTS_LIST.claims[index]!.owner.status);
-      expect(chips[0]!.classList.contains("orca-chip--aligned"), `claim ${index}`).toBe(true);
+      expect(chips[0]!.classList.contains("orrery-chip--aligned"), `claim ${index}`).toBe(true);
     });
   });
 
@@ -223,12 +223,12 @@ describe("every status on the lists that had the bug is the shared chip", () => 
     });
     await waitFor(() => expect(within(tree).queryAllByRole("treeitem").length).toBeGreaterThan(5));
 
-    const chips = [...tree.querySelectorAll(".orca-chip")];
+    const chips = [...tree.querySelectorAll(".orrery-chip")];
     expect(chips.length).toBeGreaterThan(5);
     for (const chip of chips) {
       const where = chip.closest("[role='treeitem']")?.id ?? "a tree row";
       expectSharedStatusChip(chip, where);
-      expect(chip.classList.contains("orca-chip--aligned"), where).toBe(true);
+      expect(chip.classList.contains("orrery-chip--aligned"), where).toBe(true);
     }
   });
 });
@@ -237,7 +237,7 @@ describe("no screen draws a chip by hand", () => {
   it("leaves the chip classes to the two primitives that own them", () => {
     /* `Chip` and `StatusChip` are the only places the markup is written, so a fix to either
        is a fix everywhere a chip is drawn. Comments are stripped first: several explain why
-       a thing is *not* an `orca-chip`, and that is the argument, not the markup. */
+       a thing is *not* an `orrery-chip`, and that is the argument, not the markup. */
     const owners = new Set(["ui/chip.tsx", "ui/status-chip.tsx"]);
     const handRolled = sources([".ts", ".tsx"])
       .filter((file) => !owners.has(file.name))

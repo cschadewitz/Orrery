@@ -9,7 +9,7 @@
  * order and a set of levels and nothing else.
  */
 import { describe, expect, it } from "vitest";
-import type { RunChangedParams, RunsGetResult, StepChangedParams } from "@orca/protocol";
+import type { RunChangedParams, RunsGetResult, StepChangedParams } from "@orrery/protocol";
 import {
   applyRunChangedToDetail,
   applyStepChanged,

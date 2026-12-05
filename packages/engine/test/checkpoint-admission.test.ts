@@ -7,16 +7,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { AgentRegistry } from "@orca/agents";
+import { AgentRegistry } from "@orrery/agents";
 import {
-  OrcaError,
-  parseOrcaConfig,
+  OrreryError,
+  parseOrreryConfig,
   parseWorkflow,
   silentLogger,
   TemplateRegistry,
   WorkflowRegistry,
-} from "@orca/core";
-import { FileExecutionStore, memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { FileExecutionStore, memoryStores } from "@orrery/store";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import { RegisteredRetryClaims } from "../src/admission-retry.js";
 import { completeAdmissionExecutionPolicy, readAdmissionExecutionStatus } from "../src/admission-execution.js";
@@ -55,7 +55,7 @@ edges: [{ from: s, to: a }, { from: a, to: b }, { from: b, to: e }]
 `);
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-checkpoint-admission-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-checkpoint-admission-"));
   dirs.push(dir);
   const stores = memoryStores();
   let failures = 1;
@@ -64,7 +64,7 @@ async function fixture() {
     agents: new AgentRegistry(),
     workflows: new WorkflowRegistry().register(definition),
     templates: new TemplateRegistry(),
-    // Fails (stating it did nothing outside ORCA) until `failures` is spent.
+    // Fails (stating it did nothing outside Orrery) until `failures` is spent.
     executors: builtinExecutors().register({
       type: "custom:once",
       execute: async () => (failures-- > 0 ? failed("ONCE", "not yet", {}, false, "none") : completed()),
@@ -82,7 +82,7 @@ async function fixture() {
     },
   });
   await generations.initialize(
-    parseOrcaConfig({ agents: [], program: { workflow: "flow", itemWorkflow: "flow" } }),
+    parseOrreryConfig({ agents: [], program: { workflow: "flow", itemWorkflow: "flow" } }),
     "t",
   );
   orc.generations = generations;
@@ -97,13 +97,13 @@ async function fixture() {
     },
     verifyRunAdmitted: async (runId) => {
       if ((await stores.execution.getGeneration(`owner:${runId}`)) === undefined)
-        throw new OrcaError("RUN_STATE", "ownership unavailable");
+        throw new OrreryError("RUN_STATE", "ownership unavailable");
     },
   };
   orc.admissionExecution = { authorize: async (policy) => authority.verifyRunAdmitted!(policy.binding.runId) };
   const faults = {
-    conflict: () => new OrcaError("RETRY_CONFLICT", "conflict"),
-    limit: () => new OrcaError("RETRY_LIMIT", "limit"),
+    conflict: () => new OrreryError("RETRY_CONFLICT", "conflict"),
+    limit: () => new OrreryError("RETRY_LIMIT", "limit"),
   };
   const claims = new RegisteredRetryClaims(
     new FileRetryClaimStore({ storeDir: dir, execution: new FileExecutionStore(dir), faults }),

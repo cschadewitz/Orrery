@@ -12,7 +12,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { DraftIssue, NotificationMessage, WorkflowDraftView } from "@orca/protocol";
+import type { DraftIssue, NotificationMessage, WorkflowDraftView } from "@orrery/protocol";
 import type { WorkflowDraftBridge } from "../../src/workflow-draft-bridge.js";
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import type { FakeBridge } from "./fake-bridge.js";
@@ -91,7 +91,7 @@ function service(fake: FakeBridge, document: unknown, issues: DraftIssue[]) {
 }
 
 async function openEditor(document: unknown, issues: DraftIssue[]) {
-  const fake = installBridge({ deepLink: "orca://workflow/ai-sdlc" });
+  const fake = installBridge({ deepLink: "orrery://workflow/ai-sdlc" });
   teardown.push(fake.install());
   const drafts = service(fake, document, issues);
   const h = harness();
@@ -156,7 +156,7 @@ describe("one fixture draft per rule (#182)", () => {
       if (issue.graph.length === 0) expect(trail).toBeNull();
       else expect(within(trail!).getAllByRole("button").at(-1)!.getAttribute("aria-current")).toBe("location");
       if (issue.node !== undefined) {
-        expect(canvas.getAttribute("aria-activedescendant")).toBe(`orca-wfedit-node-${issue.node}`);
+        expect(canvas.getAttribute("aria-activedescendant")).toBe(`orrery-wfedit-node-${issue.node}`);
         const item = within(outline()).getByRole("button", { name: new RegExp(`\\b${issue.node}\\b`) });
         expect(item.getAttribute("aria-current")).toBe("true");
         expect(inspector().textContent).toContain(`nodes.${issue.node}`);
@@ -337,7 +337,7 @@ function configChanged(): NotificationMessage {
       subscriptionId: "sub-1",
       document: "config",
       revision: "next",
-      path: "/workspace/orca.config.yaml",
+      path: "/workspace/orrery.config.yaml",
       at: "2026-10-10T12:00:00.000Z",
     },
   };

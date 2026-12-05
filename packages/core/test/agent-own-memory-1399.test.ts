@@ -1,13 +1,13 @@
 /**
- * The record of what ORCA did about an agent's own memory (#1399) on `agent.session.opened`,
- * and its description in `docs/agent-support.md`: what ORCA sent is kept apart from what it
+ * The record of what Orrery did about an agent's own memory (#1399) on `agent.session.opened`,
+ * and its description in `docs/agent-support.md`: what Orrery sent is kept apart from what it
  * can know (never that a switch took effect) and from the historical acceptance coverage of
  * the adapter version.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { AgentOwnMemoryRecordSchema, OrcaEventSchema } from "../src/index.js";
+import { AgentOwnMemoryRecordSchema, OrreryEventSchema } from "../src/index.js";
 
 const opened = (ownMemory: unknown) => ({
   id: "evt_1",
@@ -30,10 +30,10 @@ const NONE = { asked: "off", switch: "none", effect: "assumed-on", acceptanceCov
 
 describe("the ownMemory record", () => {
   it("is carried on agent.session.opened, and the event is valid without it", () => {
-    expect(OrcaEventSchema.parse(opened(SENT)).payload).toMatchObject({ ownMemory: SENT });
-    expect(OrcaEventSchema.parse(opened(NONE)).payload).toMatchObject({ ownMemory: NONE });
+    expect(OrreryEventSchema.parse(opened(SENT)).payload).toMatchObject({ ownMemory: SENT });
+    expect(OrreryEventSchema.parse(opened(NONE)).payload).toMatchObject({ ownMemory: NONE });
     const { ownMemory: _, ...without } = opened(SENT).payload;
-    expect(OrcaEventSchema.parse({ ...opened(SENT), payload: without }).payload).not.toHaveProperty("ownMemory");
+    expect(OrreryEventSchema.parse({ ...opened(SENT), payload: without }).payload).not.toHaveProperty("ownMemory");
   });
 
   it("never records a sent switch as having taken effect", () => {

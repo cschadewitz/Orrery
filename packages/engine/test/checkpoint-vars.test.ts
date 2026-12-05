@@ -7,9 +7,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { parseWorkflow, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { parseWorkflow, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { memoryStores } from "@orrery/store";
 import { builtinExecutors, completed, failed, LocalWorkspaceProvider, Orchestrator } from "../src/index.js";
 
 const dirs: string[] = [];
@@ -32,7 +32,7 @@ edges: [{ from: s, to: a }, { from: a, to: c }, { from: c, to: b }, { from: b, t
 `);
 
 it("reads an earlier reused checkpoint's vars from the attempt that ran it", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-checkpoint-vars-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-checkpoint-vars-"));
   dirs.push(dir);
   const stores = memoryStores();
   let failures = 2;

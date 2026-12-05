@@ -4,7 +4,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
-import { childBundle } from "@orca/testing/child-bundle";
+import { childBundle } from "@orrery/testing/child-bundle";
 import { startBundledDaemon, type DaemonExit, type SpawnDaemon } from "../../app/src/main/daemon-process.js";
 import { canaries } from "./fixtures/acp-diagnostic-canaries.js";
 const hits = (value: string) =>
@@ -95,9 +95,9 @@ it.each(["client", "facade"])(
         replayNotificationsContainCanary: false,
         facadeUpdatesContainCanary: false,
       });
-      expect(stderr).toContain("ORCA_SYNTH_UNRELATED_DIAGNOSTIC");
-      expect(logs.join("\n")).toContain("ORCA_SYNTH_UNRELATED_DIAGNOSTIC");
-      expect(terminal.output).toContain("ORCA_SYNTH_UNRELATED_DIAGNOSTIC");
+      expect(stderr).toContain("ORRERY_SYNTH_UNRELATED_DIAGNOSTIC");
+      expect(logs.join("\n")).toContain("ORRERY_SYNTH_UNRELATED_DIAGNOSTIC");
+      expect(terminal.output).toContain("ORRERY_SYNTH_UNRELATED_DIAGNOSTIC");
       expect(stderr).toContain("Error handling notification");
       expect(stderr).toContain("Got response to unknown request");
       expect({

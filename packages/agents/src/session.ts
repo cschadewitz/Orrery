@@ -1,5 +1,5 @@
 /**
- * AgentSession - one ACP session with one agent process, from ORCA's point of
+ * AgentSession - one ACP session with one agent process, from Orrery's point of
  * view. The engine talks to this interface only; the ACP details live in
  * acp-session.ts so alternative transports (T3 Code threads, HTTP ACP) can
  * implement the same contract.
@@ -14,7 +14,7 @@ import {
   type SessionConfigOption,
   type TelemetryOmitted,
   type ToolCallBody,
-} from "@orca/core";
+} from "@orrery/core";
 import type { HookTelemetrySource } from "./hook-telemetry.js";
 import type { LiveSessionControls } from "./live-controls.js";
 import { describeConfigOptions } from "./config-options.js";
@@ -115,7 +115,7 @@ export interface FileRewindApplied {
 
 /**
  * One file Claude's edit tools were about to change (`before`, once the call is let go to run)
- * or had changed (`after`, before Claude sees the result), with its content as ORCA read it
+ * or had changed (`after`, before Claude sees the result), with its content as Orrery read it
  * then (#1139). `toolUseId` pairs the two.
  */
 export interface FileEditObservation {
@@ -157,7 +157,7 @@ export interface CommandOptions {
 
 /**
  * What a sandboxed command did (#1180): ran, with its exit code and output (each stream as
- * captured, up to the session's cap), or did not run because ORCA's policy or a person did not
+ * captured, up to the session's cap), or did not run because Orrery's policy or a person did not
  * allow it (`decision` as recorded for a permission).
  */
 export type CommandResult =
@@ -183,7 +183,7 @@ export interface TurnContext {
   attempt: number;
   /** 0 for the step's first turn; a follow-up asks again for deliverables that were missing. */
   followUp: number;
-  /** The step's task as its prompt template rendered it, without ORCA's deliverable instructions. */
+  /** The step's task as its prompt template rendered it, without Orrery's deliverable instructions. */
   task: string;
   /**
    * The task or prompt holds a value the run keeps protected: a sensitive launch input or a
@@ -282,7 +282,7 @@ export interface AgentSession {
   readonly forkPoint?: string | undefined;
   /**
    * Every root the session's agent can write as part of its workspace, its cwd first, as the
-   * agent reported and ORCA checked it at the open (#1175); without the machine's shared temporary
+   * agent reported and Orrery checked it at the open (#1175); without the machine's shared temporary
    * directories. A fork of this session must stay out of all of them. Only the Codex app-server
    * driver reports it.
    */
@@ -298,7 +298,7 @@ export interface AgentSession {
   rewindConversation?(at?: string): Promise<{ removedTurns: number }>;
   /**
    * The role subagents the agent started in this session (#1141), running and recently ended:
-   * only a session that defines ORCA roles as subagents (the Claude Agent SDK route) has them.
+   * only a session that defines Orrery roles as subagents (the Claude Agent SDK route) has them.
    */
   readonly subagentTasks?: readonly {
     readonly taskId: string;
@@ -309,7 +309,7 @@ export interface AgentSession {
   }[];
   /**
    * Stops one running role subagent (#1141), leaving the turn that started it running. Only a
-   * session that defines ORCA roles as subagents has it; a task that is not one of its running
+   * session that defines Orrery roles as subagents has it; a task that is not one of its running
    * role subagents is refused with `RUN_STATE`.
    */
   stopSubagent?(taskId: string): Promise<void>;
@@ -364,7 +364,7 @@ export interface AgentSession {
   prompt(input: string | acp.ContentBlock[], options?: PromptOptions): Promise<TurnResult>;
   /**
    * Runs `command` (an argv vector) in the agent's own sandbox, without a model turn (#1180),
-   * once ORCA's policy allows it as it would an agent's command: a person is asked when the
+   * once Orrery's policy allows it as it would an agent's command: a person is asked when the
    * policy says ask, and a command that is not allowed does not run (`outcome: "denied"`). Only
    * a session that has it runs one (the Codex app-server driver); not while a turn runs.
    */
@@ -393,7 +393,7 @@ export interface AgentSession {
   close(): Promise<void>;
 }
 
-const STARTUP_TERMINATION = Symbol.for("orca.agents.startupTermination");
+const STARTUP_TERMINATION = Symbol.for("orrery.agents.startupTermination");
 
 /**
  * Attach the owned process's exit to a session-open failure. A failed open has no session to

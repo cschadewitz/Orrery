@@ -17,7 +17,7 @@ import type {
   RunsAdmitResult,
   WorkflowsGetResult,
   WorkflowsListResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 export interface EditorTarget {
   readonly workspaceId: string;
@@ -143,7 +143,7 @@ export interface LaunchReview {
   /**
    * A fresh random id for each review the person makes, and when it was made (#1019). Together they are what can
    * make a review new work: a resubmitted review keeps both, so a launch already made from it is never made again,
-   * and a review older than ORCA's record of finished launches is refused. A review without them can only retry
+   * and a review older than Orrery's record of finished launches is refused. A review without them can only retry
    * the intent it is already retained as.
    */
   readonly reviewId?: string | undefined;

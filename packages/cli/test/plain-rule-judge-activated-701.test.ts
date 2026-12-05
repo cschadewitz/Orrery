@@ -1,12 +1,12 @@
 /**
  * #701 activation, end to end and offline: the daemon's own judge wiring (`withPlainRuleJudge` and
  * `plainRuleJudgeSource` over real credentials, ownership and the orchestrator's resolver) around the session factory
- * `orca serve` uses (`makeSessionFactory`: ORCA's protected paths, permission sidecar and provider guards), a run
- * pinned to a configuration generation, a real ACP agent over stdio, and ORCA's permission and file gates. The provider is a
+ * `orrery serve` uses (`makeSessionFactory`: Orrery's protected paths, permission sidecar and provider guards), a run
+ * pinned to a configuration generation, a real ACP agent over stdio, and Orrery's permission and file gates. The provider is a
  * deterministic stand-in on loopback, reached through the real HTTPS sender's request seam: no key leaves the
  * machine and nothing real is called.
  *
- * - Opted in, with the owner's grant: ORCA's own read of a verified file is allowed once with nobody asked, and a
+ * - Opted in, with the owner's grant: Orrery's own read of a verified file is allowed once with nobody asked, and a
  *   command the agent asks to run still goes to the person, with the judge's advice on the ask.
  * - An upgraded config (no `enabled`) or a missing grant: nothing is sent and the read goes to the person.
  */
@@ -17,9 +17,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { plainRuleDisclosureQuery, type HttpsRequestFn } from "@orca/agents/review-judge";
-import { parseOrcaConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
+import { AgentRegistry } from "@orrery/agents";
+import { plainRuleDisclosureQuery, type HttpsRequestFn } from "@orrery/agents/review-judge";
+import { parseOrreryConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
 import {
   ConfigurationGenerations,
   humanInputCancelled,
@@ -27,8 +27,8 @@ import {
   Orchestrator,
   type HumanInputPort,
   type HumanInputQuery,
-} from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 import {
   CredentialStore,
   orchestratorResolver,
@@ -37,10 +37,10 @@ import {
   plainRuleJudgeSource,
   withPlainRuleJudge,
   type QualifiedJudgeBudget,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 import { makeSessionFactory } from "../src/bootstrap.js";
 
-/** Reads docs/a.md through ORCA, then asks to run `ls docs`; logs both outcomes. */
+/** Reads docs/a.md through Orrery, then asks to run `ls docs`; logs both outcomes. */
 const agentScript = `
 const rl = require("node:readline").createInterface({ input: process.stdin });
 const send = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
@@ -125,7 +125,7 @@ const dirs: string[] = [];
 
 beforeEach(async () => {
   sent = [];
-  keyEnv = `ORCA_TEST_JUDGE_KEY_${randomUUID().replace(/-/g, "")}`;
+  keyEnv = `ORRERY_TEST_JUDGE_KEY_${randomUUID().replace(/-/g, "")}`;
   process.env[keyEnv] = `sk-test-${randomUUID()}`;
   // The provider stand-in: Anthropic's reply shape, "covered" for every rule it is shown.
   server = createServer((req, res) => {
@@ -140,7 +140,7 @@ beforeEach(async () => {
       };
       sent.push({ url: req.url ?? "", frame });
       const text = JSON.stringify({
-        schema: "orca-plain-rule-verdict/v1",
+        schema: "orca-plain-rule-verdict/v1", // rename-keep: the judge's wire format keeps its pre-rename name
         requestId: frame.requestId,
         verdicts: frame.rules.map((r) => ({
           ruleId: r.id,
@@ -180,7 +180,7 @@ const loopback: HttpsRequestFn = (options) => httpRequest({ ...options, protocol
 const DUMMY_SECRET = "dummy-s3cret-701";
 
 async function run(opts: { enabled?: boolean; grant?: boolean; secretInPath?: boolean }) {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), "orca-judge-activated-")));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "orrery-judge-activated-")));
   dirs.push(dir);
   await mkdir(join(dir, "docs"));
   await writeFile(join(dir, "docs", "a.md"), "hello\n");
@@ -193,7 +193,7 @@ async function run(opts: { enabled?: boolean; grant?: boolean; secretInPath?: bo
   const log = join(dir, "result.json");
   const destination = `https://127.0.0.1:${port}/v1/messages`;
   const judge = { provider: { kind: "anthropic" }, destination, credential: "judge-key" };
-  const config = parseOrcaConfig({
+  const config = parseOrreryConfig({
     secrets: {
       "judge-key": { host: "local", provider: "env", name: keyEnv, destination },
       ...(opts.secretInPath ? { dummy: { host: "local", provider: "file", path: join(dir, "dummy-token") } } : {}),
@@ -245,7 +245,7 @@ async function run(opts: { enabled?: boolean; grant?: boolean; secretInPath?: bo
     templates: new TemplateRegistry(),
     workspaceProvider: new LocalWorkspaceProvider(dir),
     humanInput: inbox,
-    sessionFactory: makeSessionFactory({ configDir: dir, storeDir: ".orca" }),
+    sessionFactory: makeSessionFactory({ configDir: dir, storeDir: ".orrery" }),
   });
   const generations = new ConfigurationGenerations({
     store: stores.execution,
@@ -258,14 +258,14 @@ async function run(opts: { enabled?: boolean; grant?: boolean; secretInPath?: bo
   });
   await generations.initialize(config, "rev", { workflows: workflows.list(), templates: [] });
   orchestrator.generations = generations;
-  // Secret references are delivered only under the run owner's current grant (#336), as `orca serve` wires it.
+  // Secret references are delivered only under the run owner's current grant (#336), as `orrery serve` wires it.
   orchestrator.secretUse = credentialSecretUse({
     resolver: orchestratorResolver(orchestrator),
     ownership,
     credentials,
   });
   const unavailable: string[] = [];
-  // The daemon's own wiring, as `orca serve` does it in token mode.
+  // The daemon's own wiring, as `orrery serve` does it in token mode.
   orchestrator.sessionFactory = withPlainRuleJudge(
     orchestrator.sessionFactory,
     plainRuleJudgeSource({
@@ -296,10 +296,10 @@ async function run(opts: { enabled?: boolean; grant?: boolean; secretInPath?: bo
 }
 
 describe("#701 the activated judge, through the daemon's wiring (offline)", () => {
-  it("opted in with the owner's grant: allows ORCA's verified read once, and the command still asks with advice", async () => {
+  it("opted in with the owner's grant: allows Orrery's verified read once, and the command still asks with advice", async () => {
     const out = await run({ enabled: true });
     expect(out.state.run.status).toBe("completed");
-    // The read: ORCA's own, allowed by the plain-language rule, nobody asked.
+    // The read: Orrery's own, allowed by the plain-language rule, nobody asked.
     expect(out.result.read).toEqual({ result: { content: "hello\n" } });
     expect(out.asks.map((a) => a.question)).toEqual(["ls docs"]);
     // The command: still the person's, who said no, with the judge's recommendation on the ask.

@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { PROTOCOL_VERSION } from "@orca/protocol";
+import { PROTOCOL_VERSION } from "@orrery/protocol";
 import { runtimeMaintenanceFixture, barrier } from "../../daemon/test/runtime-maintenance-fixture.js";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import { LocalDaemonToken } from "../src/client/auth.js";
@@ -19,7 +19,7 @@ afterEach(async () => {
 async function fixture() {
   const f = await runtimeMaintenanceFixture();
   closers.push(f.close);
-  const tokenDir = await mkdtemp(join(tmpdir(), "orca-runtime-owner-token-"));
+  const tokenDir = await mkdtemp(join(tmpdir(), "orrery-runtime-owner-token-"));
   closers.push(() => rm(tokenDir, { recursive: true }));
   const tokenFile = join(tokenDir, "owner.token");
   await writeFile(tokenFile, f.owner.token, { mode: 0o600 });
@@ -44,7 +44,7 @@ async function fixture() {
     identity: f.identity,
     processId: process.pid,
     protocol: PROTOCOL_VERSION,
-    orcaVersion: "fixture",
+    orreryVersion: "fixture",
     capabilities: [],
   });
   closers.push(() => workspace.close());

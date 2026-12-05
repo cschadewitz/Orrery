@@ -5,7 +5,7 @@
  * the daemon is what validates, and the editor still has to draw a draft that does not.
  */
 import { describe, expect, it } from "vitest";
-import type { DraftIssue } from "@orca/protocol";
+import type { DraftIssue } from "@orrery/protocol";
 import {
   PALETTE,
   changeCount,

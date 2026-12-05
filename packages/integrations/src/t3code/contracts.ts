@@ -1,8 +1,8 @@
 /**
- * Minimal, hand-written mirror of the T3 Code orchestration contracts ORCA
+ * Minimal, hand-written mirror of the T3 Code orchestration contracts Orrery
  * needs (source: packages/contracts/src/orchestration.ts in pingdotgg/t3code).
  * Only the commands/events used by the adapter are modelled; everything else
- * is passed through as `unknown` so a contract drift does not break ORCA.
+ * is passed through as `unknown` so a contract drift does not break Orrery.
  */
 export type T3ThreadId = string;
 export type T3ProjectId = string;

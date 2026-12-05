@@ -4,7 +4,7 @@
  *
  * The format lock (`.store-format.lock`) serializes opening and stamping a store, but a writer
  * holds it only while it opens: an idle daemon, or a CLI command between two writes, holds a
- * file-backed store without it. So every writer from this ORCA on also *registers* for as long
+ * file-backed store without it. So every writer from this Orrery on also *registers* for as long
  * as it has the store open, and a switch of the metadata backend says it is starting before it
  * looks:
  *
@@ -28,7 +28,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 
 export const STORE_WRITERS_DIR = ".store-writers";
 export const STORE_SWITCH_FILE = ".store-switch.json";
@@ -157,7 +157,7 @@ export function holdStoreWriter(storeDir: string, who: { appVersion: string; pur
   }
   if (active) {
     release();
-    throw new OrcaError(
+    throw new OrreryError(
       "STORE_FORMAT",
       `${storeDir} is being switched to SQLite metadata by process ${active.pid} on ${active.host}; start again once it is done.`,
       { reason: "SWITCHING", storeDir, switchPid: active.pid, switchHost: active.host },
@@ -195,7 +195,7 @@ export function liveStoreWriters(storeDir: string): StoreWriterEntry[] {
 }
 
 /**
- * Announce a switch of `storeDir`: from now until `end()`, writers from this ORCA refuse to
+ * Announce a switch of `storeDir`: from now until `end()`, writers from this Orrery refuse to
  * register. The caller holds the format lock, so a file left here is a dead switch's.
  */
 export function beginStoreSwitch(storeDir: string, appVersion: string): { end(): void } {

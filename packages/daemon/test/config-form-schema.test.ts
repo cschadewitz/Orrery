@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { ConfigFormSchemaSchema } from "@orca/protocol";
+import { ConfigFormSchemaSchema } from "@orrery/protocol";
 import { describeConfigFormSchema, describeFormNode } from "../src/config-form-schema.js";
 
 describe("authoritative rich configuration metadata", () => {
@@ -34,7 +34,7 @@ describe("authoritative rich configuration metadata", () => {
     });
     if (driver?.kind !== "scalar") throw new Error("driver");
     expect(driver.field.help).toMatch(/experimental/);
-    expect(driver.field.help).toMatch(/ORCA never signs you in/);
+    expect(driver.field.help).toMatch(/Orrery never signs you in/);
     expect(driver.field.help).toMatch(/one subscription per person/);
   });
 

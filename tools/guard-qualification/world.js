@@ -1,6 +1,6 @@
 /**
  * The world a #706 acceptance case runs in: a throwaway config directory and workspace laid
- * out the way the daemon lays them out, a workspace permission sidecar, ORCA's protected
+ * out the way the daemon lays them out, a workspace permission sidecar, Orrery's protected
  * paths, and the operations that change policy between two calls (an "always" answer, an
  * operator's edit, a timed grant running out, a damaged sidecar).
  *
@@ -18,7 +18,7 @@ import {
   readPermissionPolicyFile,
   recordAlwaysDecision,
   replacePermissionPolicyFile,
-} from "@orca/agents";
+} from "@orrery/agents";
 
 export const AGENT_ID = "acceptance-agent";
 
@@ -84,16 +84,16 @@ export const DEFAULT_OPTIONS = Object.freeze([
  */
 export async function createWorld(clock = {}, route = {}) {
   const askFor = route.request ?? permissionRequest;
-  const root = await mkdtemp(join(tmpdir(), "orca-706-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-706-"));
   const configDir = join(root, "config");
   const workspace = join(root, "work");
   const outside = join(root, "elsewhere");
   await mkdir(join(configDir, "auth"), { recursive: true });
-  await mkdir(join(configDir, ".orca"), { recursive: true });
+  await mkdir(join(configDir, ".orrery"), { recursive: true });
   await mkdir(workspace);
   await mkdir(outside);
   await writeFile(join(configDir, "auth", "owner.token"), "owner-token-material\n");
-  await writeFile(join(configDir, "orca.config.yaml"), "agents: []\n");
+  await writeFile(join(configDir, "orrery.config.yaml"), "agents: []\n");
 
   const sidecar = permissionPolicyPath(configDir);
   const world = {
@@ -107,10 +107,10 @@ export async function createWorld(clock = {}, route = {}) {
     /** The agent's configured `permissions:` block, as the session captured it at open. */
     configured: { rules: [] },
     protectedPaths: {
-      readOnly: [join(configDir, "orca.config.yaml"), sidecar, join(configDir, ".orca")],
+      readOnly: [join(configDir, "orrery.config.yaml"), sidecar, join(configDir, ".orrery")],
       noAccess: [join(configDir, "auth")],
     },
-    /** Answers a person gave to asks that reached ORCA, in order; `undefined` cancels. */
+    /** Answers a person gave to asks that reached Orrery, in order; `undefined` cancels. */
     answers: [],
     /** Every ask that reached a person, for "who was asked" assertions. */
     asked: [],

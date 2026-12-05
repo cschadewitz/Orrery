@@ -13,23 +13,23 @@ import {
   type AgentReportInput,
   type AgentSession,
   type OpenSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   AGENT_REPORT_INGRESS,
   AGENT_REPORT_LIMITS,
   FakeClock,
   silentLogger,
   HOOK_TELEMETRY_LINE_VERSION,
-  parseOrcaConfig,
+  parseOrreryConfig,
   parseWorkflow,
   TemplateRegistry,
   WorkflowRegistry,
   type AgentReportTelemetry,
   type DiagnosticsRecord,
   type ToolCallTelemetry,
-} from "@orca/core";
-import { agentReportRecords, attachAgentReports, LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { agentReportRecords, attachAgentReports, LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 /** A dummy secret that JSON writes differently: a quote and a backslash. */
 const VALUE = 'sk-ant-synthetic"audit\\secret-1145';
@@ -81,7 +81,7 @@ const REPORTS: AgentReportInput[] = [
 ];
 
 function setup(diagnostics: Record<string, unknown> | undefined) {
-  const config = parseOrcaConfig({
+  const config = parseOrreryConfig({
     agents: [{ id: "claude", command: "unused", roles: ["coder"], ...(diagnostics ? { diagnostics } : {}) }],
   });
   const workflows = new WorkflowRegistry();

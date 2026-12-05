@@ -6,10 +6,10 @@
  * (docs/design/70-workflow-editing.md) — because a dragged graph has to persist coordinates
  * somewhere and a workflow is one file the daemon parses. Derived layout for these graphs is
  * a longest-path layering and a barycentre sweep, which is what dagre and ELK spend their
- * first two passes doing before the parts that matter for graphs of hundreds of nodes. ORCA's
+ * first two passes doing before the parts that matter for graphs of hundreds of nodes. Orrery's
  * are sixteen. So this is a plain module with a plain test, the way `artifacts/diff.ts` is,
- * and the app keeps its four dependencies (ADR 0008 lets it import `@orca/protocol` and
- * `@orca/design` and nothing else from the workspace).
+ * and the app keeps its four dependencies (ADR 0008 lets it import `@orrery/protocol` and
+ * `@orrery/design` and nothing else from the workspace).
  *
  * ## The contract
  *
@@ -58,7 +58,7 @@
  * layer-gap` across and `node-h + layer-gap` down — and `toDirection` / `fromDirection` map a
  * point between them, which is how the editor keeps one set of pinned positions for both.
  */
-import type { WorkflowEdgeView, WorkflowNodeView, WorkflowView } from "@orca/protocol";
+import type { WorkflowEdgeView, WorkflowNodeView, WorkflowView } from "@orrery/protocol";
 
 /** Which way the layers run. A person's view preference; the layering is the same either way. */
 export type LayoutDirection = "horizontal" | "vertical";
@@ -92,7 +92,7 @@ export interface PlainGraph<N extends GraphNode, E extends GraphEdge> {
 }
 
 /**
- * The box and the gaps, in px. `GRAPH_GEOMETRY` from `@orca/design` is the value to pass;
+ * The box and the gaps, in px. `GRAPH_GEOMETRY` from `@orrery/design` is the value to pass;
  * it is a parameter rather than an import so the test can lay a graph out on a unit grid and
  * assert on the shape instead of on four-digit numbers.
  */

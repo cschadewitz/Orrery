@@ -16,7 +16,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { NotificationMessage, RunsEventsResult } from "@orca/protocol";
+import type { NotificationMessage, RunsEventsResult } from "@orrery/protocol";
 import { RunsSurface } from "../src/runs/runs-surface.js";
 import { PAGE } from "../src/runs/timeline/use-run-events.js";
 import { AUTO_GATE_SOURCE } from "../src/runs/timeline/timeline-entries.js";
@@ -50,8 +50,8 @@ function serveLongRun(): void {
 const tree = (): HTMLElement => screen.getByRole("tree", { name: "Run tree" });
 const timeline = (): HTMLElement => screen.getByRole("listbox", { name: "Event timeline" });
 const entries = (): HTMLElement[] => within(timeline()).queryAllByRole("option");
-const count = (): string => document.querySelector(".orca-runs__timeline-bar .orca-runs__count")!.textContent ?? "";
-const cursor = (): string => document.querySelector(".orca-runs__cursor")!.textContent ?? "";
+const count = (): string => document.querySelector(".orrery-runs__timeline-bar .orrery-runs__count")!.textContent ?? "";
+const cursor = (): string => document.querySelector(".orrery-runs__cursor")!.textContent ?? "";
 const earlierButton = (): HTMLElement | null => screen.queryByRole("button", { name: /earlier events/ });
 
 /** Mount, select the only run, and wait for its newest page. */
@@ -137,13 +137,13 @@ describe("the event timeline", () => {
   it("draws an auto-approved gate quietly, naming the source and not the condition", async () => {
     await openTimeline();
 
-    const auto = document.querySelector(".orca-runs__auto")!;
+    const auto = document.querySelector(".orrery-runs__auto")!;
     expect(auto.textContent).toContain(`by ${AUTO_GATE_SOURCE}`);
     expect(AUTO_GATE_SOURCE).toBe(AUTO_SOURCE);
     // `autoApproveWhen` is configuration, it is not on the event, and the row does not
     // pretend otherwise (docs/design/RULES.md rule 12).
     expect(auto.textContent).not.toContain("when");
-    expect(auto.classList.contains("orca-timeline-entry")).toBe(true);
+    expect(auto.classList.contains("orrery-timeline-entry")).toBe(true);
   });
 
   it("says the event kind verbatim, names the row by its sequence number, and copies the id from a Menu", async () => {
@@ -164,7 +164,7 @@ describe("the event timeline", () => {
     const copyId = screen.getByRole("menuitem", {
       name: `Copy the event id event ${parseId(`evt-many-${seq}`).tail()}`,
     });
-    expect(copyId.querySelector(".orca-objid__kind")?.textContent).toBe("✦");
+    expect(copyId.querySelector(".orrery-objid__kind")?.textContent).toBe("✦");
     expect(screen.getByRole("menuitem", { name: `Copy the sequence number ${seq}` })).toBeTruthy();
     fireEvent.click(copyId);
     expect(writeText).toHaveBeenCalledWith(`evt-many-${seq}`);
@@ -222,7 +222,7 @@ describe("the event timeline", () => {
 
     await waitFor(() => expect(row.getAttribute("aria-selected")).toBe("true"));
     // The sticky header now says which step the timeline is on.
-    expect(document.querySelector(".orca-runs__timeline-head")!.textContent).toMatch(/^node-\d+/);
+    expect(document.querySelector(".orrery-runs__timeline-head")!.textContent).toMatch(/^node-\d+/);
   });
 
   it("says so when the daemon cannot answer, and retries on demand", async () => {
@@ -266,11 +266,11 @@ describe("the event timeline", () => {
   });
 });
 
-type OrcaEvent = RunsEventsResult["events"][number];
+type OrreryEvent = RunsEventsResult["events"][number];
 
 /** An `event.appended` frame carrying one more event at the end of the log. */
 function appended(seq: number): NotificationMessage {
-  const event: OrcaEvent = {
+  const event: OrreryEvent = {
     id: `evt-many-${seq}`,
     seq,
     runId: MANY_RUN_ID,

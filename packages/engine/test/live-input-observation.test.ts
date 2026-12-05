@@ -1,6 +1,6 @@
 /** Observation revisions fence snapshots without acquiring any answer authority. */
 import { expect, it, vi } from "vitest";
-import { memoryStores } from "@orca/store";
+import { memoryStores } from "@orrery/store";
 import { HumanInputPending, type HumanInputQuery } from "../src/human-input.js";
 import {
   LiveHumanInput,

@@ -4,23 +4,23 @@
  *
  * Three rules hold here and in `machine-agents.tsx`:
  *
- * - **Only a server ORCA set up.** A profile whose host key is pinned and whose server command is
- *   the launcher a Linux setup makes, `<home>/.local/share/orca-server/orca`. A profile that
+ * - **Only a server Orrery set up.** A profile whose host key is pinned and whose server command is
+ *   the launcher a Linux setup makes, `<home>/.local/share/orrery-server/orrery`. A profile that
  *   only connected once (its key trusted on first use) or names its own command is not one.
  * - **An agent reads as it does on Agents.** The card fields of the Agents surface (#1369): the
  *   name, then the kind and the id, then the command, verbatim. The kind is the product this
- *   ORCA installs there, from its own list, never read from the server.
+ *   Orrery installs there, from its own list, never read from the server.
  * - **A report belongs to what it was read under.** The connection epoch and the profile's
  *   binding (where it points, its keys, its server command) at the read. A report for another
  *   epoch or binding is never shown, and a status that could not be read is `unknown`.
  */
-import type { HostAgentState } from "@orca/design";
+import type { HostAgentState } from "@orrery/design";
 import type { HostAgentView, ProfileResult, RemoteProfileView } from "../../../src/daemon-connection.js";
 
 /** The managed launcher a Linux setup makes, in plain path characters (`launcherCommand`). */
-const MANAGED_LAUNCHER = /^(?:\/[A-Za-z0-9._-]+)+\/\.local\/share\/orca-server\/orca$/;
+const MANAGED_LAUNCHER = /^(?:\/[A-Za-z0-9._-]+)+\/\.local\/share\/orrery-server\/orrery$/;
 
-/** Whether the profile names a server ORCA set up: its key pinned and its launcher the managed one. */
+/** Whether the profile names a server Orrery set up: its key pinned and its launcher the managed one. */
 export function managedServer(profile: RemoteProfileView): boolean {
   const command = profile.serverCommand;
   return (

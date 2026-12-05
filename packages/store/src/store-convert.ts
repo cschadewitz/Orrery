@@ -1,17 +1,17 @@
 /**
- * Convert a file store into a SQLite store of its own, beside it (#339): `orca store sqlite
+ * Convert a file store into a SQLite store of its own, beside it (#339): `orrery store sqlite
  * convert`. The file store is left exactly as it was.
  *
- * Switching a store to SQLite in place cannot be made safe while a released ORCA (0.7.0 and
+ * Switching a store to SQLite in place cannot be made safe while a released Orrery (0.7.0 and
  * earlier) may still be running against it: those versions never read the format marker, do not
  * register as writers, and leave nothing in the store while idle that could be checked for. A
  * conversion never changes what they have open. Under the source's format lock, with this
- * ORCA's own writers refused (store-writers.ts):
+ * Orrery's own writers refused (store-writers.ts):
  *
  * 1. The source is copied whole into staging beside it (`<store>-sqlite.staging-<id>/store`,
  *    with a record of who made it), byte-checked, and must not have changed meanwhile.
  * 2. The copy, which nothing else has open, is switched in place (`switchStoreToSqlite` with
- *    `copyOf`): imported, verified, bound, fenced against released ORCA (sqlite/legacy-fence.ts)
+ *    `copyOf`): imported, verified, bound, fenced against released Orrery (sqlite/legacy-fence.ts)
  *    and marked as SQLite, recording the source and the signature of its files.
  * 3. With the source still unchanged, the copy is renamed to `<store>-sqlite`; from then on it is
  *    never removed. It is checked to be a complete conversion of the source as the source is now
@@ -19,7 +19,7 @@
  *    workspace's config, if the config still names the source). A conversion that stopped after
  *    the rename is finished by the next one, through the same check, or refused and left alone.
  *
- * Nothing opens the new store until it is published, and no released ORCA has ever had it open,
+ * Nothing opens the new store until it is published, and no released Orrery has ever had it open,
  * so the fence holds for every one of them that reads the config afterwards. One that was already
  * running keeps the file store, and what it writes there is not in the new store:
  * {@link convertedSourceChanged} reports it.
@@ -53,7 +53,7 @@ import {
 import { SQLITE_STORE_FORMAT_EPOCH, STORE_FORMAT_FILE } from "./store-backend.js";
 import { beginStoreSwitch, liveStoreWriters, storeWriterAlive } from "./store-writers.js";
 
-/** The name a converted store takes beside its source: `.orca` becomes `.orca-sqlite`. */
+/** The name a converted store takes beside its source: `.orrery` becomes `.orrery-sqlite`. */
 export const CONVERTED_STORE_SUFFIX = "-sqlite";
 
 /** Where {@link convertStoreToSqlite} puts the SQLite store converted from `storeDir`. */
@@ -101,7 +101,7 @@ export async function convertStoreToSqlite(
     if (await readSqliteSwitchJournal(storeDir))
       throw new StoreFormatError(
         "INTERRUPTED",
-        "A switch of this store to SQLite in place was interrupted. Start ORCA once to finish or undo it, then convert it. Nothing was changed.",
+        "A switch of this store to SQLite in place was interrupted. Start Orrery once to finish or undo it, then convert it. Nothing was changed.",
         storeDir,
       );
     const marker = await readStoreFormat(storeDir);
@@ -109,17 +109,17 @@ export async function convertStoreToSqlite(
     if (!marker)
       throw refused(
         storeDir,
-        "This store has no format marker yet. Open it once with this ORCA (start it, or run any command against it), then convert it. Nothing was changed.",
+        "This store has no format marker yet. Open it once with this Orrery (start it, or run any command against it), then convert it. Nothing was changed.",
       );
     if (marker.epoch !== STORE_FORMAT_EPOCH)
       throw refused(
         storeDir,
-        `This store is in store format ${marker.epoch}, not this ORCA's ${STORE_FORMAT_EPOCH}. Carry it forward first (\`orca store carry-forward\`), then convert it. Nothing was changed.`,
+        `This store is in store format ${marker.epoch}, not this Orrery's ${STORE_FORMAT_EPOCH}. Carry it forward first (\`orrery store carry-forward\`), then convert it. Nothing was changed.`,
       );
     if ((options.platform ?? process.platform) === "win32")
       throw new StoreFormatError(
         "UNDURABLE",
-        "This ORCA does not yet change a store's format on Windows, because it cannot yet prove that what it writes survives a power cut (#947). Nothing was changed, and the store stays on files.",
+        "This Orrery does not yet change a store's format on Windows, because it cannot yet prove that what it writes survives a power cut (#947). Nothing was changed, and the store stays on files.",
         storeDir,
       );
     const announcement = beginStoreSwitch(storeDir, options.appVersion);
@@ -128,9 +128,9 @@ export async function convertStoreToSqlite(
       if (writers.length)
         throw new StoreFormatError(
           "BUSY",
-          `This store is open in another ORCA process (${writers
+          `This store is open in another Orrery process (${writers
             .slice(0, 3)
-            .map((w) => `${w.purpose} ${w.pid} on ${w.host}, ORCA ${w.appVersion}`)
+            .map((w) => `${w.purpose} ${w.pid} on ${w.host}, Orrery ${w.appVersion}`)
             .join("; ")}). Stop it, then convert the store again. Nothing was changed.`,
           storeDir,
         );
@@ -201,7 +201,7 @@ export async function convertStoreToSqlite(
 
 /**
  * For a store converted from a file store: whether that store changed after it was copied (a
- * released ORCA that was still running there), so what was written there is not in this one.
+ * released Orrery that was still running there), so what was written there is not in this one.
  * `undefined` for a store that was not converted.
  */
 export async function convertedSourceChanged(
@@ -218,7 +218,7 @@ export async function convertedSourceChanged(
 const busy = (storeDir: string) =>
   new StoreFormatError(
     "BUSY",
-    "The store changed while it was being converted, so the copy may not hold everything and nothing was put in use. Stop whatever is writing to it (an older ORCA still running), then convert it again.",
+    "The store changed while it was being converted, so the copy may not hold everything and nothing was put in use. Stop whatever is writing to it (an older Orrery still running), then convert it again.",
     storeDir,
   );
 
@@ -302,7 +302,7 @@ async function checkConverted(storeDir: string, target: string): Promise<void> {
     if (marker?.epoch !== SQLITE_STORE_FORMAT_EPOCH || !marker.sqliteId) throw notConversion("no SQLite marker");
     if (marker.convertedFrom?.store !== storeDir) throw notConversion("converted from another store");
     if (await readSqliteSwitchJournal(target).catch(() => true)) throw notConversion("its switch is not finished");
-    if (!(await legacyFenceComplete(target))) throw notConversion("the fence against older ORCA is incomplete");
+    if (!(await legacyFenceComplete(target))) throw notConversion("the fence against older Orrery is incomplete");
     let bound: string | undefined;
     try {
       bound = boundStoreId(join(target, SQLITE_METADATA_FILE));

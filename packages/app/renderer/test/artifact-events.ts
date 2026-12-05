@@ -1,5 +1,5 @@
 /** A recorded-artifact notification through the same validated stream as the daemon. */
-import type { ArtifactView, NotificationMessage } from "@orca/protocol";
+import type { ArtifactView, NotificationMessage } from "@orrery/protocol";
 
 export function artifactRecorded(runId: string, artifact: ArtifactView, seq = 100): NotificationMessage {
   const at = artifact.createdAt;

@@ -3,14 +3,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { fileStores } from "@orca/store";
+import { fileStores } from "@orrery/store";
 import { FileAdmissionStore } from "../src/program/submission-store.js";
 import { submissionFixture } from "./request-submission-fixture.js";
 
 it.each(["initial", "before-root", "after-root"])(
   "uses native correlation for strict %s admission",
   async (boundary) => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-native-correlation-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-native-correlation-"));
     try {
       const options = {
         nativeCorrelation: true,
@@ -47,7 +47,7 @@ it.each(["initial", "before-root", "after-root"])(
         payload: { requestAdmissionId: result.admissionId },
       });
       expect(created?.executionPayloadRef).toBeDefined();
-      expect((await peer.stores.execution.getInputs(recovered.runId))?.vars).not.toHaveProperty("__orcaAdmissionId");
+      expect((await peer.stores.execution.getInputs(recovered.runId))?.vars).not.toHaveProperty("__orcaAdmissionId"); // rename-keep: persisted name kept on purpose
     } finally {
       vi.restoreAllMocks();
       await rm(dir, { recursive: true, force: true });

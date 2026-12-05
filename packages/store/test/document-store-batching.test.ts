@@ -18,7 +18,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
-const { JsonFileDocumentStore } = await import("@orca/store");
+const { JsonFileDocumentStore } = await import("@orrery/store");
 
 const DocSchema = z.object({ id: z.string(), n: z.number() });
 type Doc = z.infer<typeof DocSchema>;
@@ -29,7 +29,7 @@ afterEach(async () => {
 });
 
 const makeStore = async () => {
-  const d = await mkdtemp(join(tmpdir(), "orca-batch-"));
+  const d = await mkdtemp(join(tmpdir(), "orrery-batch-"));
   dirs.push(d);
   renames = 0;
   return new JsonFileDocumentStore<Doc>(join(d, "docs.json"), DocSchema);

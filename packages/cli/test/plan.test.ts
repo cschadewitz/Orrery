@@ -1,5 +1,5 @@
 /**
- * `orca plan ...` - every subcommand rendered against one real plan on disk
+ * `orrery plan ...` - every subcommand rendered against one real plan on disk
  * (items with dependencies, a risk and a decision), in both the human and the
  * `--json` form, plus the mutations (`depend`, `waive`, `satisfy`, `decide`,
  * `risk`) and the errors a wrong invocation produces.
@@ -8,7 +8,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { silentLogger } from "@orca/core";
+import { silentLogger } from "@orrery/core";
 import { bootstrap } from "../src/bootstrap.js";
 import { commands, type CommandContext } from "../src/commands/index.js";
 
@@ -71,12 +71,12 @@ let dir: string;
 let ids: { schema: string; api: string; docs: string; decision: string; external: string };
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), "orca-plan-cli-"));
+  dir = await mkdtemp(join(tmpdir(), "orrery-plan-cli-"));
   dirs.push(dir);
   await writeFile(join(dir, "tiny.yaml"), TINY, "utf8");
   await writeFile(join(dir, "dispatcher.yaml"), DISPATCHER, "utf8");
   await writeFile(
-    join(dir, "orca.config.yaml"),
+    join(dir, "orrery.config.yaml"),
     "version: 1\nworkflows: [tiny.yaml, dispatcher.yaml]\ntemplates: []\nplanning: { plan: roadmap, planName: Roadmap }\n",
     "utf8",
   );
@@ -131,7 +131,7 @@ beforeAll(async () => {
   };
 });
 
-describe("orca plan list", () => {
+describe("orrery plan list", () => {
   it("is the default subcommand and summarises each plan", async () => {
     const { c, run } = plan(dir, []);
     expect(await run()).toBe(0);
@@ -147,9 +147,9 @@ describe("orca plan list", () => {
   });
 
   it("says so when there are no plans at all", async () => {
-    const empty = await mkdtemp(join(tmpdir(), "orca-plan-empty-"));
+    const empty = await mkdtemp(join(tmpdir(), "orrery-plan-empty-"));
     dirs.push(empty);
-    await writeFile(join(empty, "orca.config.yaml"), "version: 1\nworkflows: []\ntemplates: []\n", "utf8");
+    await writeFile(join(empty, "orrery.config.yaml"), "version: 1\nworkflows: []\ntemplates: []\n", "utf8");
     const { c, run } = plan(empty, ["list"]);
     expect(await run()).toBe(0);
     expect(c.lines).toEqual(["no plans yet (submit a request to create one)"]);
@@ -161,7 +161,7 @@ describe("orca plan list", () => {
   });
 });
 
-describe("orca plan show", () => {
+describe("orrery plan show", () => {
   it("lists items with their dependencies, risks and decisions", async () => {
     const { c, run } = plan(dir, ["show"]);
     expect(await run()).toBe(0);
@@ -193,7 +193,7 @@ describe("orca plan show", () => {
   });
 });
 
-describe("orca plan schedule", () => {
+describe("orrery plan schedule", () => {
   it("shows what is ready, what waits and why, the waves and the critical path", async () => {
     const { c, run } = plan(dir, ["schedule"]);
     expect(await run()).toBe(0);
@@ -213,7 +213,7 @@ describe("orca plan schedule", () => {
   });
 });
 
-describe("orca plan explain / graph / risks / decisions / journal", () => {
+describe("orrery plan explain / graph / risks / decisions / journal", () => {
   it("explains one item's place in the schedule", async () => {
     const { c, run } = plan(dir, ["explain", "api"]);
     expect(await run()).toBe(0);
@@ -273,9 +273,9 @@ describe("orca plan explain / graph / risks / decisions / journal", () => {
   });
 
   it("says so when a plan has no risks and no decisions", async () => {
-    const bare = await mkdtemp(join(tmpdir(), "orca-plan-bare-"));
+    const bare = await mkdtemp(join(tmpdir(), "orrery-plan-bare-"));
     dirs.push(bare);
-    await writeFile(join(bare, "orca.config.yaml"), "version: 1\nworkflows: []\ntemplates: []\n", "utf8");
+    await writeFile(join(bare, "orrery.config.yaml"), "version: 1\nworkflows: []\ntemplates: []\n", "utf8");
     const app = await bootstrap({ cwd: bare, logger: silentLogger });
     await app.plan.ensurePlan({}, human);
 
@@ -289,7 +289,7 @@ describe("orca plan explain / graph / risks / decisions / journal", () => {
   });
 });
 
-describe("orca plan depend / waive / satisfy", () => {
+describe("orrery plan depend / waive / satisfy", () => {
   it("adds a dependency from the command line", async () => {
     const { c, run } = plan(dir, ["depend", "docs", "schema"]);
     expect(await run()).toBe(0);
@@ -328,7 +328,7 @@ describe("orca plan depend / waive / satisfy", () => {
   });
 });
 
-describe("orca plan decide / risk", () => {
+describe("orrery plan decide / risk", () => {
   it("records a human decision and reports what the matrix would have picked", async () => {
     const { c, run } = plan(dir, ["decide", "session-store", "redis"], { rationale: "we need revocation" });
     expect(await run()).toBe(0);
@@ -363,8 +363,8 @@ describe("orca plan decide / risk", () => {
   });
 });
 
-describe("orca plan dispatch", () => {
-  it("runs the dispatch workflow and reports its exit code like `orca run` does", async () => {
+describe("orrery plan dispatch", () => {
+  it("runs the dispatch workflow and reports its exit code like `orrery run` does", async () => {
     // `--workflow` stands in for `plan-resume`, which needs agents this config has none of.
     const { c, run } = plan(dir, ["dispatch"], { workflow: "dispatcher" });
     expect(await run()).toBe(0);

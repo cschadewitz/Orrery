@@ -3,7 +3,7 @@
  * a time, only for profiles bound to a node, and nothing at all without a running client.
  */
 import { describe, expect, it } from "vitest";
-import type { TailnetRead, TailnetSnapshot } from "@orca/protocol/tailnet";
+import type { TailnetRead, TailnetSnapshot } from "@orrery/protocol/tailnet";
 import { shownBindings, TailnetPresenceWatch, type PresenceSnapshot } from "../src/main/tailnet-presence.js";
 
 const snapshot = (online: boolean): TailnetSnapshot => ({

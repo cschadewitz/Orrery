@@ -24,7 +24,7 @@
     "phase": "first whole-repository lint",
     "outcome": "failed: 122 errors",
     "error": "114 errors in retained temporary probe output and eight CommonJS observer import/global errors",
-    "recovery": "Removed only task-owned .orca/probe output and converted observer to ESM, then whole lint passed. Runtime/harness and lint policies unchanged.",
+    "recovery": "Removed only task-owned .orrery/probe output and converted observer to ESM, then whole lint passed. Runtime/harness and lint policies unchanged.",
     "evidence": "validation/lint-first.log.gz; final lint.log.gz and commands.json.gz"
   }
 ]

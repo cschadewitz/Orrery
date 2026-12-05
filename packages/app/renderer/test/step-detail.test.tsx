@@ -15,8 +15,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { STATUS_PRESENTATION } from "@orca/design";
-import type { NotificationMessage, RunsEventsParams, RunsEventsResult } from "@orca/protocol";
+import { STATUS_PRESENTATION } from "@orrery/design";
+import type { NotificationMessage, RunsEventsParams, RunsEventsResult } from "@orrery/protocol";
 import { ArtifactPanelProvider, useArtifactPanel, type ArtifactTarget } from "../src/artifacts/panel-context.js";
 import { StepDetail } from "../src/step/step-detail.js";
 import type { AgentUpdate, LogEvent } from "../src/step/line-buffer.js";
@@ -107,7 +107,7 @@ function renderStep(stepRunId: string | undefined, connection: "live" | "reconne
   );
 }
 
-const scroller = (): HTMLElement => document.querySelector<HTMLElement>(".orca-list__scroller")!;
+const scroller = (): HTMLElement => document.querySelector<HTMLElement>(".orrery-list__scroller")!;
 const stream = (): HTMLElement => screen.getByRole("listbox", { name: /^Output of/ });
 const rows = (): HTMLElement[] => screen.queryAllByRole("option");
 
@@ -118,8 +118,8 @@ const rows = (): HTMLElement[] => screen.queryAllByRole("option");
  * point of the shift, and would make "the first row is the marker" a wrong assumption.
  */
 const logLines = (): string[] =>
-  [...document.querySelectorAll<HTMLElement>(".orca-log__line")]
-    .filter((row) => row.querySelector(".orca-log__t") !== null)
+  [...document.querySelectorAll<HTMLElement>(".orrery-log__line")]
+    .filter((row) => row.querySelector(".orrery-log__t") !== null)
     .map((row) => row.textContent ?? "");
 
 /** An `agent.update` frame, with the envelope fields every notification carries. */
@@ -148,13 +148,13 @@ describe("the step detail pane", () => {
     fake = installBridge();
 
     cascade = document.createElement("style");
-    cascade.textContent = `.orca-list__scroller { --row-h: ${ROW}px; }`;
+    cascade.textContent = `.orrery-list__scroller { --row-h: ${ROW}px; }`;
     document.head.append(cascade);
     clientHeight = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, "clientHeight");
     Object.defineProperty(window.HTMLElement.prototype, "clientHeight", {
       configurable: true,
       get(this: HTMLElement) {
-        return this.classList.contains("orca-list__scroller") ? VIEWPORT : 0;
+        return this.classList.contains("orrery-list__scroller") ? VIEWPORT : 0;
       },
     });
   });
@@ -174,15 +174,15 @@ describe("the step detail pane", () => {
         sessionId: "sess-2",
         agentId: "claude",
         hostId: "build-01",
-        cwd: "/work/orca",
+        cwd: "/work/orrery",
       }),
       text("s-build-2", "compiling\n"),
     ]);
     renderStep("s-build-2");
     await screen.findByRole("listbox", { name: /^Output of build/ });
 
-    const pane = document.querySelector<HTMLElement>(".orca-step__metrics")!;
-    expect([...pane.querySelectorAll(".orca-step__metric")].map((m) => m.textContent)).toEqual([
+    const pane = document.querySelector<HTMLElement>(".orrery-step__metrics")!;
+    expect([...pane.querySelectorAll(".orrery-step__metric")].map((m) => m.textContent)).toEqual([
       "nodeagent",
       "attempt2",
       "agentclaude",
@@ -192,7 +192,7 @@ describe("the step detail pane", () => {
       "duration3.0s",
     ]);
 
-    /* Rule 12: ORCA cannot supply a token count or a cost, so the slot the design leaves
+    /* Rule 12: Orrery cannot supply a token count or a cost, so the slot the design leaves
        for one more metric is empty rather than filled with an approximation. */
     expect(document.body.textContent).not.toMatch(/cost|token|\$/i);
   });
@@ -272,8 +272,8 @@ describe("the step detail pane", () => {
     renderStep("s-build-2");
     await screen.findByRole("listbox", { name: /^Output of build/ });
 
-    const call = document.querySelector<HTMLElement>(".orca-tool")!;
-    expect(call.className).toContain("orca-tool--failed");
+    const call = document.querySelector<HTMLElement>(".orrery-tool")!;
+    expect(call.className).toContain("orrery-tool--failed");
     expect(within(call).getByText("bash")).toBeTruthy();
     expect(within(call).getByText("failed")).toBeTruthy();
     expect(within(call).getByText("deny")).toBeTruthy();
@@ -309,7 +309,7 @@ describe("the step detail pane", () => {
       { kind: "tool_call", toolCallId: "live-tool", title: "Read source", status: "pending" },
       { kind: "agent_message_chunk", text: "frame 100\n" },
     ]);
-    const call = document.querySelector<HTMLElement>(".orca-tool");
+    const call = document.querySelector<HTMLElement>(".orrery-tool");
     expect(call).not.toBeNull();
     expect(within(call!).getByText("running")).toBeTruthy();
     await push(102, [
@@ -332,9 +332,9 @@ describe("the step detail pane", () => {
       { kind: "tool_call", toolCallId: "failed-tool", title: "Check source", status: "failed" },
       { kind: "agent_message_chunk", text: "frame 106\n" },
     ]);
-    expect(document.querySelectorAll(".orca-tool")).toHaveLength(2);
+    expect(document.querySelectorAll(".orrery-tool")).toHaveLength(2);
     expect(screen.getByText("failed")).toBeTruthy();
-    expect(document.querySelector(".orca-tool")).toBe(call);
+    expect(document.querySelector(".orrery-tool")).toBe(call);
     expect(fake.calls.filter((c) => c.method === "runs.events")).toHaveLength(reads);
   });
 
@@ -361,8 +361,8 @@ describe("the step detail pane", () => {
     renderStep("s-build-2");
     await screen.findByRole("listbox", { name: /^Output of build/ });
 
-    const call = document.querySelector<HTMLElement>(".orca-tool")!;
-    expect(call.className).toContain("orca-tool--awaiting");
+    const call = document.querySelector<HTMLElement>(".orrery-tool")!;
+    expect(call.className).toContain("orrery-tool--awaiting");
     expect(within(call).getByText("waiting for permission")).toBeTruthy();
     expect(within(call).getByText("Run rm -rf build?")).toBeTruthy();
     expect(within(call).getByText("command=rm -rf build")).toBeTruthy();
@@ -392,7 +392,7 @@ describe("the step detail pane", () => {
         sessionId: "sess-3",
         agentId: "claude",
         hostId: "build-01",
-        cwd: "/work/orca",
+        cwd: "/work/orrery",
       }),
       event("agent.turn.completed", "s-fan", { sessionId: "sess-3", stopReason: "end_turn", durationMs: 10 }),
       event("agent.session.closed", "s-fan", {
@@ -421,13 +421,13 @@ describe("following and holding", () => {
     nextSeq = 0;
     fake = installBridge();
     cascade = document.createElement("style");
-    cascade.textContent = `.orca-list__scroller { --row-h: ${ROW}px; }`;
+    cascade.textContent = `.orrery-list__scroller { --row-h: ${ROW}px; }`;
     document.head.append(cascade);
     clientHeight = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, "clientHeight");
     Object.defineProperty(window.HTMLElement.prototype, "clientHeight", {
       configurable: true,
       get(this: HTMLElement) {
-        return this.classList.contains("orca-list__scroller") ? VIEWPORT : 0;
+        return this.classList.contains("orrery-list__scroller") ? VIEWPORT : 0;
       },
     });
   });
@@ -728,10 +728,10 @@ describe("a run with no step selected", () => {
 
   it("says the run's status once, on its chip, rather than again as a caption beside it", () => {
     renderStep(undefined);
-    const head = document.querySelector(".orca-inspector__head")!;
+    const head = document.querySelector(".orrery-inspector__head")!;
     const { word } = STATUS_PRESENTATION[PARENT.run.status];
     // The chip carries the glyph and the word (rule 4); nothing else in the head repeats it.
-    expect(head.querySelectorAll(".orca-chip")).toHaveLength(1);
+    expect(head.querySelectorAll(".orrery-chip")).toHaveLength(1);
     expect(head.textContent?.split(word)).toHaveLength(2);
     expect(within(head as HTMLElement).getByText(PARENT.run.name)).toBeTruthy();
   });

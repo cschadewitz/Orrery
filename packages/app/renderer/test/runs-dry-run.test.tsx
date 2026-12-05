@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import type { NotificationMessage, RunSummaryView } from "@orca/protocol";
+import type { NotificationMessage, RunSummaryView } from "@orrery/protocol";
 import type { Crumb } from "../src/ui/index.js";
 import { RunsSurface } from "../src/runs/runs-surface.js";
 import { buildTree } from "../src/runs/tree/tree-rows.js";

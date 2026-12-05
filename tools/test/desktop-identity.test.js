@@ -16,9 +16,9 @@ const appInfo = (platform, buildConfig = config) =>
   new AppInfo({ config: buildConfig, metadata }, undefined, buildConfig[platform]);
 
 it("uses the approved macOS bundle identity without activating signing", () => {
-  expect(config.appId).toBe("com.schadewitz.orca");
-  expect(appInfo("mac").macBundleIdentifier).toBe("com.schadewitz.orca");
-  expect(appInfo("mac").productFilename).toBe("ORCA");
+  expect(config.appId).toBe("com.schadewitz.orrery");
+  expect(appInfo("mac").macBundleIdentifier).toBe("com.schadewitz.orrery");
+  expect(appInfo("mac").productFilename).toBe("Orrery");
   expect(config.mac.identity).toBeNull();
   expect(config.mac.notarize).toBe(false);
 });
@@ -28,9 +28,9 @@ it("preserves Windows NSIS identity, installation name and updater cache", () =>
   // NSIS derives its GUID from this effective ID and uses it for shortcut AppUserModelID.
   expect(info.id).toBe("dev.orca.desktop");
   expect(config.nsis.guid).toBeUndefined();
-  expect(getWindowsInstallationDirName(info, true)).toBe("ORCA");
-  expect(info.productFilename).toBe("ORCA");
-  expect(metadata.name).toBe("@orca/app");
+  expect(getWindowsInstallationDirName(info, true)).toBe("Orrery");
+  expect(info.productFilename).toBe("Orrery");
+  expect(metadata.name).toBe("@orrery/app");
   expect(info.updaterCacheDirName).toBe(
     appInfo("win", { ...config, appId: "dev.orca.desktop", win: {} }).updaterCacheDirName,
   );
@@ -52,10 +52,10 @@ it("keeps Linux desktop entries stable across the ID change, named apart from th
       entry: helper.computeDesktopEntry(buildConfig.linux),
     };
   };
-  expect(appInfo("linux").id).toBe("com.schadewitz.orca");
-  expect(appInfo("linux").linuxPackageName).toBe("ORCA");
-  expect(appInfo("linux").productFilename).toBe("orca-desktop");
+  expect(appInfo("linux").id).toBe("com.schadewitz.orrery");
+  expect(appInfo("linux").linuxPackageName).toBe("Orrery");
+  expect(appInfo("linux").productFilename).toBe("orrery-desktop");
   expect(desktop(config)).toEqual(desktop(oldConfig));
-  // Not `orca`: Ubuntu Desktop's screen reader owns /usr/bin/orca and orca.desktop (#853).
-  expect(desktop(config).name).toBe("orca-desktop");
+  // Not `orca`: Ubuntu Desktop's screen reader owns /usr/bin/orca and orca.desktop (#853). rename-keep: the screen reader
+  expect(desktop(config).name).toBe("orrery-desktop");
 });

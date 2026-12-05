@@ -15,7 +15,7 @@ export const LIMITS = Object.freeze({
   staleAfterMs: 30000,
   auditEntries: 128,
 });
-export const SERVICES = ["orca-daemon", "orca-tunnel", "maintenance-bridge", "maintenance-tunnel"] as const;
+export const SERVICES = ["orrery-daemon", "orrery-tunnel", "maintenance-bridge", "maintenance-tunnel"] as const;
 export const CATEGORIES = ["lifecycle", "readiness", "resource"] as const;
 export const OPERATIONS = [
   "maintenance_discover",
@@ -53,7 +53,7 @@ export const POLICY = Object.freeze({
 });
 export const POLICY_ID = createHash("sha256").update(JSON.stringify(POLICY)).digest("hex");
 export const BUILD = Object.freeze({
-  package: "@orca/maintenance-mcp",
+  package: "@orrery/maintenance-mcp",
   version: "0.1.0",
   sourceBaseRevision: "db579fb7ac9cfce2e4e6901713088a80602311da",
   deployedRevision: null,

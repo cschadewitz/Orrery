@@ -1,9 +1,9 @@
 # Extensibility
 
-Every extension point is an interface in `@orca/engine` / `@orca/agents` / `@orca/store` /
-`@orca/core`,
+Every extension point is an interface in `@orrery/engine` / `@orrery/agents` / `@orrery/store` /
+`@orrery/core`,
 and most can be reached from a **plugin**: an ES module whose default export is an
-`OrcaPlugin` (`packages/engine/src/plugin.ts`), listed under `plugins:` in `orca.config.yaml`.
+`OrreryPlugin` (`packages/engine/src/plugin.ts`), listed under `plugins:` in `orrery.config.yaml`.
 
 Current generation capture does not make arbitrary plugin closures reproducible.
 Behavior-bearing custom executors, workspace providers, signal extractors or host
@@ -15,7 +15,7 @@ before changing or restarting a deployment with admitted plugin-backed work (#39
 
 ```ts
 // plugins/jira.ts
-import { definePlugin, completed } from "@orca/engine";
+import { definePlugin, completed } from "@orrery/engine";
 export default definePlugin({
   name: "jira",
   register(api) {
@@ -59,7 +59,7 @@ Conventions that keep extensions reviewable:
   not into side channels.
 - Nothing in the interpreter is keyed on node type: a custom node gets retries by setting
   `maxAttempts:` on the node (its executor must return `failed(..., retryable = true, "none")`:
-  the last argument states the attempt did nothing outside ORCA, or `"repeatable"` that it may
+  the last argument states the attempt did nothing outside Orrery, or `"repeatable"` that it may
   have acted but repeating it is safe; without it the attempt is assumed to have acted and is
   not repeated, see [recovery](recovery.md#side-effect-review)), and
   ends the run by returning `completed({ outcome, message })` — no `end` node needed after it.
@@ -67,7 +67,7 @@ Conventions that keep extensions reviewable:
   and it has two moments. Give the executor a `validate(node)` returning
   `{ errors?, warnings? }` of `{ path?, message }` (paths relative to the node: `rubric`,
   `.questions.conflict`): `validateWorkflow` calls it for every `custom:*` node whose executor
-  is registered, so `orca validate` and bootstrap reject a malformed node up front, the way
+  is registered, so `orrery validate` and bootstrap reject a malformed node up front, the way
   they reject a missing template (#308). Then parse `ctx.node` again at the top of `execute`
   and return `failed("WORKFLOW_INVALID", …, retryable = false)`, because a node can reach an
   executor without having been validated by it (a workflow registered by another plugin, an

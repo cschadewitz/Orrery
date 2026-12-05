@@ -1,7 +1,7 @@
 /** A real ACP process keeps its prompt open at permission asks; lifecycle ends invalidate those callbacks. */
 import { afterEach, expect, it, vi } from "vitest";
-import { AgentSpecSchema, OrcaError } from "@orca/core";
-import { LocalHost, type AgentSession } from "@orca/agents";
+import { AgentSpecSchema, OrreryError } from "@orrery/core";
+import { LocalHost, type AgentSession } from "@orrery/agents";
 import {
   openAcpSession,
   type OpenSessionOptions,
@@ -109,7 +109,7 @@ it.each(["cancel", "timeout", "close"] as const)(
 );
 
 it("propagates a host parking error to the original prompt without translating it to AGENT_PROTOCOL", async () => {
-  const parked = new OrcaError("HUMAN_INPUT_PENDING", "standing write failed");
+  const parked = new OrreryError("HUMAN_INPUT_PENDING", "standing write failed");
   const session = await open({
     askPermission: async () => {
       throw parked;

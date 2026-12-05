@@ -47,7 +47,7 @@ export function RoleOverrides({
     if (form.access(edits).allowed) form.onEdit(edits);
   };
   return (
-    <div className="orca-config__section" role="group" aria-label={form.label}>
+    <div className="orrery-config__section" role="group" aria-label={form.label}>
       <Text style="label-strong">{form.label}</Text>
       <Text style="caption">
         Which agent fills each role. An agent lists the roles it can fill under Agents; the first one listing a role
@@ -62,7 +62,7 @@ export function RoleOverrides({
             {(control) => (
               <select
                 {...control}
-                className={`orca-input ${textClass("mono-body")}`}
+                className={`orrery-input ${textClass("mono-body")}`}
                 value={current}
                 onChange={(event) => change(role, event.target.value)}
               >

@@ -8,12 +8,12 @@
  * than two timestamps a client would subtract. Everything a screen shows is a field here;
  * anything a screen only *might* show is a second call.
  */
-import { RunProvenanceSchema } from "@orca/core/schemas";
+import { RunProvenanceSchema } from "@orrery/core/schemas";
 
 import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package, and the
 // root would drag `node:crypto` and `node:fs` into that bundle. See packages/core/src/schemas.ts.
-import { RunOutcomeSchema, WorkspaceSchema, OrcaEventSchema } from "@orca/core/schemas";
+import { RunOutcomeSchema, WorkspaceSchema, OrreryEventSchema } from "@orrery/core/schemas";
 import { DisplayStatusSchema } from "./status.js";
 import { ArtifactViewSchema, ViewErrorSchema, WorkItemViewSchema } from "./views.js";
 import { ProtocolVersionSchema } from "./version.js";
@@ -305,7 +305,7 @@ export const StepViewSchema = z.object({
     .optional(),
   /** The children the reused step had where it ran. History only: this run owns none of them. */
   reusedChildren: z.array(ChildRunViewSchema).optional(),
-  /** Protocol 2.5 (#357): an operator's review of this attempt's possible effects outside ORCA. */
+  /** Protocol 2.5 (#357): an operator's review of this attempt's possible effects outside Orrery. */
   effectReview: z
     .object({ decision: z.enum(["run-again", "abandon"]), at: z.string(), note: z.string().optional() })
     .optional(),
@@ -427,7 +427,7 @@ export type RunsEventsParams = z.infer<typeof RunsEventsParamsSchema>;
 
 export const RunsEventsResultSchema = z.object({
   /** Oldest first, whichever direction the page was taken in. */
-  events: z.array(OrcaEventSchema),
+  events: z.array(OrreryEventSchema),
   /** Pass as `after` for the next page forward; absent when the page is empty. */
   nextCursor: z.number().int().nonnegative().optional(),
   /** Pass as `before` for the next page backward; absent when the page is empty. */

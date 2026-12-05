@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -28,18 +28,18 @@ vi.mock("electron-updater", () => ({
     },
   },
 }));
-import { acceptsVersion, updateDriver } from "../src/main/update-driver.js";
+import { acceptsVersion, feedTokenFiles, readFeedToken, updateDriver } from "../src/main/update-driver.js";
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
 it("configures private HTTPS requests only in main and disables implicit install/prereleases", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "orca-feed-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-feed-"));
   try {
     const file = join(dir, "token");
     writeFileSync(file, "private-read-token\n");
-    vi.stubEnv("ORCA_UPDATE_URL", "https://feed.example/stable/");
-    vi.stubEnv("ORCA_UPDATE_TOKEN_FILE", file);
+    vi.stubEnv("ORRERY_UPDATE_URL", "https://feed.example/stable/");
+    vi.stubEnv("ORRERY_UPDATE_TOKEN_FILE", file);
     const driver = updateDriver(true, "win32", "arm64")!;
     expect(await driver.check()).toBe("0.6.1");
     expect(fake.options).toHaveBeenCalledWith({
@@ -71,23 +71,23 @@ it("refuses unsupported installs and non-HTTPS or credential-bearing URLs", asyn
   expect(updateDriver(false, "win32", "x64")).toBeUndefined();
   expect(updateDriver(true, "linux", "x64")).toBeUndefined();
   for (const url of ["http://feed.example/", "https://user:secret@feed.example/", "https://feed.example/?secret=x"]) {
-    vi.stubEnv("ORCA_UPDATE_URL", url);
+    vi.stubEnv("ORRERY_UPDATE_URL", url);
     await expect(updateDriver(true, "win32", "x64")!.check()).rejects.toThrow("Invalid update feed");
   }
   expect(fake.options).not.toHaveBeenCalled();
 });
 
 it("reports positive non-launch only before quitAndInstall is invoked", async () => {
-  vi.stubEnv("ORCA_UPDATE_URL", "http://invalid.example/");
+  vi.stubEnv("ORRERY_UPDATE_URL", "http://invalid.example/");
   expect(await updateDriver(true, "win32", "x64")!.install()).toBe("not-launched");
   expect(fake.instance.quitAndInstall).not.toHaveBeenCalled();
 });
 it.each([false, true])("removes only its progress listener after download failure=%s", async (fails) => {
-  const dir = mkdtempSync(join(tmpdir(), "orca-download-listener-fixture-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-download-listener-fixture-"));
   try {
     writeFileSync(join(dir, "token"), "synthetic");
-    vi.stubEnv("ORCA_UPDATE_URL", "https://feed.example/");
-    vi.stubEnv("ORCA_UPDATE_TOKEN_FILE", join(dir, "token"));
+    vi.stubEnv("ORRERY_UPDATE_URL", "https://feed.example/");
+    vi.stubEnv("ORRERY_UPDATE_TOKEN_FILE", join(dir, "token"));
     const progress = vi.fn();
     let listener!: (value: { percent: number }) => void;
     fake.instance.on.mockImplementation((event, callback) => {
@@ -114,11 +114,11 @@ it.each(["timeout", "error", "throw"] as const)(
   "treats post-invocation %s as unknown and removes the exact listener",
   async (kind) => {
     vi.useFakeTimers();
-    const dir = mkdtempSync(join(tmpdir(), "orca-installer-fixture-"));
+    const dir = mkdtempSync(join(tmpdir(), "orrery-installer-fixture-"));
     try {
       writeFileSync(join(dir, "token"), "synthetic");
-      vi.stubEnv("ORCA_UPDATE_URL", "https://feed.example/");
-      vi.stubEnv("ORCA_UPDATE_TOKEN_FILE", join(dir, "token"));
+      vi.stubEnv("ORRERY_UPDATE_URL", "https://feed.example/");
+      vi.stubEnv("ORRERY_UPDATE_TOKEN_FILE", join(dir, "token"));
       let failed!: () => void;
       fake.instance.once.mockImplementationOnce((_event, callback) => {
         failed = callback;
@@ -149,18 +149,18 @@ it.each(["timeout", "error", "throw"] as const)(
 it("offers release candidates only to installs that opt in", async () => {
   expect(acceptsVersion("0.7.1", {})).toBe(true);
   expect(acceptsVersion("0.7.1-rc.1", {})).toBe(false);
-  expect(acceptsVersion("0.7.1-rc.1", { ORCA_UPDATE_PRERELEASE: "1" })).toBe(true);
+  expect(acceptsVersion("0.7.1-rc.1", { ORRERY_UPDATE_PRERELEASE: "1" })).toBe(true);
   for (const value of ["true", "yes", "0", ""])
-    expect(acceptsVersion("0.7.1-rc.1", { ORCA_UPDATE_PRERELEASE: value })).toBe(false);
-  const dir = mkdtempSync(join(tmpdir(), "orca-feed-prerelease-"));
+    expect(acceptsVersion("0.7.1-rc.1", { ORRERY_UPDATE_PRERELEASE: value })).toBe(false);
+  const dir = mkdtempSync(join(tmpdir(), "orrery-feed-prerelease-"));
   try {
     writeFileSync(join(dir, "token"), "synthetic");
-    vi.stubEnv("ORCA_UPDATE_URL", "https://feed.example/preview/");
-    vi.stubEnv("ORCA_UPDATE_TOKEN_FILE", join(dir, "token"));
+    vi.stubEnv("ORRERY_UPDATE_URL", "https://feed.example/preview/");
+    vi.stubEnv("ORRERY_UPDATE_TOKEN_FILE", join(dir, "token"));
     fake.instance.checkForUpdates.mockResolvedValue({ isUpdateAvailable: true, updateInfo: { version: "0.7.1-rc.1" } });
     const driver = updateDriver(true, "win32", "x64")!;
     expect(await driver.check()).toBeUndefined();
-    vi.stubEnv("ORCA_UPDATE_PRERELEASE", "1");
+    vi.stubEnv("ORRERY_UPDATE_PRERELEASE", "1");
     expect(await driver.check()).toBe("0.7.1-rc.1");
     expect(fake.instance.allowDowngrade).toBe(false);
   } finally {
@@ -169,5 +169,41 @@ it("offers release candidates only to installs that opt in", async () => {
       Promise.resolve({ isUpdateAvailable: true, updateInfo: { version: "0.6.1" } }),
     );
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("reads the feed credential from the env file, else the app folder, else the pre-rename folder", async () => {
+  const local = mkdtempSync(join(tmpdir(), "orrery-feed-localappdata-"));
+  try {
+    const legacyDir = join(local, "ORCA"); // rename-keep: the folder before the rename
+    const currentDir = join(local, "Orrery");
+    mkdirSync(legacyDir, { recursive: true });
+    mkdirSync(currentDir, { recursive: true });
+    writeFileSync(join(legacyDir, "feed-token.txt"), "legacy-token\n");
+    expect(feedTokenFiles({ LOCALAPPDATA: local }).at(-1)).toBe(join(legacyDir, "feed-token.txt"));
+    expect(feedTokenFiles({ LOCALAPPDATA: local })[0]).toBe(join(currentDir, "feed-token.txt"));
+    // Only the old folder has one: it is read.
+    expect(readFeedToken(feedTokenFiles({ LOCALAPPDATA: local }))).toBe("legacy-token");
+    // The app's own folder wins once it has one.
+    writeFileSync(join(currentDir, "feed-token.txt"), "current-token\n");
+    expect(readFeedToken(feedTokenFiles({ LOCALAPPDATA: local }))).toBe("current-token");
+    // The environment's file, when named, is the only one read.
+    const named = join(local, "named-token");
+    expect(feedTokenFiles({ LOCALAPPDATA: local, ORRERY_UPDATE_TOKEN_FILE: named })).toEqual([named]);
+    expect(readFeedToken([named])).toBe("");
+    expect(feedTokenFiles({})).toEqual([]);
+
+    vi.stubEnv("ORRERY_UPDATE_URL", "https://feed.example/");
+    vi.stubEnv("ORRERY_UPDATE_TOKEN_FILE", "");
+    vi.stubEnv("LOCALAPPDATA", local);
+    await updateDriver(true, "win32", "x64")!.check();
+    expect(fake.options).toHaveBeenLastCalledWith(
+      expect.objectContaining({ requestHeaders: { Authorization: "Bearer current-token" } }),
+    );
+    rmSync(join(currentDir, "feed-token.txt"), { force: true });
+    rmSync(join(legacyDir, "feed-token.txt"), { force: true });
+    await expect(updateDriver(true, "win32", "x64")!.check()).rejects.toThrow("Missing feed credential");
+  } finally {
+    rmSync(local, { recursive: true, force: true });
   }
 });

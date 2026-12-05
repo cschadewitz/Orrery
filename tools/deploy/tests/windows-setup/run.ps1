@@ -3,10 +3,10 @@ The Windows server setup (#1238) on a real Windows machine, against a real bundl
 
   powershell -NoProfile -ExecutionPolicy Bypass -File run.ps1 -Bundle DIR -Version X.Y.Z
 
-DIR holds orca-server-X.Y.Z-win-x64.zip and its manifest, as server-bundle.py assembles them.
-Each case runs tools/deploy/orca-server-setup.ps1 in its own Windows PowerShell through
-wrapper.ps1 and reads its `orca-setup:` lines. It registers and removes the real scheduled task
-\ORCA\orca-server, so it runs only on a throwaway machine (a CI runner). Throws on the first
+DIR holds orrery-server-X.Y.Z-win-x64.zip and its manifest, as server-bundle.py assembles them.
+Each case runs tools/deploy/orrery-server-setup.ps1 in its own Windows PowerShell through
+wrapper.ps1 and reads its `orrery-setup:` lines. It registers and removes the real scheduled task
+\Orrery\orrery-server, so it runs only on a throwaway machine (a CI runner). Throws on the first
 case that fails.
 #>
 param(
@@ -15,9 +15,9 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $wrapper = Join-Path $PSScriptRoot "wrapper.ps1"
-$base = Join-Path ([IO.Path]::GetTempPath()) ("orca-setup-test-" + [guid]::NewGuid().ToString("n").Substring(0, 8))
-$root = Join-Path $base "orca-server"
-$stem = "orca-server-$Version-win-x64"
+$base = Join-Path ([IO.Path]::GetTempPath()) ("orrery-setup-test-" + [guid]::NewGuid().ToString("n").Substring(0, 8))
+$root = Join-Path $base "orrery-server"
+$stem = "orrery-server-$Version-win-x64"
 
 # The PR's bundle is unsigned: a signature file that no signer made stands in for one.
 $carried = Join-Path $base "carried"
@@ -36,7 +36,7 @@ function Invoke-Setup([string]$mode, [string]$at = $root, [string]$from = $carri
   } finally {
     $ErrorActionPreference = $previous
   }
-  $values = @($lines | Where-Object { $_ -like "orca-setup: *" } | ForEach-Object { ConvertFrom-Json $_.Substring(12) })
+  $values = @($lines | Where-Object { $_ -like "orrery-setup: *" } | ForEach-Object { ConvertFrom-Json $_.Substring("orrery-setup: ".Length) })
   $lines | ForEach-Object { Write-Host "    $_" }
   return [pscustomobject]@{
     code = $code
@@ -57,7 +57,7 @@ function Assert-Step($run, [string]$name, [string]$result, [string]$detail = "")
   if ($detail) { Assert ($step.detail -match $detail) "$name says '$($step.detail)', not /$detail/" }
 }
 
-function Get-Task { Get-ScheduledTask -TaskPath "\ORCA\" -TaskName "orca-server" -ErrorAction SilentlyContinue }
+function Get-Task { Get-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server" -ErrorAction SilentlyContinue }
 
 function Get-Daemons([string]$under) {
   $releases = (Join-Path $under "releases") + "\"
@@ -67,7 +67,7 @@ function Get-Daemons([string]$under) {
 }
 
 function Stop-Daemon {
-  Stop-ScheduledTask -TaskPath "\ORCA\" -TaskName "orca-server" -ErrorAction SilentlyContinue
+  Stop-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server" -ErrorAction SilentlyContinue
   Get-Daemons $root | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
   Start-Sleep -Seconds 2
 }
@@ -87,7 +87,7 @@ try {
   Case "an archive entry outside its root is refused before anything is unpacked, and the run is put back"
   $evil = Join-Path $base "evil"
   $null = New-Item -ItemType Directory -Force $evil
-  $evilStem = "orca-server-9.9.9-win-x64"
+  $evilStem = "orrery-server-9.9.9-win-x64"
   Add-Type -AssemblyName System.IO.Compression
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $zipPath = Join-Path $evil "$evilStem.zip"
@@ -101,8 +101,8 @@ try {
     $zip.Dispose()
   }
   $manifest = [ordered]@{
-    schema = "orca-server-bundle/1"; name = "orca-server"; version = "9.9.9"; platform = "win-x64"; root = $evilStem
-    entry = "orca-daemon.mjs"; node = @{ path = "runtime/node.exe" }; sourceSha = ("0" * 40)
+    schema = "orrery-server-bundle/1"; name = "orrery-server"; version = "9.9.9"; platform = "win-x64"; root = $evilStem
+    entry = "orrery-daemon.mjs"; node = @{ path = "runtime/node.exe" }; sourceSha = ("0" * 40)
     archive = [ordered]@{ name = "$evilStem.zip"; sha256 = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLowerInvariant(); size = (Get-Item $zipPath).Length }
   }
   Set-Content -LiteralPath (Join-Path $evil "$evilStem.manifest.json") -Value (ConvertTo-Json -Depth 5 $manifest)
@@ -130,7 +130,7 @@ try {
     $release = [ordered]@{ draft = $false; prerelease = $Version.Contains("-"); tag_name = "v$Version"; body = $body; assets = @($assets) }
     Set-Content -LiteralPath (Join-Path $feed "release.json") -Value (ConvertTo-Json -Depth 5 $release)
   }
-  $record = "<!-- orca-server-win-x64-run: 4242 sha256:$($digests[0]) sha256:$($digests[1]) sha256:$($digests[2]) -->"
+  $record = "<!-- orrery-server-win-x64-run: 4242 sha256:$($digests[0]) sha256:$($digests[1]) sha256:$($digests[2]) -->"
   & $publish "Release notes.`n`n$record" $digests
   $run = Invoke-Setup "fail-health" (Join-Path $base "feed-a") "" -more @("-Feed", $feed)
   Assert-Step $run "stage" "changed" "staged from the signed bundle"
@@ -202,8 +202,8 @@ try {
   $task = Get-Task
   Assert ($task.Principal.LogonType -eq "S4U") "the task logs on as $($task.Principal.LogonType)"
   Assert ([string]$task.State -eq "Running") "the task is $($task.State)"
-  $said = & (Join-Path $root "orca.cmd") --version
-  Assert ($LASTEXITCODE -eq 0 -and "$said".Trim() -eq $Version) "orca.cmd --version says $said"
+  $said = & (Join-Path $root "orrery.cmd") --version
+  Assert ($LASTEXITCODE -eq 0 -and "$said".Trim() -eq $Version) "orrery.cmd --version says $said"
 
   Case "a second run verifies and changes nothing"
   $run = Invoke-Setup "trust"
@@ -217,19 +217,19 @@ try {
   Assert-Step $run "start" "repaired" "healthy"
 
   Case "a failed repair registers the managed task back as it was, still this setup's, still running"
-  $xml = [string](Export-ScheduledTask -TaskPath "\ORCA\" -TaskName "orca-server")
+  $xml = [string](Export-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server")
   # Same owner, identity and trigger, another action (cmd.exe by name, not by its full path):
   # a repair registers it again.
   $drifted = $xml -replace '<Command>[^<]*</Command>', '<Command>cmd.exe</Command>'
   Assert ($drifted -ne $xml) "the task has no command to change"
-  $null = Register-ScheduledTask -TaskPath "\ORCA\" -TaskName "orca-server" -Xml $drifted -Force
+  $null = Register-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server" -Xml $drifted -Force
   $run = Invoke-Setup "fail-health"
   Assert ($run.code -eq 1) "exit $($run.code), not 1"
   Assert-Step $run "task" "changed"
   Assert-Step $run "cleanup" "ok"
   $restored = Get-Task
   Assert ($restored.Actions[0].Execute -eq "cmd.exe") "the task was not put back as it was: $($restored.Actions[0].Execute)"
-  Assert ([string]$restored.Description -like "orca-server-setup:*") "the restored task lost its owner: $($restored.Description)"
+  Assert ([string]$restored.Description -like "orrery-server-setup:*") "the restored task lost its owner: $($restored.Description)"
   Assert ([string]$restored.State -eq "Running") "the restored task is $($restored.State)"
   $run = Invoke-Setup "trust" -more @("-Inspect")
   Assert ($run.code -eq 0) "inspect after the rollback exits $($run.code)"
@@ -241,8 +241,8 @@ try {
 
   Case "an account that may not register a boot task gets a logon task, told so, and a later elevated run moves it to boot"
   Stop-Daemon
-  $xml = [string](Export-ScheduledTask -TaskPath "\ORCA\" -TaskName "orca-server")
-  $null = Register-ScheduledTask -TaskPath "\ORCA\" -TaskName "orca-server" -Force `
+  $xml = [string](Export-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server")
+  $null = Register-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server" -Force `
     -Xml ($xml -replace '<Command>[^<]*</Command>', '<Command>cmd.exe</Command>')
   $run = Invoke-Setup "no-boot"
   Assert ($run.code -eq 0) "exit $($run.code)"
@@ -268,10 +268,10 @@ try {
   Assert ((Get-Step $run "start").detail -match "healthy") "the moved task's daemon is not healthy"
 
   Case "a managed task whose privilege changed is refused, not reused, with the same action and description"
-  $xml = [string](Export-ScheduledTask -TaskPath "\ORCA\" -TaskName "orca-server")
+  $xml = [string](Export-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server")
   $task = Get-Task
   $task.Principal.RunLevel = "Highest"
-  $null = Register-ScheduledTask -TaskPath "\ORCA\" -TaskName "orca-server" -InputObject $task -Force
+  $null = Register-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server" -InputObject $task -Force
   try {
     Assert ([string](Get-Task).Principal.RunLevel -eq "Highest") "the test could not raise the task's privilege"
     $run = Invoke-Setup "trust"
@@ -279,13 +279,13 @@ try {
     Assert-Step $run "existing" "refused" "Highest privileges"
     Assert ([string](Get-Task).Principal.RunLevel -eq "Highest") "the refused task was changed"
   } finally {
-    $null = Register-ScheduledTask -TaskPath "\ORCA\" -TaskName "orca-server" -Xml $xml -Force
+    $null = Register-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server" -Xml $xml -Force
   }
 
   Case "a setup directory reached through a junction, or on a volume that is not a fixed local disk, is refused before anything there or its task is touched"
   $snapshot = {
     $files = Get-ChildItem -LiteralPath $root -Force -File | Sort-Object Name | ForEach-Object { "$($_.Name)=$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash)" }
-    ($files -join ";") + "|" + [string](Export-ScheduledTask -TaskPath "\ORCA\" -TaskName "orca-server")
+    ($files -join ";") + "|" + [string](Export-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server")
   }
   $before = & $snapshot
   # The directory itself a junction to the managed one, marker and all; and a junction above it.
@@ -294,7 +294,7 @@ try {
   $above = Join-Path $base "linked-parent"
   $null = New-Item -ItemType Junction -Path $above -Target $base
   try {
-    foreach ($at in @($linked, (Join-Path $above "orca-server"))) {
+    foreach ($at in @($linked, (Join-Path $above "orrery-server"))) {
       foreach ($more in @(@(), @("-Inspect"))) {
         $run = Invoke-Setup "trust" $at -more $more
         Assert ($run.code -eq 2) "$at exits $($run.code), not 2"
@@ -327,7 +327,7 @@ try {
   Assert ([string](Get-Task).State -eq "Running") "the daemon was stopped"
 
   Case "a release changed since it was staged is refused, never started"
-  $inside = Join-Path $root "releases\v$Version\orca-server.json"
+  $inside = Join-Path $root "releases\v$Version\orrery-server.json"
   $original = [IO.File]::ReadAllText($inside)
   [IO.File]::AppendAllText($inside, " ")
   $run = Invoke-Setup "trust"
@@ -335,15 +335,15 @@ try {
   Assert-Step $run "existing" "refused" "changed since this setup staged"
   [IO.File]::WriteAllText($inside, $original)
 
-  Case "a scheduled task for ORCA this setup did not make is refused"
+  Case "a scheduled task for Orrery this setup did not make is refused"
   $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c exit 0"
-  $null = Register-ScheduledTask -TaskName "orca-by-hand" -Action $action -Force
+  $null = Register-ScheduledTask -TaskName "orrery-by-hand" -Action $action -Force
   try {
     $run = Invoke-Setup "trust"
     Assert ($run.code -eq 2) "exit $($run.code), not 2"
-    Assert-Step $run "inventory" "refused" "orca-by-hand"
+    Assert-Step $run "inventory" "refused" "orrery-by-hand"
   } finally {
-    Unregister-ScheduledTask -TaskName "orca-by-hand" -Confirm:$false
+    Unregister-ScheduledTask -TaskName "orrery-by-hand" -Confirm:$false
   }
 
   Case "with everything back, the setup verifies again"
@@ -353,5 +353,5 @@ try {
   Write-Host "`nall $case cases passed"
 } finally {
   Stop-Daemon
-  Unregister-ScheduledTask -TaskPath "\ORCA\" -TaskName "orca-server" -Confirm:$false -ErrorAction SilentlyContinue
+  Unregister-ScheduledTask -TaskPath "\Orrery\" -TaskName "orrery-server" -Confirm:$false -ErrorAction SilentlyContinue
 }

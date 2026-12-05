@@ -2,7 +2,7 @@
  * Scoped capabilities (#335): which outbound MCP servers and skills an agent session gets.
  *
  * Definitions live in one catalog, `capabilities.mcpServers` and `capabilities.skills` in
- * `orca.config.yaml`. Four scopes then select from it, each one applied over the last:
+ * `orrery.config.yaml`. Four scopes then select from it, each one applied over the last:
  *
  *   workspace  `capabilities.workspace`      config authority
  *   agent      `agents[].capabilities`       config authority (legacy `agents[].mcpServers` too)
@@ -78,14 +78,14 @@ export type McpServerDefinition = z.infer<typeof McpServerDefinitionSchema>;
 export const SkillDigestSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/, "a digest is sha256:<64 hex digits>");
 
 /**
- * A skill directory (or single file) on the daemon's machine. ORCA never fetches or installs
+ * A skill directory (or single file) on the daemon's machine. Orrery never fetches or installs
  * one. `digest` pins its content: a skill whose files no longer hash to it is refused.
  */
 export const SkillDefinitionSchema = z
   .object({
     /** Relative to the config file's directory, or absolute. */
     path: z.string().min(1),
-    /** The author's version label, recorded in provenance. ORCA does not interpret it. */
+    /** The author's version label, recorded in provenance. Orrery does not interpret it. */
     version: z.string().min(1).optional(),
     digest: SkillDigestSchema.optional(),
     description: z.string().optional(),
