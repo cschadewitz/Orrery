@@ -4,8 +4,8 @@
  * The bridge must protect/authenticate descriptors and verify code/dependency digests.
  */
 import { z } from "zod";
-import type { NodeExecutor, OrcaPlugin } from "@orca/engine";
-import { withoutTrailingSlashes } from "@orca/protocol";
+import type { NodeExecutor, OrreryPlugin } from "@orrery/engine";
+import { withoutTrailingSlashes } from "@orrery/protocol";
 import { jevEvalExecutor, type JevEvalOptions } from "./executor.js";
 import { DEFAULT_JEV_BASE_URL, JevHttpProvider } from "./http-provider.js";
 import { JevProviderError, type JevProvider } from "./types.js";
@@ -70,7 +70,7 @@ export interface JevRestorationAdapter {
 
 /** Provisional #394 injection point: attach must not register unsupported capture results as restorable. */
 export interface JevRestorationBridge {
-  attach(plugin: OrcaPlugin, adapter: JevRestorationAdapter): OrcaPlugin;
+  attach(plugin: OrreryPlugin, adapter: JevRestorationAdapter): OrreryPlugin;
 }
 
 /** Structural projection of #394's published provisional hook; the shared owner owns final types. */
@@ -180,7 +180,7 @@ export function createJevEvalRestorationAdapter(
     codeIdentity: context.codeIdentity,
     dependencyIdentity: context.dependencyIdentity,
     transport: "typesafe-http-v1",
-    defaults: { model: options.model ?? env.ORCA_JEV_MODEL ?? null, baseUrl },
+    defaults: { model: options.model ?? env.ORRERY_JEV_MODEL ?? null, baseUrl },
     credentialBinding: context.credentialBinding ? { ...context.credentialBinding } : undefined,
   };
   // Copy context metadata too: changing current configuration cannot mutate an admitted adapter.

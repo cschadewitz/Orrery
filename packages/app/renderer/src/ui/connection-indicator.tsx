@@ -11,7 +11,7 @@
  * tick an announcement, so the detail is `aria-hidden` and only the word is announced.
  */
 import type { JSX } from "react";
-import { CONNECTION_PRESENTATION, type ConnectionState } from "@orca/design";
+import { CONNECTION_PRESENTATION, type ConnectionState } from "@orrery/design";
 import { Duration, Time } from "./time.js";
 import { Text, textClass } from "./text.js";
 
@@ -36,7 +36,7 @@ export function ConnectionIndicator({
 
   return (
     <span
-      className={["orca-conn", textClass("mono-id"), `orca-conn--${state}`, className].filter(Boolean).join(" ")}
+      className={["orrery-conn", textClass("mono-id"), `orrery-conn--${state}`, className].filter(Boolean).join(" ")}
       role="status"
       aria-live="polite"
     >

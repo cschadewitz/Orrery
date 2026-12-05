@@ -14,8 +14,8 @@
  *   rail hid is still drawn as the far end of that edge, because an edge to nothing would be
  *   a dependency with its reason cut off.
  */
-import type { DependencyState } from "@orca/design";
-import type { DependencyView, PlanItemView } from "@orca/protocol";
+import type { DependencyState } from "@orrery/design";
+import type { DependencyView, PlanItemView } from "@orrery/protocol";
 import type { DependencyTarget } from "../ui/index.js";
 
 export type DependencyKind = DependencyView["type"];

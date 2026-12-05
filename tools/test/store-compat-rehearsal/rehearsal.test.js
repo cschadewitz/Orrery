@@ -11,7 +11,7 @@ afterEach(async () => {
   for (const path of temporary.splice(0)) await rm(path, { recursive: true, force: true });
 });
 async function fixture(fault) {
-  const base = await mkdtemp(join(tmpdir(), "orca-rehearsal-driver-"));
+  const base = await mkdtemp(join(tmpdir(), "orrery-rehearsal-driver-"));
   temporary.push(base);
   const work = join(base, "work");
   const live = join(work, "workspace");
@@ -22,16 +22,16 @@ async function fixture(fault) {
   const run = vi.fn(async (side, args) => {
     const success = { code: 0, signal: null, matched: false, timedOut: false, tail: "fixture" };
     if (side === "old" && args[0] === "demo") {
-      await mkdir(join(live, ".orca", "runs"), { recursive: true });
-      await writeFile(join(live, ".orca", "runs", "one.jsonl"), "old fixture\n");
-      await writeFile(join(live, ".orca", "requests.json"), "old requests\n");
-      await writeFile(join(live, "orca.config.yaml"), `storeDir: ${join(live, ".orca")}\n`);
+      await mkdir(join(live, ".orrery", "runs"), { recursive: true });
+      await writeFile(join(live, ".orrery", "runs", "one.jsonl"), "old fixture\n");
+      await writeFile(join(live, ".orrery", "requests.json"), "old requests\n");
+      await writeFile(join(live, "orrery.config.yaml"), `storeDir: ${join(live, ".orrery")}\n`);
       return { ...success, code: fault === "generate" ? 1 : 0 };
     }
     if (side === "new" && args[0] === "demo") {
-      if (fault !== "negative") await writeFile(join(live, ".orca", "requests.json"), "new requests\n");
+      if (fault !== "negative") await writeFile(join(live, ".orrery", "requests.json"), "new requests\n");
       if (fault === "restore")
-        await writeFile(join(work, "backup", "workspace", ".orca", "requests.json"), "bad backup\n");
+        await writeFile(join(work, "backup", "workspace", ".orrery", "requests.json"), "bad backup\n");
       return { ...success, code: fault === "upgrade" ? 1 : 0 };
     }
     if (side === "new") {

@@ -8,7 +8,7 @@
  * that stopped referencing `--status-failed`, or a theme block that lost a token, fails
  * here. A test that compared against a hand-copied hex would pass in both cases.
  *
- * The expected side comes from `rawTokens` in `@orca/design`, which the same generator
+ * The expected side comes from `rawTokens` in `@orrery/design`, which the same generator
  * writes from the same `tokens.json`. Naming the token rather than the value is what makes
  * the assertion mean "this element is bound to this token", which is the rule being
  * enforced; that it also catches the two generated artefacts drifting apart is a bonus.
@@ -31,7 +31,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { render, type RenderResult } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { rawTokens, THEMES, type ColorToken, type ThemeId } from "@orca/design";
+import { rawTokens, THEMES, type ColorToken, type ThemeId } from "@orrery/design";
 
 // Path arithmetic with `node:path`, not `new URL(relative, import.meta.url)`: in a happy-dom
 // environment the global `URL` is happy-dom's, and it resolves a relative reference to the
@@ -40,7 +40,7 @@ const designCss = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".."
 const css = (name: string): string => readFileSync(join(designCss, name), "utf8");
 
 /** `<style>` id, so a suite that installs per test does not stack twenty copies of the layer. */
-const STYLE_ID = "orca-design-system";
+const STYLE_ID = "orrery-design-system";
 
 /**
  * Put the real design system into the test document, in `main.tsx`'s cascade order: tokens
@@ -55,7 +55,7 @@ export function installDesignSystem(): void {
 }
 
 /** The second `<style>`, so the surfaces can be installed over the layer or without it. */
-const SURFACE_STYLE_ID = "orca-surface-styles";
+const SURFACE_STYLE_ID = "orrery-surface-styles";
 
 /** Where the renderer's own stylesheets live; each surface imports its own from its module. */
 const rendererSrc = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
@@ -125,7 +125,7 @@ export function themeToken(token: ColorToken): string {
 /** What `tokens.json` says this token is in this theme — the expected side of an assertion. */
 export function expectedToken(theme: ThemeId, token: ColorToken): string {
   const value = rawTokens[theme][token];
-  if (!value) throw new Error(`no ${token} in the ${theme} theme; is @orca/design regenerated?`);
+  if (!value) throw new Error(`no ${token} in the ${theme} theme; is @orrery/design regenerated?`);
   return value.toLowerCase();
 }
 
@@ -135,7 +135,7 @@ export interface ThemedRender extends RenderResult {
 
 /**
  * Mount `ui` once per theme and hand each mount to `assert`. The element is wrapped in
- * `.orca` — the design system's root class, which `index.html` puts on `<body>` — because
+ * `.orrery` — the design system's root class, which `index.html` puts on `<body>` — because
  * the component layer's rules are scoped under it.
  *
  * Each theme gets its own mount and is unmounted afterwards, so a component that reads a
@@ -147,7 +147,7 @@ export function inBothThemes(ui: ReactElement, assert: (view: ThemedRender) => v
   for (const theme of THEMES) {
     setTheme(theme);
     const container = document.createElement("div");
-    container.className = "orca";
+    container.className = "orrery";
     document.body.append(container);
     const view = render(ui, { container });
     try {

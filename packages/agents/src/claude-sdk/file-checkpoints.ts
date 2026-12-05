@@ -1,10 +1,10 @@
 /**
- * What ORCA sees of the files Claude's edit tools change, on a Claude Agent SDK session that keeps
+ * What Orrery sees of the files Claude's edit tools change, on a Claude Agent SDK session that keeps
  * Claude Code's file checkpoints (#1139).
  *
  * Claude Code can wind a session's files back to a message, but it says only which files it
- * would put back, not whether they still hold what its edits left. So ORCA reads each file
- * itself: before an edit call runs (`before`, from a `PreToolUse` hook beside ORCA's deciding
+ * would put back, not whether they still hold what its edits left. So Orrery reads each file
+ * itself: before an edit call runs (`before`, from a `PreToolUse` hook beside Orrery's deciding
  * one, which Claude Code calls together; a call that is then refused leaves the file as the
  * digest says) and once it has run (`after`, from `PostToolUse` or `PostToolUseFailure`). Both
  * wait for the session's listeners, which record them, so the record exists before the edit
@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import type { HookCallbackMatcher, HookEvent, HookInput } from "@anthropic-ai/claude-agent-sdk";
-import type { Logger } from "@orca/core";
+import type { Logger } from "@orrery/core";
 import type { FileEditObservation } from "../session.js";
 
 /** Claude Code's tools whose changes its file checkpoints hold, and the input naming the file. */

@@ -4,17 +4,17 @@
  * step reads, and fails the step on an answer of another shape or a session that cannot ask.
  */
 import { describe, expect, it, vi } from "vitest";
-import { AgentRegistry, type AgentSession, type OpenSessionOptions, type PromptOptions } from "@orca/agents";
+import { AgentRegistry, type AgentSession, type OpenSessionOptions, type PromptOptions } from "@orrery/agents";
 import {
   FakeClock,
-  parseOrcaConfig,
+  parseOrreryConfig,
   parseWorkflow,
   TemplateRegistry,
   validateWorkflow,
   WorkflowRegistry,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 import { RunContext } from "../src/run-context.js";
 
 const typed = `
@@ -54,7 +54,7 @@ function setup(
   workflow = typed,
   stopReason: "end_turn" | "refusal" | "max_tokens" = "end_turn",
 ) {
-  const config = parseOrcaConfig({ agents: [{ id: "codex", command: "unused", roles: ["coder"] }] });
+  const config = parseOrreryConfig({ agents: [{ id: "codex", command: "unused", roles: ["coder"] }] });
   const workflows = new WorkflowRegistry();
   workflows.register(parseWorkflow(workflow));
   const stores = memoryStores();
@@ -221,7 +221,7 @@ describe("a typed step result (#1172)", () => {
     const { run } = await orchestrator.startAndRun({ workflowId: "typed" });
     expect(run.status).toBe("failed");
     expect(run.error?.code).toBe("ARTIFACT_INVALID");
-    expect(run.error?.message).toMatch(/once ORCA redacts it the answer no longer matches/);
+    expect(run.error?.message).toMatch(/once Orrery redacts it the answer no longer matches/);
     expect(JSON.stringify(run.error)).not.toContain(SECRET);
     expect(prompts).toHaveLength(1);
     expect((await stores.artifacts.list({ runId: run.id })).some((a) => a.name === "verdict")).toBe(false);
@@ -263,7 +263,7 @@ describe("a typed step result (#1172)", () => {
     expect(prompts).toHaveLength(0);
   });
 
-  it("refuses an output schema ORCA cannot use when the workflow is validated", () => {
+  it("refuses an output schema Orrery cannot use when the workflow is validated", () => {
     const check = (output: string, completion = "") =>
       validateWorkflow(
         parseWorkflow(`

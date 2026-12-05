@@ -1,5 +1,5 @@
 /** #335: what a configuration candidate changes in each agent's capability set, before it is saved and applied. */
-import type { ConfigEffectiveCapabilities } from "@orca/protocol";
+import type { ConfigEffectiveCapabilities } from "@orrery/protocol";
 import type { AgentCapabilityPreview } from "../../../src/configuration-launch-contract.js";
 
 type AgentSet = ConfigEffectiveCapabilities["agents"][string];

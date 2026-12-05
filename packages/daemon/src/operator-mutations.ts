@@ -1,6 +1,6 @@
 /** MCP aliases compose existing authenticated services; they own no durable lifecycle. */
-import { OrcaError } from "@orca/core";
-import { OperatorMutationContracts, type OperatorMutationName, type OperatorMutationParams } from "@orca/protocol";
+import { OrreryError } from "@orrery/core";
+import { OperatorMutationContracts, type OperatorMutationName, type OperatorMutationParams } from "@orrery/protocol";
 import type { MethodContext, MethodTable } from "./methods.js";
 import { newAdmissionFence } from "./admission-retry.js";
 import { revisionAuthority } from "./revision-input.js";
@@ -35,7 +35,7 @@ export function createOperatorMutationMethods(ctx: MethodContext): MethodTable {
           params.target.workspaceId !== ctx.identity!.workspaceId ||
           params.target.instanceId !== ctx.identity!.instanceId
         )
-          throw new OrcaError("RUN_STATE", "Target changed; discover the deployment again");
+          throw new OrreryError("RUN_STATE", "Target changed; discover the deployment again");
         const result = await action(params, current);
         await composition.current(invocation, name);
         return contract.result.parse(result);
@@ -73,7 +73,7 @@ export function createOperatorMutationMethods(ctx: MethodContext): MethodTable {
       );
       if (response.state === "resolved" && response.result.state === "accepted" && "requestId" in response.result) {
         if (!ctx.requestSubmissions || !ctx.requestSubmissionAuthority)
-          throw new OrcaError("NOT_SUPPORTED", "Request execution reconciliation is unavailable");
+          throw new OrreryError("NOT_SUPPORTED", "Request execution reconciliation is unavailable");
         const settledAdmission = await ctx.requestSubmissions.reconcile(
           response.result.admissionId,
           await ctx.requestSubmissionAuthority(call),
@@ -84,7 +84,7 @@ export function createOperatorMutationMethods(ctx: MethodContext): MethodTable {
           settledAdmission.runId !== response.result.runId ||
           settledAdmission.requestId !== response.result.requestId
         )
-          throw new OrcaError("RUN_STATE", "Request admission could not be verified");
+          throw new OrreryError("RUN_STATE", "Request admission could not be verified");
       }
       return response;
     });

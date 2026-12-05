@@ -1,38 +1,38 @@
 /**
  * The Claude Agent SDK session driver (#1120, tracking #1153).
  *
- * One ORCA session is one streaming-input `query()` of the Claude Agent SDK, which runs the
+ * One Orrery session is one streaming-input `query()` of the Claude Agent SDK, which runs the
  * person's own `claude` (already resolved and checked by `claudeSdkPreflight`, #1118) with
- * `--input-format stream-json`. ORCA owns that process: it is spawned here, in its own process
+ * `--input-format stream-json`. Orrery owns that process: it is spawned here, in its own process
  * group, so closing the session ends Claude and everything it started.
  *
  * - **Turns.** `prompt` sends one user message and settles on the turn's `result` message.
  *   `cancel` (or the prompt's signal or timeout) asks the SDK to `interrupt()`; a turn that
  *   still has not ended `cancelGraceMs` later is failed and the process stopped.
  * - **Updates.** Assistant text and thinking blocks, tool uses, tool results and `TodoWrite`
- *   plans are mapped to the ACP session updates every other ORCA session reports.
+ *   plans are mapped to the ACP session updates every other Orrery session reports.
  * - **Model and effort.** The models Claude Code lists at `initialize` become a `model` option
  *   (`setModel`), and a model's effort levels an `effort` option (`applyFlagSettings`), so a
  *   run's model selection (#187) reaches Claude.
  * - **Fixed setup.** No settings files unless the agent's `claudeCode.settingSources` lists
  *   some (`claudeSdkSettingOptions`, #1126), with Claude Code's sandbox when it says
- *   `sandbox: on` (#1134); no MCP servers but ORCA's relayed ones, Claude Code's own system
+ *   `sandbox: on` (#1134); no MCP servers but Orrery's relayed ones, Claude Code's own system
  *   prompt, permission mode `default`.
  * - **Resume (#1121).** Claude Code keeps each session's transcript where it always does (its
- *   own config directory), under the id ORCA chose for it, which is the session's
+ *   own config directory), under the id Orrery chose for it, which is the session's
  *   `acpSessionId`. `resumeSessionId` opens that transcript again (`resume`), with the same
  *   guarantees as the ACP route's `session/load`: when recovery is required a failed or timed-out
  *   resume is refused and no fresh session is opened; otherwise it falls back to a fresh session
  *   and `onSessionContinuity` says so. Only a UUID is passed on: Claude Code would also resume
- *   a session by its title, which ORCA never asks for.
+ *   a session by its title, which Orrery never asks for.
  * - **Live controls (#1144).** `liveControls` switches the model (in a running turn too), the
  *   permission mode (`default` or `plan` only), stops a background task and reconnects or turns
- *   off one of ORCA's MCP servers, and reports what Claude Code says about the session
+ *   off one of Orrery's MCP servers, and reports what Claude Code says about the session
  *   (`../live-controls.ts`). A model switch is refused while Claude Code's offer to retry a
  *   flagged turn is open or picked (#1135), so the retry stays the one a person was shown.
  * - **Forks (#1140).** `fork` opens a new session that branches an earlier one: Claude Code copies
  *   its transcript, up to and including the chain entry `fork.at` when given, under a new id of
- *   ORCA's choosing (`forkSession`, `resumeSessionAt`), so the source and every fork share the
+ *   Orrery's choosing (`forkSession`, `resumeSessionAt`), so the source and every fork share the
  *   history up to that point and diverge after it. A fork never works in the source's workspace:
  *   one whose `cwd` or extra directories overlap any directory the source could write to
  *   (`fork.sourceCwd`, `fork.sourceAdditionalDirectories`), or any of them unverifiable on disk, is refused before anything
@@ -42,16 +42,16 @@
  * - **Typed results (#1137).** A session opened with `outputSchema` passes it as Claude Code's
  *   `outputFormat`, which Claude Code takes only at start: every turn of that session ends with
  *   an answer of that shape (`TurnResult.finalAnswer`), and a prompt for another shape is refused.
- * - **Role subagents (#1141).** `subagents` defines ORCA roles as Claude Code subagents (its
+ * - **Role subagents (#1141).** `subagents` defines Orrery roles as Claude Code subagents (its
  *   `agents` option): each has its own prompt, tools and model, and every tool call one of them
  *   makes is held to its role's rules as well as the session agent's (`permission-bridge.ts`),
  *   and asked about under the role's name. `subagentTasks` lists those started; `stopSubagent`
  *   stops one (Claude Code's `stopTask`) and leaves the turn that started it running.
- * - **Tools (#1122).** Every tool call is decided by ORCA's permission policy, its people and
+ * - **Tools (#1122).** Every tool call is decided by Orrery's permission policy, its people and
  *   the run's answerer, in a `PreToolUse` hook and in `canUseTool` (`permission-bridge.ts`).
  *   An allow is for one call only: Claude is never told to remember it.
  *
- * Nothing Claude prints reaches an ORCA error: the CLI's output is untrusted, and its stderr is
+ * Nothing Claude prints reaches an Orrery error: the CLI's output is untrusted, and its stderr is
  * not read at all.
  */
 import { randomUUID } from "node:crypto";
@@ -70,7 +70,7 @@ import {
 import {
   configOptionValues,
   newId,
-  OrcaError,
+  OrreryError,
   silentLogger,
   systemClock,
   type AgentOwnMemoryMode,
@@ -80,26 +80,26 @@ import {
   type JudgedDecision,
   type Logger,
   type SessionConfigOption,
-} from "@orca/core";
+} from "@orrery/core";
 import { claudeSandboxAvailability, claudeSandboxRequested, claudeSdkSettingOptions } from "../claude-code-options.js";
 import { contextRecoveryFailure, type PermissionInvocation, type SessionContinuity } from "../acp-session.js";
 import { redactError, redactingLogger } from "../secrets.js";
-import { redactSecretValues } from "@orca/core";
+import { redactSecretValues } from "@orrery/core";
 import { CLAUDE_SDK_PACKAGE, claudeOwnMemorySettings, ownMemoryRecord } from "../agent-profiles/own-memory.js";
 import { CLAUDE_AGENT_SDK_VERSION } from "./attestation.js";
 import type { AgentHost } from "../host.js";
 import { createMcpRelay, type McpRelay, type RelayedMcpServer } from "../mcp-relay.js";
-import { ORCA_CLIENT_INFO } from "../acp-session.js";
+import { ORRERY_CLIENT_INFO } from "../acp-session.js";
 import { checkClaudeSdkMcpServers, claudeSdkMcpServers } from "./mcp-servers.js";
 import {
   CLAUDE_NATIVE_READ,
-  CLAUDE_ORCA_DELIVERABLE,
-  CLAUDE_ORCA_PLAN,
-  CLAUDE_ORCA_READ,
-  ORCA_SDK_SERVER,
-  claudeSdkOrcaReadRefusal,
-  claudeSdkOrcaServer,
-} from "./orca-tools.js";
+  CLAUDE_ORRERY_DELIVERABLE,
+  CLAUDE_ORRERY_PLAN,
+  CLAUDE_ORRERY_READ,
+  ORRERY_SDK_SERVER,
+  claudeSdkOrreryReadRefusal,
+  claudeSdkOrreryServer,
+} from "./orrery-tools.js";
 import type { FsAuthorizationRecord, FsOutcomeRecorder } from "../acp-session.js";
 import type { PermissionRuleRecord, ProtectedPaths } from "../permissions.js";
 import {
@@ -175,7 +175,7 @@ export interface ClaudeSdkSessionOptions {
   /** What `claudeSdkPreflight` found: the executable to run and the environment to run it with. */
   preflight: Pick<ClaudeSdkPreflight, "executable" | "env"> & Partial<Pick<ClaudeSdkPreflight, "version">>;
   /**
-   * Which Claude Code the session runs (#1124), attested from ORCA's own side once it has
+   * Which Claude Code the session runs (#1124), attested from Orrery's own side once it has
    * answered `initialize`. `required`: the session is refused, before any work, unless the
    * image is the one pinned for this SDK and Claude Code version; otherwise a mismatch is only
    * logged. `pairs` replaces the pinned pairs (tests). `onResult` receives the outcome.
@@ -191,17 +191,17 @@ export interface ClaudeSdkSessionOptions {
     | undefined;
   /**
    * Claude Code on another machine (#1130): how its process is started there and stopped there
-   * (over SSH, `claudeSdkSshLaunch`) instead of as ORCA's own child. Its image is not attested
+   * (over SSH, `claudeSdkSshLaunch`) instead of as Orrery's own child. Its image is not attested
    * (so `runtimeAttestation.required` is refused with it), no call it makes is taken to run
    * inside the workspace (`remoteWorkspace` in the bridge), and the session counts as closed
    * only once the remote stop has run.
    */
   remote?: ClaudeSdkRemoteLaunch | undefined;
-  /** ORCA's own files, which no rule opens to a tool call (C4-01). */
+  /** Orrery's own files, which no rule opens to a tool call (C4-01). */
   protectedPaths?: ProtectedPaths | undefined;
   /** Permission sidecars layered under the agent's configured rules, read again for every call. */
   permissionFiles?: readonly string[] | undefined;
-  /** The run's answerer for a call ORCA's policy asks about; absent, such a call is denied. */
+  /** The run's answerer for a call Orrery's policy asks about; absent, such a call is denied. */
   askPermission?:
     | ((
         req: acp.RequestPermissionRequest,
@@ -216,7 +216,7 @@ export interface ClaudeSdkSessionOptions {
   askElicitation?: ClaudeSdkPermissionBridgeOptions["askElicitation"];
   /**
    * Claude Code's auto memory under project memory (#1399, #1585): set to this in the settings
-   * layer ORCA passes (Claude Code's `--settings`), as on the ACP route, and recorded on the
+   * layer Orrery passes (Claude Code's `--settings`), as on the ACP route, and recorded on the
    * session (`ownMemory`). Absent (project memory off), Claude Code starts as it ships.
    */
   ownMemory?: AgentOwnMemoryMode | undefined;
@@ -235,8 +235,8 @@ export interface ClaudeSdkSessionOptions {
   outputSchema?: Record<string, unknown> | undefined;
   /**
    * The plain-language rule judge prepared for this session (#701), and its experimental classes
-   * (#1146, #1147), as on the ACP route: see the bridge's options. With `orcaRead`, it also judges
-   * the reads ORCA performs itself (#1148). Omitted, no judge is asked.
+   * (#1146, #1147), as on the ACP route: see the bridge's options. With `orreryRead`, it also judges
+   * the reads Orrery performs itself (#1148). Omitted, no judge is asked.
    */
   judgePermission?: ClaudeSdkPermissionBridgeOptions["judgePermission"];
   judgeKinds?: ClaudeSdkPermissionBridgeOptions["judgeKinds"];
@@ -267,7 +267,7 @@ export interface ClaudeSdkSessionOptions {
    * Not with `resumeSessionId`, and not on another machine (`remote`).
    */
   fork?: ClaudeSdkFork | undefined;
-  /** ORCA roles defined as Claude subagents (#1141): see the module comment. */
+  /** Orrery roles defined as Claude subagents (#1141): see the module comment. */
   subagents?: readonly ClaudeSdkSubagent[] | undefined;
   /** Whether the session continued an earlier one, told once it is open. */
   onSessionContinuity?: ((state: SessionContinuity) => void) | undefined;
@@ -279,24 +279,24 @@ export interface ClaudeSdkSessionOptions {
    */
   secretValues?: readonly string[] | undefined;
   /**
-   * The agent's MCP servers, their secrets filled in (#1125). ORCA runs each one itself through
+   * The agent's MCP servers, their secrets filled in (#1125). Orrery runs each one itself through
    * its MCP relay, on `host`, and Claude is given only an in-process SDK server by that name.
    */
   mcpServers?: readonly RelayedMcpServer[] | undefined;
-  /** Where ORCA runs the MCP servers: the session's own host (ORCA's machine). */
+  /** Where Orrery runs the MCP servers: the session's own host (Orrery's machine). */
   host?: AgentHost | undefined;
   /**
-   * ORCA reads Claude's files itself (#1142, the agent's `claudeCode.read: orca`): Claude Code's
-   * `Read` is taken away and its name points at ORCA's `read_file` (`orca-tools.ts`), which
+   * Orrery reads Claude's files itself (#1142, the agent's `claudeCode.read: orrery`): Claude Code's
+   * `Read` is taken away and its name points at Orrery's `read_file` (`orrery-tools.ts`), which
    * `host` performs bound to the file it decided. Refused for a session on another machine.
    */
-  orcaRead?: boolean | undefined;
+  orreryRead?: boolean | undefined;
   /**
-   * The engine's durable record of ORCA's own file executor (#703), as on the ACP route: each
-   * read ORCA performs is recorded before its I/O and its outcome after. Required with `orcaRead`.
+   * The engine's durable record of Orrery's own file executor (#703), as on the ACP route: each
+   * read Orrery performs is recorded before its I/O and its outcome after. Required with `orreryRead`.
    */
   recordFsOperation?: ((record: FsAuthorizationRecord) => Promise<FsOutcomeRecorder>) | undefined;
-  /** Variables of ORCA's environment kept from Claude, and so from its MCP servers. */
+  /** Variables of Orrery's environment kept from Claude, and so from its MCP servers. */
   withheldEnv?: readonly string[] | undefined;
   /**
    * `keep`: the in-process hook records one line per decided call (#1123), which the session
@@ -339,7 +339,7 @@ export interface ClaudeSdkFork {
   sourceAdditionalDirectories: readonly string[];
 }
 
-/** An ORCA role as a Claude subagent (#1141). */
+/** An Orrery role as a Claude subagent (#1141). */
 export interface ClaudeSdkSubagent extends ClaudeSdkSubagentPolicy {
   /** When Claude should hand work to it. */
   description: string;
@@ -370,15 +370,19 @@ const ENDED_TASKS_KEPT = 64;
 /** How many other subagents' tasks a session remembers the type of (#1141). */
 const OTHER_TASKS_KEPT = 256;
 
-/** Refuses role subagents ORCA cannot define as asked (#1141), before anything starts. */
+/** Refuses role subagents Orrery cannot define as asked (#1141), before anything starts. */
 function checkClaudeSdkSubagents(agentId: string, subagents: readonly ClaudeSdkSubagent[]): void {
   const seen = new Set<string>();
   for (const s of subagents) {
     const refuse = (why: string) =>
-      new OrcaError("CONFIG_INVALID", `agent ${agentId}: cannot define role '${s.role}' as a Claude subagent: ${why}`, {
-        agentId,
-        role: s.role,
-      });
+      new OrreryError(
+        "CONFIG_INVALID",
+        `agent ${agentId}: cannot define role '${s.role}' as a Claude subagent: ${why}`,
+        {
+          agentId,
+          role: s.role,
+        },
+      );
     if (!SUBAGENT_ROLE.test(s.role)) throw refuse("a role name is letters, digits, '-' and '_'");
     if (seen.has(s.role)) throw refuse("it is defined twice");
     seen.add(s.role);
@@ -418,16 +422,16 @@ interface ActiveTurn {
  * The refusal on Windows. A session owns Claude and everything it starts through a POSIX process
  * group; Windows has no tested equivalent yet (a job object), so nothing is launched there.
  */
-export function claudeSdkPlatformUnsupported(agentId: string): OrcaError {
-  return new OrcaError(
+export function claudeSdkPlatformUnsupported(agentId: string): OrreryError {
+  return new OrreryError(
     "NOT_SUPPORTED",
     `agent ${agentId} has driver: claude-agent-sdk, which runs only on Linux and macOS for now: ` +
-      `on Windows ORCA cannot yet stop everything Claude starts. Leave driver out to run Claude over ACP.`,
+      `on Windows Orrery cannot yet stop everything Claude starts. Leave driver out to run Claude over ACP.`,
     { agentId, platform: process.platform },
   );
 }
 
-/** A Claude Code session id: what ORCA gives Claude Code and the only thing it resumes. */
+/** A Claude Code session id: what Orrery gives Claude Code and the only thing it resumes. */
 const CLAUDE_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A transcript chain entry's id, as Claude Code reports it on a message (a UUID in practice). */
 const CHAIN_ENTRY_ID = /^[0-9A-Za-z][0-9A-Za-z_-]{0,127}$/;
@@ -457,14 +461,14 @@ export function claudeSdkDirsOverlap(a: string, b: string): boolean {
 }
 
 /**
- * Refuses a fork ORCA cannot open as asked (#1140), before anything starts: a source that is not
+ * Refuses a fork Orrery cannot open as asked (#1140), before anything starts: a source that is not
  * a Claude Code session id, a fork point that is not a chain entry id, a remote launch, or a
  * workspace that overlaps the source's (two sessions must never write the same files).
  */
 function checkClaudeSdkFork(options: ClaudeSdkSessionOptions, fork: ClaudeSdkFork): void {
   const agentId = options.agent.id;
   const refuse = (why: string, details: Record<string, unknown>) =>
-    new OrcaError("CONFIG_INVALID", `agent ${agentId}: cannot fork a Claude session: ${why}`, {
+    new OrreryError("CONFIG_INVALID", `agent ${agentId}: cannot fork a Claude session: ${why}`, {
       agentId,
       ...details,
     });
@@ -475,12 +479,12 @@ function checkClaudeSdkFork(options: ClaudeSdkSessionOptions, fork: ClaudeSdkFor
   if (fork.at !== undefined && !CHAIN_ENTRY_ID.test(fork.at))
     throw refuse("the fork point is not a transcript entry id", { forkRefusal: "fork-point" });
   if (options.remote)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
       `agent ${agentId}: forking a Claude session on another machine (host ${options.remote.hostId}) is not supported yet`,
       { agentId, host: options.remote.hostId },
     );
-  // Every write root on both sides must be verified on disk: a path ORCA cannot resolve is not
+  // Every write root on both sides must be verified on disk: a path Orrery cannot resolve is not
   // known to be apart from the other side's, so the fork is refused rather than trusted.
   if (!Array.isArray(fork.sourceAdditionalDirectories))
     throw refuse("the directories the source session could write to are not known", {
@@ -564,7 +568,7 @@ export async function openClaudeSdkSession(options: ClaudeSdkSessionOptions): Pr
 }
 
 async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promise<AgentSession> {
-  // Checked before anything starts: a config ORCA cannot enforce as written is refused.
+  // Checked before anything starts: a config Orrery cannot enforce as written is refused.
   claudeSdkSettingOptions(options.agent.claudeCode, options.protectedPaths, {
     remote: options.remote !== undefined,
     hostAsks: claudeSdkHostGrantsOn(options),
@@ -574,10 +578,10 @@ async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promis
   if (claudeSandboxRequested(options.agent.claudeCode) && !options.remote) {
     const sandbox = claudeSandboxAvailability(process.platform, options.preflight.env["PATH"] ?? process.env["PATH"]);
     if (!sandbox.available)
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
         `agent ${options.agent.id} asks for Claude Code's command sandbox, which cannot start here: ${sandbox.reason}. ` +
-          `ORCA refuses the session rather than run its commands unsandboxed.`,
+          `Orrery refuses the session rather than run its commands unsandboxed.`,
         { agentId: options.agent.id, platform: process.platform },
       );
   }
@@ -600,7 +604,7 @@ async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promis
     } catch (error) {
       await session.close().catch(() => undefined);
       throw withStartupTermination(
-        error instanceof Error ? error : new OrcaError("INTERNAL", "the session continuity observer failed"),
+        error instanceof Error ? error : new OrreryError("INTERNAL", "the session continuity observer failed"),
         session.terminated ?? Promise.resolve(),
       );
     }
@@ -616,11 +620,11 @@ async function openClaudeSdkContinuing(options: ClaudeSdkSessionOptions): Promis
       resumed = await openClaudeSdkProcess(options, fork ? { fork } : { resume }, hooks);
     } catch (error) {
       // A cancelled open, or one refused before Claude Code started, is the open's own failure.
-      if (error instanceof OrcaError && error.code === "CANCELLED") throw error;
-      if (error instanceof OrcaError && error.code === "NOT_SUPPORTED") throw error;
+      if (error instanceof OrreryError && error.code === "CANCELLED") throw error;
+      if (error instanceof OrreryError && error.code === "NOT_SUPPORTED") throw error;
       const exit = startupTermination(error) ?? Promise.resolve();
       if (required) {
-        const timedOut = error instanceof OrcaError && error.details?.["startup"] === "timeout";
+        const timedOut = error instanceof OrreryError && error.details?.["startup"] === "timeout";
         throw withStartupTermination(contextRecoveryFailure(timedOut ? "load-timeout" : "load-failed"), exit);
       }
       // One Claude Code at a time: the fresh one starts once the refused one is gone.
@@ -665,30 +669,30 @@ async function openClaudeSdkProcess(
   if (process.platform === "win32") throw claudeSdkPlatformUnsupported(options.agent.id);
   const remote = options.remote;
   if (remote && options.runtimeAttestation?.required === true)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      `agent ${options.agent.id} has nativeToolHook: experimental, but its Claude Code runs on host ${remote.hostId}, where ORCA cannot attest it.`,
+      `agent ${options.agent.id} has nativeToolHook: experimental, but its Claude Code runs on host ${remote.hostId}, where Orrery cannot attest it.`,
       { agentId: options.agent.id, host: remote.hostId },
     );
-  // ORCA reads the files Claude edits to know a restore is safe (#1139): only on its own machine.
+  // Orrery reads the files Claude edits to know a restore is safe (#1139): only on its own machine.
   if (remote && options.fileCheckpoints)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      `agent ${options.agent.id} has claudeCode.fileCheckpoints: on, but its Claude Code runs on host ${remote.hostId}, where ORCA cannot read the files it edits; leave fileCheckpoints off there.`,
+      `agent ${options.agent.id} has claudeCode.fileCheckpoints: on, but its Claude Code runs on host ${remote.hostId}, where Orrery cannot read the files it edits; leave fileCheckpoints off there.`,
       { agentId: options.agent.id, host: remote.hostId },
     );
   checkClaudeSdkMcpServers(options.agent.id, options.mcpServers ?? []);
-  const orcaRead = options.orcaRead === true;
-  // ORCA's read (#1142) decides by the session agent's rules alone when it runs, so it cannot
+  const orreryRead = options.orreryRead === true;
+  // Orrery's read (#1142) decides by the session agent's rules alone when it runs, so it cannot
   // yet hold a role subagent's read to its role's: the two are not offered together (#1141).
-  if (orcaRead && (options.subagents?.length ?? 0) > 0)
-    throw new OrcaError(
+  if (orreryRead && (options.subagents?.length ?? 0) > 0)
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      `agent ${options.agent.id} has claudeCode.read: orca, which cannot hold a role subagent's read to its role's rules yet; a step with roles as subagents cannot use it`,
+      `agent ${options.agent.id} has claudeCode.read: orrery, which cannot hold a role subagent's read to its role's rules yet; a step with roles as subagents cannot use it`,
       { agentId: options.agent.id },
     );
-  if (orcaRead) {
-    const refused = claudeSdkOrcaReadRefusal(options.agent.id, {
+  if (orreryRead) {
+    const refused = claudeSdkOrreryReadRefusal(options.agent.id, {
       remoteHostId: remote?.hostId,
       host: options.host,
       recorded: options.recordFsOperation !== undefined,
@@ -698,7 +702,7 @@ async function openClaudeSdkProcess(
   const subagents = options.subagents ?? [];
   checkClaudeSdkSubagents(options.agent.id, subagents);
   if (options.signal?.aborted)
-    throw new OrcaError("CANCELLED", `opening agent ${options.agent.id} was cancelled before it started`);
+    throw new OrreryError("CANCELLED", `opening agent ${options.agent.id} was cancelled before it started`);
 
   // ---- what is fixed at start, and a prewarmed spare that matches it (#1143) -------------------
   // A restarted Claude Code (#1150) shares the session's telemetry, which the session finishes.
@@ -743,7 +747,7 @@ async function openClaudeSdkProcess(
         typedResult: options.outputSchema !== undefined,
         fileCheckpoints: options.fileCheckpoints === true,
         caps: caps.maxTurns !== undefined || caps.maxBudgetUsd !== undefined,
-        orcaTools: orcaRead,
+        orreryTools: orreryRead,
         subagents: subagents.length > 0,
         mcpServers: options.mcpServers?.length ?? 0,
         secretValues: options.secretValues?.filter((v) => v.length > 0).length ?? 0,
@@ -773,13 +777,13 @@ async function openClaudeSdkProcess(
    * of its own (#1130). A stop that cannot be confirmed is no evidence the process is gone:
    * `terminated` rejects and `close()` throws, with reason `remote-cleanup-unconfirmed`.
    */
-  let remoteStopped: Promise<OrcaError | undefined> | undefined;
-  const stopRemote = (): Promise<OrcaError | undefined> =>
+  let remoteStopped: Promise<OrreryError | undefined> | undefined;
+  const stopRemote = (): Promise<OrreryError | undefined> =>
     (remoteStopped ??= remote
       ? remote.stop().then(
           (r) => {
             if (r.stopped) return undefined;
-            logger.warn("ORCA could not confirm that Claude Code stopped on the remote host", {
+            logger.warn("Orrery could not confirm that Claude Code stopped on the remote host", {
               agentId: options.agent.id,
               host: remote.hostId,
               reason: r.reason,
@@ -799,10 +803,10 @@ async function openClaudeSdkProcess(
   terminated.catch(() => undefined);
 
   // ---- input, permissions, the query --------------------------------------------------------
-  // A restarted Claude Code (#1150) stays the same ORCA session, so its asks and events keep its id.
+  // A restarted Claude Code (#1150) stays the same Orrery session, so its asks and events keep its id.
   const id = hooks.sessionId ?? newId("sess", clock.now());
   /**
-   * Claude Code's own session id: the transcript it keeps, and what a later session resumes. ORCA
+   * Claude Code's own session id: the transcript it keeps, and what a later session resumes. Orrery
    * chooses it for a session it starts; a claimed spare's comes with the claim.
    */
   let acpSessionId = resume ?? randomUUID();
@@ -858,7 +862,7 @@ async function openClaudeSdkProcess(
       logger.warn("audit reports came faster than they could be prepared; some were dropped", { count }),
   });
   /**
-   * ORCA's step tools (#1142), on ORCA's machine or the SSH host Claude runs on, where deliverables
+   * Orrery's step tools (#1142), on Orrery's machine or the SSH host Claude runs on, where deliverables
    * are checked. Registered when Claude Code starts, so not for an agent that keeps prewarmed
    * spares (#1143): a spare is started before any session's tools exist.
    */
@@ -934,12 +938,12 @@ async function openClaudeSdkProcess(
       : {}),
     ...(telemetry ? { onToolCallTelemetry: (line: HookTelemetryLine) => telemetry.record(line) } : {}),
     ...(hostGrantsOn ? { sandboxHostGrants: true, onHostGrantRevoked: () => stopForHostGrant() } : {}),
-    // ORCA's own tools (#1142) decide what they do when they run.
-    ...(stepHost || orcaRead
+    // Orrery's own tools (#1142) decide what they do when they run.
+    ...(stepHost || orreryRead
       ? {
-          orcaTools: new Set([
-            ...(stepHost ? [CLAUDE_ORCA_DELIVERABLE, CLAUDE_ORCA_PLAN] : []),
-            ...(orcaRead ? [CLAUDE_ORCA_READ] : []),
+          orreryTools: new Set([
+            ...(stepHost ? [CLAUDE_ORRERY_DELIVERABLE, CLAUDE_ORRERY_PLAN] : []),
+            ...(orreryRead ? [CLAUDE_ORRERY_READ] : []),
           ]),
         }
       : {}),
@@ -956,7 +960,7 @@ async function openClaudeSdkProcess(
       offersOpen--;
     }
   };
-  // ORCA's MCP relay (#1125): the real servers run on ORCA's side, started only for a request
+  // Orrery's MCP relay (#1125): the real servers run on Orrery's side, started only for a request
   // the bridge allows; Claude is told a name and nothing else.
   const mcpServers = options.mcpServers ?? [];
   // Admitted once Claude has answered `initialize` and the session is ready, refused if it never
@@ -968,7 +972,7 @@ async function openClaudeSdkProcess(
   const mcpSecretValues = [...(options.secretValues ?? [])];
   if (mcpServers.length > 0) {
     if (!options.host)
-      throw new OrcaError("INTERNAL", `agent ${options.agent.id}: MCP servers need the session's host to run on`);
+      throw new OrreryError("INTERNAL", `agent ${options.agent.id}: MCP servers need the session's host to run on`);
     relay = createMcpRelay({
       host: options.host,
       cwd,
@@ -980,21 +984,21 @@ async function openClaudeSdkProcess(
       // A form a server asks for during a tool call goes to a person, as Claude's questions do (#1135).
       ...(options.askElicitation ? { elicit: elicitMcp } : {}),
       logger,
-      clientInfo: { ...ORCA_CLIENT_INFO },
+      clientInfo: { ...ORRERY_CLIENT_INFO },
       exitGraceMs,
     });
   }
-  // ORCA's own tools (#1142): the step tools wherever there is a host to check deliverables on,
+  // Orrery's own tools (#1142): the step tools wherever there is a host to check deliverables on,
   // and the read only when the agent turned it on.
-  const orcaLive = () =>
+  const orreryLive = () =>
     activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted ? { id: activeTurn.id } : undefined;
-  const orcaServer =
-    stepHost || orcaRead
-      ? claudeSdkOrcaServer({
+  const orreryServer =
+    stepHost || orreryRead
+      ? claudeSdkOrreryServer({
           ...(stepHost
             ? {
                 step: {
-                  liveTurn: orcaLive,
+                  liveTurn: orreryLive,
                   deliverables: () => activeTurn?.step?.deliverables ?? [],
                   exists: (path: string) => stepHost.fs.exists(path),
                   emit: (update: acp.SessionUpdate) => emit(update),
@@ -1002,13 +1006,13 @@ async function openClaudeSdkProcess(
                 },
               }
             : {}),
-          read: orcaRead
+          read: orreryRead
             ? {
                 roots: [cwd, ...(options.additionalDirectories ?? [])],
                 protectedPaths: options.protectedPaths,
                 host: options.host!,
                 admitted: ready,
-                liveTurn: orcaLive,
+                liveTurn: orreryLive,
                 authorize: bridge.authorizeRead,
                 currentPolicy: bridge.currentPolicy,
                 recordFsOperation: options.recordFsOperation,
@@ -1043,7 +1047,7 @@ async function openClaudeSdkProcess(
           // Start-only, so such a session never takes a spare either.
           ...(options.fileCheckpoints ? { enableFileCheckpointing: true } : {}),
           // A fork (#1140) is Claude Code's copy of the source's transcript, up to `at`, kept under
-          // the id ORCA chose for it; the source's own transcript is left as it was.
+          // the id Orrery chose for it; the source's own transcript is left as it was.
           ...(fork
             ? {
                 resume: fork.sessionId,
@@ -1061,18 +1065,18 @@ async function openClaudeSdkProcess(
           // Start-only, so such a session never takes a spare either.
           ...(caps.maxTurns !== undefined ? { maxTurns: caps.maxTurns } : {}),
           ...(caps.maxBudgetUsd !== undefined ? { maxBudgetUsd: caps.maxBudgetUsd } : {}),
-          // Only ORCA's relayed servers and its own tools; `strictMcpConfig` keeps every other MCP config out.
-          ...(relay || orcaServer
+          // Only Orrery's relayed servers and its own tools; `strictMcpConfig` keeps every other MCP config out.
+          ...(relay || orreryServer
             ? {
                 mcpServers: {
                   ...(relay
                     ? claudeSdkMcpServers(relay, mcpServers, (value) => redactSecretValues(value, mcpSecretValues))
                     : {}),
-                  ...(orcaServer ? { [ORCA_SDK_SERVER]: orcaServer } : {}),
+                  ...(orreryServer ? { [ORRERY_SDK_SERVER]: orreryServer } : {}),
                 },
               }
             : {}),
-          // ORCA's roles as Claude Code subagents (#1141), only when the step asked for them.
+          // Orrery's roles as Claude Code subagents (#1141), only when the step asked for them.
           // Sent with `initialize`, so such a session never takes a spare (`claudeSdkSpareIneligible`).
           ...(subagents.length
             ? {
@@ -1090,10 +1094,10 @@ async function openClaudeSdkProcess(
                 ),
               }
             : {}),
-          // ORCA reads the files (#1142): Claude Code's own `Read` is gone, and its name is ORCA's read.
+          // Orrery reads the files (#1142): Claude Code's own `Read` is gone, and its name is Orrery's read.
           // Start-only, so such a session never takes a spare (`claudeSdkSpareIneligible`).
-          ...(orcaRead
-            ? { disallowedTools: [CLAUDE_NATIVE_READ], toolAliases: { [CLAUDE_NATIVE_READ]: CLAUDE_ORCA_READ } }
+          ...(orreryRead
+            ? { disallowedTools: [CLAUDE_NATIVE_READ], toolAliases: { [CLAUDE_NATIVE_READ]: CLAUDE_ORRERY_READ } }
             : {}),
         },
       });
@@ -1143,13 +1147,13 @@ async function openClaudeSdkProcess(
   let initResult: SDKControlInitializeResponse | undefined;
   /** Ends a startup step that is still running when the open is refused. */
   const startupAbort = new AbortController();
-  /** Which Claude Code runs (#1124), from ORCA's own side; see `runtimeAttestation`. */
-  // A `claude` on another machine is not ORCA's child: what it runs is not attested (#1130).
+  /** Which Claude Code runs (#1124), from Orrery's own side; see `runtimeAttestation`. */
+  // A `claude` on another machine is not Orrery's child: what it runs is not attested (#1130).
   const attest: typeof attestClaudeSdkRuntime = remote
     ? () =>
         Promise.resolve({
           verified: false,
-          reason: `Claude Code runs on host ${remote.hostId}, where ORCA does not attest it`,
+          reason: `Claude Code runs on host ${remote.hostId}, where Orrery does not attest it`,
         })
     : (options.runtimeAttestation?.attest ?? attestClaudeSdkRuntime);
   const required = options.runtimeAttestation?.required === true;
@@ -1177,7 +1181,7 @@ async function openClaudeSdkProcess(
         () => reject(startupFailure("did not answer in time", { startup: "timeout" })),
         startupTimeoutMs,
       );
-      onOpenAbort = () => reject(new OrcaError("CANCELLED", `opening agent ${options.agent.id} was cancelled`));
+      onOpenAbort = () => reject(new OrreryError("CANCELLED", `opening agent ${options.agent.id} was cancelled`));
       options.signal?.addEventListener("abort", onOpenAbort, { once: true });
       if (options.signal?.aborted) onOpenAbort();
     });
@@ -1191,10 +1195,10 @@ async function openClaudeSdkProcess(
       }).then(reportAttestation);
     const refuseUnverified = (result: ClaudeSdkRuntimeAttestation) => {
       if (!result.verified)
-        throw new OrcaError(
+        throw new OrreryError(
           "NOT_SUPPORTED",
-          `agent ${options.agent.id} has nativeToolHook: experimental, but the Claude Code it runs is not one ORCA verified: ${result.reason}. ` +
-            `ORCA refuses the session rather than run it unattested; use the pinned Claude Code (docs/agents/claude-agent-sdk.md), or remove nativeToolHook.`,
+          `agent ${options.agent.id} has nativeToolHook: experimental, but the Claude Code it runs is not one Orrery verified: ${result.reason}. ` +
+            `Orrery refuses the session rather than run it unattested; use the pinned Claude Code (docs/agents/claude-agent-sdk.md), or remove nativeToolHook.`,
           { agentId: options.agent.id, executable, reason: result.reason },
         );
     };
@@ -1203,15 +1207,15 @@ async function openClaudeSdkProcess(
       const spareGone = exited.then(() => Promise.reject(new SpareFallback("spare_exited")));
       spareGone.catch(() => undefined);
       // The spare's process is attested before it is given any work (#1124): it is the process
-      // the session will run, started by ORCA as a cold one is.
+      // the session will run, started by Orrery as a cold one is.
       attestation = attestNow();
       if (required) {
         refuseUnverified(await Promise.race([attestation, bounded, spareGone]));
         if (options.signal?.aborted)
-          throw new OrcaError("CANCELLED", `opening agent ${options.agent.id} was cancelled`);
+          throw new OrreryError("CANCELLED", `opening agent ${options.agent.id} was cancelled`);
       }
       if (proc.exitObserved) throw new SpareFallback("spare_exited");
-      // ORCA's decisions take over from the spare's deny-everything stand-ins, then the claim.
+      // Orrery's decisions take over from the spare's deny-everything stand-ins, then the claim.
       spare.bind(callbacks);
       try {
         q = spare.spare.claim({
@@ -1248,9 +1252,9 @@ async function openClaudeSdkProcess(
       if (required) {
         refuseUnverified(await Promise.race([attestation, bounded, exitedFirst]));
         // The process that was attested must still be the one the session runs.
-        if (proc.exitObserved) throw startupFailure("exited while ORCA checked it");
+        if (proc.exitObserved) throw startupFailure("exited while Orrery checked it");
         if (options.signal?.aborted)
-          throw new OrcaError("CANCELLED", `opening agent ${options.agent.id} was cancelled`);
+          throw new OrreryError("CANCELLED", `opening agent ${options.agent.id} was cancelled`);
       }
     }
   } catch (e) {
@@ -1258,7 +1262,7 @@ async function openClaudeSdkProcess(
     if (e instanceof SpareFallback) spareFallback = e.code;
     else {
       const error =
-        e instanceof OrcaError ? e : startupFailure("refused to start a session", { sdkError: errorName(e) });
+        e instanceof OrreryError ? e : startupFailure("refused to start a session", { sdkError: errorName(e) });
       // The child, its group and the relay (nothing admitted, nothing queued served) go first.
       await terminate();
       throw withStartupTermination(error, proc.spawned && !proc.exitObserved ? terminated : Promise.resolve());
@@ -1280,9 +1284,9 @@ async function openClaudeSdkProcess(
     // than run a second process beside one that may still be there.
     if (!proc.exitObserved)
       throw withStartupTermination(
-        new OrcaError(
+        new OrreryError(
           "AGENT_TRANSPORT",
-          `agent ${options.agent.id}: a prewarmed Claude Code could not take the session and ORCA could not confirm it stopped; no other was started`,
+          `agent ${options.agent.id}: a prewarmed Claude Code could not take the session and Orrery could not confirm it stopped; no other was started`,
           { agentId: options.agent.id, reason: "spare-cleanup-unconfirmed", claim: spareFallback },
         ),
         terminated,
@@ -1294,15 +1298,15 @@ async function openClaudeSdkProcess(
     if (cleanup !== undefined)
       throw cleanup instanceof Error
         ? cleanup
-        : new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the prewarmed Claude Code's cleanup failed`);
+        : new OrreryError("AGENT_TRANSPORT", `agent ${options.agent.id}: the prewarmed Claude Code's cleanup failed`);
     return openClaudeSdkProcess({ ...options, spares: undefined }, start).then((session) => {
       spares?.pool.fill(host, spares.count, logger);
       return session;
     });
   }
 
-  function startupFailure(what: string, details: Record<string, unknown> = {}): OrcaError {
-    return new OrcaError(
+  function startupFailure(what: string, details: Record<string, unknown> = {}): OrreryError {
+    return new OrreryError(
       "AGENT_TRANSPORT",
       `agent ${options.agent.id}: Claude Code (${executable}) ${what} when the Claude Agent SDK started it`,
       { agentId: options.agent.id, executable, ...details },
@@ -1312,7 +1316,7 @@ async function openClaudeSdkProcess(
   if (!required)
     void attestation?.then((result) => {
       if (!result.verified)
-        logger.warn("the Claude Code this session runs is not one ORCA verified", {
+        logger.warn("the Claude Code this session runs is not one Orrery verified", {
           agentId: options.agent.id,
           reason: result.reason,
         });
@@ -1336,7 +1340,7 @@ async function openClaudeSdkProcess(
   /** One change at a time, so the SDK and the options never disagree about the order. */
   let configChain: Promise<unknown> = Promise.resolve();
   const configRefusal = (configId: string, value: unknown, why: string, details: Record<string, unknown> = {}) =>
-    new OrcaError(
+    new OrreryError(
       "AGENT_PROTOCOL",
       `agent '${options.agent.id}' rejected session/set_config_option ${configId}=${String(value)}: ${why}`,
       { configId, value, ...details },
@@ -1348,16 +1352,16 @@ async function openClaudeSdkProcess(
   /** `live`: a person's live switch (#1144), which may land in a running turn. */
   const setOption = async (configId: string, value: string | boolean, live = false): Promise<SessionConfigOption[]> => {
     if (ended || terminating)
-      throw new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
+      throw new OrreryError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
     if (activeTurn && !live)
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_STATE",
         `agent ${options.agent.id}: a turn is running; change ${configId} after it ends`,
       );
     // The retry a person is being shown, or picked, names the session's model now (#1135): a
     // switch under it would make that retry one nobody approved.
     if (live && (offersOpen > 0 || activeTurn?.approvedFallback))
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_STATE",
         `agent ${options.agent.id}: Claude Code's offer to retry on another model is open; switch the model after it is answered`,
       );
@@ -1385,7 +1389,7 @@ async function openClaudeSdkProcess(
         }
         if (nextModel !== model) await sdk.setModel(nextModel);
       } catch (e) {
-        // Put back what was already changed. If that fails too, ORCA no longer knows what Claude
+        // Put back what was already changed. If that fails too, Orrery no longer knows what Claude
         // runs on, so the session is stopped rather than left in a state nobody chose.
         if (effortSent) {
           try {
@@ -1395,7 +1399,7 @@ async function openClaudeSdkProcess(
               agentId: options.agent.id,
             });
             void terminate();
-            throw new OrcaError(
+            throw new OrreryError(
               "AGENT_TRANSPORT",
               `agent ${options.agent.id}: Claude Code took part of the change ${configId}=${value} and refused to undo it; the session was stopped`,
               { configId, value, sdkError: errorName(e) },
@@ -1415,7 +1419,7 @@ async function openClaudeSdkProcess(
   /** Claude Code's background tasks, and the permission mode it last reported (#1144). */
   const liveTasks = new LiveTaskSet();
   let permissionMode: string | undefined = "default";
-  /** Set while ORCA waits for Claude Code to confirm it left a mode ORCA does not offer: no turn starts. */
+  /** Set while Orrery waits for Claude Code to confirm it left a mode Orrery does not offer: no turn starts. */
   let modeFenced = false;
   let rateLimit: SDKRateLimitInfo | undefined;
   let ended: Error | undefined;
@@ -1448,7 +1452,7 @@ async function openClaudeSdkProcess(
    * the turn fails and the session stops, and the model option is unchanged.
    */
   const unapprovedFallback = () => {
-    const error = new OrcaError(
+    const error = new OrreryError(
       "AGENT_PROTOCOL",
       `agent ${options.agent.id}: Claude Code retried a refused turn on a model nobody approved; the session was stopped`,
     );
@@ -1568,12 +1572,12 @@ async function openClaudeSdkProcess(
   };
 
   void (async () => {
-    let end: OrcaError;
+    let end: OrreryError;
     try {
       for await (const m of sdk) handle(m);
-      end = new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: Claude Code ended the session`);
+      end = new OrreryError("AGENT_TRANSPORT", `agent ${options.agent.id}: Claude Code ended the session`);
     } catch (e) {
-      end = new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the Claude Agent SDK session failed`, {
+      end = new OrreryError("AGENT_TRANSPORT", `agent ${options.agent.id}: the Claude Agent SDK session failed`, {
         sdkError: errorName(e),
       });
     }
@@ -1592,7 +1596,7 @@ async function openClaudeSdkProcess(
     turn.grace = setTimeout(() => {
       settle(
         turn,
-        new OrcaError(
+        new OrreryError(
           "AGENT_TRANSPORT",
           `agent ${options.agent.id}: Claude Code did not end its turn within ${cancelGraceMs}ms of an interrupt (${reason}); stopping it`,
           { reason },
@@ -1605,10 +1609,10 @@ async function openClaudeSdkProcess(
   // ---- live controls (#1144) ----------------------------------------------------------------
   const mcpNames = mcpServers.map((m) => m.name);
   const liveRefusal = (what: string, details: Record<string, unknown> = {}) =>
-    new OrcaError("AGENT_PROTOCOL", `agent ${options.agent.id}: ${what}`, details);
+    new OrreryError("AGENT_PROTOCOL", `agent ${options.agent.id}: ${what}`, details);
   const assertLive = () => {
     if (ended || terminating)
-      throw new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
+      throw new OrreryError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
   };
   /** One control at a time, after any config change already asked for. */
   let liveChain: Promise<unknown> = Promise.resolve();
@@ -1649,11 +1653,11 @@ async function openClaudeSdkProcess(
     permissionMode = undefined;
     if (interrupt && activeTurn) requestCancel(why);
     if (!(await confirmedMode(target))) {
-      const stopped = new OrcaError(
+      const stopped = new OrreryError(
         "AGENT_TRANSPORT",
-        `agent ${options.agent.id}: Claude Code did not confirm a permission mode ORCA offers; the session was stopped`,
+        `agent ${options.agent.id}: Claude Code did not confirm a permission mode Orrery offers; the session was stopped`,
       );
-      logger.warn("Claude Code did not confirm a permission mode ORCA offers; stopping the session", {
+      logger.warn("Claude Code did not confirm a permission mode Orrery offers; stopping the session", {
         agentId: options.agent.id,
       });
       ended ??= stopped;
@@ -1672,7 +1676,7 @@ async function openClaudeSdkProcess(
     // A control is its step's (Cal on PR 1639): once the step lets go, it changes nothing more.
     const held = () => {
       if (scope && !scope.held())
-        throw new OrcaError(
+        throw new OrreryError(
           "RUN_STATE",
           `agent ${options.agent.id}: the step let go of the session; the ${control.kind} control changed nothing`,
         );
@@ -1696,7 +1700,7 @@ async function openClaudeSdkProcess(
       }
       case "permission-mode": {
         if (!(LIVE_PERMISSION_MODES as readonly string[]).includes(control.mode))
-          throw liveRefusal(`permission mode ${String(control.mode)} is not one ORCA offers`, {
+          throw liveRefusal(`permission mode ${String(control.mode)} is not one Orrery offers`, {
             available: [...LIVE_PERMISSION_MODES],
           });
         const before = permissionMode;
@@ -1721,11 +1725,11 @@ async function openClaudeSdkProcess(
         // Only Claude Code's answer naming a mode says which mode is on: an answer with no mode
         // confirms nothing, not even the one asked for (#1144 review).
         if (answered === undefined || !(LIVE_PERMISSION_MODES as readonly string[]).includes(answered)) {
-          // Claude Code runs in a mode ORCA never offers, or one nobody knows. Until Claude Code
+          // Claude Code runs in a mode Orrery never offers, or one nobody knows. Until Claude Code
           // itself confirms `default`, nothing more runs: no turn starts, and a running one is
           // interrupted. Only an answer naming `default` is that confirmation; an answer with no
           // mode, another mode, or a failure is none, and the session is stopped.
-          await fenceMode("default", true, "Claude Code did not confirm a permission mode ORCA offers");
+          await fenceMode("default", true, "Claude Code did not confirm a permission mode Orrery offers");
           throw liveRefusal(
             `Claude Code did not confirm permission mode ${control.mode}; it confirmed it is back to default`,
           );
@@ -1735,7 +1739,7 @@ async function openClaudeSdkProcess(
           throw liveRefusal(`Claude Code answered permission mode ${control.mode} with ${answered}, as before`);
         }
         if (answered !== control.mode) {
-          // Another mode ORCA offers is on: a change all the same, and not the one asked for. It
+          // Another mode Orrery offers is on: a change all the same, and not the one asked for. It
           // is put back now, with Claude Code's confirmation, so no caller has to know of it.
           permissionMode = answered;
           await fenceMode(back, false, "Claude Code answered another permission mode");
@@ -1759,9 +1763,9 @@ async function openClaudeSdkProcess(
       }
       case "mcp-reconnect":
       case "mcp-enabled": {
-        // Only the servers ORCA gave the session; their calls are still decided by ORCA's policy.
+        // Only the servers Orrery gave the session; their calls are still decided by Orrery's policy.
         if (!mcpNames.includes(control.server))
-          throw liveRefusal(`the session has no MCP server ${control.server} from ORCA`, { server: control.server });
+          throw liveRefusal(`the session has no MCP server ${control.server} from Orrery`, { server: control.server });
         held();
         try {
           if (control.kind === "mcp-reconnect") await sdk.reconnectMcpServer(control.server);
@@ -1838,7 +1842,7 @@ async function openClaudeSdkProcess(
             const restored: LiveSettingRestored[] = [];
             if (ended || terminating) return restored;
             const fail = () => {
-              const stopped = new OrcaError(
+              const stopped = new OrreryError(
                 "AGENT_TRANSPORT",
                 `agent ${options.agent.id}: a live control could not be put back when its step ended; the session was stopped`,
               );
@@ -1907,13 +1911,13 @@ async function openClaudeSdkProcess(
   failAsk = (turnId, error) => {
     const turn = activeTurn;
     if (!turn || turn.id !== turnId) return;
-    ended = new OrcaError(
+    ended = new OrreryError(
       "AGENT_TRANSPORT",
       `agent ${options.agent.id}: the session was stopped after its permission answerer failed`,
     );
     settle(
       turn,
-      error instanceof Error ? error : new OrcaError("INTERNAL", "permission callback failed", {}, { cause: error }),
+      error instanceof Error ? error : new OrreryError("INTERNAL", "permission callback failed", {}, { cause: error }),
     );
     void terminate();
   };
@@ -1923,9 +1927,9 @@ async function openClaudeSdkProcess(
   // with the process; a restarting session starts a new one on the same transcript.
   stopForHostGrant = () => {
     if (ended && terminating) return;
-    const error = new OrcaError(
+    const error = new OrreryError(
       "AGENT_TRANSPORT",
-      `agent ${options.agent.id}: a host ORCA's judge allowed for this Claude session is no longer allowed by ORCA's permission policy; Claude Code was stopped, and the session restarts on its transcript`,
+      `agent ${options.agent.id}: a host Orrery's judge allowed for this Claude session is no longer allowed by Orrery's permission policy; Claude Code was stopped, and the session restarts on its transcript`,
       { agentId: options.agent.id, hostGrantRevoked: true },
     );
     ended ??= error;
@@ -1956,15 +1960,15 @@ async function openClaudeSdkProcess(
    */
   const askRewind = async (checkpoint: string, dryRun: boolean) => {
     if (ended || terminating)
-      throw new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
+      throw new OrreryError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
     if (activeTurn || configPending > 0)
-      throw new OrcaError("RUN_STATE", `agent ${options.agent.id}: a turn is running; wind files back after it ends`);
+      throw new OrreryError("RUN_STATE", `agent ${options.agent.id}: a turn is running; wind files back after it ends`);
     if (!CLAUDE_SESSION_ID.test(checkpoint))
-      throw new OrcaError("AGENT_PROTOCOL", `agent ${options.agent.id}: a file checkpoint is a message UUID`);
+      throw new OrreryError("AGENT_PROTOCOL", `agent ${options.agent.id}: a file checkpoint is a message UUID`);
     try {
       return await sdk.rewindFiles(checkpoint, dryRun ? { dryRun: true } : undefined);
     } catch (e) {
-      throw new OrcaError("AGENT_PROTOCOL", `agent ${options.agent.id}: Claude Code did not answer the file rewind`, {
+      throw new OrreryError("AGENT_PROTOCOL", `agent ${options.agent.id}: Claude Code did not answer the file rewind`, {
         sdkError: errorName(e),
       });
     }
@@ -2038,16 +2042,16 @@ async function openClaudeSdkProcess(
       ? {
           async stopSubagent(taskId: string): Promise<void> {
             if (ended || terminating)
-              throw new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
+              throw new OrreryError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
             const task = tasks.get(taskId);
             if (!task || task.status !== "running")
-              throw new OrcaError("RUN_STATE", `agent ${options.agent.id}: no role subagent ${taskId} is running`, {
+              throw new OrreryError("RUN_STATE", `agent ${options.agent.id}: no role subagent ${taskId} is running`, {
                 taskId,
               });
             // A session with roles never takes a spare, so its query is its own from the start.
-            if (!q) throw new OrcaError("RUN_STATE", `agent ${options.agent.id}: the session has not started`);
+            if (!q) throw new OrreryError("RUN_STATE", `agent ${options.agent.id}: the session has not started`);
             await q.stopTask(taskId).catch((e: unknown) => {
-              throw new OrcaError(
+              throw new OrreryError(
                 "AGENT_PROTOCOL",
                 `agent ${options.agent.id}: Claude Code did not stop subagent ${taskId}`,
                 {
@@ -2065,27 +2069,27 @@ async function openClaudeSdkProcess(
       // A grant that no longer holds stops Claude Code before the prompt is sent (`promptSent`), so a
       // restarting session sends it to the next Claude Code instead.
       if (hostGrantsOn && !ended && !terminating && !(await hostGrants.check()))
-        throw new OrcaError(
+        throw new OrreryError(
           "AGENT_TRANSPORT",
-          `agent ${options.agent.id}: a host ORCA's judge allowed for this Claude session is no longer allowed; the prompt was not sent`,
+          `agent ${options.agent.id}: a host Orrery's judge allowed for this Claude session is no longer allowed; the prompt was not sent`,
           { agentId: options.agent.id, hostGrantRevoked: true, promptSent: false },
         );
       if (ended || terminating)
-        throw new OrcaError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
-      if (activeTurn) throw new OrcaError("RUN_STATE", "a prompt turn is already active on this session");
+        throw new OrreryError("AGENT_TRANSPORT", `agent ${options.agent.id}: the session has ended`);
+      if (activeTurn) throw new OrreryError("RUN_STATE", "a prompt turn is already active on this session");
       if (configPending > 0)
-        throw new OrcaError("RUN_STATE", `agent ${options.agent.id}: a model or effort change is being applied`);
+        throw new OrreryError("RUN_STATE", `agent ${options.agent.id}: a model or effort change is being applied`);
       if (modeFenced)
-        throw new OrcaError(
+        throw new OrreryError(
           "RUN_STATE",
           `agent ${options.agent.id}: Claude Code's permission mode is being put back to default`,
         );
       if (promptOptions.signal?.aborted)
-        throw new OrcaError("CANCELLED", String(promptOptions.signal.reason ?? "cancelled"));
+        throw new OrreryError("CANCELLED", String(promptOptions.signal.reason ?? "cancelled"));
       // Claude Code's output format is fixed when it starts (#1137): a turn asking for another
       // shape, or for none on a session that has one, would get the wrong kind of answer.
       if (schemaKey(promptOptions.outputSchema) !== openedSchemaKey)
-        throw new OrcaError(
+        throw new OrreryError(
           "NOT_SUPPORTED",
           promptOptions.outputSchema
             ? `agent ${options.agent.id}: this Claude Agent SDK session was not opened for this step's output schema`
@@ -2249,7 +2253,7 @@ type ClaudeContentBlock =
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 
-/** An ORCA prompt as Claude message content: text, images, and text resources as text. */
+/** An Orrery prompt as Claude message content: text, images, and text resources as text. */
 export function claudeContent(input: string | acp.ContentBlock[]): ClaudeContentBlock[] {
   if (typeof input === "string") return [{ type: "text", text: input }];
   return input.map((b): ClaudeContentBlock => {
@@ -2258,12 +2262,15 @@ export function claudeContent(input: string | acp.ContentBlock[]): ClaudeContent
         return { type: "text", text: b.text };
       case "image":
         if (!IMAGE_TYPES.has(b.mimeType))
-          throw new OrcaError("NOT_SUPPORTED", `a Claude Agent SDK prompt cannot carry an image of type ${b.mimeType}`);
+          throw new OrreryError(
+            "NOT_SUPPORTED",
+            `a Claude Agent SDK prompt cannot carry an image of type ${b.mimeType}`,
+          );
         return { type: "image", source: { type: "base64", media_type: b.mimeType, data: b.data } };
       case "resource_link":
         return { type: "text", text: `[${b.name}](${b.uri})` };
       default:
-        throw new OrcaError("NOT_SUPPORTED", `a Claude Agent SDK prompt cannot carry a ${b.type} block yet`);
+        throw new OrreryError("NOT_SUPPORTED", `a Claude Agent SDK prompt cannot carry a ${b.type} block yet`);
     }
   });
 }
@@ -2280,8 +2287,8 @@ const TOOL_KINDS: Record<string, acp.ToolKind> = {
   WebFetch: "fetch",
   WebSearch: "fetch",
   TodoWrite: "think",
-  [CLAUDE_ORCA_READ]: "read",
-  [CLAUDE_ORCA_PLAN]: "think",
+  [CLAUDE_ORRERY_READ]: "read",
+  [CLAUDE_ORRERY_PLAN]: "think",
 };
 
 /** The ACP session updates one SDK message stands for. `tools` remembers tool names by id. */
@@ -2395,12 +2402,12 @@ function turnOutcome(
   if (m.subtype === "error_max_turns") return { stopReason: "max_turn_requests", durationMs };
   // Claude Code checks the answer itself and asks Claude again a few times before it gives up.
   if (m.subtype === "error_max_structured_output_retries")
-    return new OrcaError(
+    return new OrreryError(
       "ARTIFACT_INVALID",
       `agent ${agentId}: Claude gave no answer matching the step's output schema within Claude Code's own retries`,
       { agentId, subtype: m.subtype },
     );
-  return new OrcaError("AGENT_PROTOCOL", `agent ${agentId}: Claude ended the turn with an error (${m.subtype})`, {
+  return new OrreryError("AGENT_PROTOCOL", `agent ${agentId}: Claude ended the turn with an error (${m.subtype})`, {
     agentId,
     subtype: m.subtype,
   });

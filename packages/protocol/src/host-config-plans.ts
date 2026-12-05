@@ -171,12 +171,18 @@ function managedBy(
 export function withHostConfigEdits(document: unknown, edits: readonly HostConfigEdit[]): unknown {
   const next: unknown = structuredClone(isRecord(document) ? document : {});
   for (const edit of edits) {
-    // Paths come from the plans above, never from the document; a prototype key is refused anyway.
-    if (edit.path.some((key) => key === "__proto__" || key === "constructor" || key === "prototype"))
+    // Paths come from the plans above, never from the document; a prototype key is refused anyway,
+    // at each step, so no step can reach or write an object's prototype.
+    const refuse = (): never => {
       throw new Error(`Refused a configuration edit path: ${edit.path.join(".")}`);
+    };
     let parent: unknown = next;
-    for (const key of edit.path.slice(0, -1)) parent = (parent as Record<string | number, unknown>)[key];
+    for (const key of edit.path.slice(0, -1)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") refuse();
+      parent = (parent as Record<string | number, unknown>)[key];
+    }
     const last = edit.path[edit.path.length - 1]!;
+    if (last === "__proto__" || last === "constructor" || last === "prototype") refuse();
     const container = parent as Record<string | number, unknown>;
     if (edit.kind === "set") container[last] = structuredClone(edit.value);
     else (container[last] as unknown[]).splice(edit.index, 0, structuredClone(edit.value));
@@ -234,7 +240,7 @@ const TEMPLATE_PROBLEMS: Partial<Record<HostWorkflowTemplateView["state"], strin
 /** Why a workflow on offer cannot be copied to the server, from what the server has; undefined when it can. */
 export function workflowServerRefusal(offer: HostWorkflowOfferView): string | undefined {
   if (offer.onServer)
-    return `The server already has a workflow called ${offer.id}. ORCA does not copy over it, whatever it holds.`;
+    return `The server already has a workflow called ${offer.id}. Orrery does not copy over it, whatever it holds.`;
   for (const template of offer.templates) {
     const problem = TEMPLATE_PROBLEMS[template.state];
     if (problem) return `${offer.id} uses the template ${template.id}, ${problem}.`;
@@ -270,7 +276,7 @@ export function workflowCopyPlan(
   // The server has this id from somewhere other than this copy: never copied over.
   if (offer.onServer && !workflowListed)
     return conflict(
-      `The server already has a workflow called ${offer.id}. ORCA does not copy over it, whatever it holds.`,
+      `The server already has a workflow called ${offer.id}. Orrery does not copy over it, whatever it holds.`,
     );
   const otherCopy = other(workflows, `${view.root}/copied/workflows/${offer.id}.`, offer.path);
   if (otherCopy)

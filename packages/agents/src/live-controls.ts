@@ -7,15 +7,15 @@
  * takes in `kinds`: a control outside them is refused. No control on any route changes an
  * approval policy, an approvals reviewer or a sandbox.
  *
- * Everything here is ORCA's own shape. Text that came from the agent (a command's description,
+ * Everything here is Orrery's own shape. Text that came from the agent (a command's description,
  * a task's description, a model's name) is cleaned and cut before it is put here, and is only
  * ever a label: no control takes it back, and no error quotes it.
  */
 
 /**
  * The permission modes a person may switch a live session to. Never `bypassPermissions`,
- * `dontAsk` or `auto`, whose calls would not all reach ORCA's policy; and not `acceptEdits`
- * either, for the same reason (Claude Code would accept edits without asking ORCA).
+ * `dontAsk` or `auto`, whose calls would not all reach Orrery's policy; and not `acceptEdits`
+ * either, for the same reason (Claude Code would accept edits without asking Orrery).
  */
 export const LIVE_PERMISSION_MODES = ["default", "plan"] as const;
 export type LivePermissionMode = (typeof LIVE_PERMISSION_MODES)[number];
@@ -26,9 +26,9 @@ export type LiveSessionControl =
   | { kind: "permission-mode"; mode: LivePermissionMode }
   /** Stop a background task (a backgrounded shell command or subagent) the session reported. */
   | { kind: "stop-task"; taskId: string }
-  /** Reconnect one of the MCP servers ORCA gave the session. */
+  /** Reconnect one of the MCP servers Orrery gave the session. */
   | { kind: "mcp-reconnect"; server: string }
-  /** Turn one of the MCP servers ORCA gave the session off, or back on. */
+  /** Turn one of the MCP servers Orrery gave the session off, or back on. */
   | { kind: "mcp-enabled"; server: string; enabled: boolean }
   /** Run on reasoning `effort` from the next turn on (Codex, #1181). One the model lists only. */
   | { kind: "effort"; effort: string }
@@ -41,7 +41,7 @@ export type LiveSessionControl =
 export type LiveSessionControlKind = LiveSessionControl["kind"];
 
 export interface LiveSessionControlOutcome {
-  /** One line for the run log, in ORCA's words: what changed, with the ids that were asked for. */
+  /** One line for the run log, in Orrery's words: what changed, with the ids that were asked for. */
   record: string;
 }
 
@@ -81,11 +81,11 @@ export interface LiveMcpServer {
   tools?: number;
 }
 
-/** One hook the agent reports it runs (Codex's `hooks/list`, #1181): ORCA's own, on this route. */
+/** One hook the agent reports it runs (Codex's `hooks/list`, #1181): Orrery's own, on this route. */
 export interface LiveHook {
   /** The event it runs on, such as `preToolUse`. */
   event: string;
-  /** Where it comes from, such as `sessionFlags` for the hook ORCA gave the session. */
+  /** Where it comes from, such as `sessionFlags` for the hook Orrery gave the session. */
   source: string;
   enabled: boolean;
 }
@@ -138,7 +138,7 @@ export interface LiveControlScope {
 export interface LiveSettingRestored {
   /** `steer`: guidance the step queued for its next prompt, dropped unsent when the step let go. */
   kind: "model" | "effort" | "permission-mode" | "mcp-enabled" | "steer";
-  /** ORCA's own line for the run log. */
+  /** Orrery's own line for the run log. */
   record: string;
 }
 
@@ -161,7 +161,7 @@ export interface LiveSessionControls {
   readonly kinds: readonly LiveSessionControlKind[];
   diagnostics(): Promise<LiveSessionDiagnostics>;
   /**
-   * Apply one control. Refused with an `OrcaError` that quotes nothing the agent said, and
+   * Apply one control. Refused with an `OrreryError` that quotes nothing the agent said, and
    * refused without any further change when `scope` says its step let go of the session.
    */
   apply(control: LiveSessionControl, scope?: LiveControlScope): Promise<LiveSessionControlOutcome>;

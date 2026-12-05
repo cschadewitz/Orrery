@@ -9,7 +9,7 @@
  * Node and pnpm). Where there is no jq their tests are skipped, so `pnpm test` does not fail
  * for the want of it. The lane that verifies the verdicts
  * (.github/workflows/memory-benchmark-verdicts.yml) installs jq and sets
- * ORCA_MEMORY_BENCH_VERDICTS=required: there, a jq that is not there is a failed test.
+ * ORRERY_MEMORY_BENCH_VERDICTS=required: there, a jq that is not there is a failed test.
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -22,14 +22,14 @@ const VERDICTS = join(here, "../benchmarks/memory/sandbox");
 const FIXTURES = join(here, "fixtures/memory-benchmark");
 
 /** Whether a missing jq fails these tests (the lane that verifies the verdicts) or skips them. */
-export const REQUIRED = process.env.ORCA_MEMORY_BENCH_VERDICTS === "required";
+export const REQUIRED = process.env.ORRERY_MEMORY_BENCH_VERDICTS === "required";
 export const hasJq = spawnSync("jq", ["--version"]).status === 0;
 
 /** The one test that is made only where the verdicts are verified: jq has to be there. */
 export function whereVerified() {
   describe.runIf(REQUIRED)("memory benchmark: where the verdicts are verified", () => {
     it("has jq", () => {
-      expect(hasJq, "jq is not there, and ORCA_MEMORY_BENCH_VERDICTS=required says it has to be").toBe(true);
+      expect(hasJq, "jq is not there, and ORRERY_MEMORY_BENCH_VERDICTS=required says it has to be").toBe(true);
     });
   });
 }

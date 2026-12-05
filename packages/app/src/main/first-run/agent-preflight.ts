@@ -1,7 +1,7 @@
 /**
  * Local executable availability only: no shell, agent handshake, sign-in, version probe or
  * provider operation. For `driver: codex-app-server` (#1167) the executable's bytes are also
- * compared by digest with the Codex builds ORCA pinned; it is still never executed.
+ * compared by digest with the Codex builds Orrery pinned; it is still never executed.
  */
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";

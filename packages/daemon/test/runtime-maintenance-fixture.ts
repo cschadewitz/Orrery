@@ -3,10 +3,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { parseOrcaConfig, silentLogger } from "@orca/core";
-import { FileContinuationLocatorStore } from "@orca/store";
-import type { ExecutionResumeAuthority, RunLeaseOptions } from "@orca/engine";
-import { PROTOCOL_VERSION, type ResponseMessage } from "@orca/protocol";
+import { parseOrreryConfig, silentLogger } from "@orrery/core";
+import { FileContinuationLocatorStore } from "@orrery/store";
+import type { ExecutionResumeAuthority, RunLeaseOptions } from "@orrery/engine";
+import { PROTOCOL_VERSION, type ResponseMessage } from "@orrery/protocol";
 import { bootstrap } from "../../cli/src/bootstrap.js";
 import { AdmissionRetryModel, neverAttached } from "../src/admission-retry.js";
 import { RequestSubmissionModel } from "../src/request-submission.js";
@@ -41,7 +41,7 @@ export async function runtimeMaintenanceFixture(
     existingWorkOpen?: () => boolean;
   } = {},
 ) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-runtime-maintenance-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-runtime-maintenance-"));
   await writeFile(
     join(dir, "flow.yaml"),
     options.gated
@@ -50,7 +50,7 @@ export async function runtimeMaintenanceFixture(
   );
   const app = await bootstrap({
     configDir: dir,
-    config: parseOrcaConfig({
+    config: parseOrreryConfig({
       workflows: ["*.yaml"],
       templates: [],
       program: { workflow: "flow", itemWorkflow: "flow" },
@@ -100,7 +100,7 @@ export async function runtimeMaintenanceFixture(
     executionFailed: () => {},
   });
   const locators = new FileContinuationLocatorStore({
-    storeDir: join(dir, ".orca"),
+    storeDir: join(dir, ".orrery"),
     execution: orc.stores.execution,
     retries: app.retryClaimStore,
   });
@@ -114,11 +114,11 @@ export async function runtimeMaintenanceFixture(
   const reads = new ReadModel({ orchestrator: orc });
   const control = new ControlModel({ orchestrator: orc, reads });
   const daemon = await startDaemon({
-    orcaVersion: "fixture",
+    orreryVersion: "fixture",
     capabilities: ["runs.read", "runs.control", "runs.subscribe"],
     ...identity,
     identity,
-    storeDir: join(dir, ".orca"),
+    storeDir: join(dir, ".orrery"),
     source: orc,
     reads,
     control: options.wrongControl ? undefined : control,

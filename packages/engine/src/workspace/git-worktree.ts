@@ -3,8 +3,8 @@
  * `git worktree add`. Works for remote hosts too because it only uses
  * AgentHost.exec.
  */
-import { type AgentHost, shellQuote } from "@orca/agents";
-import { OrcaError, type Workspace } from "@orca/core";
+import { type AgentHost, shellQuote } from "@orrery/agents";
+import { OrreryError, type Workspace } from "@orrery/core";
 import {
   gitRefRefusal,
   type ForkWorkspaceInput,
@@ -70,7 +70,7 @@ export class GitWorktreeProvider implements WorkspaceProvider {
         ? `git worktree add ${shellQuote(dir)} ${shellQuote(branch)}`
         : `git worktree add -b ${shellQuote(branch)} ${shellQuote(dir)} ${shellQuote(base)}`;
     const r = await host.exec(cmd, { cwd: this.o.repo });
-    if (r.code !== 0) throw new OrcaError("INTERNAL", `git worktree add failed: ${r.stderr.trim()}`, { cmd, dir });
+    if (r.code !== 0) throw new OrreryError("INTERNAL", `git worktree add failed: ${r.stderr.trim()}`, { cmd, dir });
     return { hostId: host.id, cwd: dir, repo: this.o.repo, branch, provider: this.name };
   }
 
@@ -84,9 +84,9 @@ export class GitWorktreeProvider implements WorkspaceProvider {
     const host = this.o.host;
     const base = input.base;
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(input.stepRunId))
-      throw new OrcaError("INTERNAL", "a fork's step run id cannot name a worktree", { stepRunId: input.stepRunId });
+      throw new OrreryError("INTERNAL", "a fork's step run id cannot name a worktree", { stepRunId: input.stepRunId });
     if (base.hostId !== host.id)
-      throw new OrcaError("NOT_SUPPORTED", `a fork's worktree is made on host ${host.id}, not ${base.hostId}`, {
+      throw new OrreryError("NOT_SUPPORTED", `a fork's worktree is made on host ${host.id}, not ${base.hostId}`, {
         hostId: base.hostId,
       });
     const root =
@@ -98,9 +98,9 @@ export class GitWorktreeProvider implements WorkspaceProvider {
     if (await host.fs.exists(dir)) {
       const on = await host.exec("git symbolic-ref --short -q HEAD", { cwd: dir });
       if (on.code === 0 && on.stdout.trim() === branch) return workspace;
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_STATE",
-        `a fork's worktree path is taken by something ORCA did not make for it: ${dir}`,
+        `a fork's worktree path is taken by something Orrery did not make for it: ${dir}`,
         {
           dir,
         },
@@ -109,13 +109,13 @@ export class GitWorktreeProvider implements WorkspaceProvider {
     const head = await host.exec("git rev-parse --verify HEAD^{commit}", { cwd: base.cwd });
     const commit = head.stdout.trim();
     if (head.code !== 0 || !/^[0-9a-f]{40,64}$/.test(commit))
-      throw new OrcaError("RUN_STATE", "the run's workspace has no commit checked out to fork from", {
+      throw new OrreryError("RUN_STATE", "the run's workspace has no commit checked out to fork from", {
         cwd: base.cwd,
       });
     await host.fs.mkdirp(host.joinPath(root, "forks"));
     const cmd = `git worktree add -b ${shellQuote(branch)} ${shellQuote(dir)} ${shellQuote(commit)}`;
     const r = await host.exec(cmd, { cwd: this.o.repo });
-    if (r.code !== 0) throw new OrcaError("INTERNAL", `git worktree add failed: ${r.stderr.trim()}`, { cmd, dir });
+    if (r.code !== 0) throw new OrreryError("INTERNAL", `git worktree add failed: ${r.stderr.trim()}`, { cmd, dir });
     return workspace;
   }
 
@@ -125,7 +125,7 @@ export class GitWorktreeProvider implements WorkspaceProvider {
 
   async release(ws: Workspace): Promise<void> {
     if (ws.rootProvisioning)
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_STATE",
         "Owned root worktrees require explicit reconciliation; automatic removal is refused",
       );

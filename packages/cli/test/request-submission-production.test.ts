@@ -3,8 +3,8 @@ import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { parseOrcaConfig, silentLogger } from "@orca/core";
-import { bootstrapLocalOwner, openAuthDirectory } from "@orca/daemon";
+import { parseOrreryConfig, silentLogger } from "@orrery/core";
+import { bootstrapLocalOwner, openAuthDirectory } from "@orrery/daemon";
 import { bootstrap } from "../src/bootstrap.js";
 import {
   localSubmissionAuthority,
@@ -16,7 +16,7 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-request-production-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-request-production-"));
   dirs.push(dir);
   for (const id of ["alpha", "beta"])
     await writeFile(
@@ -24,7 +24,7 @@ async function fixture() {
       `id: ${id}\nname: ${id}\nversion: '1'\nstart: s\nnodes: {s: {type: start}, e: {type: end}}\nedges: [{from: s, to: e}]\n`,
     );
   const config = (workflow = "alpha") =>
-    parseOrcaConfig({ workflows: ["*.yaml"], templates: [], program: { workflow, itemWorkflow: workflow } });
+    parseOrreryConfig({ workflows: ["*.yaml"], templates: [], program: { workflow, itemWorkflow: workflow } });
   return { dir, config, options: { config: config(), configDir: dir, logger: silentLogger } };
 }
 it("does not invent embedder authority; explicit local admission persists ownership", async () => {

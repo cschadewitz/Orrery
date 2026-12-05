@@ -7,7 +7,7 @@
  * They do nothing there until the person reviews, saves and applies the draft.
  *
  * Refused, with the reason and before anything is sent: a workflow id the server already has
- * (ORCA cannot tell whether it holds the same thing, and never copies over it), a template the
+ * (Orrery cannot tell whether it holds the same thing, and never copies over it), a template the
  * server has with other bytes, one neither side has, another copy of the same id already in the
  * draft, and a workflow it runs that the server does not have yet.
  *
@@ -15,12 +15,12 @@
  * again before the copy and again before the draft is changed.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
-import { workflowCopyPlan } from "@orca/protocol";
+import { workflowCopyPlan } from "@orrery/protocol";
 import type { HostWorkflowOfferView } from "../../../src/daemon-connection.js";
 import { Button, Text } from "../ui/index.js";
 import { useServerReport } from "./server-report.js";
 
-export { workflowCopyPlan, type WorkflowCopyPlan } from "@orca/protocol";
+export { workflowCopyPlan, type WorkflowCopyPlan } from "@orrery/protocol";
 
 const samePaths = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((path, i) => path === b[i]);
@@ -38,7 +38,7 @@ export function HostWorkflowsSection(): JSX.Element | null {
   );
   if (!studio || !profile || !report?.workflows.length) return null;
   const copy = async (offer: HostWorkflowOfferView) => {
-    const copyHostWorkflow = window.orca.daemonConnection?.profiles?.copyHostWorkflow;
+    const copyHostWorkflow = window.orrery.daemonConnection?.profiles?.copyHostWorkflow;
     // Checked before anything is sent: the connection, the report and the draft's target are one.
     if (busy || !copyHostWorkflow || !stillCurrent()) return;
     const plan = workflowCopyPlan(studio.value, report, offer);
@@ -72,7 +72,7 @@ export function HostWorkflowsSection(): JSX.Element | null {
     setMessage(`Copied ${offer.id} to ${profile.name}. Review, save and apply the draft to use it there.`);
   };
   return (
-    <section className="orca-connection-stack" aria-label={`Workflows for ${profile.name}`}>
+    <section className="orrery-connection-stack" aria-label={`Workflows for ${profile.name}`}>
       <Text style="caption" as="p">
         Workflows on this computer. Copying one puts its file, and the templates it needs that {profile.name} lacks,
         under copied/ on {profile.name}, and adds them to this configuration&apos;s draft; they are used there once you
@@ -89,7 +89,7 @@ export function HostWorkflowsSection(): JSX.Element | null {
                 ? { allowed: false as const, reason: `Copying ${busy}.` }
                 : studio.editAccess(plan.edits);
         return (
-          <div key={offer.id} className="orca-dialog__actions">
+          <div key={offer.id} className="orrery-dialog__actions">
             <Text style="caption" as="span">
               {offer.name} ({offer.id}) {offer.version}
             </Text>

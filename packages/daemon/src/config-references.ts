@@ -1,8 +1,8 @@
 /** Candidate-local references are validated identically for raw, patch and structured writes. */
-import type { OrcaConfig } from "@orca/core";
-import type { ConfigValidationError } from "@orca/protocol";
+import type { OrreryConfig } from "@orrery/core";
+import type { ConfigValidationError } from "@orrery/protocol";
 
-export function configReferenceErrors(config: OrcaConfig): ConfigValidationError[] {
+export function configReferenceErrors(config: OrreryConfig): ConfigValidationError[] {
   const errors: ConfigValidationError[] = [];
   const hosts = new Set<string>(),
     agents = new Set<string>();

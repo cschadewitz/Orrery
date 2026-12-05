@@ -17,7 +17,7 @@ vi.mock("node:os", async (original) => {
 });
 
 const DEAD_PID = 2147483647;
-const OTHER_HOST = "orca-test-other-host.invalid";
+const OTHER_HOST = "orrery-test-other-host.invalid";
 const dirs: string[] = [];
 afterEach(async () => {
   vi.mocked(hostname).mockReset();
@@ -26,7 +26,7 @@ afterEach(async () => {
 });
 
 async function lockWithToken(owner: { pid: number; at: number; host?: string }) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-lock-cross-host-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-lock-cross-host-"));
   dirs.push(dir);
   const lock = join(dir, "events.lock");
   const token = join(lock, `owner.${owner.pid}.0b5e55ed-0000-4000-8000-000000000103.json`);
@@ -62,7 +62,7 @@ describe("cross-host shared-volume locks fail closed", () => {
   });
 
   it("a holder on one host shuts out a writer on another until it releases", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-lock-cross-host-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-lock-cross-host-"));
     dirs.push(dir);
     const lock = join(dir, "events.lock");
     let release!: () => void;

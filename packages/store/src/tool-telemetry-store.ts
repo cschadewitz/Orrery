@@ -10,13 +10,13 @@
  *   <store>/diagnostics/tool-calls/.locks/<run>.lock       the run's lock, outside its directory
  *
  * This is a new directory, not a change to any file the store already has: the store's format
- * epoch is unchanged, an ORCA that predates it ignores the directory, and a store copy (backup,
+ * epoch is unchanged, an Orrery that predates it ignores the directory, and a store copy (backup,
  * carryover, SQLite conversion) copies it with the rest of the store.
  *
- * **Boundary.** Only ORCA writes here. The whole `diagnostics/` directory is in the store's
- * agent-denied set (`orcaProtectedPaths` in the CLI), so no agent tool may read or write it; a
- * hook hands its lines to ORCA through a spool in ORCA's private directory instead
- * (`@orca/agents` `hook-telemetry.ts`). Owner-only modes alone do not stop a process of the same
+ * **Boundary.** Only Orrery writes here. The whole `diagnostics/` directory is in the store's
+ * agent-denied set (`orreryProtectedPaths` in the CLI), so no agent tool may read or write it; a
+ * hook hands its lines to Orrery through a spool in Orrery's private directory instead
+ * (`@orrery/agents` `hook-telemetry.ts`). Owner-only modes alone do not stop a process of the same
  * user, so every open here is also checked: directories are made owner-only and must be real
  * directories (not links), owned by this user and not open to group or others; files are
  * opened without following links and must be regular files of this user, owner-only, with one
@@ -35,7 +35,7 @@
  * (or a session's) records first writes a small marker (a new file, flushed, renamed into
  * place, its directory flushed), then removes the records. What that buys is bounded: the
  * first marker or record under a new directory does not flush every ancestor that was just
- * made, so a power cut right after a first write can lose the marker. An ORCA crash cannot. The marker is authoritative: from
+ * made, so a power cut right after a first write can lose the marker. An Orrery crash cannot. The marker is authoritative: from
  * then on the scope's records are never listed, exported or counted, and an append for it is
  * refused and dropped, so a live session's late records do not bring deleted diagnostics back.
  * If deletion stops after the marker (a crash, an error), the records still on disk stay
@@ -54,7 +54,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, rm, rmdir, unlink, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
-import { DiagnosticsRecordSchema, OrcaError, type DiagnosticsRecord } from "@orca/core";
+import { DiagnosticsRecordSchema, OrreryError, type DiagnosticsRecord } from "@orrery/core";
 import { syncDirectory, replaceFile } from "./durable-file.js";
 import { withFileLock } from "./file-lock.js";
 
@@ -117,7 +117,7 @@ const expired = (record: DiagnosticsRecord, now: Date) => {
 const SAFE_SEGMENT = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
- * A path segment for an id: the id itself when it is plainly safe (ORCA's own ids always are),
+ * A path segment for an id: the id itself when it is plainly safe (Orrery's own ids always are),
  * otherwise a digest of it, so no id can name a path outside its directory or collide with a
  * marker or lock.
  */
@@ -145,15 +145,15 @@ function parseLines(text: string): DiagnosticsRecord[] {
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code;
 const notFound = (error: unknown) => codeOf(error) === "ENOENT";
 
-function refused(path: string, why: string): OrcaError {
-  return new OrcaError(
+function refused(path: string, why: string): OrreryError {
+  return new OrreryError(
     "STORE_WRITE",
-    `tool telemetry: ${path} ${why}; it is not ORCA's to read or write, so it is left alone`,
+    `tool telemetry: ${path} ${why}; it is not Orrery's to read or write, so it is left alone`,
     { path },
   );
 }
 
-/** A directory ORCA made: real, this user's, owner-only. */
+/** A directory Orrery made: real, this user's, owner-only. */
 function checkDirStat(
   path: string,
   stat: { isDirectory(): boolean; isSymbolicLink(): boolean; uid: number; mode: number },
@@ -164,7 +164,7 @@ function checkDirStat(
   if (POSIX && (stat.mode & 0o077) !== 0) throw refused(path, "is open to group or others");
 }
 
-/** A file ORCA wrote: regular, this user's, owner-only, one name. */
+/** A file Orrery wrote: regular, this user's, owner-only, one name. */
 function checkFileStat(path: string, stat: { isFile(): boolean; uid: number; mode: number; nlink: number }): void {
   if (!stat.isFile()) throw refused(path, "is not a regular file");
   if (POSIX && typeof process.getuid === "function" && stat.uid !== process.getuid())
@@ -281,7 +281,7 @@ export const withToolTelemetry = (store: ToolTelemetryStore | undefined): { tool
 export const toolTelemetrySupported = (): boolean => process.platform !== "win32";
 
 export const TOOL_TELEMETRY_UNSUPPORTED =
-  "tool-call diagnostics are not supported on Windows: ORCA cannot open their files there without following links";
+  "tool-call diagnostics are not supported on Windows: Orrery cannot open their files there without following links";
 
 /** The file store for a backend, or none on a host where it is not supported, so nothing is recorded. */
 export function fileToolTelemetryStore(storeDir: string): FileToolTelemetryStore | undefined {
@@ -307,7 +307,7 @@ export class FileToolTelemetryStore implements ToolTelemetryStore {
   /** Fail closed where the file checks have no equivalent (see the module comment). */
   private refuseUnsupported(): void {
     if (this.denied || !toolTelemetrySupported())
-      throw new OrcaError("NOT_SUPPORTED", TOOL_TELEMETRY_UNSUPPORTED, { platform: process.platform });
+      throw new OrreryError("NOT_SUPPORTED", TOOL_TELEMETRY_UNSUPPORTED, { platform: process.platform });
   }
 
   private runDir(runId: string): string {

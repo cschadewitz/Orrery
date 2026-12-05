@@ -114,7 +114,7 @@ export class Updates {
         this.set({
           phase: "ready",
           message: this.state.automatic
-            ? "Update downloaded. It installs when ORCA is idle or closed, never during work."
+            ? "Update downloaded. It installs when Orrery is idle or closed, never during work."
             : "Update downloaded",
         });
       } else {
@@ -167,7 +167,7 @@ export class Updates {
         phase: this.downloaded ? "ready" : "error",
         message:
           action === "restart" && options.automatic
-            ? "Waiting for ORCA to be idle to install the update. Nothing was stopped."
+            ? "Waiting for Orrery to be idle to install the update. Nothing was stopped."
             : action === "restart"
               ? "Restart blocked before installer launch. Save or discard drafts and finish bundled daemon work, then retry."
               : "Update failed. Check the network and private feed credentials, then retry.",

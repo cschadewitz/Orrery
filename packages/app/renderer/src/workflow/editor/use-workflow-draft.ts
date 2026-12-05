@@ -1,6 +1,6 @@
 /**
  * The editor's one connection to its draft (#180): open it, send edits, undo, review,
- * publish, discard - each through `window.orca.workflowDrafts`, each against the revision the
+ * publish, discard - each through `window.orrery.workflowDrafts`, each against the revision the
  * editor last saw.
  *
  * **Edits are sent one at a time, in order.** A drag, a rename and a connect can land within
@@ -34,7 +34,7 @@ import type {
   WorkflowDraftPublishResult,
   WorkflowDraftReview,
   WorkflowDraftView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 export type DraftPhase =
   | { phase: "loading" }
@@ -150,7 +150,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
    */
   const read = useCallback(
     async (revalidating: boolean) => {
-      const bridge = window.orca.workflowDrafts;
+      const bridge = window.orrery.workflowDrafts;
       if (!bridge) return;
       const ticket = ++reads.current;
       const sentUnder = freshness.current;
@@ -191,7 +191,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
 
   useEffect(() => {
     live.current = true;
-    const bridge = window.orca.workflowDrafts;
+    const bridge = window.orrery.workflowDrafts;
     if (!bridge) {
       setState({ phase: "unavailable", reason: "This app cannot edit workflows on this daemon." });
       return;
@@ -223,7 +223,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
      behind the same window, validates the draft again. Anything else the connection pushes
      (methods, capabilities) leaves them alone. */
   useEffect(() => {
-    const connection = window.orca.connection;
+    const connection = window.orrery.connection;
     let was = connection.read();
     return connection.subscribe((now) => {
       const before = was;
@@ -242,7 +242,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
     });
   }, [revalidate, invalidate]);
   useEffect(() => {
-    const target = window.orca.daemonConnection;
+    const target = window.orrery.daemonConnection;
     if (!target) return;
     let epoch = target.read().epoch;
     return target.subscribe((now) => {
@@ -295,7 +295,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
   const mutate = useCallback(
     (method: "workflowDrafts.undo" | "workflowDrafts.redo") =>
       enqueue(async (draft, sentUnder) => {
-        const result = await window.orca.workflowDrafts!.call(method, {
+        const result = await window.orrery.workflowDrafts!.call(method, {
           workflowId,
           expectedRevision: draft.revision,
         });
@@ -311,7 +311,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
   const apply = useCallback(
     async (ops: DraftOperation[]): Promise<boolean> =>
       (await enqueue(async (draft, sentUnder) => {
-        const result = await window.orca.workflowDrafts!.call("workflowDrafts.apply", {
+        const result = await window.orrery.workflowDrafts!.call("workflowDrafts.apply", {
           workflowId,
           expectedRevision: draft.revision,
           ops,
@@ -332,7 +332,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
   const review = useCallback(
     () =>
       enqueue(async (draft, sentUnder) => {
-        const result = await window.orca.workflowDrafts!.call("workflowDrafts.review", {
+        const result = await window.orrery.workflowDrafts!.call("workflowDrafts.review", {
           workflowId,
           expectedRevision: draft.revision,
         });
@@ -348,7 +348,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
     (reviewToken: string) =>
       enqueue(async (draft, sentUnder) => {
         const sentTo = scope.current;
-        const result = await window.orca.workflowDrafts!.call("workflowDrafts.publish", {
+        const result = await window.orrery.workflowDrafts!.call("workflowDrafts.publish", {
           workflowId,
           expectedRevision: draft.revision,
           reviewToken,
@@ -369,7 +369,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
   const discard = useCallback(
     async (): Promise<boolean> =>
       (await enqueue(async (draft, sentUnder) => {
-        const result = await window.orca.workflowDrafts!.call("workflowDrafts.discard", {
+        const result = await window.orrery.workflowDrafts!.call("workflowDrafts.discard", {
           workflowId,
           expectedRevision: draft.revision,
         });
@@ -395,7 +395,7 @@ export function useWorkflowDraft(workflowId: string): WorkflowDraftController {
           // app was pointed elsewhere or its grant changed.
           if (!current() || draft.workflowId !== workflowId) return undefined;
           if (draft.revision !== revision) return { kind: "moved" };
-          const bridge = window.orca.workflowDrafts;
+          const bridge = window.orrery.workflowDrafts;
           if (!bridge) return undefined;
           const result = await bridge.call("workflowDrafts.dryRun", {
             workflowId,

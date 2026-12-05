@@ -17,7 +17,7 @@ matter most here:
 
 ## Guided launch
 
-**Where:** `guided-launch/` (start at its `README.md`), opened by `orca://launch`, the
+**Where:** `guided-launch/` (start at its `README.md`), opened by `orrery://launch`, the
 **Launch work** button first in the Runs filter bar, or the palette (`palette-launch.tsx`). It
 stands in the Runs list's place while open, and closing it returns to the surface it was opened
 from (#1366).
@@ -51,9 +51,9 @@ words. Everything else is one click deeper under **Advanced**, in named groups, 
 there too. SSH hosts and Remote daemons are not drawn while only this computer is listed and no
 remote daemon is set.
 
-Machines have one vocabulary in copy (#1365): an **SSH host** is a computer ORCA reaches over SSH
+Machines have one vocabulary in copy (#1365): an **SSH host** is a computer Orrery reaches over SSH
 to run agents and workspaces on (`hosts:`); a **connection profile** is how the app reaches a
-daemon, saved on Machines; a **remote daemon** is another ORCA daemon that delegating agents send
+daemon, saved on Machines; a **remote daemon** is another Orrery daemon that delegating agents send
 steps to (`remotes:`).
 
 First-run setup prepares a workspace before there is a daemon to talk to. It covers:
@@ -92,13 +92,13 @@ contents stay in the main process until they are saved. There is no in-app viewe
 ## Prompt templates
 
 **Where:** `template-authoring/` (start at its `README.md`), the **Prompts** tab of the Workflows
-surface (`orca://prompts`, `template-authoring/prompts-surface.tsx`, #1380), and the **Prompt
+surface (`orrery://prompts`, `template-authoring/prompts-surface.tsx`, #1380), and the **Prompt
 templates** palette command. The tab's list groups the catalog as prompt templates, partials (an
 id other templates include by exact id) and pack variants (`pack/id`, which replaces `id` for a
 run that names the pack), each with what uses it; the editor beside it shows the one selected.
 
 **A new prompt template (#1379).** **New prompt template** above the list, the empty catalog's action, the
-`orca://prompts?new` route and the **New prompt template** palette command open one sheet
+`orrery://prompts?new` route and the **New prompt template** palette command open one sheet
 (`template-authoring/new-template-sheet.tsx`): a name, the id derived from it (a slash puts it
 in a folder), and a blank skeleton or a copy of a catalog template to start from. It says where
 the file will be saved, `<folder>/<id>.md`, and when no configured `templates` pattern covers
@@ -124,7 +124,7 @@ workflow editor's inspector under **Prompt this step sends**
 (`workflow/editor/step-prompt-preview.tsx`): it is the dry run's own prompt for that step, read
 from a dry run of the draft's current revision, so it is the text the dry run records. **Edit prompt
 template** there opens the step's template on the Prompts tab from that step
-(`orca://prompts/<id>?workflow=<id>&step=<node>`), and **Insert variable** then also offers that
+(`orrery://prompts/<id>?workflow=<id>&step=<node>`), and **Insert variable** then also offers that
 step's own context (`template-authoring/step-variables.ts`), read from the caller's draft of the
 workflow, or the published workflow when there is no draft: its inputs by alias
 (`inputs.<as>.content`), the variables its run reads (`vars.*`, never a secret launch input), the

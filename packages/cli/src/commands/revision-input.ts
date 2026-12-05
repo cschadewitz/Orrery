@@ -1,5 +1,5 @@
 /** CLI/API revision client: a retained intent key and explicit capability negotiation, never answer-note fallback. */
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import type {
   RevisionCommand,
   ReplacePendingRevisionCommand,
@@ -16,7 +16,7 @@ export class RevisionInputClient {
   constructor(private readonly client: RevisionClient) {}
   private require(method: string): void {
     if (!this.client.capabilities.includes(method))
-      throw new OrcaError("NOT_SUPPORTED", "This adapter does not support explicit revision input");
+      throw new OrreryError("NOT_SUPPORTED", "This adapter does not support explicit revision input");
   }
   submit(command: RevisionCommand, idempotencyKey: string): Promise<RevisionResult> {
     this.require("inputs.revise");

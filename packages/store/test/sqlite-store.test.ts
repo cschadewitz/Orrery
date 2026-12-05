@@ -12,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { isOrcaError, PlanSchema, sha256, type Plan } from "@orca/core";
+import { isOrreryError, PlanSchema, sha256, type Plan } from "@orrery/core";
 import {
   asVersionedDocumentStore,
   runUnitOfWork,
@@ -22,9 +22,9 @@ import {
   SqliteEventStore,
   sqliteStores,
   type Stores,
-} from "@orca/store";
+} from "@orrery/store";
 import { SQLITE_MIGRATIONS } from "../src/sqlite/schema.js";
-import { childBundle } from "@orca/testing/child-bundle";
+import { childBundle } from "@orrery/testing/child-bundle";
 
 const run = promisify(execFile);
 
@@ -36,7 +36,7 @@ afterEach(async () => {
 });
 
 const makeDir = async () => {
-  const d = await mkdtemp(join(tmpdir(), "orca-sqlite-"));
+  const d = await mkdtemp(join(tmpdir(), "orrery-sqlite-"));
   dirs.push(d);
   return d;
 };
@@ -126,7 +126,7 @@ describe("SQLite metadata backend", () => {
     } catch (e) {
       error = e;
     }
-    expect(isOrcaError(error, "STORE_FORMAT")).toBe(true);
+    expect(isOrreryError(error, "STORE_FORMAT")).toBe(true);
     expect((error as { details?: Record<string, unknown> }).details).toMatchObject({
       reason: "NEWER",
       schema: 99,
@@ -165,7 +165,7 @@ describe("SQLite metadata backend", () => {
     ]) {
       prepared.length = 0;
       const error = await rejection(events.readObservation("run_big", limits));
-      expect(isOrcaError(error, "RUN_STATE")).toBe(true);
+      expect(isOrreryError(error, "RUN_STATE")).toBe(true);
       expect(prepared).toHaveLength(1);
       expect(prepared[0]).toContain("COUNT(*)");
     }
@@ -182,7 +182,7 @@ describe("SQLite metadata backend", () => {
     holder.exec("BEGIN IMMEDIATE");
     const started = Date.now();
     const error = await rejection(db.write(() => db.prepare("INSERT INTO runs (run_id) VALUES ('r')").run()));
-    expect(isOrcaError(error, "STORE_LOCK_TIMEOUT")).toBe(true);
+    expect(isOrreryError(error, "STORE_LOCK_TIMEOUT")).toBe(true);
     expect(Date.now() - started).toBeGreaterThanOrEqual(150);
     holder.exec("ROLLBACK");
     holder.close();
@@ -192,7 +192,7 @@ describe("SQLite metadata backend", () => {
   it("a closed store refuses work instead of reopening behind the caller's back", async () => {
     const s = sqliteStores(await makeDir());
     s.close?.();
-    expect(isOrcaError(await rejection(s.plan.plans.get("x")), "STORE_WRITE")).toBe(true);
+    expect(isOrreryError(await rejection(s.plan.plans.get("x")), "STORE_WRITE")).toBe(true);
   });
 
   it("orders ids by UTF-16 code unit, not by UTF-8 byte, in queries and cursors", async () => {
@@ -260,7 +260,7 @@ describe("SQLite metadata backend", () => {
           await tx.risks.put({ ...plan("risk_1") } as never);
         }),
       );
-      expect(isOrcaError(error, "REVISION_STALE")).toBe(true);
+      expect(isOrreryError(error, "REVISION_STALE")).toBe(true);
       expect((error as { details?: unknown }).details).toEqual({
         unitOfWork: true,
         collection: "plans",
@@ -280,7 +280,7 @@ describe("SQLite metadata backend", () => {
           await tx.plans.put(plan(`plan_${existing.length}`));
         }),
       );
-      expect(isOrcaError(error, "REVISION_STALE")).toBe(true);
+      expect(isOrreryError(error, "REVISION_STALE")).toBe(true);
       expect((await s.plan.plans.list()).map((p) => p.id)).toEqual(["plan_new"]);
     });
 
@@ -315,7 +315,7 @@ describe("SQLite metadata backend", () => {
         }),
       );
       other.close();
-      expect(isOrcaError(error, "REVISION_STALE")).toBe(true);
+      expect(isOrreryError(error, "REVISION_STALE")).toBe(true);
       expect((await s.plan.plans.list()).map((p) => p.id)).toEqual(["plan_other"]);
     });
 

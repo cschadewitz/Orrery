@@ -4,7 +4,7 @@
  * `packages/cli/test/claude-hook-acceptance-704.test.ts`; this covers the guard's own logic.
  */
 import { describe, expect, it, vi } from "vitest";
-import type { SessionConfigOption } from "@orca/core";
+import type { SessionConfigOption } from "@orrery/core";
 import { claudeModePin, guardClaudeSession, pinClaudeMode, type AgentSession } from "../src/index.js";
 
 const MODES = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"];

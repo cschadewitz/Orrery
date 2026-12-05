@@ -29,7 +29,7 @@ const Observation = z.strictObject({
   status: z.number().int().min(100).max(599).optional(),
   causes: z.array(Cause).max(6).optional(),
 });
-const prefix = "ORCA_TEST_TRANSPORT ";
+const prefix = "ORRERY_TEST_TRANSPORT ";
 
 /** Observes the existing transport, without replacing fetch, altering arguments or handling its errors. */
 export const transportObserverSource = `

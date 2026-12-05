@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
 import { interceptReadSync } from "../intercept-read-sync.js";
-import { fileStores } from "@orca/store";
+import { fileStores } from "@orrery/store";
 import { resolveManagedRootBinding } from "../../src/typed-workspace-gate.js";
 import { runControlledOwnedReadTest, type ControlledReadTestSupervisor } from "./producer.js";
 
@@ -25,17 +25,17 @@ async function supervisor(
   previous?: { evidenceRef: string; assertCurrent(): undefined },
   fault?: ControlledReadTestSupervisor["fault"],
 ) {
-  const base = await mkdtemp(join(tmpdir(), "orca-controlled-test-"));
+  const base = await mkdtemp(join(tmpdir(), "orrery-controlled-test-"));
   cleanup.push(() => rm(base, { recursive: true, force: true }));
-  for (const path of ["workspace", "workspace/.orca", "workspace/.orca/workspace-identity", "control", "releases"])
+  for (const path of ["workspace", "workspace/.orrery", "workspace/.orrery/workspace-identity", "control", "releases"])
     await mkdir(join(base, path), { mode: 0o700 });
-  const id = join(base, "workspace/.orca/workspace-identity/id");
+  const id = join(base, "workspace/.orrery/workspace-identity/id");
   await writeFile(id, `${randomUUID()}\n`, { mode: 0o600 });
   const binding = resolveManagedRootBinding(
     [
       { role: "config", path: join(base, "workspace") },
-      { role: "sidecar", path: join(base, "workspace/orca.permissions.json") },
-      { role: "store", path: join(base, "workspace/.orca") },
+      { role: "sidecar", path: join(base, "workspace/orrery.permissions.json") },
+      { role: "store", path: join(base, "workspace/.orrery") },
     ],
     join(base, "control"),
     join(base, "releases"),
@@ -71,12 +71,12 @@ async function supervisor(
       base,
       ...[
         "workspace",
-        "workspace/.orca",
-        "workspace/.orca/workspace-identity",
+        "workspace/.orrery",
+        "workspace/.orrery/workspace-identity",
         "control",
         "releases",
         "lifetime.lock",
-        "workspace/.orca/workspace-identity/id",
+        "workspace/.orrery/workspace-identity/id",
       ].map((p) => join(base, p)),
     ].map((path) => [path, identity(path)]),
   );
@@ -149,7 +149,7 @@ async function bootstrap() {
   s.restore();
   const ref = result.authorizationRefs[0]!;
   const protectedBytes = fs.readFileSync(
-    join(s.base, "workspace/.orca/private-execution", `${encodeURIComponent(ref)}.payload.json`),
+    join(s.base, "workspace/.orrery/private-execution", `${encodeURIComponent(ref)}.payload.json`),
   );
   const grant = {
     evidenceRef: `test-supervisor-bootstrap:${digest(protectedBytes)}`,
@@ -157,7 +157,9 @@ async function bootstrap() {
       s.check();
       assert.equal(
         digest(
-          fs.readFileSync(join(s.base, "workspace/.orca/private-execution", `${encodeURIComponent(ref)}.payload.json`)),
+          fs.readFileSync(
+            join(s.base, "workspace/.orrery/private-execution", `${encodeURIComponent(ref)}.payload.json`),
+          ),
         ),
         digest(protectedBytes),
       );
@@ -175,7 +177,7 @@ it("keeps the original human deadline distinct from the standing grant and fresh
   c.options.phase = (name, work) =>
     phase(name, async () => {
       await work();
-      const lease = await fileStores(join(c.base, "workspace/.orca")).leases.get("run:controlled");
+      const lease = await fileStores(join(c.base, "workspace/.orrery")).leases.get("run:controlled");
       expect(lease?.ttlMs).toBe(60000);
       if (name === "save") actualLease = lease;
       else expect(lease).toEqual(actualLease);
@@ -187,7 +189,7 @@ it("keeps the original human deadline distinct from the standing grant and fresh
     { phase: "rule-read", offset: 2, length: 4, bytes: "spos" },
   ]);
   expect(result.initialRevision).not.toBe(result.finalRevision);
-  const stores = fileStores(join(c.base, "workspace/.orca"));
+  const stores = fileStores(join(c.base, "workspace/.orrery"));
   const records = await Promise.all(
     result.authorizationRefs.map((ref) => stores.execution.getPayload("controlled", ref, "agent.update")),
   );
@@ -225,7 +227,7 @@ it("keeps the original human deadline distinct from the standing grant and fresh
   expect(Date.parse(captures[2]!.value.action.expiresAt)).toBeGreaterThan(Date.parse(baseline.expiresAt));
   expect(new Set(captures.map((v) => v.value.action.actionId)).size).toBe(3);
   expect(baseline.lease).toEqual(actualLease);
-  const policy = JSON.parse(fs.readFileSync(join(c.base, "workspace/orca.permissions.json"), "utf8")) as {
+  const policy = JSON.parse(fs.readFileSync(join(c.base, "workspace/orrery.permissions.json"), "utf8")) as {
     scopedRules: { records: { rule: { version: number; expiresAt: null } }[] };
   };
   expect(policy.scopedRules.records[0]!.rule).toMatchObject({ version: 2, expiresAt: null });
@@ -249,8 +251,8 @@ it.each(["policy", "lease"] as const)(
       original(name, async () => {
         await work();
         if (name !== "save") return;
-        if (fault === "policy") await fs.promises.appendFile(join(c.base, "workspace/orca.permissions.json"), "\n");
-        else await fileStores(join(c.base, "workspace/.orca")).leases.forceRelease("run:controlled");
+        if (fault === "policy") await fs.promises.appendFile(join(c.base, "workspace/orrery.permissions.json"), "\n");
+        else await fileStores(join(c.base, "workspace/.orrery")).leases.forceRelease("run:controlled");
       });
     await expect(runControlledOwnedReadTest(c.base, "connected", c.options)).rejects.toThrow();
     expect(c.observed).toEqual([]);

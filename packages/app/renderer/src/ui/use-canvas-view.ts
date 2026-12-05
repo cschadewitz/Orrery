@@ -28,7 +28,7 @@
  * what the canvas did before it could be measured at all.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { PANE_GEOMETRY } from "@orca/design";
+import { PANE_GEOMETRY } from "@orrery/design";
 import { useKeyboard } from "../keyboard-context.js";
 import type { ShortcutScope } from "../keyboard-map.js";
 import {

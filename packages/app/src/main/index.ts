@@ -2,24 +2,26 @@
  * Electron main process. Owns the daemon connection, the preferences file, the application
  * menu and the window; the renderer only sees what the preload bridge exposes.
  *
- * Which daemon, in order: `ORCA_DAEMON_URL`, then the saved endpoint, then the daemon inside a
- * packaged app over a verified first-run selection or explicit ORCA_WORKSPACE. Without an
+ * Which daemon, in order: `ORRERY_DAEMON_URL`, then the saved endpoint, then the daemon inside a
+ * packaged app over a verified first-run selection or explicit ORRERY_WORKSPACE. Without an
  * explicit target or verified selection the app opens disconnected for setup. This file
  * owns the composition; `daemon-process.ts` is Electron-
  * free so that it can be tested as a plain module. **Which store that daemon serves is
  * `./workspace.ts`'s**, because it can change while the app is running (#164), and every
  * bridge call waits on the switch rather than on a promise that resolved once at startup.
  *
- * The other thing that arrives from outside is an `orca://` URL (#165). The three ways an
+ * The other thing that arrives from outside is an `orrery://` URL (#165). The three ways an
  * operating system delivers one — a cold start's `argv`, `open-url`, `second-instance` —
  * are folded into `./deep-link.ts` here and resolved by one route table in the renderer.
  *
- * The window loads the built renderer from `dist/renderer` unless `ORCA_RENDERER_URL` is
- * set, which is what `pnpm --filter @orca/app dev` does to point it at the Vite dev
+ * The window loads the built renderer from `dist/renderer` unless `ORRERY_RENDERER_URL` is
+ * set, which is what `pnpm --filter @orrery/app dev` does to point it at the Vite dev
  * server for hot reload (scripts/dev.js).
  */
+// First, before any module that reads the environment: adopt the pre-rename variable names.
+import "./legacy-env.js";
 import { callScopedPermission } from "../client/scoped-permission-client.js";
-import type { ScopedPermissionMethod } from "@orca/protocol";
+import type { ScopedPermissionMethod } from "@orrery/protocol";
 import { z } from "zod";
 import { createDiagnosticsInitializer } from "./diagnostics/initialize.js";
 import { createManagedMacReplacementStartup } from "./mac-managed-replacement-startup.js";
@@ -43,7 +45,7 @@ import {
   TemplateCatalogSchema,
   WorkflowsListResultSchema,
   discoveredOperations,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
 import { RemoteProfiles } from "./remote-profiles.js";
 import { AgentSignIns } from "./agent-sign-ins.js";
@@ -62,6 +64,8 @@ import { executableMatchesPackage, LinuxPackageRestart, readInstalledDebVersion 
 import { basename, dirname, join } from "node:path";
 import { readFileSync, statSync } from "node:fs";
 import { windowIcon } from "./window-icon.js";
+import { carryLegacyUserData } from "./legacy-user-data.js";
+import { removeLegacyUpdaterCache } from "./legacy-updater-cache.js";
 import { revealWarning, revealWhenReady } from "./window-reveal.js";
 import { fileURLToPath } from "node:url";
 import {
@@ -80,8 +84,8 @@ import {
   net,
   shell,
 } from "electron";
-import { rawTokens, type ThemeId } from "@orca/design";
-import type { NotificationMessage } from "@orca/protocol";
+import { rawTokens, type ThemeId } from "@orrery/design";
+import type { NotificationMessage } from "@orrery/protocol";
 import type { AlertItem, AlertsUpdate, BridgeResult, ConnectionSnapshot, WorkspaceSnapshot } from "../bridge.js";
 import { DEFAULT_DAEMON_URL, DaemonClient, DaemonClientError } from "../client/daemon-client.js";
 import { callTemplate } from "../client/template-client.js";
@@ -96,8 +100,8 @@ import {
   type ProfileResult,
   type TailnetMachinesView,
 } from "../daemon-connection.js";
-import { setProcessOptIns, tailnetEnabled } from "@orca/protocol/tailnet";
-import { windowsSshBootstrap } from "@orca/protocol/server-setup";
+import { setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
+import { windowsSshBootstrap } from "@orrery/protocol/server-setup";
 import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
 import { PreferencesFile } from "../preferences/preferences-file.js";
 import type { Preferences, ThemePreference } from "../preferences/schema.js";
@@ -106,7 +110,7 @@ import { hasTitleBarOverlay, MIN_WINDOW_SIZE, titleBarOverlay, windowChrome } fr
 import { gtkThemeFor } from "./linux-gtk-theme.js";
 import { createAlerts, type AlertTier } from "./alerts.js";
 import { ConnectionMachine } from "./connection-state.js";
-import { DeepLinkQueue, ORCA_SCHEME, protocolClientArgs, urlFromArgv } from "./deep-link.js";
+import { DeepLinkQueue, SCHEMES, protocolClientArgs, urlFromArgv } from "./deep-link.js";
 import { findBundledDaemon, startBundledDaemon } from "./daemon-process.js";
 import { DaemonRestart, readRestartWork } from "./daemon-restart.js";
 import { locateLocalCommand } from "./first-run/agent-preflight.js";
@@ -116,10 +120,23 @@ import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } f
 import { storeRoot, Workspace } from "./workspace.js";
 import { Fleet, alertScope, labelAlerts, type FleetTarget, type FocusedMachine } from "./fleet.js";
 import { shownBindings, TailnetPresenceWatch } from "./tailnet-presence.js";
-import { serverTemplateDigests } from "@orca/protocol/server-workflows";
+import { serverTemplateDigests } from "@orrery/protocol/server-workflows";
 import { HostWorkflows } from "./host-workflows.js";
 import { enrollFromTailnet } from "./remote-tailnet-enroll.js";
 import { MAX_WATCHED_PROFILES } from "../preferences/schema.js";
+
+// Before anything reads or writes the settings folder: a packaged app's first launch under
+// the new name brings the saved preferences and remote profiles over from the old folder.
+// A failure leaves the new folder as it is and the app starts with defaults.
+if (app.isPackaged) {
+  try {
+    carryLegacyUserData(app.getPath("userData"));
+  } catch (error) {
+    console.error(`settings from the previous app name were not copied: ${(error as Error).message}`);
+  }
+}
+// The Windows updater's cache under the pre-rename name is nobody's now; remove it once.
+if (app.isPackaged && process.platform === "win32") removeLegacyUpdaterCache(process.env.LOCALAPPDATA);
 
 // Mount synchronously before producers. Selected workspace/configuration roots are
 // enrolled before their first producer; replacement activation remains held below.
@@ -145,39 +162,39 @@ function assertOrdinaryStartup(): void {
 // Existing run completion and observation remain available during the reserved drain.
 // New admissions and app/configuration mutations still require the open window.
 const drainCompletionChannels = new Set([
-  "orca:hello",
-  "orca:runs.list",
-  "orca:runs.get",
-  "orca:runs.events",
-  "orca:inputs.list",
-  "orca:claims.list",
-  "orca:artifacts.list",
-  "orca:artifacts.get",
-  "orca:search",
-  "orca:agents.list",
-  "orca:agents.detect",
-  "orca:workflows.list",
-  "orca:workflows.get",
-  "orca:config.get",
-  "orca:plans.list",
-  "orca:plan.get",
-  "orca:items.list",
-  "orca:schedule.get",
-  "orca:schedule.explain",
-  "orca:dependencies.list",
-  "orca:risks.list",
-  "orca:decisions.list",
-  "orca:journal.list",
-  "orca:inputs.revise",
-  "orca:inputs.revisionPending",
-  "orca:inputs.replaceRevision",
-  "orca:inputs.answer",
-  "orca:runs.cancel",
-  "orca:runs.resume",
+  "orrery:hello",
+  "orrery:runs.list",
+  "orrery:runs.get",
+  "orrery:runs.events",
+  "orrery:inputs.list",
+  "orrery:claims.list",
+  "orrery:artifacts.list",
+  "orrery:artifacts.get",
+  "orrery:search",
+  "orrery:agents.list",
+  "orrery:agents.detect",
+  "orrery:workflows.list",
+  "orrery:workflows.get",
+  "orrery:config.get",
+  "orrery:plans.list",
+  "orrery:plan.get",
+  "orrery:items.list",
+  "orrery:schedule.get",
+  "orrery:schedule.explain",
+  "orrery:dependencies.list",
+  "orrery:risks.list",
+  "orrery:decisions.list",
+  "orrery:journal.list",
+  "orrery:inputs.revise",
+  "orrery:inputs.revisionPending",
+  "orrery:inputs.replaceRevision",
+  "orrery:inputs.answer",
+  "orrery:runs.cancel",
+  "orrery:runs.resume",
   // Recovery reads and side-effect reviews finish existing work; starting an attempt does not.
-  "orca:runs.recovery",
-  "orca:runs.reviewEffect",
-  "orca:runs.restoreFiles",
+  "orrery:runs.recovery",
+  "orrery:runs.reviewEffect",
+  "orrery:runs.restoreFiles",
 ]);
 function assertDispatchAllowed(channel: string): void {
   if (
@@ -204,16 +221,16 @@ export async function pauseMacUpdateAppWriters(signal: AbortSignal): Promise<boo
 }
 
 /** The recovery shell's one action, offered only when the update-protection records are lost
- * or unreadable and record no attempt; docs/implementation/mac-closed-window-fixed-path.md. */
+ * or unreadable and record no attempt; docs/archive/implementation/mac-closed-window-fixed-path.md. */
 async function offerUpdateProtectionReset(startup: NonNullable<typeof macReplacement>): Promise<void> {
   const { response } = await dialog.showMessageBox({
     type: "warning",
     title: "Update protection needs a reset",
-    message: "ORCA's update-protection records are missing or damaged",
+    message: "Orrery's update-protection records are missing or damaged",
     detail:
-      "This happens when ORCA's data folder is restored or moved without the recovery folder kept " +
+      "This happens when Orrery's data folder is restored or moved without the recovery folder kept " +
       "beside it, or when that folder is removed. No update is recorded as in progress. Resetting " +
-      "replaces the records and restarts ORCA; workspaces, settings and keychain items are kept.",
+      "replaces the records and restarts Orrery; workspaces, settings and keychain items are kept.",
     buttons: ["Keep", "Reset and restart"],
     defaultId: 0,
     cancelId: 0,
@@ -226,7 +243,7 @@ async function offerUpdateProtectionReset(startup: NonNullable<typeof macReplace
   }
   dialog.showErrorBox(
     "Update protection could not be reset",
-    "Protected startup remains closed. Quit any other ORCA process, then open ORCA again.",
+    "Protected startup remains closed. Quit any other Orrery process, then open Orrery again.",
   );
 }
 
@@ -245,7 +262,7 @@ const loginApprovals = new Map<string, string>();
 /** Agent sign-ins on managed servers (#1236), each bound to the window that started it. */
 const agentSignIns = new AgentSignIns();
 /** Local agents' sign-ins from "Connect an agent" (#1372), on a channel of their own. */
-const LOCAL_SIGN_IN_CHANNEL = "orca:agentConnect.signInPrompt";
+const LOCAL_SIGN_IN_CHANNEL = "orrery:agentConnect.signInPrompt";
 const LOCAL_SIGN_IN_PROFILE = "local";
 const localSignIns = new AgentSignIns(LOCAL_SIGN_IN_CHANNEL);
 const remoteProfiles = new RemoteProfiles({
@@ -262,12 +279,12 @@ const remoteProfiles = new RemoteProfiles({
     loginApprovals.set(profileId, url);
     const approval: LoginApprovalView = { profileId, host: new URL(url).host };
     for (const win of BrowserWindow.getAllWindows())
-      if (!win.isDestroyed()) win.webContents.send("orca:profiles.loginApproval", approval);
+      if (!win.isDestroyed()) win.webContents.send("orrery:profiles.loginApproval", approval);
   },
 });
 
 /** The dev server's URL when `scripts/dev.js` started one; undefined in a packaged app. */
-const rendererUrl = process.env.ORCA_RENDERER_URL;
+const rendererUrl = process.env.ORRERY_RENDERER_URL;
 
 // Capture and native recovery remain unavailable until independent/native review.
 // This controller is separate from admission intents, daemon hello and execution keys.
@@ -277,7 +294,7 @@ const diagnosticsInitializer = createDiagnosticsInitializer({
   chooseDestination: async () => {
     const result = await dialog.showSaveDialog({
       title: "Save diagnostic preview",
-      defaultPath: "orca-diagnostics.json",
+      defaultPath: "orrery-diagnostics.json",
       filters: [{ name: "Diagnostic JSON", extensions: ["json"] }],
     });
     return result.canceled ? undefined : result.filePath;
@@ -304,7 +321,7 @@ function stopDiagnosticObservations(): void {
 }
 diagnostics.subscribe((status) => {
   for (const win of BrowserWindow.getAllWindows())
-    if (!win.isDestroyed()) win.webContents.send("orca:diagnostics.changed", status);
+    if (!win.isDestroyed()) win.webContents.send("orrery:diagnostics.changed", status);
 });
 const diagnosticWindowGenerations = new Map<number, number>();
 let diagnosticConsentGeneration = 0;
@@ -314,7 +331,7 @@ const diagnosticHandle = (
   run: (params: unknown) => unknown,
   disposalOnly = false,
 ): void => {
-  ipcMain.handle(`orca:diagnostics.${method}`, async (event, params: unknown, epoch: number): Promise<unknown> => {
+  ipcMain.handle(`orrery:diagnostics.${method}`, async (event, params: unknown, epoch: number): Promise<unknown> => {
     try {
       assertOrdinaryStartup();
       const win = BrowserWindow.fromWebContents(event.sender);
@@ -402,7 +419,7 @@ diagnosticHandle("acknowledgeUnknown", z.object({ operationHandle: opaqueDiagnos
 /* ---------- one app, one window onto a store ---------- */
 
 /**
- * A second launch is not a second app. Without the lock, following an `orca://` link on
+ * A second launch is not a second app. Without the lock, following an `orrery://` link on
  * Windows or Linux starts another process with another window onto the same store — two
  * copies of one run tree, and the link opening in the one nobody was looking at. With it,
  * the second process exits and hands its command line to this one as `second-instance`
@@ -431,7 +448,7 @@ function handle<P, R>(channel: string, run: (params: P) => Promise<R>): void {
     try {
       assertDispatchAllowed(channel);
       if (macUpdateWindows.active) throw new Error("Update window preparation is in progress");
-      if (!channel.startsWith("orca:workspace.")) {
+      if (!channel.startsWith("orrery:workspace.")) {
         return {
           ok: true,
           result: await appWriters.run(() =>
@@ -515,20 +532,20 @@ const guided = new GuidedLaunchAdapter(
 // Workflow rename and delete (#1378): reviewed and sent on the guided launch's verified target,
 // with the final check of both kinds of retained launch fenced against launches of the workflow.
 const workflowManage = new WorkflowManage(() => guided.manageConnection(), intentJournal, launchFence);
-handle("orca:workflowManage.review", (request: unknown) => workflowManage.review(request));
-handle("orca:workflowManage.act", (reviewId: unknown) => workflowManage.act(reviewId));
-handle("orca:guidedLaunch.snapshot", () => guided.snapshot());
-handle("orca:guidedLaunch.preflight", (params: PreflightParams) => guided.preflight(params));
-handle("orca:guidedLaunch.submit", (review: LaunchReview) => guided.controller.submit(review));
-handle("orca:guidedLaunch.retained", () => guided.controller.retained());
-handle("orca:guidedLaunch.load", (id: string) => guided.load(id));
-handle("orca:guidedLaunch.resolve", (review: LaunchReview) => guided.resolve(review));
-handle("orca:guidedLaunch.recover", (params: { id: string; action: "inspect" | "reconcile" }) => {
+handle("orrery:workflowManage.review", (request: unknown) => workflowManage.review(request));
+handle("orrery:workflowManage.act", (reviewId: unknown) => workflowManage.act(reviewId));
+handle("orrery:guidedLaunch.snapshot", () => guided.snapshot());
+handle("orrery:guidedLaunch.preflight", (params: PreflightParams) => guided.preflight(params));
+handle("orrery:guidedLaunch.submit", (review: LaunchReview) => guided.controller.submit(review));
+handle("orrery:guidedLaunch.retained", () => guided.controller.retained());
+handle("orrery:guidedLaunch.load", (id: string) => guided.load(id));
+handle("orrery:guidedLaunch.resolve", (review: LaunchReview) => guided.resolve(review));
+handle("orrery:guidedLaunch.recover", (params: { id: string; action: "inspect" | "reconcile" }) => {
   if (params.action !== "inspect" && params.action !== "reconcile")
     throw new Error("Choose an explicit recovery action.");
   return guided.controller.recover(params.id, params.action);
 });
-handle("orca:guidedLaunch.abandon", (id: string) =>
+handle("orrery:guidedLaunch.abandon", (id: string) =>
   guided.controller.abandon(id, async () => {
     const result = await dialog.showMessageBox({
       type: "warning",
@@ -580,7 +597,7 @@ const recoveryIntents = new RecoveryIntentController(
             cancelId: 0,
             message: "Start a separate checkpoint attempt?",
             detail:
-              "The attempt this recovery started stays as it is. ORCA forgets the link to it here, and the next start creates a separate attempt with a new key.",
+              "The attempt this recovery started stays as it is. Orrery forgets the link to it here, and the next start creates a separate attempt with a new key.",
           }
         : {
             type: "warning",
@@ -595,15 +612,15 @@ const recoveryIntents = new RecoveryIntentController(
     return result.response === 1;
   },
 );
-handle("orca:recoveryIntents.list", (params: { runId: string }) => recoveryIntents.list(params.runId));
-handle("orca:recoveryIntents.start", (params: { runId: string; checkpoint: string }) =>
+handle("orrery:recoveryIntents.list", (params: { runId: string }) => recoveryIntents.list(params.runId));
+handle("orrery:recoveryIntents.start", (params: { runId: string; checkpoint: string }) =>
   recoveryIntents.start(params.runId, params.checkpoint),
 );
-handle("orca:recoveryIntents.finish", (params: { id: string }) => recoveryIntents.finish(params.id));
-handle("orca:recoveryIntents.dismiss", (params: { id: string }) => recoveryIntents.dismiss(params.id));
-handle("orca:admissionIntents.start", (workflowId: string) => intents.start(workflowId));
-handle("orca:admissionIntents.list", () => intents.list());
-handle("orca:admissionIntents.abandon", (id: string) =>
+handle("orrery:recoveryIntents.finish", (params: { id: string }) => recoveryIntents.finish(params.id));
+handle("orrery:recoveryIntents.dismiss", (params: { id: string }) => recoveryIntents.dismiss(params.id));
+handle("orrery:admissionIntents.start", (workflowId: string) => intents.start(workflowId));
+handle("orrery:admissionIntents.list", () => intents.list());
+handle("orrery:admissionIntents.abandon", (id: string) =>
   intents.abandon(id, async () => {
     const result = await dialog.showMessageBox({
       type: "warning",
@@ -618,132 +635,140 @@ handle("orca:admissionIntents.abandon", (id: string) =>
   }),
 );
 
-handle("orca:hello", () => client().hello(`orca-app/${app.getVersion()}`));
-handle("orca:runs.list", (params: Parameters<DaemonClient["runsList"]>[0]) => client().runsList(params));
-handle("orca:runs.get", (params: Parameters<DaemonClient["runsGet"]>[0]) => client().runsGet(params));
-handle("orca:runs.events", (params: Parameters<DaemonClient["runsEvents"]>[0]) => client().runsEvents(params));
-handle("orca:inputs.list", (params: Parameters<DaemonClient["inputsList"]>[0]) => client().inputsList(params));
-handle("orca:claims.list", (params: Parameters<DaemonClient["claimsList"]>[0]) => client().claimsList(params));
-handle("orca:artifacts.list", (params: Parameters<DaemonClient["artifactsList"]>[0]) => client().artifactsList(params));
-handle("orca:artifacts.get", (params: Parameters<DaemonClient["artifactsGet"]>[0]) => client().artifactsGet(params));
+handle("orrery:hello", () => client().hello(`orrery-app/${app.getVersion()}`));
+handle("orrery:runs.list", (params: Parameters<DaemonClient["runsList"]>[0]) => client().runsList(params));
+handle("orrery:runs.get", (params: Parameters<DaemonClient["runsGet"]>[0]) => client().runsGet(params));
+handle("orrery:runs.events", (params: Parameters<DaemonClient["runsEvents"]>[0]) => client().runsEvents(params));
+handle("orrery:inputs.list", (params: Parameters<DaemonClient["inputsList"]>[0]) => client().inputsList(params));
+handle("orrery:claims.list", (params: Parameters<DaemonClient["claimsList"]>[0]) => client().claimsList(params));
+handle("orrery:artifacts.list", (params: Parameters<DaemonClient["artifactsList"]>[0]) =>
+  client().artifactsList(params),
+);
+handle("orrery:artifacts.get", (params: Parameters<DaemonClient["artifactsGet"]>[0]) => client().artifactsGet(params));
 // `search` (#255): a read, bounded by the daemon; the palette asks `hello.methods` first.
-handle("orca:search", (params: Parameters<DaemonClient["search"]>[0]) => client().search(params));
-handle("orca:agents.list", (params: Parameters<DaemonClient["agentsList"]>[0]) => client().agentsList(params));
+handle("orrery:search", (params: Parameters<DaemonClient["search"]>[0]) => client().search(params));
+handle("orrery:agents.list", (params: Parameters<DaemonClient["agentsList"]>[0]) => client().agentsList(params));
 // Test connection on an agent card (#1361): spawns the agent for a handshake and closes it, so
 // it is not in the drain set above; it starts no run.
-handle("orca:agents.ping", (params: Parameters<DaemonClient["agentsPing"]>[0]) => client().agentsPing(params));
+handle("orrery:agents.ping", (params: Parameters<DaemonClient["agentsPing"]>[0]) => client().agentsPing(params));
 // Which agent commands the daemon's own machine has (#1370): a look, never a run, so a read.
-handle("orca:agents.detect", (params: Parameters<DaemonClient["agentsDetect"]>[0]) => client().agentsDetect(params));
+handle("orrery:agents.detect", (params: Parameters<DaemonClient["agentsDetect"]>[0]) => client().agentsDetect(params));
 // The workflow viewer's two reads (#174, for #177). Reads like the ones above: a
 // `--read-only` daemon answers both, because a workflow is a file and not a run.
-handle("orca:workflows.list", (params: Parameters<DaemonClient["workflowsList"]>[0]) => client().workflowsList(params));
-handle("orca:workflows.get", (params: Parameters<DaemonClient["workflowsGet"]>[0]) => client().workflowsGet(params));
-handle("orca:scopedPermissions", (command: { method: ScopedPermissionMethod; params: unknown }) =>
+handle("orrery:workflows.list", (params: Parameters<DaemonClient["workflowsList"]>[0]) =>
+  client().workflowsList(params),
+);
+handle("orrery:workflows.get", (params: Parameters<DaemonClient["workflowsGet"]>[0]) => client().workflowsGet(params));
+handle("orrery:scopedPermissions", (command: { method: ScopedPermissionMethod; params: unknown }) =>
   callScopedPermission(client(), command.method, command.params),
 );
-handle("orca:templates", (command: { method: TemplateMethod; params: unknown }) =>
+handle("orrery:templates", (command: { method: TemplateMethod; params: unknown }) =>
   callTemplate(client(), command.method, command.params),
 );
 // Workflow drafts (#180): one channel for the closed method family, validated in the client.
-handle("orca:workflowDrafts", (command: { method: WorkflowDraftMethodName; params: unknown }) =>
+handle("orrery:workflowDrafts", (command: { method: WorkflowDraftMethodName; params: unknown }) =>
   callWorkflowDraft(client(), command.method, command.params),
 );
 // The starters (#1377) are this build's own files, read here rather than asked of a daemon.
-ipcMain.handle("orca:workflowStarters", async () => {
+ipcMain.handle("orrery:workflowStarters", async () => {
   try {
     return await loadStarters(starterRoot());
   } catch {
     return [];
   }
 });
-handle("orca:config.get", (params: Parameters<DaemonClient["configGet"]>[0]) => client().configGet(params));
-handle("orca:config.apply", (params: Parameters<DaemonClient["configApply"]>[0]) => client().configApply(params));
-handle("orca:workflows.validateInputs", (params: Parameters<DaemonClient["workflowsValidateInputs"]>[0]) =>
+handle("orrery:config.get", (params: Parameters<DaemonClient["configGet"]>[0]) => client().configGet(params));
+handle("orrery:config.apply", (params: Parameters<DaemonClient["configApply"]>[0]) => client().configApply(params));
+handle("orrery:workflows.validateInputs", (params: Parameters<DaemonClient["workflowsValidateInputs"]>[0]) =>
   client().workflowsValidateInputs(params),
 );
-handle("orca:operator.preflight", (params: Parameters<DaemonClient["operatorPreflight"]>[0]) =>
+handle("orrery:operator.preflight", (params: Parameters<DaemonClient["operatorPreflight"]>[0]) =>
   client().operatorPreflight(params),
 );
 
 // The plan reads (#169). Same channel shape as the run reads; the daemon omits all nine when
 // it serves no plan, so a surface checks `hello.methods` rather than calling and failing.
-handle("orca:plans.list", (params: Parameters<DaemonClient["plansList"]>[0]) => client().plansList(params));
-handle("orca:plan.get", (params: Parameters<DaemonClient["planGet"]>[0]) => client().planGet(params));
-handle("orca:items.list", (params: Parameters<DaemonClient["itemsList"]>[0]) => client().itemsList(params));
-handle("orca:schedule.get", (params: Parameters<DaemonClient["scheduleGet"]>[0]) => client().scheduleGet(params));
-handle("orca:schedule.explain", (params: Parameters<DaemonClient["scheduleExplain"]>[0]) =>
+handle("orrery:plans.list", (params: Parameters<DaemonClient["plansList"]>[0]) => client().plansList(params));
+handle("orrery:plan.get", (params: Parameters<DaemonClient["planGet"]>[0]) => client().planGet(params));
+handle("orrery:items.list", (params: Parameters<DaemonClient["itemsList"]>[0]) => client().itemsList(params));
+handle("orrery:schedule.get", (params: Parameters<DaemonClient["scheduleGet"]>[0]) => client().scheduleGet(params));
+handle("orrery:schedule.explain", (params: Parameters<DaemonClient["scheduleExplain"]>[0]) =>
   client().scheduleExplain(params),
 );
-handle("orca:dependencies.list", (params: Parameters<DaemonClient["dependenciesList"]>[0]) =>
+handle("orrery:dependencies.list", (params: Parameters<DaemonClient["dependenciesList"]>[0]) =>
   client().dependenciesList(params),
 );
-handle("orca:risks.list", (params: Parameters<DaemonClient["risksList"]>[0]) => client().risksList(params));
-handle("orca:decisions.list", (params: Parameters<DaemonClient["decisionsList"]>[0]) => client().decisionsList(params));
-handle("orca:journal.list", (params: Parameters<DaemonClient["journalList"]>[0]) => client().journalList(params));
+handle("orrery:risks.list", (params: Parameters<DaemonClient["risksList"]>[0]) => client().risksList(params));
+handle("orrery:decisions.list", (params: Parameters<DaemonClient["decisionsList"]>[0]) =>
+  client().decisionsList(params),
+);
+handle("orrery:journal.list", (params: Parameters<DaemonClient["journalList"]>[0]) => client().journalList(params));
 
 // The four that write a run (#160, #161, #178). They reach the daemon the same way the
 // reads do; what makes them different is on the other two sides - the daemon refuses them
 // without the run's lease, and the renderer asks `useWritability()` before offering the
 // control at all. `runs.start` needs no lease: there is no run to hold one yet.
-handle("orca:inputs.revise", (params: Parameters<DaemonClient["inputsRevise"]>[0]) => client().inputsRevise(params));
-handle("orca:inputs.revisionPending", (params: Parameters<DaemonClient["inputsRevisionPending"]>[0]) =>
+handle("orrery:inputs.revise", (params: Parameters<DaemonClient["inputsRevise"]>[0]) => client().inputsRevise(params));
+handle("orrery:inputs.revisionPending", (params: Parameters<DaemonClient["inputsRevisionPending"]>[0]) =>
   client().inputsRevisionPending(params),
 );
-handle("orca:inputs.replaceRevision", (params: Parameters<DaemonClient["inputsReplaceRevision"]>[0]) =>
+handle("orrery:inputs.replaceRevision", (params: Parameters<DaemonClient["inputsReplaceRevision"]>[0]) =>
   client().inputsReplaceRevision(params),
 );
-handle("orca:inputs.answer", (params: Parameters<DaemonClient["inputsAnswer"]>[0]) => client().inputsAnswer(params));
+handle("orrery:inputs.answer", (params: Parameters<DaemonClient["inputsAnswer"]>[0]) => client().inputsAnswer(params));
 // Project memory (#1403): the digest, and a person's answers to what it learned. Each is
 // offered by the renderer only while `hello.methods` lists it; the daemon decides who may.
-handle("orca:memory.digest", (params: Parameters<DaemonClient["memoryDigest"]>[0]) => client().memoryDigest(params));
-handle("orca:memory.accept", (params: Parameters<DaemonClient["memoryAccept"]>[0]) => client().memoryAccept(params));
-handle("orca:memory.reject", (params: Parameters<DaemonClient["memoryReject"]>[0]) => client().memoryReject(params));
-handle("orca:memory.undo", (params: Parameters<DaemonClient["memoryUndo"]>[0]) => client().memoryUndo(params));
+handle("orrery:memory.digest", (params: Parameters<DaemonClient["memoryDigest"]>[0]) => client().memoryDigest(params));
+handle("orrery:memory.accept", (params: Parameters<DaemonClient["memoryAccept"]>[0]) => client().memoryAccept(params));
+handle("orrery:memory.reject", (params: Parameters<DaemonClient["memoryReject"]>[0]) => client().memoryReject(params));
+handle("orrery:memory.undo", (params: Parameters<DaemonClient["memoryUndo"]>[0]) => client().memoryUndo(params));
 // A pin suggestion's answers (#1404): pin it, or decline it.
-handle("orca:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) => client().memoryPin(params));
-handle("orca:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
+handle("orrery:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) => client().memoryPin(params));
+handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
   client().memoryDeclinePin(params),
 );
-handle("orca:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
-handle("orca:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
-handle("orca:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));
+handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
+handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
+handle("orrery:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));
 // Operator recovery (#357): a read and a side-effect review. Checkpoint attempts go through
-// `orca:recoveryIntents.*` below, whose keys live in the encrypted journal.
-handle("orca:runs.recovery", (params: Parameters<DaemonClient["runsRecovery"]>[0]) => client().runsRecovery(params));
-handle("orca:runs.reviewEffect", (params: Parameters<DaemonClient["runsReviewEffect"]>[0]) =>
+// `orrery:recoveryIntents.*` below, whose keys live in the encrypted journal.
+handle("orrery:runs.recovery", (params: Parameters<DaemonClient["runsRecovery"]>[0]) => client().runsRecovery(params));
+handle("orrery:runs.reviewEffect", (params: Parameters<DaemonClient["runsReviewEffect"]>[0]) =>
   client().runsReviewEffect(params),
 );
 // Restoring an interrupted step's files (#1139) finishes existing work the same way.
-handle("orca:runs.restoreFiles", (params: Parameters<DaemonClient["runsRestoreFiles"]>[0]) =>
+handle("orrery:runs.restoreFiles", (params: Parameters<DaemonClient["runsRestoreFiles"]>[0]) =>
   client().runsRestoreFiles(params),
 );
 // Live session controls (#1144): a read of a running step's agent session, and one control.
-handle("orca:runs.liveSession", (params: Parameters<DaemonClient["runsLiveSession"]>[0]) =>
+handle("orrery:runs.liveSession", (params: Parameters<DaemonClient["runsLiveSession"]>[0]) =>
   client().runsLiveSession(params),
 );
-handle("orca:runs.controlSession", (params: Parameters<DaemonClient["runsControlSession"]>[0]) =>
+handle("orrery:runs.controlSession", (params: Parameters<DaemonClient["runsControlSession"]>[0]) =>
   client().runsControlSession(params),
 );
 // The fourth (#174, #266). It writes a file rather than a run, so no lease is involved, but
 // it is still absent from a `--read-only` daemon and `useWritability()` still governs it.
-handle("orca:config.set", (params: Parameters<DaemonClient["configSet"]>[0]) => client().configSet(params));
+handle("orrery:config.set", (params: Parameters<DaemonClient["configSet"]>[0]) => client().configSet(params));
 // Protocol 2.12 (#701): a plain-language rule, saved to the permission sidecar.
-handle("orca:permissions.saveJudgedRule", (params: Parameters<DaemonClient["permissionsSaveJudgedRule"]>[0]) =>
+handle("orrery:permissions.saveJudgedRule", (params: Parameters<DaemonClient["permissionsSaveJudgedRule"]>[0]) =>
   client().permissionsSaveJudgedRule(params),
 );
 // Protocol 2.12 (#701): where the judge's setup stands, read-only.
-handle("orca:judge.status", () => client().judgeStatus());
+handle("orrery:judge.status", () => client().judgeStatus());
 // Protocol 2.13 (#1206): delegation remotes, and enrollment by the daemon that owns the workspace.
-handle("orca:remotes.list", () => client().remotesList());
+handle("orrery:remotes.list", () => client().remotesList());
 // The binding as the daemon reviews it: with the tailnet node where it answers that (#1229).
-handle("orca:remotes.binding", async (params: Parameters<DaemonClient["remotesBinding"]>[0]) => {
+handle("orrery:remotes.binding", async (params: Parameters<DaemonClient["remotesBinding"]>[0]) => {
   const { remote, binding } = await client().remotesReview(params);
   return { remote, binding };
 });
-handle("orca:remotes.enroll", (params: Parameters<DaemonClient["remotesEnroll"]>[0]) => client().remotesEnroll(params));
+handle("orrery:remotes.enroll", (params: Parameters<DaemonClient["remotesEnroll"]>[0]) =>
+  client().remotesEnroll(params),
+);
 // With the `tailnet-hosts` flag (#1229): the same enrollment, with the host keys this computer's
 // tailnet advertises for the remote, read here at the moment of the request.
-handle("orca:remotes.enrollFromTailnet", (params: unknown) => {
+handle("orrery:remotes.enrollFromTailnet", (params: unknown) => {
   const captured = client();
   const target = workspace.connectionTarget;
   return enrollFromTailnet(params, {
@@ -757,17 +782,19 @@ handle("orca:remotes.enrollFromTailnet", (params: unknown) => {
 
 // The plan writes and `claims.release` (#169, #88). `--read-only` omits them exactly as it
 // omits the three above, so the same `useWritability()` answer covers all of them.
-handle("orca:dependencies.waive", (params: Parameters<DaemonClient["dependenciesWaive"]>[0]) =>
+handle("orrery:dependencies.waive", (params: Parameters<DaemonClient["dependenciesWaive"]>[0]) =>
   client().dependenciesWaive(params),
 );
-handle("orca:decisions.decide", (params: Parameters<DaemonClient["decisionsDecide"]>[0]) =>
+handle("orrery:decisions.decide", (params: Parameters<DaemonClient["decisionsDecide"]>[0]) =>
   client().decisionsDecide(params),
 );
-handle("orca:decisions.reopen", (params: Parameters<DaemonClient["decisionsReopen"]>[0]) =>
+handle("orrery:decisions.reopen", (params: Parameters<DaemonClient["decisionsReopen"]>[0]) =>
   client().decisionsReopen(params),
 );
-handle("orca:risks.update", (params: Parameters<DaemonClient["risksUpdate"]>[0]) => client().risksUpdate(params));
-handle("orca:claims.release", (params: Parameters<DaemonClient["claimsRelease"]>[0]) => client().claimsRelease(params));
+handle("orrery:risks.update", (params: Parameters<DaemonClient["risksUpdate"]>[0]) => client().risksUpdate(params));
+handle("orrery:claims.release", (params: Parameters<DaemonClient["claimsRelease"]>[0]) =>
+  client().claimsRelease(params),
+);
 
 /** Everything the main process pushes goes out the same way: every window, none destroyed. */
 function send(channel: string, payload: unknown): void {
@@ -787,7 +814,7 @@ function send(channel: string, payload: unknown): void {
  * thing and belongs to the workspace, which closes this stream and opens another.
  */
 function broadcast(notification: NotificationMessage): void {
-  send("orca:notification", notification);
+  send("orrery:notification", notification);
 }
 
 /* ---------- watched machines (#882) ---------- */
@@ -808,7 +835,7 @@ const tailnetPresence = new TailnetPresenceWatch({
     ),
   onChange: (snapshot) => {
     for (const contents of presenceWindows.values())
-      if (!contents.isDestroyed()) contents.send("orca:fleet.tailnetPresence", snapshot);
+      if (!contents.isDestroyed()) contents.send("orrery:fleet.tailnetPresence", snapshot);
   },
 });
 /** The machines on the fleet's screen when presence last looked. */
@@ -837,7 +864,7 @@ const fleet = new Fleet({
           client: reader,
           explainFailure: () =>
             lease.remoteRefused()
-              ? `SSH to ${lease.profile.destination} works, but no ORCA daemon is listening on its port ${lease.profile.remotePort}.`
+              ? `SSH to ${lease.profile.destination} works, but no Orrery daemon is listening on its port ${lease.profile.remotePort}.`
               : undefined,
           release: () => lease.release(),
         };
@@ -867,7 +894,7 @@ const fleet = new Fleet({
       ? { reader: workspace.client, epoch: workspace.connectionTarget.epoch }
       : undefined,
   onChange: (snapshot) => {
-    send("orca:fleet", snapshot);
+    send("orrery:fleet", snapshot);
     // Presence covers only the machines on screen (#1230): a change to which ones are there
     // reads it again rather than waiting for the next interval.
     const keys = snapshot.machines.map((machine) => machine.key).join("\n");
@@ -897,7 +924,7 @@ function focusedMachine(): FocusedMachine | undefined {
       : bundled
         ? "Bundled daemon"
         : target.source === "env"
-          ? "ORCA_DAEMON_URL"
+          ? "ORRERY_DAEMON_URL"
           : "Daemon URL",
     workspaceId: target.identity?.workspaceId,
     epoch: target.epoch,
@@ -984,14 +1011,14 @@ function publishAlerts(): void {
  * follows every switch the workspace makes.
  */
 const connection = new ConnectionMachine({
-  hello: () => client().hello(`orca-app/${app.getVersion()}`),
+  hello: () => client().hello(`orrery-app/${app.getVersion()}`),
   onHello: (hello) => {
     // Legacy replies acquire their distinct scope in subscription verification. An
     // identified post-subscribe reply may reveal a boot change, but only after fencing.
     if (hello.identity) workspace.observeHello(workspace.client, hello);
   },
   onChange: (snapshot) => {
-    send("orca:connection", snapshot);
+    send("orrery:connection", snapshot);
     syncFocus();
   },
   // A refusal takes the focused daemon's alerts down with it: they were read under an
@@ -1010,7 +1037,7 @@ const connection = new ConnectionMachine({
 });
 
 // Synchronous, like `preferences.read`: the chrome draws the status bar on its first pass.
-ipcMain.on("orca:connection.read", (event) => {
+ipcMain.on("orrery:connection.read", (event) => {
   event.returnValue = connection.current satisfies ConnectionSnapshot;
 });
 
@@ -1030,7 +1057,7 @@ const daemonRestartRef: { current?: DaemonRestart } = {};
 const storeSwitchRequestFile = join(app.getPath("userData"), "store-switch", "request.json");
 // Offered to people only after the native signed/installed switch and rollback acceptance
 // (#339); until then only that acceptance turns it on.
-const sqliteSwitchEnabled = process.env.ORCA_SQLITE_SWITCH === "1";
+const sqliteSwitchEnabled = process.env.ORRERY_SQLITE_SWITCH === "1";
 const workspace = new Workspace({
   updateBootstrap: {
     get ordinaryAllowed() {
@@ -1057,11 +1084,11 @@ const workspace = new Workspace({
         ? {
             env: {
               ...process.env,
-              ORCA_MANAGED_UPDATE_CONTROL: join(
+              ORRERY_MANAGED_UPDATE_CONTROL: join(
                 dirname(appWriterRoot),
                 basename(appWriterRoot) + "-native-replacement",
               ),
-              ORCA_MANAGED_UPDATE_ADDON: diagnosticsAddonPath("diagnostics_storage", {
+              ORRERY_MANAGED_UPDATE_ADDON: diagnosticsAddonPath("diagnostics_storage", {
                 platform: process.platform,
                 arch: process.arch,
                 electron: process.versions.electron !== undefined,
@@ -1145,7 +1172,7 @@ const workspace = new Workspace({
     }),
   onSwitch: (fileMode) => connection.reset(fileMode),
   onSnapshot: (snapshot) => {
-    send("orca:workspace", snapshot);
+    send("orrery:workspace", snapshot);
     storeSwitchRef.current?.refresh();
     daemonRestartRef.current?.refresh();
   },
@@ -1181,13 +1208,13 @@ const workspace = new Workspace({
       focusedAlerts = { waiting: 0, items: [] };
       publishAlerts();
     }
-    send("orca:daemon.target", target);
+    send("orrery:daemon.target", target);
     syncFocus();
     daemonRestartRef.current?.refresh();
   },
-  explicitUrl: process.env.ORCA_DAEMON_URL,
+  explicitUrl: process.env.ORRERY_DAEMON_URL,
   defaultUrl: DEFAULT_DAEMON_URL,
-  defaultPath: () => process.env.ORCA_WORKSPACE || undefined,
+  defaultPath: () => process.env.ORRERY_WORKSPACE || undefined,
   setupBusy: () => firstRun.isBusy,
   // The gate is checked here too: a request written while enabled is never acted on once not.
   takeStoreSwitch: (path, ownership) =>
@@ -1297,14 +1324,14 @@ installFirstRunIPC(firstRun, {
   connect: connectFirstRun,
 });
 
-ipcMain.on("orca:workspace.read", (event) => {
+ipcMain.on("orrery:workspace.read", (event) => {
   event.returnValue = workspace.snapshot satisfies WorkspaceSnapshot;
 });
 
 /** The dialog behind File ▸ Open a store…, and behind the file-mode banner's own button. */
 const OPEN_STORE_DIALOG = {
   title: "Open a store",
-  // A workspace directory rather than a file: a store is `<workspace>/.orca`, and the
+  // A workspace directory rather than a file: a store is `<workspace>/.orrery`, and the
   // daemon is pointed at the workspace above it.
   properties: ["openDirectory" as const],
   buttonLabel: "Open read-only",
@@ -1339,8 +1366,8 @@ async function openStore(path?: string): Promise<WorkspaceSnapshot> {
   }
 }
 
-handle("orca:workspace.open", (params: { path?: string }) => openStore(params.path));
-handle("orca:workspace.connectLive", async () => {
+handle("orrery:workspace.open", (params: { path?: string }) => openStore(params.path));
+handle("orrery:workspace.connectLive", async () => {
   // Returning from a store to the launch-pinned target does not override the environment.
   if (workspace.connectionTarget.environmentOverride) {
     try {
@@ -1350,7 +1377,7 @@ handle("orca:workspace.connectLive", async () => {
       throw new Error(connectionFailure(error), { cause: error });
     }
   }
-  send("orca:daemon.show", null);
+  send("orrery:daemon.show", null);
   return workspace.snapshot;
 });
 
@@ -1402,7 +1429,7 @@ async function guardConnectionDrafts(): Promise<(() => void) | undefined> {
     if (released) return;
     released = true;
     try {
-      send("orca:update.prepare", null);
+      send("orrery:update.prepare", null);
     } finally {
       relinquish();
     }
@@ -1414,14 +1441,14 @@ async function guardConnectionDrafts(): Promise<(() => void) | undefined> {
   try {
     await prepareDrafts({
       ids,
-      send: (nonce) => send("orca:update.prepare", nonce),
+      send: (nonce) => send("orrery:update.prepare", nonce),
       listen: (callback) => {
         const listener = (event: Electron.IpcMainEvent, value: unknown) => {
           if (event.senderFrame === event.sender.mainFrame) callback(event.sender.id, value);
         };
-        ipcMain.on("orca:update.prepared", listener);
+        ipcMain.on("orrery:update.prepared", listener);
         return () => {
-          ipcMain.off("orca:update.prepared", listener);
+          ipcMain.off("orrery:update.prepared", listener);
         };
       },
     });
@@ -1433,7 +1460,7 @@ async function guardConnectionDrafts(): Promise<(() => void) | undefined> {
 }
 let connectionDraftRelease: (() => void) | undefined;
 const targets = new ConnectionTarget({
-  explicitUrl: process.env.ORCA_DAEMON_URL,
+  explicitUrl: process.env.ORRERY_DAEMON_URL,
   prepare: (url, source) => workspace.prepareConnection(url, source),
   save: (request) => {
     assertOrdinaryStartup();
@@ -1449,15 +1476,15 @@ const targets = new ConnectionTarget({
     connectionDraftRelease = undefined;
   },
 });
-ipcMain.on("orca:daemon.read", (event) => {
+ipcMain.on("orrery:daemon.read", (event) => {
   event.returnValue = workspace.connectionTarget;
 });
-ipcMain.on("orca:daemon.show", () => send("orca:daemon.show", null));
-ipcMain.on("orca:daemon.cancel", () => {
+ipcMain.on("orrery:daemon.show", () => send("orrery:daemon.show", null));
+ipcMain.on("orrery:daemon.cancel", () => {
   targets.cancel();
   firstRunConnectionAttempt++;
 });
-ipcMain.handle("orca:daemon.connect", async (event, target: unknown, epoch: number) => {
+ipcMain.handle("orrery:daemon.connect", async (event, target: unknown, epoch: number) => {
   const url = connectionRequest(target);
   if (url === undefined) return { ok: false, message: "Invalid daemon URL" };
   try {
@@ -1465,7 +1492,7 @@ ipcMain.handle("orca:daemon.connect", async (event, target: unknown, epoch: numb
     if (macUpdateWindows.active || firstRun.isBusy) throw new Error("Setup or update preparation is in progress");
     await appWriters.run(async () => {
       assertOrdinaryStartup();
-      if (url === null && !process.env.ORCA_WORKSPACE) {
+      if (url === null && !process.env.ORRERY_WORKSPACE) {
         const check = captureFirstRunCaller(event, epoch);
         await connectFirstRun(check);
       } else await targets.connect(url);
@@ -1476,7 +1503,7 @@ ipcMain.handle("orca:daemon.connect", async (event, target: unknown, epoch: numb
   }
 });
 
-/** `orca:daemon.connect`'s argument: a URL, `null` (bundled), or `{ profile }`. */
+/** `orrery:daemon.connect`'s argument: a URL, `null` (bundled), or `{ profile }`. */
 function connectionRequest(value: unknown): DaemonConnectionRequest | undefined {
   if (value === null || typeof value === "string") return value;
   const parsed = z
@@ -1502,16 +1529,19 @@ function profileInUse(id: string): boolean {
 const serverUpdater = new ServerUpdater({
   version: app.getVersion(),
   connection: () => workspace.serverConnection,
-  serverVersion: () => connection.current.orcaVersion,
+  serverVersion: () => connection.current.orreryVersion,
   declared: () => connection.managedDeployment(),
   approved: (profile) => remoteProfiles.serverUpdater(profile),
   approve: (profile, approval) => remoteProfiles.approveServerUpdater(profile, approval),
   run: (command, onLine) => workspace.runOnServer(command, onLine),
   hello: async () => {
-    const hello = await workspace.client.hello(`orca-app/${app.getVersion()}`);
-    return { orcaVersion: hello.orcaVersion, ...(hello.identity ? { workspaceId: hello.identity.workspaceId } : {}) };
+    const hello = await workspace.client.hello(`orrery-app/${app.getVersion()}`);
+    return {
+      orreryVersion: hello.orreryVersion,
+      ...(hello.identity ? { workspaceId: hello.identity.workspaceId } : {}),
+    };
   },
-  onProgress: (progress) => send("orca:server.update.progress", progress),
+  onProgress: (progress) => send("orrery:server.update.progress", progress),
 });
 /* The renderer names a preview main made; ServerUpdater checks the connection still matches
    it. Anything malformed is refused before it gets there. */
@@ -1520,8 +1550,8 @@ const ServerUpdateRequestSchema = z.object({ preview: PreviewId }).strict();
 const ServerUpdaterApprovalSchema = z
   .object({ preview: PreviewId, adapter: ServerPathSchema, manifest: ServerPathSchema })
   .strict();
-ipcMain.handle("orca:server.read", () => serverUpdater.read());
-ipcMain.handle("orca:server.approve", (_event, approval: unknown) => {
+ipcMain.handle("orrery:server.read", () => serverUpdater.read());
+ipcMain.handle("orrery:server.approve", (_event, approval: unknown) => {
   const parsed = ServerUpdaterApprovalSchema.safeParse(approval);
   if (!parsed.success) return { ok: false, message: "Enter the updater's and the manifest's full paths." };
   try {
@@ -1530,19 +1560,19 @@ ipcMain.handle("orca:server.approve", (_event, approval: unknown) => {
     return { ok: false, message: connectionFailure(error) };
   }
 });
-ipcMain.handle("orca:server.update", (_event, request: unknown) => {
+ipcMain.handle("orrery:server.update", (_event, request: unknown) => {
   const parsed = ServerUpdateRequestSchema.safeParse(request);
   if (!parsed.success) return { status: "unavailable", reason: "Invalid update request" };
   return serverUpdater.update(parsed.data);
 });
 
-ipcMain.handle("orca:profiles.list", () => remoteProfiles.list());
+ipcMain.handle("orrery:profiles.list", () => remoteProfiles.list());
 // Synchronous, like `daemon.read`: the Machines surface draws from it on its first pass.
-ipcMain.on("orca:fleet.read", (event) => {
+ipcMain.on("orrery:fleet.read", (event) => {
   event.returnValue = fleet.snapshot;
 });
 /** Watch or stop watching a saved profile. Reads only; focusing one is `daemon.connect`. */
-ipcMain.handle("orca:fleet.watch", (_event, id: unknown, watched: unknown) =>
+ipcMain.handle("orrery:fleet.watch", (_event, id: unknown, watched: unknown) =>
   profileResult(() => {
     // A preference write: under the same fence as every other app writer, and not while
     // setup, an update's preparation or native recovery holds the app (#882).
@@ -1565,7 +1595,7 @@ function watch(id: unknown, watched: unknown): null {
   refreshFleet();
   return null;
 }
-ipcMain.handle("orca:profiles.save", (_event, input: unknown) =>
+ipcMain.handle("orrery:profiles.save", (_event, input: unknown) =>
   profileResult(async () => {
     const id = typeof input === "object" && input !== null && "id" in input ? input.id : undefined;
     const save = () => {
@@ -1578,7 +1608,7 @@ ipcMain.handle("orca:profiles.save", (_event, input: unknown) =>
     return typeof id === "string" ? await fleet.whileReleased(id, save) : save();
   }),
 );
-ipcMain.handle("orca:profiles.remove", (_event, id: unknown) =>
+ipcMain.handle("orrery:profiles.remove", (_event, id: unknown) =>
   profileResult(async () => {
     const valid = ProfileIdSchema.parse(id);
     if (profileInUse(valid)) throw new ConnectionRefusal("Connect to another daemon before removing this profile.");
@@ -1594,7 +1624,7 @@ ipcMain.handle("orca:profiles.remove", (_event, id: unknown) =>
     return { revoke };
   }),
 );
-ipcMain.handle("orca:profiles.forgetHostKey", (_event, id: unknown) =>
+ipcMain.handle("orrery:profiles.forgetHostKey", (_event, id: unknown) =>
   profileResult(() => {
     const valid = ProfileIdSchema.parse(id);
     if (profileInUse(valid)) throw new ConnectionRefusal("Connect to another daemon before forgetting this key.");
@@ -1607,7 +1637,7 @@ ipcMain.handle("orca:profiles.forgetHostKey", (_event, id: unknown) =>
     });
   }),
 );
-ipcMain.handle("orca:profiles.useAutomaticSignIn", (_event, id: unknown) =>
+ipcMain.handle("orrery:profiles.useAutomaticSignIn", (_event, id: unknown) =>
   profileResult(() => {
     const valid = ProfileIdSchema.parse(id);
     if (profileInUse(valid)) throw new ConnectionRefusal("Connect to another daemon before changing its sign-in.");
@@ -1619,7 +1649,7 @@ ipcMain.handle("orca:profiles.useAutomaticSignIn", (_event, id: unknown) =>
   }),
 );
 /**
- * Set up the profile's machine as a managed ORCA server (#881), at this app's own version. The
+ * Set up the profile's machine as a managed Orrery server (#881), at this app's own version. The
  * setup and the adapter it installs are this build's own files: shipped beside app.asar, or
  * read from the checkout in development.
  */
@@ -1634,7 +1664,7 @@ function serverSetupScripts(): string {
     ? join(process.resourcesPath, "server-setup")
     : fileURLToPath(new URL("../../../../tools/deploy/", import.meta.url));
 }
-ipcMain.handle("orca:profiles.inspectServer", (_event, id: unknown) =>
+ipcMain.handle("orrery:profiles.inspectServer", (_event, id: unknown) =>
   profileResult(async () => {
     const valid = ProfileIdSchema.parse(id);
     if (profileInUse(valid)) throw new ConnectionRefusal("Connect to another daemon before setting up this server.");
@@ -1645,7 +1675,7 @@ ipcMain.handle("orca:profiles.inspectServer", (_event, id: unknown) =>
     return inspection ? { inspection } : { setup: outcome as Exclude<typeof outcome, { kind: "inspected" }> };
   }),
 );
-ipcMain.handle("orca:profiles.setUpServer", (_event, id: unknown, confirmation: unknown, options: unknown) =>
+ipcMain.handle("orrery:profiles.setUpServer", (_event, id: unknown, confirmation: unknown, options: unknown) =>
   profileResult(async () => {
     const valid = ProfileIdSchema.parse(id);
     if (typeof confirmation !== "string" || confirmation.length > 64)
@@ -1657,7 +1687,7 @@ ipcMain.handle("orca:profiles.setUpServer", (_event, id: unknown, confirmation: 
       confirmation,
       // A machine on the tailnet needs nothing but Tailscale (#1225): this computer carries the
       // signed bundle to it, and the host still verifies the signature (#1234).
-      // The person can choose the machine's own internet access instead (a root this ORCA does
+      // The person can choose the machine's own internet access instead (a root this Orrery does
       // not pin yet, say): only an explicit `carryBundle: false` turns carrying off.
       ...(tailnetEnabled() &&
       remoteProfiles.get(valid)?.tailnet &&
@@ -1667,7 +1697,7 @@ ipcMain.handle("orca:profiles.setUpServer", (_event, id: unknown, confirmation: 
     });
   }),
 );
-ipcMain.handle("orca:profiles.tailnetMachines", () =>
+ipcMain.handle("orrery:profiles.tailnetMachines", () =>
   profileResult(async (): Promise<TailnetMachinesView> => {
     const read = await remoteProfiles.tailnetMachines();
     if (read.state !== "running") return { state: read.state, ...(read.detail ? { detail: read.detail } : {}) };
@@ -1694,12 +1724,12 @@ ipcMain.handle("orca:profiles.tailnetMachines", () =>
     };
   }),
 );
-ipcMain.on("orca:profiles.tailnetHosts", (event) => {
+ipcMain.on("orrery:profiles.tailnetHosts", (event) => {
   event.returnValue = tailnetEnabled();
 });
 /** Windows whose end is already followed: each one's listeners are added once. */
 const presenceFollowed = new Set<number>();
-ipcMain.on("orca:fleet.watchTailnetPresence", (event, on: unknown) => {
+ipcMain.on("orrery:fleet.watchTailnetPresence", (event, on: unknown) => {
   if (!tailnetEnabled() || typeof on !== "boolean") return;
   const contents = event.sender;
   if (contents.isDestroyed()) return;
@@ -1721,13 +1751,13 @@ ipcMain.on("orca:fleet.watchTailnetPresence", (event, on: unknown) => {
   if (on) presenceWindows.set(contents.id, contents);
   else presenceWindows.delete(contents.id);
   tailnetPresence.watch(contents.id, on);
-  if (on) contents.send("orca:fleet.tailnetPresence", tailnetPresence.snapshot);
+  if (on) contents.send("orrery:fleet.tailnetPresence", tailnetPresence.snapshot);
 });
 const AgentIdSchema = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
-ipcMain.handle("orca:profiles.hostAgents", (_event, id: unknown) =>
+ipcMain.handle("orrery:profiles.hostAgents", (_event, id: unknown) =>
   profileResult(() => remoteProfiles.hostAgents(ProfileIdSchema.parse(id), serverSetupScripts())),
 );
-ipcMain.handle("orca:profiles.hostRepositories", (_event, id: unknown) =>
+ipcMain.handle("orrery:profiles.hostRepositories", (_event, id: unknown) =>
   profileResult(() => remoteProfiles.hostRepositories(ProfileIdSchema.parse(id))),
 );
 /*
@@ -1773,18 +1803,18 @@ const CopyWorkflowSchema = z
     paths: z.array(z.string().min(1).max(1024)).min(1).max(64),
   })
   .strict();
-ipcMain.handle("orca:profiles.hostWorkflows", (_event, id: unknown) =>
+ipcMain.handle("orrery:profiles.hostWorkflows", (_event, id: unknown) =>
   profileResult(() => hostWorkflows.offer(ProfileIdSchema.parse(id))),
 );
-ipcMain.handle("orca:profiles.copyHostWorkflow", (_event, id: unknown, request: unknown) =>
+ipcMain.handle("orrery:profiles.copyHostWorkflow", (_event, id: unknown, request: unknown) =>
   profileResult(() => hostWorkflows.copy(ProfileIdSchema.parse(id), CopyWorkflowSchema.parse(request))),
 );
-ipcMain.handle("orca:profiles.installHostAgent", (_event, id: unknown, agent: unknown) =>
+ipcMain.handle("orrery:profiles.installHostAgent", (_event, id: unknown, agent: unknown) =>
   profileResult(() =>
     remoteProfiles.installHostAgent(ProfileIdSchema.parse(id), AgentIdSchema.parse(agent), serverSetupScripts()),
   ),
 );
-ipcMain.handle("orca:profiles.signInHostAgent", (event, id: unknown, agent: unknown) =>
+ipcMain.handle("orrery:profiles.signInHostAgent", (event, id: unknown, agent: unknown) =>
   profileResult(async () => {
     const profileId = ProfileIdSchema.parse(id);
     const agentId = AgentIdSchema.parse(agent);
@@ -1798,7 +1828,7 @@ ipcMain.handle("orca:profiles.signInHostAgent", (event, id: unknown, agent: unkn
     return null;
   }),
 );
-ipcMain.handle("orca:profiles.openAgentSignIn", (event, id: unknown, agent: unknown, attempt: unknown) =>
+ipcMain.handle("orrery:profiles.openAgentSignIn", (event, id: unknown, agent: unknown, attempt: unknown) =>
   profileResult(async () => {
     const url = agentSignIns.url(
       event.sender,
@@ -1810,7 +1840,7 @@ ipcMain.handle("orca:profiles.openAgentSignIn", (event, id: unknown, agent: unkn
     return null;
   }),
 );
-ipcMain.handle("orca:profiles.openLoginApproval", (_event, id: unknown) =>
+ipcMain.handle("orrery:profiles.openLoginApproval", (_event, id: unknown) =>
   profileResult(async () => {
     const url = loginApprovals.get(ProfileIdSchema.parse(id));
     if (!url) throw new ConnectionRefusal("Tailscale has not asked to approve a connection for this profile.");
@@ -1819,7 +1849,7 @@ ipcMain.handle("orca:profiles.openLoginApproval", (_event, id: unknown) =>
   }),
 );
 /** Main reads the file the person picks; the token goes from disk to the keychain slot only. */
-ipcMain.handle("orca:profiles.importCredential", (event, id: unknown) =>
+ipcMain.handle("orrery:profiles.importCredential", (event, id: unknown) =>
   profileResult(async () => {
     const valid = ProfileIdSchema.parse(id);
     // The picker can stay open while the profile is edited, removed or reset elsewhere:
@@ -1858,21 +1888,21 @@ const updateGuards: UpdateGuards = {
     if (!relinquish) throw new Error("Window draft preparation is busy");
     windowsDraftRelease = () => {
       try {
-        send("orca:update.prepare", null);
+        send("orrery:update.prepare", null);
       } finally {
         relinquish();
       }
     };
     await prepareDrafts({
       ids: BrowserWindow.getAllWindows().map((win) => win.webContents.id),
-      send: (nonce) => send("orca:update.prepare", nonce),
+      send: (nonce) => send("orrery:update.prepare", nonce),
       listen: (callback) => {
         const listener = (event: Electron.IpcMainEvent, value: unknown) => {
           if (event.senderFrame === event.sender.mainFrame) callback(event.sender.id, value);
         };
-        ipcMain.on("orca:update.prepared", listener);
+        ipcMain.on("orrery:update.prepared", listener);
         return () => {
-          ipcMain.off("orca:update.prepared", listener);
+          ipcMain.off("orrery:update.prepared", listener);
         };
       },
     });
@@ -1891,7 +1921,7 @@ const updates = new Updates(
   app.getVersion(),
   updateGuards,
 
-  (state) => send("orca:update", state),
+  (state) => send("orrery:update", state),
 );
 /* Check, download and install at a natural idle moment unless turned off (#566). */
 const autoUpdates = new AutoUpdates({
@@ -1899,7 +1929,7 @@ const autoUpdates = new AutoUpdates({
   enabled: () => preferences.read().updates.automatic,
   idleSeconds: () => powerMonitor.getSystemIdleTime(),
   now: () => Date.now(),
-  timing: idleThreshold(process.env.ORCA_UPDATE_IDLE_SECONDS, process.env.ORCA_UPDATE_URL),
+  timing: idleThreshold(process.env.ORRERY_UPDATE_IDLE_SECONDS, process.env.ORRERY_UPDATE_URL),
 });
 const storeSwitch = new StoreSwitchRestart({
   guards: updateGuards,
@@ -1910,15 +1940,15 @@ const storeSwitch = new StoreSwitchRestart({
     app.relaunch();
     app.quit();
   },
-  changed: (state) => send("orca:storeSwitch", state),
+  changed: (state) => send("orrery:storeSwitch", state),
   enabled: sqliteSwitchEnabled,
 });
 storeSwitchRef.current = storeSwitch;
 storeSwitch.refresh();
-ipcMain.on("orca:storeSwitch.read", (event) => {
+ipcMain.on("orrery:storeSwitch.read", (event) => {
   event.returnValue = storeSwitch.state;
 });
-ipcMain.handle("orca:storeSwitch.restart", async (event) => {
+ipcMain.handle("orrery:storeSwitch.restart", async (event) => {
   if (
     updates.state.phase === "restarting" ||
     linuxRestart?.state?.phase === "restarting" ||
@@ -1949,14 +1979,14 @@ const daemonRestart = new DaemonRestart({
       return key ? { kind, key } : undefined;
     }
     if (kind === "relaunch")
-      return { kind: "external", command: "Quit and reopen ORCA to restart the daemon it started." };
+      return { kind: "external", command: "Quit and reopen Orrery to restart the daemon it started." };
     if (kind !== "external") return undefined;
     const profile = workspace.connectionTarget.profile;
     return {
       kind: "external",
       command: profile
-        ? `ORCA did not start this daemon. On ${profile.destination}, stop \`orca serve\` and start it again.`
-        : "ORCA did not start this daemon. Where it runs, stop `orca serve` and start it again in the same workspace.",
+        ? `Orrery did not start this daemon. On ${profile.destination}, stop \`orrery serve\` and start it again.`
+        : "Orrery did not start this daemon. Where it runs, stop `orrery serve` and start it again in the same workspace.",
     };
   },
   connected: connectedDaemonKey,
@@ -1964,14 +1994,14 @@ const daemonRestart = new DaemonRestart({
     await workspace.ready();
     return readRestartWork(workspace.client);
   },
-  changed: (state) => send("orca:daemonRestart", state),
+  changed: (state) => send("orrery:daemonRestart", state),
 });
 daemonRestartRef.current = daemonRestart;
 daemonRestart.refresh();
-ipcMain.on("orca:daemonRestart.read", (event) => {
+ipcMain.on("orrery:daemonRestart.read", (event) => {
   event.returnValue = daemonRestart.state;
 });
-ipcMain.handle("orca:daemonRestart.restart", async (event, confirmation: unknown) => {
+ipcMain.handle("orrery:daemonRestart.restart", async (event, confirmation: unknown) => {
   if (
     updates.state.phase === "restarting" ||
     linuxRestart?.state?.phase === "restarting" ||
@@ -1993,13 +2023,13 @@ ipcMain.handle("orca:daemonRestart.restart", async (event, confirmation: unknown
     result: await daemonRestart.restart(typeof confirmation === "string" ? confirmation : undefined),
   };
 });
-ipcMain.handle("orca:daemonRestart.dismiss", (event) => {
+ipcMain.handle("orrery:daemonRestart.dismiss", (event) => {
   if (event.senderFrame !== event.sender.mainFrame)
     return { ok: false, error: { code: "UPDATE", message: "Invalid request" } };
   return { ok: true, result: daemonRestart.dismiss() };
 });
 ipcMain.handle(
-  "orca:agentConnect.detect",
+  "orrery:agentConnect.detect",
   async (event, params: unknown): Promise<BridgeResult<AgentCommandLookup>> => {
     const command = (params as { command?: unknown } | null)?.command;
     if (
@@ -2032,7 +2062,7 @@ const signInRefused = (message: string): BridgeResult<null> => ({
   ok: false,
   error: { code: "AGENT_SIGN_IN", message },
 });
-ipcMain.handle("orca:agentConnect.signIn", async (event, params: unknown): Promise<BridgeResult<null>> => {
+ipcMain.handle("orrery:agentConnect.signIn", async (event, params: unknown): Promise<BridgeResult<null>> => {
   const request = parseLocalSignInRequest(params);
   if (event.senderFrame !== event.sender.mainFrame || "refused" in request)
     return signInRefused("refused" in request ? request.refused : "This agent cannot be signed in from the app.");
@@ -2068,14 +2098,14 @@ ipcMain.handle("orca:agentConnect.signIn", async (event, params: unknown): Promi
     );
   }
 });
-ipcMain.handle("orca:agentConnect.cancelSignIn", (event, kind: unknown): BridgeResult<null> => {
+ipcMain.handle("orrery:agentConnect.cancelSignIn", (event, kind: unknown): BridgeResult<null> => {
   const preset = deviceSignInPreset(kind);
   if (preset && event.senderFrame === event.sender.mainFrame)
     localSignIns.cancel(event.sender, LOCAL_SIGN_IN_PROFILE, preset.kind);
   return { ok: true, result: null };
 });
 ipcMain.handle(
-  "orca:agentConnect.openSignIn",
+  "orrery:agentConnect.openSignIn",
   async (event, kind: unknown, attempt: unknown): Promise<BridgeResult<null>> => {
     const preset = deviceSignInPreset(kind);
     const id = z.uuid().safeParse(attempt);
@@ -2091,10 +2121,10 @@ ipcMain.handle(
     }
   },
 );
-ipcMain.on("orca:update.read", (event) => {
+ipcMain.on("orrery:update.read", (event) => {
   event.returnValue = updates.state;
 });
-ipcMain.handle("orca:update.act", async (event, action: unknown) => {
+ipcMain.handle("orrery:update.act", async (event, action: unknown) => {
   if (
     macUpdateWindows.active ||
     firstRun.isBusy ||
@@ -2114,7 +2144,7 @@ const linuxReleases = isDebInstall(app.isPackaged, process.platform, process.exe
       current: app.getVersion(),
       arch: process.arch,
       fetch: (url, init) => net.fetch(url, init),
-      changed: (notice) => send("orca:linuxUpdate", notice ?? null),
+      changed: (notice) => send("orrery:linuxUpdate", notice ?? null),
     })
   : undefined;
 /* The `.deb` upgraded beneath this app (#905): restart through the same guards as the Windows
@@ -2127,18 +2157,18 @@ const linuxRestart = isDebInstall(app.isPackaged, process.platform, process.exec
         readInstalledDebVersion() === installed && executableMatchesPackage(process.execPath),
       guards: updateGuards,
       relaunch: () => {
-        // process.execPath is /opt/ORCA/orca-desktop (isDebInstall), now the installed package's
+        // process.execPath is /opt/Orrery/orrery-desktop (isDebInstall), now the installed package's
         // binary, just verified against dpkg's checksum.
         app.relaunch({ execPath: process.execPath, args: process.argv.slice(1) });
         app.quit();
       },
-      changed: (state) => send("orca:linuxRestart", state ?? null),
+      changed: (state) => send("orrery:linuxRestart", state ?? null),
     })
   : undefined;
-ipcMain.on("orca:linuxRestart.read", (event) => {
+ipcMain.on("orrery:linuxRestart.read", (event) => {
   event.returnValue = linuxRestart?.state ?? null;
 });
-ipcMain.handle("orca:linuxRestart.restart", async (event) => {
+ipcMain.handle("orrery:linuxRestart.restart", async (event) => {
   if (
     !linuxRestart ||
     updates.state.phase === "restarting" ||
@@ -2150,10 +2180,10 @@ ipcMain.handle("orca:linuxRestart.restart", async (event) => {
     return { ok: false, error: { code: "UPDATE", message: "No restart to finish an update is available" } };
   return { ok: true, result: (await linuxRestart.restart()) ?? null };
 });
-ipcMain.on("orca:linuxUpdate.read", (event) => {
+ipcMain.on("orrery:linuxUpdate.read", (event) => {
   event.returnValue = linuxReleases?.notice ?? null;
 });
-ipcMain.handle("orca:linuxUpdate.act", async (event, action: unknown) => {
+ipcMain.handle("orrery:linuxUpdate.act", async (event, action: unknown) => {
   const notice = linuxReleases?.notice;
   if (!notice || event.senderFrame !== event.sender.mainFrame || (action !== "open" && action !== "copy"))
     return { ok: false, error: { code: "UPDATE", message: "No release notice to act on" } };
@@ -2175,7 +2205,7 @@ ipcMain.handle("orca:linuxUpdate.act", async (event, action: unknown) => {
 /* ---------- deep links ---------- */
 
 // Synchronous and draining: a link is delivered to one reader once (`./deep-link.ts`).
-ipcMain.on("orca:deepLink.take", (event) => {
+ipcMain.on("orrery:deepLink.take", (event) => {
   event.returnValue = deepLinks.take();
 });
 
@@ -2193,7 +2223,7 @@ function focusWindow(): void {
 
 deepLinks.subscribe((url) => {
   focusWindow();
-  send("orca:deepLink", url);
+  send("orrery:deepLink", url);
 });
 
 /**
@@ -2212,10 +2242,10 @@ app.on("second-instance", (_event, argv) => {
   deepLinks.offer(urlFromArgv(argv));
 });
 
-ipcMain.on("orca:preferences.read", (event) => {
+ipcMain.on("orrery:preferences.read", (event) => {
   event.returnValue = preferences.read();
 });
-ipcMain.handle("orca:preferences.write", (_event, patch: unknown): BridgeResult<Preferences> => {
+ipcMain.handle("orrery:preferences.write", (_event, patch: unknown): BridgeResult<Preferences> => {
   try {
     assertOrdinaryStartup();
     const next = preferences.write(patch);
@@ -2249,7 +2279,7 @@ function activate(item: AlertItem | undefined): void {
   // The item as it is stated now if it is still open, else as it was posted (#882).
   const current = item && withFocus(alerts.current(item.id) ?? item);
   for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send("orca:alerts.activate", current ? { item: current } : {});
+    if (!win.isDestroyed()) win.webContents.send("orrery:alerts.activate", current ? { item: current } : {});
   }
 }
 
@@ -2300,13 +2330,13 @@ const alerts = createAlerts(
     // (docs/design/20-attention-and-gates.md).
     focusAttention: (item) => {
       const current = withFocus(item);
-      if (current) focusedWindow()?.webContents.send("orca:alerts.activate", { item: current });
+      if (current) focusedWindow()?.webContents.send("orrery:alerts.activate", { item: current });
     },
   },
   () => preferences.read().alerts,
 );
 
-ipcMain.on("orca:alerts.update", (_event, update: AlertsUpdate, epoch: number, authority: unknown) => {
+ipcMain.on("orrery:alerts.update", (_event, update: AlertsUpdate, epoch: number, authority: unknown) => {
   if (epoch !== workspace.connectionTarget.epoch) return;
   // The renderer stamps a report with the grant its reads ran under. One read before or
   // during a refusal is not shown, not even after a hello on the same store grants a new
@@ -2334,7 +2364,7 @@ function resolveTheme(pref: ThemePreference): ThemeId {
  */
 function canvasColor(theme: ThemeId): string {
   const color = rawTokens[theme]["surface-canvas"];
-  if (!color) throw new Error(`@orca/design has no surface-canvas for theme ${theme}`);
+  if (!color) throw new Error(`@orrery/design has no surface-canvas for theme ${theme}`);
   return color;
 }
 
@@ -2379,7 +2409,7 @@ function createWindow(): void {
     show: false,
     webPreferences: {
       // `.cjs`, because a sandboxed preload is evaluated as a plain script and this package
-      // is `"type": "module"` — an ESM preload is silently refused and `window.orca` never
+      // is `"type": "module"` — an ESM preload is silently refused and `window.orrery` never
       // exists. `tsconfig.preload.json` is what emits it; src/preload/index.cts has the why.
       preload: fileURLToPath(new URL("../preload/index.cjs", import.meta.url)),
       contextIsolation: true,
@@ -2463,12 +2493,13 @@ if (!primary) {
     powerMonitor.on("resume", observeResume);
     powerObservationMounted = true;
     applyTheme(preferences.read().theme);
-    /* Registering the scheme is what makes `orca://` reach this app at all. In development
+    /* Registering the scheme (and, until v0.10.0, its pre-rename alias) is what makes these URLs reach this app at all. In development
        the executable is Electron itself and the app is an argument to it, which is what
        `protocolClientArgs` supplies; a packaged app is its own executable and needs none. */
-    app.setAsDefaultProtocolClient(ORCA_SCHEME, process.execPath, [
-      ...(protocolClientArgs(app.isPackaged, process.argv) ?? []),
-    ]);
+    for (const scheme of SCHEMES)
+      app.setAsDefaultProtocolClient(scheme, process.execPath, [
+        ...(protocolClientArgs(app.isPackaged, process.argv) ?? []),
+      ]);
     /* The app had no menu at all until there was something to put in one. Replacing the
        default menu also replaces the Edit menu, which on macOS is where ⌘C lives — so
        `appMenuTemplate` restates the standard roles rather than dropping them. */
@@ -2485,7 +2516,7 @@ if (!primary) {
                   error instanceof Error ? error.message : "Try opening the store again.",
                 );
               }),
-            connectLive: () => send("orca:daemon.show", null),
+            connectLive: () => send("orrery:daemon.show", null),
           },
           rendererUrl !== undefined,
         ),
@@ -2501,8 +2532,8 @@ if (!primary) {
       .run(() =>
         startFirstRunWorkspace(firstRun, {
           explicitTarget: Boolean(
-            process.env.ORCA_DAEMON_URL ||
-            process.env.ORCA_WORKSPACE ||
+            process.env.ORRERY_DAEMON_URL ||
+            process.env.ORRERY_WORKSPACE ||
             preferences.read().daemonUrl ||
             workspace.connectionTarget.source === "saved",
           ),

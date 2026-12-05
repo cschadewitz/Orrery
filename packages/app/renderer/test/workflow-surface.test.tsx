@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The workflow viewer (#177), through the chrome that mounts it — which is the only way a
- * person reaches it: `orca://workflow/<name>` lands on Config, and `?run=` overlays a run.
+ * person reaches it: `orrery://workflow/<name>` lands on Config, and `?run=` overlays a run.
  *
  * What is asserted here is what the issue's "done when" asks for and what the design decided
  * about the overlay, and nothing about pixels: happy-dom has no layout engine, so the
@@ -9,8 +9,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { rawTokens, THEMES } from "@orca/design";
-import type { NotificationMessage } from "@orca/protocol";
+import { rawTokens, THEMES } from "@orrery/design";
+import type { NotificationMessage } from "@orrery/protocol";
 import { commandEntries } from "../src/palette/entries.js";
 import { nodeDomId } from "../src/workflow/workflow-canvas.js";
 import { AI_SDLC, WORKFLOW_VIEWS } from "./fixtures-workflows.js";
@@ -32,7 +32,7 @@ afterEach(() => {
   while (teardown.length) teardown.pop()?.();
 });
 
-/** Open the viewer the way every arrival at one happens: an `orca://` URL. */
+/** Open the viewer the way every arrival at one happens: an `orrery://` URL. */
 async function open(url: string): Promise<HTMLElement> {
   fake = installBridge({ deepLink: url });
   teardown.push(fake.install());
@@ -82,7 +82,7 @@ const named = (canvas: HTMLElement, id: string): HTMLElement =>
 
 describe("the definition, with no run overlaid", () => {
   it("draws every one of ai-sdlc's sixteen nodes", async () => {
-    const canvas = await open("orca://workflow/ai-sdlc");
+    const canvas = await open("orrery://workflow/ai-sdlc");
     // Sixteen: the eleven working nodes the issue counts, plus start, two `set`s and three
     // `end`s. The fixture is the projection of `workflows/ai-sdlc.yaml`.
     expect(AI_SDLC.nodes).toHaveLength(16);
@@ -90,50 +90,50 @@ describe("the definition, with no run overlaid", () => {
   });
 
   it("draws the review-to-build loop as a back edge", async () => {
-    await open("orca://workflow/ai-sdlc");
-    const back = [...document.querySelectorAll(".orca-edge--back")];
+    await open("orrery://workflow/ai-sdlc");
+    const back = [...document.querySelectorAll(".orrery-edge--back")];
     // Two edges return to `bump-build`: the failed-test retry and the review verdict.
     expect(back.length).toBe(2);
     // And every edge that is not a back edge is drawn as an ordinary one.
-    expect(document.querySelectorAll(".orca-edge").length).toBe(AI_SDLC.edges.length);
+    expect(document.querySelectorAll(".orrery-edge").length).toBe(AI_SDLC.edges.length);
   });
 
   it("prints a when expression on the edge that carries one, verbatim", async () => {
-    await open("orca://workflow/ai-sdlc");
-    const labels = [...document.querySelectorAll(".orca-edge__label")].map((l) => l.textContent);
+    await open("orrery://workflow/ai-sdlc");
+    const labels = [...document.querySelectorAll(".orrery-edge__label")].map((l) => l.textContent);
     expect(labels).toContain("changes requested");
-    // An edge with no label of its own prints the condition as ORCA wrote it.
+    // An edge with no label of its own prints the condition as Orrery wrote it.
     expect(labels).toContain("choice == 'approve'");
   });
 
   it("names the type and the node in the accessible name, and draws the generic box for a plugin's type", async () => {
-    const canvas = await open("orca://workflow/ai-sdlc");
+    const canvas = await open("orrery://workflow/ai-sdlc");
     expect(named(canvas, "spec-gate").getAttribute("aria-label")).toBe("gate, Approve spec");
     // `custom:plan-await` is a plugin's node: named as it is, drawn as the generic box.
     const custom = named(canvas, "await-deps");
     expect(custom.getAttribute("aria-label")).toContain("custom:plan-await");
-    expect(custom.className).not.toContain("orca-node--agent");
+    expect(custom.className).not.toContain("orrery-node--agent");
   });
 
   it("says no run is overlaid rather than leaving the question open", async () => {
-    await open("orca://workflow/ai-sdlc");
+    await open("orrery://workflow/ai-sdlc");
     // Twice, and both are the point: the rail says what is on screen, and the header's
     // picker says what it would change.
     expect(screen.getAllByText(/No run overlaid/).length).toBeGreaterThan(0);
   });
 
   it("shows the id and the version as ai-sdlc v1, and no pinned chip", async () => {
-    await open("orca://workflow/ai-sdlc");
+    await open("orrery://workflow/ai-sdlc");
     // In the object header, which the surface hands up: the crumbs and the version arrive
     // one commit after the canvas, so this is a find rather than a get.
     expect(await screen.findByText("ai-sdlc v1")).toBeTruthy();
-    expect(document.querySelector(".orca-pinned")).toBeNull();
+    expect(document.querySelector(".orrery-pinned")).toBeNull();
   });
 });
 
 describe("a run overlaid", () => {
   it("shows the attempts on the node the run retried", async () => {
-    const canvas = await open("orca://workflow/sdlc?run=run-parent");
+    const canvas = await open("orrery://workflow/sdlc?run=run-parent");
     // `run-parent` entered `build` twice: a failed attempt and then a successful one.
     await waitFor(() => expect(named(canvas, "build").getAttribute("aria-label")).toContain("attempt 2"));
     expect(named(canvas, "build").textContent).toContain("attempt 2");
@@ -143,46 +143,46 @@ describe("a run overlaid", () => {
   });
 
   it("marks the nodes the run never reached as not taken", async () => {
-    const canvas = await open("orca://workflow/sdlc?run=run-parent");
-    await waitFor(() => expect(named(canvas, "build").className).toContain("orca-node--ran"));
+    const canvas = await open("orrery://workflow/sdlc?run=run-parent");
+    await waitFor(() => expect(named(canvas, "build").className).toContain("orrery-node--ran"));
     // The run is at `fanout`; `write`, `approve` and `done` are ahead of it.
     for (const id of ["write", "approve", "done"]) {
-      expect(named(canvas, id).className, id).toContain("orca-node--untaken");
+      expect(named(canvas, id).className, id).toContain("orrery-node--untaken");
       expect(named(canvas, id).getAttribute("aria-label"), id).toContain("not taken");
     }
-    expect(named(canvas, "fanout").className).not.toContain("orca-node--untaken");
+    expect(named(canvas, "fanout").className).not.toContain("orrery-node--untaken");
   });
 
   it("marks the node the run is at now as the current one", async () => {
-    const canvas = await open("orca://workflow/sdlc?run=run-parent");
-    await waitFor(() => expect(named(canvas, "fanout").className).toContain("orca-node--current"));
+    const canvas = await open("orrery://workflow/sdlc?run=run-parent");
+    await waitFor(() => expect(named(canvas, "fanout").className).toContain("orrery-node--current"));
     expect(named(canvas, "fanout").getAttribute("aria-label")).toContain("current node");
   });
 
   it("draws the edges the run took differently from the ones it did not", async () => {
-    await open("orca://workflow/sdlc?run=run-parent");
-    await waitFor(() => expect(document.querySelector(".orca-edge--active")).toBeTruthy());
-    expect(document.querySelectorAll(".orca-edge--untaken").length).toBeGreaterThan(0);
+    await open("orrery://workflow/sdlc?run=run-parent");
+    await waitFor(() => expect(document.querySelector(".orrery-edge--active")).toBeTruthy());
+    expect(document.querySelectorAll(".orrery-edge--untaken").length).toBeGreaterThan(0);
   });
 
   it("says the run is pinned, and says which definition is on screen instead", async () => {
-    await open("orca://workflow/sdlc?run=run-parent");
+    await open("orrery://workflow/sdlc?run=run-parent");
     // `run-parent` recorded v2; `sdlc` is at v3 on disk. The chip alone would leave a person
     // believing they were looking at what ran, so the caption says what they are looking at.
-    await waitFor(() => expect(document.querySelector(".orca-pinned")).toBeTruthy());
-    expect(document.querySelector(".orca-pinned")!.textContent).toContain("pinned");
+    await waitFor(() => expect(document.querySelector(".orrery-pinned")).toBeTruthy());
+    expect(document.querySelector(".orrery-pinned")!.textContent).toContain("pinned");
     expect(screen.getByText(/pinned to v2\./)).toBeTruthy();
     expect(screen.getByText(/The graph drawn is v3, the definition on disk/)).toBeTruthy();
   });
 
   it("does not claim a pin when the run is on the version on disk", async () => {
-    await open("orca://workflow/sdlc-item?run=run-child-ok");
+    await open("orrery://workflow/sdlc-item?run=run-child-ok");
     await waitFor(() => expect(screen.getByText(/overlaid/)).toBeTruthy());
-    expect(document.querySelector(".orca-pinned")).toBeNull();
+    expect(document.querySelector(".orrery-pinned")).toBeNull();
   });
 
   it("re-reads the run when a step changes, and never polls", async () => {
-    await open("orca://workflow/sdlc?run=run-parent");
+    await open("orrery://workflow/sdlc?run=run-parent");
     await waitFor(() => expect(fake.calls.filter((c) => c.method === "runs.get")).toHaveLength(1));
     const before = fake.calls.filter((c) => c.method === "runs.get").length;
 
@@ -198,7 +198,7 @@ describe("a run overlaid", () => {
 
 describe("collapsing a container", () => {
   it("hides a parallel node's branches and says how many there are", async () => {
-    const canvas = await open("orca://workflow/sdlc");
+    const canvas = await open("orrery://workflow/sdlc");
     const fanout = named(canvas, "fanout");
     // Collapsed is the default: the branches are not drawn and the node says what is behind it.
     expect(fanout.textContent).toContain("2\u00a0nested graphs");
@@ -207,7 +207,7 @@ describe("collapsing a container", () => {
   });
 
   it("draws the branches in a group box when it is expanded, and puts them away again", async () => {
-    const canvas = await open("orca://workflow/sdlc");
+    const canvas = await open("orrery://workflow/sdlc");
     fireEvent.click(named(canvas, "fanout"));
     press(canvas, "Enter", "Enter");
 
@@ -231,7 +231,7 @@ describe("collapsing a container", () => {
 
 describe("the keyboard", () => {
   it("moves the selection with the arrows, on one tab stop", async () => {
-    const canvas = await open("orca://workflow/ai-sdlc");
+    const canvas = await open("orrery://workflow/ai-sdlc");
     expect(canvas.getAttribute("tabindex")).toBe("0");
     // One tab stop: no node is focusable on its own, however many there are.
     expect(nodes(canvas).some((node) => node.hasAttribute("tabindex"))).toBe(false);
@@ -248,7 +248,7 @@ describe("the keyboard", () => {
   });
 
   it("steps between the nodes of one layer with the up and down arrows", async () => {
-    const canvas = await open("orca://workflow/ai-sdlc");
+    const canvas = await open("orrery://workflow/ai-sdlc");
     fireEvent.click(named(canvas, "spec-gate"));
     // Layer 4 holds both of the gate's targets: `await-deps` and `rejected`.
     press(canvas, "ArrowRight", "ArrowRight");
@@ -258,8 +258,8 @@ describe("the keyboard", () => {
   });
 
   it("zooms with + and - and puts it back with 0", async () => {
-    const canvas = await open("orca://workflow/ai-sdlc");
-    const scene = canvas.querySelector<HTMLElement>(".orca-wfcanvas__scene")!;
+    const canvas = await open("orrery://workflow/ai-sdlc");
+    const scene = canvas.querySelector<HTMLElement>(".orrery-wfcanvas__scene")!;
     const at = (): string => scene.style.transform;
     const rest = at();
 
@@ -280,8 +280,8 @@ describe("the keyboard", () => {
   });
 
   it("pans with a shifted arrow, which is a different thing from moving the selection", async () => {
-    const canvas = await open("orca://workflow/ai-sdlc");
-    const scene = canvas.querySelector<HTMLElement>(".orca-wfcanvas__scene")!;
+    const canvas = await open("orrery://workflow/ai-sdlc");
+    const scene = canvas.querySelector<HTMLElement>(".orrery-wfcanvas__scene")!;
     const rest = scene.style.transform;
     press(canvas, "ArrowRight", "ArrowRight", true);
     await waitFor(() => expect(scene.style.transform).not.toBe(rest));
@@ -290,7 +290,7 @@ describe("the keyboard", () => {
   });
 
   it("lists every one of them in the command palette", async () => {
-    await open("orca://workflow/ai-sdlc");
+    await open("orrery://workflow/ai-sdlc");
     const shortcuts = h.keyboard.list().filter((s) => s.scope === "workflow");
     // Fifteen: four arrows, Enter, three zoom keys and four shifted arrows — and three keyless
     // commands, the canvas controls' fit, direction and minimap, which the palette is the
@@ -311,7 +311,7 @@ describe("the keyboard", () => {
 
 describe("the inspector", () => {
   it("shows the selected node's fields, as the daemon flattened them", async () => {
-    const canvas = await open("orca://workflow/ai-sdlc");
+    const canvas = await open("orrery://workflow/ai-sdlc");
     fireEvent.click(named(canvas, "build"));
     const inspector = await screen.findByRole("complementary", { name: "Node detail: Build: plan and implement" });
     expect(within(inspector).getByText("role")).toBeTruthy();
@@ -321,12 +321,12 @@ describe("the inspector", () => {
     /* The kind and the attempts are one run of chips, which wraps: a plugin's `custom:<name>`
        kind beside "up to 3 attempts" is wider than the inspector at its narrowest, and an
        unwrapped line ran past the pane's edge. */
-    const kind = within(inspector).getByText("agent").closest(".orca-chip")!;
-    expect(kind.parentElement!.classList.contains("orca-chips")).toBe(true);
+    const kind = within(inspector).getByText("agent").closest(".orrery-chip")!;
+    expect(kind.parentElement!.classList.contains("orrery-chips")).toBe(true);
   });
 
   it("shows a node selected inside an expanded branch, which is the same one selection", async () => {
-    const canvas = await open("orca://workflow/sdlc");
+    const canvas = await open("orrery://workflow/sdlc");
     fireEvent.click(named(canvas, "fanout"));
     press(canvas, "Enter", "Enter");
 
@@ -352,34 +352,34 @@ describe("the inspector", () => {
   });
 
   it("lists a node's configuration through the shared display: keys in mono, an object in a well", async () => {
-    const canvas = await open("orca://workflow/sdlc");
+    const canvas = await open("orrery://workflow/sdlc");
     fireEvent.click(named(canvas, "approve"));
     const inspector = await screen.findByRole("complementary", { name: "Node detail: Approve spec" });
     /* `KeyValueList`, the display a run's variables use, rather than the inspector's own grid
-       of compact JSON lines: one way to read a value wherever ORCA shows one. */
-    const list = inspector.querySelector("dl.orca-kv")!;
+       of compact JSON lines: one way to read a value wherever Orrery shows one. */
+    const list = inspector.querySelector("dl.orrery-kv")!;
     expect(list).toBeTruthy();
     const keys = [...list.querySelectorAll("dt")];
     expect(keys.map((dt) => dt.textContent)).toEqual(["question", "options"]);
     // A config key is an identifier the workflow file declared, not a label: mono (rule 8).
-    for (const key of keys) expect(key.classList.contains("orca-text-mono-id"), key.textContent ?? "").toBe(true);
+    for (const key of keys) expect(key.classList.contains("orrery-text-mono-id"), key.textContent ?? "").toBe(true);
 
     // A string is itself, on the line beside its key.
     const question = keys[0]!.nextElementSibling!;
     expect(question.textContent).toBe("Ship the rollout?");
-    expect(question.classList.contains("orca-text-mono-body")).toBe(true);
+    expect(question.classList.contains("orrery-text-mono-body")).toBe(true);
 
     // An array of objects is its indented JSON in a sunken well under its key, verbatim —
     // not the one compact line that used to run on past the inspector.
     const options = WORKFLOW_VIEWS["sdlc"]!.nodes.find((node) => node.id === "approve")!.fields["options"];
-    const well = keys[1]!.nextElementSibling!.querySelector("pre.orca-well")!;
+    const well = keys[1]!.nextElementSibling!.querySelector("pre.orrery-well")!;
     expect(well).toBeTruthy();
     expect(well.textContent).toBe(JSON.stringify(options, null, 2));
     expect(inspector.textContent).not.toContain('[{"id":"approve"');
   });
 
   it("says a node type carries no configuration rather than showing an empty list", async () => {
-    const canvas = await open("orca://workflow/ai-sdlc");
+    const canvas = await open("orrery://workflow/ai-sdlc");
     fireEvent.click(named(canvas, "start"));
     const inspector = await screen.findByRole("complementary", { name: "Node detail: start" });
     expect(within(inspector).getByText(/carries no configuration/)).toBeTruthy();
@@ -388,11 +388,11 @@ describe("the inspector", () => {
 
 describe("both themes", () => {
   it("binds the node border and the overlay states to tokens, not to hexes", async () => {
-    const canvas = await open("orca://workflow/sdlc?run=run-parent");
-    await waitFor(() => expect(named(canvas, "fanout").className).toContain("orca-node--current"));
+    const canvas = await open("orrery://workflow/sdlc?run=run-parent");
+    await waitFor(() => expect(named(canvas, "fanout").className).toContain("orrery-node--current"));
     installDesignSystem();
     // The chrome's own root class is what the component layer is scoped under.
-    document.body.classList.add("orca");
+    document.body.classList.add("orrery");
 
     for (const theme of THEMES) {
       setTheme(theme);
@@ -406,6 +406,6 @@ describe("both themes", () => {
       );
       expect(resolved(named(canvas, "approve"), "opacity"), theme).not.toBe("1");
     }
-    document.body.classList.remove("orca");
+    document.body.classList.remove("orrery");
   });
 });

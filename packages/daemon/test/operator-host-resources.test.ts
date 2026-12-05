@@ -8,7 +8,7 @@ import {
   HOST_RESOURCE_LIMITS,
   PROTOCOL_VERSION,
   resourceWarnings,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import {
   HostResourceReadModel,
   methodsFor,
@@ -20,7 +20,7 @@ import {
   type Permission,
   type HostResourceReadSource,
   type AuthorizedWorkstreamProjection,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 
 const target = {
   workspaceId: "20000000-0000-4000-8000-000000000001",
@@ -97,7 +97,7 @@ afterEach(() => vi.useRealTimers());
 describe("host telemetry policy (proposal)", () => {
   it("does not advertise an unregistered resource method supplied in another model's inventory", async () => {
     const context: MethodContext = {
-      orcaVersion: "fixture",
+      orreryVersion: "fixture",
       capabilities: ["operator.hostResources"],
       operatorReads: {
         methods: ["operator.hostResources"],

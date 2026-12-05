@@ -1,5 +1,5 @@
 /**
- * Release canary audit (#363): `orca run`, `status`, `events`, `answer` and the interactive
+ * Release canary audit (#363): `orrery run`, `status`, `events`, `answer` and the interactive
  * terminal port never print a sensitive launch value, and public store files never hold it.
  * Every canary is synthetic. Encrypted private records are checked for plaintext only.
  */
@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { silentLogger } from "@orca/core";
+import { silentLogger } from "@orrery/core";
 import { bootstrap } from "../src/bootstrap.js";
 import { cliHumanInput } from "../src/human-input-cli.js";
 import { main } from "../src/main.js";
@@ -58,18 +58,18 @@ const WORKFLOW = {
 };
 
 async function fixture(humanInput = "pause") {
-  const dir = await mkdtemp(join(tmpdir(), "orca-cli-canary-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-canary-"));
   dirs.push(dir);
   await writeFile(
-    join(dir, "orca.config.yaml"),
+    join(dir, "orrery.config.yaml"),
     `workflows: [ship.yaml]\ntemplates: []\nhumanInput: { mode: ${humanInput} }\n`,
   );
   await writeFile(join(dir, "ship.yaml"), JSON.stringify(WORKFLOW));
   return dir;
 }
 
-/** Run `orca` in-process and return everything it wrote to stdout and stderr. */
-async function orca(args: string[]): Promise<{ code: number; out: string }> {
+/** Run `orrery` in-process and return everything it wrote to stdout and stderr. */
+async function orrery(args: string[]): Promise<{ code: number; out: string }> {
   const chunks: string[] = [];
   const record = (chunk: unknown) => {
     chunks.push(String(chunk));
@@ -93,13 +93,13 @@ async function files(root: string): Promise<string[]> {
 describe("CLI terminal output", () => {
   it("run, status, events, answer and resume print redaction markers, never the value", async () => {
     const dir = await fixture();
-    const run = await orca([
+    const run = await orrery([
       "run",
       "ship",
       "--cwd",
       dir,
       "--config",
-      join(dir, "orca.config.yaml"),
+      join(dir, "orrery.config.yaml"),
       "--var",
       `token=${TOKEN}`,
     ]);
@@ -107,10 +107,10 @@ describe("CLI terminal output", () => {
     const runId = /run (run_[0-9A-Z]+) is paused/.exec(run.out)?.[1];
     const requestId = /(hi_[0-9A-Z]+)\s+run=/.exec(run.out)?.[1];
     expect(runId && requestId, run.out).toBeTruthy();
-    const config = ["--cwd", dir, "--config", join(dir, "orca.config.yaml")];
-    const status = await orca(["status", runId!, ...config]);
-    const events = await orca(["events", runId!, "--json", ...config]);
-    const answered = await orca(["answer", requestId!, "ship", ...config]);
+    const config = ["--cwd", dir, "--config", join(dir, "orrery.config.yaml")];
+    const status = await orrery(["status", runId!, ...config]);
+    const events = await orrery(["events", runId!, "--json", ...config]);
+    const answered = await orrery(["answer", requestId!, "ship", ...config]);
     expect([status.code, events.code, answered.code]).toEqual([0, 0, 0]);
     const printed = [run.out, status.out, events.out, answered.out].join("\n");
     expect(printed).toContain("Ship [REDACTED] as [REDACTED]?");
@@ -118,7 +118,7 @@ describe("CLI terminal output", () => {
 
     // Public store files carry no plaintext. Private records exist and are ciphertext.
     const stored = await files(dir);
-    const isPrivate = (file: string) => /^\.orca[\\/]private-/.test(relative(dir, file));
+    const isPrivate = (file: string) => /^\.orrery[\\/]private-/.test(relative(dir, file));
     expect(stored.some(isPrivate)).toBe(true);
     for (const file of stored) {
       if (file.endsWith(".yaml")) continue;
@@ -128,13 +128,13 @@ describe("CLI terminal output", () => {
 
   it("refuses malformed sensitive input on stderr without the value, pattern or details echo", async () => {
     const dir = await fixture();
-    const refused = await orca([
+    const refused = await orrery([
       "run",
       "ship",
       "--cwd",
       dir,
       "--config",
-      join(dir, "orca.config.yaml"),
+      join(dir, "orrery.config.yaml"),
       "--var",
       `token=${TOKEN}`,
       "--var",

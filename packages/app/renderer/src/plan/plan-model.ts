@@ -25,7 +25,7 @@
  *   the CLI's word for word (`schedule.explain`), and a surface that re-sentenced it would
  *   be a second explanation to keep true.
  */
-import { WORK_ITEM_STATUS_PRESENTATION, type RunStatus, type ScheduleClass } from "@orca/design";
+import { WORK_ITEM_STATUS_PRESENTATION, type RunStatus, type ScheduleClass } from "@orrery/design";
 import { countedOf } from "../ui/count.js";
 import {
   ITEM_CLASSIFICATIONS,
@@ -34,7 +34,7 @@ import {
   type PlanItemView,
   type PlanJournalEntryView,
   type PlanChangeKind,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 /**
  * The work-item statuses `items.list` filters by, taken off the parameter's own type so
@@ -241,7 +241,7 @@ export const isNewFrame = (folded: number | undefined, seq: number): boolean => 
 /**
  * The explanation's lines as menu rows: one row per line, the line verbatim as the label,
  * in the order `schedule.explain` returned them — the scheduler's own first, then the
- * dependency and risk lines `orca plan explain` adds.
+ * dependency and risk lines `orrery plan explain` adds.
  *
  * Nothing is parsed, joined, re-cased or sorted. The id is the position, because two
  * identical lines are two lines and a menu keys its rows by id.

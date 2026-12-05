@@ -1,6 +1,6 @@
 /** Guided launch workspace composed from shared primitives and injected protected admission ports. */
 import { useEffect, useState, useSyncExternalStore, type JSX, type ReactNode } from "react";
-import type { WorkflowInputDeclarationView } from "@orca/protocol";
+import type { WorkflowInputDeclarationView } from "@orrery/protocol";
 import { Button, Card, ConfigField, KeyValueList, Menu, ObjectId, StateView, Text } from "../ui/index.js";
 import type { GuidedLaunchController } from "./controller.js";
 import { launchReceipt } from "./controller.js";
@@ -68,7 +68,7 @@ function InputField({
         <>
           <input
             {...control}
-            className="orca-input orca-text-mono-id"
+            className="orrery-input orrery-text-mono-id"
             type={protectedValue || inputSensitive(field) ? "password" : "text"}
             value={text}
             disabled={locked || !supported}
@@ -154,13 +154,14 @@ export function GuidedLaunch({
   const receipt = state.result === undefined ? undefined : launchReceipt(state.result);
   const editableFields = Object.fromEntries(
     Object.entries(workflow?.inputSchema?.fields ?? {}).filter(
-      ([name]) => draft.mode !== "request" || !["request", "__orcaAdmissionId"].includes(name),
+      // The correlation variable keeps its name: stored runs record it (core's SUBMISSION_CORRELATION_VAR).
+      ([name]) => draft.mode !== "request" || !["request", "__orcaAdmissionId"].includes(name), // rename-keep: SUBMISSION_CORRELATION_VAR
     ),
   );
   const undeclared = Object.keys(draft.vars).filter((name) => !Object.hasOwn(editableFields, name));
   const edit = (next: LaunchDraft) => controller.edit(next);
   return (
-    <section className="orca-guided-launch" aria-label="Guided launch">
+    <section className="orrery-guided-launch" aria-label="Guided launch">
       <Text style="body" as="h1">
         Launch work
       </Text>
@@ -169,7 +170,7 @@ export function GuidedLaunch({
           <Menu
             label="Launch mode"
             triggerProps={control}
-            triggerClassName="orca-input orca-text-label"
+            triggerClassName="orrery-input orrery-text-label"
             items={[
               { id: "direct", label: "Start a workflow", disabled: locked },
               { id: "request", label: "Submit a Request", disabled: locked },
@@ -190,7 +191,7 @@ export function GuidedLaunch({
           <Menu
             label="Workspace root"
             triggerProps={control}
-            triggerClassName="orca-input orca-text-label"
+            triggerClassName="orrery-input orrery-text-label"
             items={context.roots.map((root) => ({
               id: root.id,
               label: root.label,
@@ -211,7 +212,7 @@ export function GuidedLaunch({
           <Menu
             label="Workflow"
             triggerProps={control}
-            triggerClassName="orca-input orca-text-label"
+            triggerClassName="orrery-input orrery-text-label"
             items={context.workflows
               .filter((w) => w.modes.includes(draft.mode) && w.rootIds.includes(draft.rootId))
               .map((w) => ({ id: w.id, label: `${w.name} (${w.version})`, disabled: locked }))}
@@ -227,7 +228,7 @@ export function GuidedLaunch({
             {(control) => (
               <input
                 {...control}
-                className="orca-input orca-text-label"
+                className="orrery-input orrery-text-label"
                 value={draft.title}
                 disabled={locked}
                 onChange={(event) => edit({ ...draft, title: event.target.value })}
@@ -238,7 +239,7 @@ export function GuidedLaunch({
             {(control) => (
               <textarea
                 {...control}
-                className="orca-input orca-text-body"
+                className="orrery-input orrery-text-body"
                 value={draft.body}
                 disabled={locked}
                 onChange={(event) => edit({ ...draft, body: event.target.value })}
@@ -307,7 +308,7 @@ export function GuidedLaunch({
           </Button>
         </div>
       ))}
-      <Card eyebrow="Target and configuration" className="orca-guided-launch__facts">
+      <Card eyebrow="Target and configuration" className="orrery-guided-launch__facts">
         <Text style="mono-id">
           {context.target.endpointId} / {context.target.workspaceId}
         </Text>
@@ -321,7 +322,7 @@ export function GuidedLaunch({
         <Text style="caption">Publication is unavailable. Admission does not prove task completion.</Text>
       </Card>
       {review !== undefined && (
-        <Card eyebrow="Launch preview" className="orca-guided-launch__facts">
+        <Card eyebrow="Launch preview" className="orrery-guided-launch__facts">
           <Text style="mono-id">
             {review.workflowId} / {review.workflowVersion} / {review.workflowRevision}
           </Text>
@@ -389,7 +390,7 @@ export function GuidedLaunch({
           kind="error"
           title={STORAGE_TITLES[state.storageRefusal.reason]}
           body={state.storageRefusal.message}
-          // A Linux keyring refusal holds until ORCA restarts, so only the OS keychain case retries here.
+          // A Linux keyring refusal holds until Orrery restarts, so only the OS keychain case retries here.
           {...(state.storageRefusal.reason === "unavailable"
             ? {
                 action: {
@@ -429,7 +430,7 @@ export function GuidedLaunch({
           ) : null}
         </Text>
       )}
-      <div className="orca-guided-launch__actions">
+      <div className="orrery-guided-launch__actions">
         <Button
           onClick={() => {
             void controller.preview();

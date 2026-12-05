@@ -1,4 +1,4 @@
-- **agents:** Claude and Codex can ask you questions mid-turn. ORCA now offers ACP form
+- **agents:** Claude and Codex can ask you questions mid-turn. Orrery now offers ACP form
   elicitation, so Claude's `AskUserQuestion`, Codex's questions and MCP server forms reach you
   as a question card in Attention (or one prompt per field at the terminal), and your answer,
   or your decline, goes back to the agent. Before, Claude could not ask at all and Codex got

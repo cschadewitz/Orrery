@@ -1,6 +1,6 @@
 /**
- * The Codex IPC caveat (#1026): potential host communication endpoints, **observed from the ORCA
- * daemon** once when an opted-in Codex session opens, so that ORCA can say so beside the opt-in.
+ * The Codex IPC caveat (#1026): potential host communication endpoints, **observed from the Orrery
+ * daemon** once when an opted-in Codex session opens, so that Orrery can say so beside the opt-in.
  * **It is a diagnostic, not a control or a proof.** Every read and permission check runs in the
  * daemon, not inside Codex's command sandbox, so it says nothing about what that sandbox lets a
  * command reach: sandbox reachability is not tested. It changes nothing about what the agent may
@@ -262,10 +262,10 @@ async function namedPipes(
 /** How many endpoints the caveat names before it gives a count. */
 const NAMED = 8;
 
-/** The caveat ORCA says beside the opt-in, from an inventory. */
+/** The caveat Orrery says beside the opt-in, from an inventory. */
 export function hostIpcCaveat(inventory: HostIpcInventory): string {
   const scope =
-    `Searched from the ORCA daemon: unix sockets (abstract ones, and path ones the daemon's user may open ` +
+    `Searched from the Orrery daemon: unix sockets (abstract ones, and path ones the daemon's user may open ` +
     `for writing) and TCP listeners in the daemon's network namespace, and named pipes the daemon's user ` +
     `may write under ${inventory.pipesSearched.join(", ") || "no directory"} (${HOST_IPC_PIPE_DEPTH} levels, ` +
     `${HOST_IPC_PIPE_ENTRIES} entries at most). Not searched: named pipes elsewhere, UDP, and connections the ` +
@@ -275,15 +275,15 @@ export function hostIpcCaveat(inventory: HostIpcInventory): string {
   if (inventory.endpoints.length === 0)
     return (
       `None detected at startup; isolation has not been verified. No potential host communication endpoint was ` +
-      `observed from the ORCA daemon where it looked; sandbox reachability was not tested. ${scope}${unfinished}`
+      `observed from the Orrery daemon where it looked; sandbox reachability was not tested. ${scope}${unfinished}`
     );
   const named = inventory.endpoints.slice(0, NAMED).map((endpoint) => `${endpoint.kind} ${endpoint.name}`);
   const more = inventory.endpoints.length - named.length;
   return (
     `${inventory.endpoints.length} potential host communication endpoint${inventory.endpoints.length === 1 ? "" : "s"} ` +
-    `observed from the ORCA daemon at startup; sandbox reachability was not tested: ${named.join(", ")}` +
+    `observed from the Orrery daemon at startup; sandbox reachability was not tested: ${named.join(", ")}` +
     `${more > 0 ? `, and ${more} more` : ""}. A command Codex runs may be able to use them without a tool ` +
-    `call ORCA's hook sees. This is an inventory, not isolation: it can miss inherited connections and ` +
+    `call Orrery's hook sees. This is an inventory, not isolation: it can miss inherited connections and ` +
     `endpoints made later. ${scope}${unfinished}`
   );
 }

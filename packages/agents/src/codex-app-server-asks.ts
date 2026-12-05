@@ -1,5 +1,5 @@
 /**
- * Codex app-server asks as calls ORCA's policy decides (#1159), and the one-time answers that
+ * Codex app-server asks as calls Orrery's policy decides (#1159), and the one-time answers that
  * go back. Each ask is mapped into the neutral call shape the ACP and Claude Agent SDK routes
  * map into (`PolicyCall`, #1119, #1155), so one policy decides all three routes and no rule
  * changes with the route: each call is the one the ACP route would decide for the same effect,
@@ -7,15 +7,15 @@
  * network access, the MCP tool) is kept in the call's `context`, shown and never decided by.
  * Each effect also carries the ACP-shaped ask a person is shown, built from that very call.
  *
- * Only one-time answers leave ORCA: `accept`, `decline` or `cancel`, and for a permissions ask
+ * Only one-time answers leave Orrery: `accept`, `decline` or `cancel`, and for a permissions ask
  * nothing (`permissions: {}`, `scope: "turn"`). Never `acceptForSession`, an
  * exec-policy or network-policy amendment, a session-scoped grant or `strictAutoReview`: Codex
- * would remember those, and later calls would skip ORCA's policy (a rule removed, expired or
- * narrowed would never be consulted again). ORCA's own "always" answers go to its sidecar.
+ * would remember those, and later calls would skip Orrery's policy (a rule removed, expired or
+ * narrowed would never be consulted again). Orrery's own "always" answers go to its sidecar.
  */
 import { isDeepStrictEqual } from "node:util";
 import type * as acp from "@agentclientprotocol/sdk";
-import type { McpToolClaim } from "@orca/core";
+import type { McpToolClaim } from "@orrery/core";
 import type { CommandAction } from "./codex-protocol/0.171.0/v2/CommandAction.js";
 import type { FileUpdateChange } from "./codex-protocol/0.171.0/v2/FileUpdateChange.js";
 import type { PolicyCall, PolicyCallContext, PolicyCommandAction } from "./policy-call.js";
@@ -24,7 +24,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const optionalString = (v: unknown) => v === undefined || v === null || typeof v === "string";
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
-/** The asks ORCA answers through its policy. */
+/** The asks Orrery answers through its policy. */
 export const CODEX_POLICY_ASKS = [
   "item/commandExecution/requestApproval",
   "item/fileChange/requestApproval",
@@ -36,10 +36,10 @@ export type CodexPolicyAsk = (typeof CODEX_POLICY_ASKS)[number];
 export const isCodexPolicyAsk = (method: string): method is CodexPolicyAsk =>
   (CODEX_POLICY_ASKS as readonly string[]).includes(method);
 
-/** ORCA's answer to one ask, before it is put in the ask's own response shape. */
+/** Orrery's answer to one ask, before it is put in the ask's own response shape. */
 export type CodexAskOutcome = "accept" | "decline" | "cancel";
 
-/** The one-time choices an ask offers: ORCA's policy picks between them, and so does a person. */
+/** The one-time choices an ask offers: Orrery's policy picks between them, and so does a person. */
 export const CODEX_ASK_OPTIONS: acp.PermissionOption[] = [
   { optionId: "accept", name: "Allow once", kind: "allow_once" },
   { optionId: "decline", name: "Decline", kind: "reject_once" },
@@ -53,12 +53,12 @@ export interface CodexAskTarget {
 }
 
 /**
- * An ask as ORCA's policy sees it, or why ORCA declines it without asking anybody. `effects` are
+ * An ask as Orrery's policy sees it, or why Orrery declines it without asking anybody. `effects` are
  * the calls it would make, each decided on its own by the policy: one refused declines the whole
  * ask, which Codex carries out as one. `review` is what a person is shown when the policy asks
  * them: every effect, so the answer covers all of them.
  *
- * A refused ask ORCA could read still says what it is in the neutral shape (`call`), for the
+ * A refused ask Orrery could read still says what it is in the neutral shape (`call`), for the
  * record: nothing decides it, and the refusal stands whatever the policy would say of it.
  */
 export type CodexAskMapping =
@@ -75,7 +75,7 @@ export type CodexAskMapping =
   | { target: CodexAskTarget | undefined; refused: string; call?: PolicyCall };
 
 /**
- * One call an ask would make: `call`, the neutral call ORCA's policy decides (#1155), and
+ * One call an ask would make: `call`, the neutral call Orrery's policy decides (#1155), and
  * `request`, the same call as an ACP ask built from it, which a person is shown and whose
  * options an answer is picked from.
  */
@@ -84,7 +84,7 @@ export interface CodexAskEffect {
   request: acp.RequestPermissionRequest;
 }
 
-/** An MCP tool call item Codex started and has not finished, as ORCA read it from `item/started`. */
+/** An MCP tool call item Codex started and has not finished, as Orrery read it from `item/started`. */
 export interface CodexMcpCall {
   itemId: string;
   turnId: string;
@@ -101,12 +101,12 @@ export interface CodexAskContext {
   changes?: readonly FileUpdateChange[] | undefined;
   /** The MCP tool calls Codex started in the live turn and has not finished: what an MCP ask is about. */
   mcpCalls?: Iterable<CodexMcpCall> | undefined;
-  /** The MCP servers ORCA configured for the session: an ask from any other is declined. */
+  /** The MCP servers Orrery configured for the session: an ask from any other is declined. */
   mcpServers?: ReadonlySet<string> | undefined;
   /**
-   * The one Codex environment whose commands ORCA's checks decide: `local` (this machine)
+   * The one Codex environment whose commands Orrery's checks decide: `local` (this machine)
    * unless given. On the exec gate route (#1171) it is the gate's, which runs on this machine's
-   * filesystem through ORCA's executor, and `local` is attached to no thread.
+   * filesystem through Orrery's executor, and `local` is attached to no thread.
    */
   environment?: string | undefined;
 }
@@ -143,7 +143,7 @@ const actionsProblem = (v: unknown) =>
           ((a.type === "listFiles" || a.type === "search") && optionalString(a.path) && optionalString(a.query))),
     ))
     ? undefined
-    : "parsed command actions ORCA does not know";
+    : "parsed command actions Orrery does not know";
 
 const targetOf = (p: Record<string, unknown>): CodexAskTarget | undefined =>
   typeof p.threadId === "string" && typeof p.turnId === "string" && typeof p.itemId === "string"
@@ -163,7 +163,7 @@ interface EffectShape {
   input?: unknown;
   /** Left out where the ACP ask names none (a command), empty where it names an empty list. */
   locations?: readonly string[];
-  /** An MCP tool Codex names and ORCA cannot verify: decided as a claim (#1021). */
+  /** An MCP tool Codex names and Orrery cannot verify: decided as a claim (#1021). */
   mcpClaim?: McpToolClaim;
 }
 
@@ -264,7 +264,7 @@ function commandAsk(
 ): CodexAskMapping {
   const kind = p.kind ?? "command";
   if (kind !== "command" && kind !== "humanCommand" && kind !== "writeStdin")
-    return { target, refused: "a command ask of a kind ORCA does not know" };
+    return { target, refused: "a command ask of a kind Orrery does not know" };
   // Input to a running terminal, which the ask does not show: no rule about the command decides it.
   if (kind === "writeStdin") {
     const call = stdinCall(p);
@@ -276,12 +276,12 @@ function commandAsk(
   }
   for (const field of ["command", "cwd", "reason", "approvalId", "environmentId"])
     if (!optionalString(p[field])) return { target, refused: `a command ask whose ${field} is not a string` };
-  // ORCA's checks read this machine's filesystem: a command in another of Codex's environments
+  // Orrery's checks read this machine's filesystem: a command in another of Codex's environments
   // is not one they can decide.
   if (p.environmentId !== environment)
     return {
       target,
-      refused: "a command in a Codex environment other than this machine, which ORCA's checks do not read",
+      refused: "a command in a Codex environment other than this machine, which Orrery's checks do not read",
     };
   const actionsWrong = actionsProblem(p.commandActions);
   if (actionsWrong) return { target, refused: `a command ask with ${actionsWrong}` };
@@ -291,7 +291,7 @@ function commandAsk(
     net !== null &&
     !(isObject(net) && typeof net.host === "string" && net.host && typeof net.protocol === "string")
   )
-    return { target, refused: "a command ask whose network context ORCA does not know" };
+    return { target, refused: "a command ask whose network context Orrery does not know" };
   const command = str(p.command);
   const cwd = str(p.cwd);
   const network = isObject(net) ? { host: net.host as string, protocol: net.protocol as string } : undefined;
@@ -349,7 +349,7 @@ function commandAsk(
 }
 
 /**
- * A write to a running terminal in the neutral shape, for the record of its refusal, when ORCA
+ * A write to a running terminal in the neutral shape, for the record of its refusal, when Orrery
  * can read the ask: the command it types into (its input is not shown), where, and why. It is
  * `approximate` and has no input, so were it ever decided no allow and no command rule could
  * pass it: the command named is the one running, not what is typed into it.
@@ -427,11 +427,11 @@ function fileChangeAsk(
 ): CodexAskMapping {
   if (!optionalString(p.reason) || !optionalString(p.grantRoot))
     return { target, refused: "a file change ask whose reason or root is not a string" };
-  // A write root for the rest of the session is a standing grant: ORCA answers each change.
+  // A write root for the rest of the session is a standing grant: Orrery answers each change.
   if (str(p.grantRoot)) return { target, refused: "a file change ask for a write root for the rest of the session" };
   // The ask itself names no file: the change it is about is the item Codex started for it.
-  if (!changes || changes.length === 0) return { target, refused: "a file change ask for no change ORCA was shown" };
-  if (!changes.every(changeShape)) return { target, refused: "a file change ORCA cannot show" };
+  if (!changes || changes.length === 0) return { target, refused: "a file change ask for no change Orrery was shown" };
+  if (!changes.every(changeShape)) return { target, refused: "a file change Orrery cannot show" };
   const account: EffectAccount = { reason: str(p.reason) };
   const effects = changes.flatMap((c, i) => changeEffects(sessionId, target, c, i, account));
   return mapped(sessionId, target, effects, `Change ${changes.length} files`, [str(p.reason)]);
@@ -439,18 +439,18 @@ function fileChangeAsk(
 
 /**
  * A permissions ask grants network access, or access to whole directories, for the rest of the
- * turn. ORCA's policy decides one call at a time: an allow for one call does not authorize every
+ * turn. Orrery's policy decides one call at a time: an allow for one call does not authorize every
  * call such a grant covers, and checking a few paths does not show every descendant is allowed.
- * So it is declined until ORCA has policy for grants with an extent (#1159 review); the calls
+ * So it is declined until Orrery has policy for grants with an extent (#1159 review); the calls
  * Codex then makes one by one are each asked about as usual.
  *
- * An ask ORCA can read is still kept in the neutral shape, for the record (`grantCall`).
+ * An ask Orrery can read is still kept in the neutral shape, for the record (`grantCall`).
  */
 function permissionsAsk(p: Record<string, unknown>, target: CodexAskTarget): CodexAskMapping {
   const call = grantCall(p);
   return {
     target,
-    refused: "a grant for the rest of the turn, which ORCA's one-call policy cannot decide",
+    refused: "a grant for the rest of the turn, which Orrery's one-call policy cannot decide",
     ...(call ? { call } : {}),
   };
 }
@@ -492,7 +492,7 @@ function grantProfileShape(v: unknown): v is Record<string, unknown> {
 }
 
 /**
- * A permissions ask in the neutral shape, when ORCA can read it: the profile as Codex sent it
+ * A permissions ask in the neutral shape, when Orrery can read it: the profile as Codex sent it
  * (its input), the paths it names, and that it is a grant for the turn. It is `approximate`, so
  * were it ever decided no allow could pass it. Undefined for an ask whose shape is unknown.
  */
@@ -521,7 +521,7 @@ function grantCall(p: Record<string, unknown>): PolicyCall | undefined {
 /**
  * Codex's id for the environment on the machine it runs on: every command ask the pinned Codex
  * (0.171.0) sends for a local command names it. Anything else, absent and null included, is
- * not positive evidence of this machine, whose filesystem ORCA's protected-path and rule
+ * not positive evidence of this machine, whose filesystem Orrery's protected-path and rule
  * checks read, so it is not decided as one.
  */
 export const CODEX_LOCAL_ENVIRONMENT_ID = "local";
@@ -538,14 +538,14 @@ export function codexEnvironmentProblem(params: unknown): string | undefined {
 /**
  * Whether a `thread/environment/connected` fences the connection: a connection of any thread
  * on it (subagent threads act under the same checks) to an environment other than `local`, or
- * a report ORCA cannot read.
+ * a report Orrery cannot read.
  */
 export const codexEnvironmentForeign = (params: unknown): boolean =>
   codexEnvironmentProblem(params) !== undefined ||
   !isCodexLocalEnvironment((params as { environmentId: unknown }).environmentId);
 
 /**
- * Codex's ask as the calls ORCA's policy decides, or why ORCA declines it unasked. A file change
+ * Codex's ask as the calls Orrery's policy decides, or why Orrery declines it unasked. A file change
  * ask names no file: `ctx.changes` is the file change item Codex started for it.
  */
 export function codexAskRequest(
@@ -572,10 +572,10 @@ export function codexAskRequest(
 export const CODEX_MCP_TOOL_CALL_ASK = "mcp_tool_call";
 
 /**
- * An MCP tool call Codex asks about (#1163), decided as the ACP route decides one: ORCA's
+ * An MCP tool call Codex asks about (#1163), decided as the ACP route decides one: Orrery's
  * policy for `<server>: <tool>`, of kind `other`. The elicitation names no item, so it is
  * matched to the call Codex started in the same turn for the same server, tool and arguments,
- * and those are what is decided: a server ORCA did not configure, an ask for no started call,
+ * and those are what is decided: a server Orrery did not configure, an ask for no started call,
  * and anything else elicited (a server's own form or URL, a non-goal) are declined, as is an ask
  * that matches several running calls (identical ones in flight) or a call already asked about.
  * The session binds the decision to the matched call and accepts only while it still runs.
@@ -587,7 +587,7 @@ function mcpAsk(sessionId: string, p: Record<string, unknown>, ctx: CodexAskCont
   if (p.mode !== "form" || !isObject(meta) || meta.codex_approval_kind !== CODEX_MCP_TOOL_CALL_ASK)
     return { target: undefined, refused: "an MCP elicitation that is not a tool call ask" };
   if (!ctx.mcpServers?.has(p.serverName))
-    return { target: undefined, refused: "an MCP ask from a server ORCA did not configure" };
+    return { target: undefined, refused: "an MCP ask from a server Orrery did not configure" };
   if (typeof meta.tool_name !== "string" || !meta.tool_name)
     return { target: undefined, refused: "an MCP ask without its tool" };
   const args = meta.tool_params ?? null;
@@ -607,9 +607,9 @@ function mcpAsk(sessionId: string, p: Record<string, unknown>, ctx: CodexAskCont
   const target = { threadId: p.threadId, turnId: call.turnId, itemId: call.itemId };
   const title = `${call.server}: ${call.tool}`;
   const description = str(meta.tool_description);
-  // Titled `server: tool`, but decided as a claim (#1021, #1155 review): the server is one ORCA
+  // Titled `server: tool`, but decided as a claim (#1021, #1155 review): the server is one Orrery
   // configured (checked above), yet the tool's name, arguments and description are Codex's
-  // account, which ORCA cannot bind to what the server will do. So no allow of any kind decides
+  // account, which Orrery cannot bind to what the server will do. So no allow of any kind decides
   // it (a typed or default allow included), while a deny or ask written for `server: tool` still
   // applies, and the call is asked each time unless something denies it.
   const only = effect(
@@ -658,7 +658,7 @@ export function codexCommandLine(argv: readonly string[]): string {
 }
 
 /**
- * The permission ORCA decides before a sandboxed command step runs (#1180): an execute call
+ * The permission Orrery decides before a sandboxed command step runs (#1180): an execute call
  * titled with the command line, as an agent's own command would be, offering one-time choices only.
  */
 export function codexCommandStepRequest(

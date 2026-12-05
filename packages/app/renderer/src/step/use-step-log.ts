@@ -22,8 +22,8 @@
  * a fresh page; earlier output is read only when the person asks for it.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ConnectionState } from "@orca/design";
-import type { ProtocolError } from "@orca/protocol";
+import type { ConnectionState } from "@orrery/design";
+import type { ProtocolError } from "@orrery/protocol";
 import { useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 import {
@@ -145,7 +145,7 @@ export function useStepLog(runId: string, stepRunId: string, options: StepLogOpt
     setHeldAt(openAtTop ? 0 : undefined);
 
     void (async () => {
-      const first = await window.orca.runs.events({ runId, stepRunId, limit: PAGE_SIZE });
+      const first = await window.orrery.runs.events({ runId, stepRunId, limit: PAGE_SIZE });
       if (!live) return;
       if (!first.ok) {
         setError(first.error);
@@ -156,7 +156,7 @@ export function useStepLog(runId: string, stepRunId: string, options: StepLogOpt
       if (page.hasMore) {
         // The tail, now that `lastSeq` is known. `before` takes the events *immediately*
         // before the cursor, so `lastSeq + 1` is the last page of the step's own log.
-        const tail = await window.orca.runs.events({
+        const tail = await window.orrery.runs.events({
           runId,
           stepRunId,
           before: page.lastSeq + 1,
@@ -251,7 +251,7 @@ export function useStepLog(runId: string, stepRunId: string, options: StepLogOpt
     if (before === undefined || loadingEarlier) return;
     const epoch = readEpoch.current;
     setLoadingEarlier(true);
-    void window.orca.runs.events({ runId, stepRunId, before, limit: PAGE_SIZE }).then((answer) => {
+    void window.orrery.runs.events({ runId, stepRunId, before, limit: PAGE_SIZE }).then((answer) => {
       if (epoch !== readEpoch.current) return;
       setLoadingEarlier(false);
       if (!answer.ok) {

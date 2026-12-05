@@ -16,7 +16,7 @@ import {
   RuntimeMaintenanceTargetSchema,
   type PendingRevisionSummary,
   type PendingRevisionTarget,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import {
   OperatorReadModel,
   operatorEventCollections,
@@ -26,7 +26,7 @@ import {
   eventSnapshot,
   type OperatorReadOptions,
 } from "./operator-read-model.js";
-import type { EventStore, LeaseStore } from "@orca/store";
+import type { EventStore, LeaseStore } from "@orrery/store";
 /**
  * The daemon's HTTP surface: `POST /rpc` takes one request envelope and answers with one
  * response envelope; `GET /health` is for process supervisors.
@@ -42,13 +42,13 @@ import type { EventStore, LeaseStore } from "@orca/store";
  * before its body is read, and every method runs behind the guard. `GET /health` is the one
  * unauthenticated answer, and all it ever says is `{ "ok": true }`.
  */
-import { isOrcaError, OrcaError, type OrcaConfig } from "@orca/core";
-import type { createRevisionInputServices, createRevisionRuntime } from "@orca/engine";
+import { isOrreryError, OrreryError, type OrreryConfig } from "@orrery/core";
+import type { createRevisionInputServices, createRevisionRuntime } from "@orrery/engine";
 import { createDaemonIdentity } from "./daemon-identity.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { chmod } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
-import { describeError } from "@orca/core";
+import { describeError } from "@orrery/core";
 import {
   isProtocolFault,
   parseMessage,
@@ -56,7 +56,7 @@ import {
   socketUrlFor,
   type ProtocolError,
   type ResponseMessage,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { methodsFor, type MethodContext, type MethodTable } from "./methods.js";
 import type { daemonExecutionRuntime } from "./execution-runtime.js";
 import { Maintenance } from "./maintenance.js";
@@ -69,7 +69,7 @@ import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
-import type { JudgeKeyState } from "@orca/protocol";
+import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
   resourceResponseForPublication,
@@ -101,10 +101,10 @@ export interface DaemonOptions extends MethodContext {
    * the judge's budget. The caller's grants are read from its own current credentials.
    */
   judgeStatusSource?: {
-    config: () => Pick<OrcaConfig, "review" | "secrets" | "hosts"> | undefined;
+    config: () => Pick<OrreryConfig, "review" | "secrets" | "hosts"> | undefined;
     budget: () => Promise<JudgeBudgetInspection>;
     /** The key check (`judgeKeyStatus` by default); tests inject one to count probes. */
-    key?: (config: Pick<OrcaConfig, "review" | "secrets" | "hosts"> | undefined) => Promise<JudgeKeyState>;
+    key?: (config: Pick<OrreryConfig, "review" | "secrets" | "hosts"> | undefined) => Promise<JudgeKeyState>;
   };
   /**
    * `remotes.list` and `remotes.enroll` (#1206): enrollment of delegation remotes by this daemon.
@@ -140,7 +140,7 @@ export interface DaemonOptions extends MethodContext {
    * without it, and there is no default - `{ mode: "loopback-unauthenticated" }` has to be
    * asked for, and is refused off loopback. `docs/daemon-security.md` has both modes.
    *
-   * Optional in the type only so the callers that integration wires (`orca serve`) still
+   * Optional in the type only so the callers that integration wires (`orrery serve`) still
    * compile while they are wired; a call that omits it fails closed, not open.
    */
   auth?: DaemonAuthOptions | undefined;
@@ -206,7 +206,7 @@ export function refusalOf(admission: Extract<Admission, { ok: false }>): {
 } {
   return {
     status: admission.status,
-    headers: admission.status === 401 ? { "www-authenticate": 'Bearer realm="orca"' } : {},
+    headers: admission.status === 401 ? { "www-authenticate": 'Bearer realm="orrery"' } : {},
     body: { kind: "response", id: 0, ok: false, error: admission.error },
   };
 }
@@ -257,7 +257,7 @@ export async function dispatch(
     return { kind: "response", id: msg.id, ok: true, result: await method.handle(params.data, ctx) };
   } catch (e) {
     // A `ProtocolFault` already *is* the error half of a response - it carries one of the
-    // protocol-only codes, which `describeError` (whose vocabulary is `OrcaErrorCode`) would
+    // protocol-only codes, which `describeError` (whose vocabulary is `OrreryErrorCode`) would
     // flatten to `INTERNAL`. Everything else goes the way it always did.
     return fail(msg.id, isProtocolFault(e) ? e.toJSON() : describeError(e));
   }
@@ -276,7 +276,7 @@ const NO_RESOURCES: ResourceResolver = {
 const OBSERVATION_ATTEMPTS = 3;
 /** The history moved while it was being observed: retryable, and never a refusal. */
 function unsettledObservation(error: unknown): boolean {
-  if (!isOrcaError(error) || error.code !== "RUN_STATE") return false;
+  if (!isOrreryError(error) || error.code !== "RUN_STATE") return false;
   const reason = error.details?.reason;
   return reason === "observation-changed" || reason === "revision-observation-uncertain";
 }
@@ -289,7 +289,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   if (opts.tailnetIngress) validateIngress(auth, { appCapability: opts.tailnetIngress.appCapability });
   const identity = opts.identity ?? (opts.workspaceId ? createDaemonIdentity(opts.workspaceId) : undefined);
   if (identity && opts.workspaceId && identity.workspaceId !== opts.workspaceId)
-    throw new OrcaError("CONFIG_INVALID", "daemon identity does not match its workspace");
+    throw new OrreryError("CONFIG_INVALID", "daemon identity does not match its workspace");
   const runtimeTarget = RuntimeMaintenanceTargetSchema.safeParse({ ...identity, processId: process.pid });
   const runtime = auth.mode === "token" && runtimeTarget.success ? opts.runtimeIdle : undefined;
   const maintenance = new Maintenance(
@@ -303,7 +303,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
             const ids = await runtime.orchestrator.listRuns();
             // An oversized or failed inventory cannot establish quiescence.
             if (ids.length > 4096) return { unfinished: [], truncated: true };
-            const unfinished: import("@orca/protocol").RuntimeDrainResult["unfinished"] = [];
+            const unfinished: import("@orrery/protocol").RuntimeDrainResult["unfinished"] = [];
             for (const runId of ids) {
               const { status } = await runtime.orchestrator.getSummary(runId);
               if (status === "completed" || status === "failed" || status === "cancelled") continue;
@@ -322,7 +322,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     ...(identity ? { identity } : {}),
     processId: process.pid,
     maintenance,
-    orcaVersion: opts.orcaVersion,
+    orreryVersion: opts.orreryVersion,
     storeDir: opts.storeDir,
     deployment: opts.deployment,
     store: opts.store,
@@ -539,7 +539,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         // An active interpreter can own the fence, or keep appending past every attempt to
         // observe it still. Absence of this optional projection makes no claim about revision
         // acceptance; unexpected store/auth failures surface.
-        if (isOrcaError(error) && (error.code === "RUN_LEASED" || unsettledObservation(error))) return [];
+        if (isOrreryError(error) && (error.code === "RUN_LEASED" || unsettledObservation(error))) return [];
         throw error;
       }
       return (await visible()) ? boundaries : [];
@@ -577,7 +577,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         } catch (error) {
           // A run still being written is not a failed refresh (#1213): it is reported as an
           // omission, so the client says part of the list is unavailable instead of failing.
-          if (isOrcaError(error) && (error.code === "RUN_LEASED" || unsettledObservation(error))) {
+          if (isOrreryError(error) && (error.code === "RUN_LEASED" || unsettledObservation(error))) {
             if (await visible(runId)) omitted(runId, "boundary-unavailable");
             continue;
           }
@@ -624,11 +624,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
             // Losing the fence or a concurrently superseded destination is incomplete
             // discovery, never an invented empty/accepted history. Journal/auth faults
             // are deliberately not folded into successful omission.
-            if (isOrcaError(error) && ["RUN_LEASED", "REVISION_STALE"].includes(error.code)) {
+            if (isOrreryError(error) && ["RUN_LEASED", "REVISION_STALE"].includes(error.code)) {
               if (await visible(runId)) omitted(runId, "boundary-unavailable");
               continue;
             }
-            if (isOrcaError(error) && error.code === "RUN_NOT_FOUND" && !(await visible(runId))) break;
+            if (isOrreryError(error) && error.code === "RUN_NOT_FOUND" && !(await visible(runId))) break;
             throw error;
           }
           if (!(await visible(runId))) break;
@@ -810,7 +810,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           new OperatorReadModel({
             target: identity,
             protocol: PROTOCOL_VERSION,
-            orcaVersion: ctx.orcaVersion,
+            orreryVersion: ctx.orreryVersion,
             current: async () => {
               const binding = principalOf(invocation);
               if (!binding?.principal.credentialId) throw authRequired();
@@ -862,7 +862,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         if (latest.principal.id !== binding.principal.id) throw authForbidden();
         authorizer.checkOperation(latest.principal, name, Boolean(methods[name]), binding.meta);
         const method = methods[name];
-        if (!method) throw new OrcaError("NOT_SUPPORTED", "Operator action is unavailable");
+        if (!method) throw new OrreryError("NOT_SUPPORTED", "Operator action is unavailable");
         return method.handle(
           method.params.parse(params),
           bindPrincipal(
@@ -912,7 +912,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           const principal = await checkBoundaryRun(params, row);
           if (params.collection !== "inputs" || row.kind !== "decision" || row.live) return undefined;
           if (!row.nodeId || !row.stepRunId || !row.requestId || row.requestId !== row.id || !row.options || !ctx.reads)
-            throw new OrcaError("RUN_STATE", "The pinned input declaration is unavailable");
+            throw new OrreryError("RUN_STATE", "The pinned input declaration is unavailable");
           const action = await ctx.reads.inputRevisionActionId({
             id: row.id,
             kind: "decision",
@@ -945,7 +945,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
               : undefined;
           await sameBoundaryAuthority(params, principal);
           if ((await snapshot.currentRevision()) !== snapshot.revision)
-            throw new OrcaError("RUN_STATE", "Operator boundary changed during observation");
+            throw new OrreryError("RUN_STATE", "Operator boundary changed during observation");
           captured = {
             runId: params.runId!,
             collection: params.collection,
@@ -970,7 +970,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           cursorKey,
           target: identity,
           protocol: PROTOCOL_VERSION,
-          orcaVersion: opts.orcaVersion,
+          orreryVersion: opts.orreryVersion,
           current,
           allowsRun: (principal, runId) => authorizer.runs.allows(principal, runId),
           declaredRevisionActionId: declaration,
@@ -978,7 +978,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           boundaryRow: async (params: OperatorPageParams, row: OperatorRow): Promise<OperatorBoundaryRow> => {
             const principal = await checkBoundaryRun(params, row);
             if (!captured || captured.runId !== params.runId || captured.collection !== params.collection)
-              throw new OrcaError("RUN_STATE", "Operator boundary observation is unavailable");
+              throw new OrreryError("RUN_STATE", "Operator boundary observation is unavailable");
             const after: OperatorBoundaryRow = { ...row };
             const declaredRevisionActionId = await declaration(params, row);
             if (params.collection === "runs" && row.kind === "run") {
@@ -1065,7 +1065,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       {
         params: method.params,
         handle: (params: unknown, invocation: MethodContext) => {
-          if (closing) throw new OrcaError("RUN_STATE", "The daemon is closing");
+          if (closing) throw new OrreryError("RUN_STATE", "The daemon is closing");
           // Register before entering any asynchronous authority or application work.
           // A caller disconnect does not cancel an admitted durable operation.
           const operation = Promise.resolve().then(() => method.handle(params, invocation));

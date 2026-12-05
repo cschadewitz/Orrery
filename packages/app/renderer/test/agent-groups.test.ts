@@ -9,7 +9,7 @@
  * group is.
  */
 import { describe, expect, it } from "vitest";
-import type { AgentView } from "@orca/protocol";
+import type { AgentView } from "@orrery/protocol";
 import { applyAgentChanged, countLabel, groupByHost, transportLabel } from "../src/agents/agent-groups.js";
 import { AGENTS, changed } from "./fixtures-agents.js";
 

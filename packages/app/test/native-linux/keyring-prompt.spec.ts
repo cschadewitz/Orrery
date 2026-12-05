@@ -1,5 +1,5 @@
 /**
- * #857 on the installed package: what ORCA does when GNOME's keyring prompt is cancelled,
+ * #857 on the installed package: what Orrery does when GNOME's keyring prompt is cancelled,
  * and that the advertised way out (quit, reopen, unlock) admits the launch exactly once.
  *
  * One serial story over one profile, workspace and keyring, because each step depends on
@@ -38,7 +38,7 @@ import {
 } from "./flows.js";
 
 const KEYRING_TITLE = "Keyring locked, not set up, or prompt cancelled";
-const SAMPLE = "orca-beta-local-check";
+const SAMPLE = "orca-beta-local-check"; // rename-keep: the first-run sample's id, kept so existing workspaces still match
 
 test.describe.configure({ mode: "serial" });
 
@@ -65,7 +65,7 @@ test.afterEach(async () => {
   }
   if (open && info.status !== info.expectedStatus) {
     const shot = await open.page.screenshot().catch(() => undefined);
-    if (shot) await info.attach("orca-window", { body: shot, contentType: "image/png" });
+    if (shot) await info.attach("orrery-window", { body: shot, contentType: "image/png" });
   }
   if (open) {
     await quit(session, open, "x11").catch(() => open?.app.close());
@@ -92,7 +92,7 @@ test("fresh install, cancel the keyring prompt: refused before send, no run", as
       timeout: 30_000,
     },
   );
-  await expect(page.getByText(/quit and reopen ORCA/).first()).toBeVisible();
+  await expect(page.getByText(/quit and reopen Orrery/).first()).toBeVisible();
   expect(session.prompts.length).toBeGreaterThan(0);
 
   await launchSample(page);
@@ -164,9 +164,9 @@ test("locked again with a journal on disk, cancel: recovery only, nothing new ad
   await test.info().attach("cancelled-unconfirmed", { body: await page.screenshot(), contentType: "image/png" });
 });
 
-test("locked again, the prompt held open: ORCA keeps answering, then Unlock reads the journal", async () => {
+test("locked again, the prompt held open: Orrery keeps answering, then Unlock reads the journal", async () => {
   await session.lockedKeyring();
-  // Leave every prompt up for 8 s before unlocking, long enough to look at ORCA meanwhile.
+  // Leave every prompt up for 8 s before unlocking, long enough to look at Orrery meanwhile.
   session.answerPrompts("unlock", { holdMs: 8_000 });
   const before = session.prompts.length;
   open = await launchInstalled(session, profile);

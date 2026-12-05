@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ConfigModel } from "../src/config-model.js";
 import { nextWorkflowVersion, WorkflowDraftService, type DraftCaller } from "../src/workflow-drafts.js";
 import { parse } from "yaml";
-import { DraftOperationSchema, type ConfigApplyResult, type DraftOperation } from "@orca/protocol";
+import { DraftOperationSchema, type ConfigApplyResult, type DraftOperation } from "@orrery/protocol";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -42,10 +42,10 @@ const casey = caller("casey");
 const robin = caller("robin");
 
 async function fixture(options: { activation?: "applied" | "invalid"; generation?: false } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-workflow-drafts-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-workflow-drafts-"));
   dirs.push(dir);
   await mkdir(join(dir, "workflows"));
-  await writeFile(join(dir, "orca.config.yaml"), "workflows: ['workflows/*.yaml']\ntemplates: []\n");
+  await writeFile(join(dir, "orrery.config.yaml"), "workflows: ['workflows/*.yaml']\ntemplates: []\n");
   const file = join(dir, "workflows", "tiny.yaml");
   await writeFile(file, TINY);
   const config = new ConfigModel({ configDir: dir });
@@ -580,7 +580,7 @@ describe("the method table", () => {
   it("answers reads on a read-only daemon and every draft write only when it is writable", async () => {
     const { methodsFor } = await import("../src/methods.js");
     const base = {
-      orcaVersion: "0.0.0",
+      orreryVersion: "0.0.0",
       capabilities: [],
       identity: { workspaceId: "w", instanceId: "i" },
       config: { canApply: true } as never,

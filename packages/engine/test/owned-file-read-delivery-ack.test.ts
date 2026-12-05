@@ -3,8 +3,8 @@
  */
 import fs from "node:fs";
 import { afterEach, expect, it, vi, type MockInstance } from "vitest";
-import type { OrcaEventInput, PolicyPortV1 } from "@orca/core";
-import { memoryStores } from "@orca/store";
+import type { OrreryEventInput, PolicyPortV1 } from "@orrery/core";
+import { memoryStores } from "@orrery/store";
 import { askHumanInput, type HumanInputQuery } from "../src/human-input.js";
 import { assertOriginalDelivery, LiveHumanInput, readOriginalDelivery } from "../src/live-input.js";
 import {
@@ -52,7 +52,7 @@ it.skipIf(process.platform !== "linux").each([
       kind: "permission",
       question: "Read the original owned bytes once?",
       options: ["once", "deny"],
-      emit: (event) => events.append({ ...event, runId: identity.runId } as OrcaEventInput),
+      emit: (event) => events.append({ ...event, runId: identity.runId } as OrreryEventInput),
       live: {
         identity: {
           instanceId: identity.instanceId,
@@ -68,7 +68,7 @@ it.skipIf(process.platform !== "linux").each([
           if (acknowledgement === "lost") throw new Error("outer lease acknowledgement lost");
           return result;
         },
-        emitOwned: (event) => events.append({ ...event, runId: identity.runId } as OrcaEventInput),
+        emitOwned: (event) => events.append({ ...event, runId: identity.runId } as OrreryEventInput),
       },
       onRequested: (value) => {
         query = value;

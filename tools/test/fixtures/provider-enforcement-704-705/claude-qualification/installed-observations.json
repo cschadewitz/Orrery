@@ -1,5 +1,5 @@
 {
-  "format": "orca.claude-qualification-installed/1",
+  "format": "orrery.claude-qualification-installed/1",
   "issue": 704,
   "installedObservations": "NONE",
   "authorization": "none: no installed Claude experiment, hook installation or provider launch is authorized for this record",

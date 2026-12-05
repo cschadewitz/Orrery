@@ -5,15 +5,15 @@
  * the `apt` command themselves.
  *
  * The same ring rule as the Windows updater (`acceptsVersion`): a prerelease is offered
- * only with ORCA_UPDATE_PRERELEASE=1, and only a version above the installed one counts.
- * A failed or offline check is silent and never delays startup. ORCA_UPDATE_CHECK=0 turns
+ * only with ORRERY_UPDATE_PRERELEASE=1, and only a version above the installed one counts.
+ * A failed or offline check is silent and never delays startup. ORRERY_UPDATE_CHECK=0 turns
  * the check off. Electron-free so the tests drive it with a fake fetch and clock.
  */
 import { existsSync } from "node:fs";
 import type { LinuxUpdateNotice } from "../linux-update-contract.js";
 
-const REPOSITORY = "cschadewitz/Project_Orca";
-const PACKAGE_PREFIX = "ORCA";
+const REPOSITORY = "cschadewitz/Orrery";
+const PACKAGE_PREFIX = "Orrery";
 /**
  * The Orrery rename bridge (v0.8.1): after the rename the releases are published by the renamed
  * repository, and their packages carry the new product name. For one release both are read: the
@@ -29,13 +29,13 @@ export const RELEASES_URLS = REPOSITORIES.map(releasesApi);
 export const releasePage = (tag: string, repository = REPOSITORY) =>
   `https://github.com/${repository}/releases/tag/${encodeURIComponent(tag)}`;
 /** Where the package installs its binary (electron-builder.yml) and its dpkg file list. */
-const DEB_EXECUTABLE = "/opt/ORCA/orca-desktop";
-const DEB_FILE_LIST = "/var/lib/dpkg/info/orca-desktop.list";
+const DEB_EXECUTABLE = "/opt/Orrery/orrery-desktop";
+const DEB_FILE_LIST = "/var/lib/dpkg/info/orrery-desktop.list";
 
 /** Debian architecture names for the `.deb` artifacts, by `process.arch`. */
 const DEB_ARCH: Record<string, string> = { x64: "amd64", arm64: "arm64" };
 
-/** Only an installed `orca-desktop` package: the tarball and AppImage have no `apt` path. */
+/** Only an installed `orrery-desktop` package: the tarball and AppImage have no `apt` path. */
 export function isDebInstall(
   packaged: boolean,
   platform: string,
@@ -108,7 +108,7 @@ export function newerRelease(
     const text = tag.replace(/^v/, "");
     const pre = version.pre.length > 0 || prerelease === true;
     // The rule `acceptsVersion` applies to the Windows feed.
-    if (pre && env.ORCA_UPDATE_PRERELEASE !== "1") continue;
+    if (pre && env.ORRERY_UPDATE_PRERELEASE !== "1") continue;
     if (compareVersions(version, installed) <= 0) continue;
     if (!Array.isArray(assets)) continue;
     const names = new Set(
@@ -129,7 +129,7 @@ export function newerRelease(
 
 /** The release lists to ask, in order: the first that answers is the answer (the rename bridge). */
 export function releasesUrls(env: NodeJS.ProcessEnv = process.env): string[] {
-  if (env.ORCA_RELEASES_URL) {
+  if (env.ORRERY_RELEASES_URL) {
     const override = releasesUrl(env);
     return override ? [override] : [];
   }
@@ -138,7 +138,7 @@ export function releasesUrls(env: NodeJS.ProcessEnv = process.env): string[] {
 
 /** A test may point the check at a local server; a real override must still be HTTPS. */
 export function releasesUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const override = env.ORCA_RELEASES_URL;
+  const override = env.ORRERY_RELEASES_URL;
   if (!override) return RELEASES_URL;
   try {
     const url = new URL(override);
@@ -181,7 +181,7 @@ export class LinuxReleaseWatch {
   /** Schedules the checks and returns at once: nothing here is awaited at startup. */
   start(): void {
     const env = this.options.env ?? process.env;
-    if (env.ORCA_UPDATE_CHECK === "0" || !releasesUrl(env)) return;
+    if (env.ORRERY_UPDATE_CHECK === "0" || !releasesUrl(env)) return;
     this.schedule(this.options.firstDelayMs ?? FIRST_CHECK_MS);
   }
 
@@ -211,7 +211,7 @@ export class LinuxReleaseWatch {
       for (; index < urls.length && !response; index++) {
         try {
           const answer = await this.options.fetch(urls[index]!, {
-            headers: { Accept: "application/vnd.github+json", "User-Agent": "ORCA-desktop" },
+            headers: { Accept: "application/vnd.github+json", "User-Agent": "Orrery-desktop" },
             signal: AbortSignal.timeout(this.options.timeoutMs ?? 10_000),
             // The HTTPS-or-loopback rule holds for the URL asked, so no hop may move it
             // elsewhere: a redirect fails the check, silently, like any other failure.
@@ -227,7 +227,7 @@ export class LinuxReleaseWatch {
       // Only a release list is an answer. Any other shape is a malformed check, which keeps
       // the last answer; an empty list is a real answer and clears it.
       if (!Array.isArray(body)) return;
-      const repository = env.ORCA_RELEASES_URL ? REPOSITORY : REPOSITORIES[index - 1]!;
+      const repository = env.ORRERY_RELEASES_URL ? REPOSITORY : REPOSITORIES[index - 1]!;
       const notice = newerRelease(body, this.options.current, this.options.arch, env, repository);
       if (this.stopped) return;
       if (JSON.stringify(notice) !== JSON.stringify(this.notice)) {

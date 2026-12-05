@@ -3,10 +3,10 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { parseWorkflow, sha256, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { builtinExecutors, completed, Orchestrator, PausingHumanInput } from "@orca/engine";
-import { fileStores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { parseWorkflow, sha256, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { builtinExecutors, completed, Orchestrator, PausingHumanInput } from "@orrery/engine";
+import { fileStores } from "@orrery/store";
 import {
   ControlModel,
   CredentialStore,
@@ -14,7 +14,7 @@ import {
   orchestratorResolver,
   ReadModel,
   startDaemon,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 
 const SECRET = "wire-sensitive-token-d798";
 const NESTED = "wire-nested-token-a461";
@@ -43,7 +43,7 @@ class SocketClient {
     });
   }
   static async open(url: string, token: string): Promise<SocketClient> {
-    const socket = new WebSocket(url, ["orca.v1", `orca.bearer.${token}`]);
+    const socket = new WebSocket(url, ["orrery.v1", `orrery.bearer.${token}`]);
     await new Promise<void>((resolve, reject) => {
       socket.addEventListener("open", () => resolve(), { once: true });
       socket.addEventListener("error", () => reject(new Error("socket open failed")), { once: true });
@@ -73,7 +73,7 @@ const expectPublic = (value: unknown) => {
 
 describe("authenticated sensitive run boundaries", () => {
   it("never exposes resolved defaults, submitted values or echoes over HTTP or live/replayed sockets", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-sensitive-http-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-sensitive-http-"));
     closers.push(() => rm(dir, { recursive: true, force: true }));
     const workflows = new WorkflowRegistry().register(
       parseWorkflow(`
@@ -142,7 +142,7 @@ edges: [{ from: probe, to: gate }, { from: gate, to: e }]
     const credentials = new CredentialStore();
     const token = (await credentials.issue({ principal: "sensitive-test", preset: "owner" })).token;
     const daemon = await startDaemon({
-      orcaVersion: "integration",
+      orreryVersion: "integration",
       reads,
       control: new ControlModel({ orchestrator, reads }),
       source: orchestrator,

@@ -33,8 +33,13 @@
  * This module is Electron-free so it can be driven by a plain test against the real
  * `DaemonSubscription`.
  */
-import type { ConnectionState } from "@orca/design";
-import { formatProtocolVersion, type DaemonCapability, type HelloResult, type ManagedDeployment } from "@orca/protocol";
+import type { ConnectionState } from "@orrery/design";
+import {
+  formatProtocolVersion,
+  type DaemonCapability,
+  type HelloResult,
+  type ManagedDeployment,
+} from "@orrery/protocol";
 import { appDaemonRelation, appProtocolLabel } from "../client/protocol-window.js";
 import type { ConnectionSnapshot } from "../bridge.js";
 import { authenticationCode } from "../client/auth.js";
@@ -133,7 +138,7 @@ export class ConnectionMachine {
   private failureObserved = false;
 
   /* -- what the handshake said -- */
-  private orcaVersion: string | undefined;
+  private orreryVersion: string | undefined;
   private daemonProtocol: string | undefined;
   /** True when the daemon answered on the previous major of this app's window (#880). */
   private olderProtocol = false;
@@ -261,7 +266,7 @@ export class ConnectionMachine {
     this.fileMode = fileMode;
     this.hadLiveConnection = false;
     this.failureObserved = false;
-    this.orcaVersion = undefined;
+    this.orreryVersion = undefined;
     this.daemonProtocol = undefined;
     this.olderProtocol = false;
     this.capabilities = undefined;
@@ -328,7 +333,7 @@ export class ConnectionMachine {
     this.handshake += 1;
     // Answered, so authorized: after a refusal this is the fresh grant.
     if (this.grant === undefined) this.setAuthority(++this.grants);
-    this.orcaVersion = result.orcaVersion;
+    this.orreryVersion = result.orreryVersion;
     this.daemonProtocol = formatProtocolVersion(result.protocol);
     this.capabilities = result.capabilities;
     /* Folded here because this is where the handshake is: the renderer never sees a
@@ -426,7 +431,7 @@ export class ConnectionMachine {
         ? { versions: { app: appProtocolLabel(), daemon: this.daemonProtocol } }
         : {}),
       ...(this.olderProtocol ? { olderProtocol: true as const } : {}),
-      ...(this.orcaVersion !== undefined ? { orcaVersion: this.orcaVersion } : {}),
+      ...(this.orreryVersion !== undefined ? { orreryVersion: this.orreryVersion } : {}),
       ...(this.capabilities !== undefined ? { capabilities: this.capabilities } : {}),
       ...(this.methods !== undefined ? { methods: this.methods } : {}),
       ...(this.deployment !== undefined

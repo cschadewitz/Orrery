@@ -60,7 +60,7 @@ jobs:
           set -euo pipefail
           node_version=$(node -p 'process.versions.node')
           case "$node_version" in *[!0-9.]*|'') exit 1 ;; esac
-          headers_scratch=$(mktemp -d "$RUNNER_TEMP/orca-win-native-headers.XXXXXX")
+          headers_scratch=$(mktemp -d "$RUNNER_TEMP/orrery-win-native-headers.XXXXXX")
           trap 'rm -rf -- "$headers_scratch"' EXIT
           archive="node-v${node_version}-headers.tar.gz"
           base="https://nodejs.org/download/release/v${node_version}"
@@ -93,25 +93,25 @@ jobs:
       - name: Bundle the probe beside the packaged first-run boundary
         run: |
           set -euo pipefail
-          node packages/app/scripts/build-store-carryover-probe.js 'C:\orca-probe'
-          cp "$(command -v node)" 'C:\orca-probe\bin\node.exe'
+          node packages/app/scripts/build-store-carryover-probe.js 'C:\orrery-probe'
+          cp "$(command -v node)" 'C:\orrery-probe\bin\node.exe'
 
       - name: Carry a store forward as a standard user and check every ACL
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $name = 'orcaprobe'
+          $name = 'orrery_probe'
           $bytes = [byte[]]::new(24); [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
           $plain = 'Aa1!' + [Convert]::ToBase64String($bytes)
           $secret = ConvertTo-SecureString $plain -AsPlainText -Force
           New-LocalUser -Name $name -Password $secret -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
           # Users only: never Administrators.
           if (Get-LocalGroupMember -Group Administrators | Where-Object { $_.Name -like "*\$name" }) { throw 'probe user is an administrator' }
-          icacls 'C:\orca-probe' /grant "${name}:(OI)(CI)RX" | Out-Null
+          icacls 'C:\orrery-probe' /grant "${name}:(OI)(CI)RX" | Out-Null
           $credential = [pscredential]::new($name, $secret)
           $out = Join-Path $env:RUNNER_TEMP 'probe.out'; $err = Join-Path $env:RUNNER_TEMP 'probe.err'
-          $process = Start-Process -FilePath 'C:\orca-probe\bin\node.exe' -ArgumentList 'C:\orca-probe\bin\probe.mjs' `
-            -Credential $credential -LoadUserProfile -WorkingDirectory 'C:\orca-probe' -NoNewWindow -Wait -PassThru `
+          $process = Start-Process -FilePath 'C:\orrery-probe\bin\node.exe' -ArgumentList 'C:\orrery-probe\bin\probe.mjs' `
+            -Credential $credential -LoadUserProfile -WorkingDirectory 'C:\orrery-probe' -NoNewWindow -Wait -PassThru `
             -RedirectStandardOutput $out -RedirectStandardError $err
           Get-Content $out
           Get-Content $err

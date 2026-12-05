@@ -13,7 +13,7 @@
  * is the server updater's to establish (#878, #879).
  *
  * `serverStop: true` is the servers' stop switch (#878): while it is set, the Worker answers
- * every server's channel file with 503 and `X-Orca-Feed-Stop: servers`, so no server activates
+ * every server's channel file with 503 and `X-Orrery-Feed-Stop: servers`, so no server activates
  * anything, not even a version it was offered and staged before. Publication and promotion
  * leave it as it is; only resumeServers clears it.
  */

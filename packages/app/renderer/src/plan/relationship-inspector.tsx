@@ -9,7 +9,7 @@
  * unblocks. The answer is folded straight into the graph (`onWaived`), without a re-read.
  */
 import { useState, type JSX } from "react";
-import type { DependencyView } from "@orca/protocol";
+import type { DependencyView } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useMethodPresent, useWritability } from "../chrome/use-connection.js";
 import { Button, Text, textClass } from "../ui/index.js";
@@ -35,15 +35,15 @@ export function RelationshipInspector({
   return (
     <div
       key={JSON.stringify([planId, node.id])}
-      className="orca-plan__inspector"
+      className="orrery-plan__inspector"
       aria-label={`Relationships of ${node.name}`}
       tabIndex={-1}
     >
-      <div className="orca-plan__section">
+      <div className="orrery-plan__section">
         <Text style="label-strong" as="h2">
           {node.title ?? node.name}
         </Text>
-        <span className={`orca-plan__id ${textClass("mono-id")}`}>{node.name}</span>
+        <span className={`orrery-plan__id ${textClass("mono-id")}`}>{node.name}</span>
       </div>
       <Relations
         label="Blocked by"
@@ -82,14 +82,14 @@ function Relations({
 }): JSX.Element {
   const canWaive = useMethodPresent("dependencies.waive");
   return (
-    <section className="orca-plan__section" aria-label={label}>
+    <section className="orrery-plan__section" aria-label={label}>
       <Text style="eyebrow" as="h3">
         {label}
       </Text>
       {dependencies.length === 0 ? (
         <Text style="caption">{empty}</Text>
       ) : (
-        <ul className={`orca-plan__lines ${textClass("caption")}`}>
+        <ul className={`orrery-plan__lines ${textClass("caption")}`}>
           {dependencies.map((d) => (
             <li key={d.id}>
               <span className={textClass("mono-id")}>{name(d)}</span>
@@ -125,7 +125,7 @@ function Waive({
     const owner = confirmation.question;
     if (!owner || busy) return;
     setBusy(true);
-    void window.orca.plan.waive({ planId, dependencyId: dependency.id }).then((result) => {
+    void window.orrery.plan.waive({ planId, dependencyId: dependency.id }).then((result) => {
       if (!confirmation.isMounted()) return;
       setBusy(false);
       confirmation.close(owner, !result.ok);
@@ -141,7 +141,7 @@ function Waive({
   return confirmation.question ? (
     <InlineConfirmation confirmation={confirmation} label={`Waive ${dependency.id}`}>
       <Text style="caption">{waiveQuestion(dependency)}</Text>
-      <div className="orca-plan__actions">
+      <div className="orrery-plan__actions">
         <Button data-plan-confirm-keep="" tone="ghost" size="sm" onClick={confirmation.cancel}>
           Keep it
         </Button>

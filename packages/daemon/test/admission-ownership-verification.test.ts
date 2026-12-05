@@ -14,7 +14,7 @@ afterEach(async () => {
   for (const dir of directories.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-admission-owner-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-admission-owner-"));
   directories.push(dir);
   const file = join(dir, "owners.json");
   return { dir, file, ownership: new OwnershipStore(file) };

@@ -47,7 +47,7 @@ it("owns a resource acquired after interrupted setup, before removing its root",
 
 it("settles a pending real write before resource close and a single recursive removal", async () => {
   const lifetime = new FixtureLifetime();
-  const dir = await mkdtemp(join(tmpdir(), "orca-fixture-lifetime-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-fixture-lifetime-"));
   const entered = barrier();
   const finish = barrier();
   let removed = false;

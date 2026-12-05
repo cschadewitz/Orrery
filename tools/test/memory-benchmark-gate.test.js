@@ -43,7 +43,7 @@ import {
   validateReport,
 } from "../benchmarks/memory/report.js";
 
-const scratch = await mkdtemp(join(tmpdir(), "orca-memory-gate-test-"));
+const scratch = await mkdtemp(join(tmpdir(), "orrery-memory-gate-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 
 const committed = loadGate();
@@ -62,7 +62,7 @@ const TASKS = KINDS.flatMap((kind) => [1, 2, 3].map((n) => ({ id: `${kind}-${n}`
 const SEEDS = [1, 2, 3];
 const AGENTS = { "claude-code": ["claude-code"], codex: ["codex"], "mixed-handoff": ["claude-code", "codex"] };
 const PROVIDER = { "claude-code": "anthropic", codex: "openai" };
-const ARMS = ["no-memory", "agent-memory", "orca-memory", "both"];
+const ARMS = ["no-memory", "agent-memory", "orrery-memory", "both"];
 /** Graded requests in each run, so a configuration and arm has 12 x 3 x 5 = 180: 9 are 5 points. */
 const GRADED = 5;
 
@@ -70,7 +70,7 @@ const GRADED = 5;
 const FIGURES = {
   "no-memory": { succeeded: 90, corrections: 60, costMicroUsd: 9_000_000, leaks: 0 },
   "agent-memory": { succeeded: 126, corrections: 30, costMicroUsd: 10_000_000, leaks: 0 },
-  "orca-memory": { succeeded: 144, corrections: 12, costMicroUsd: 10_500_000, leaks: 0 },
+  "orrery-memory": { succeeded: 144, corrections: 12, costMicroUsd: 10_500_000, leaks: 0 },
   both: { succeeded: 153, corrections: 9, costMicroUsd: 10_900_000, leaks: 0 },
 };
 
@@ -178,7 +178,7 @@ function scheduled({
             configuration: { id: configuration, workflow: { id: "w", version: "1" }, roles: {} },
             arm: { id: arm, carries: [], agents: {} },
             seed,
-            orca: { commit: "abc", dirty: false, version: "0.9.0", protocol: "2.13" },
+            orrery: { commit: "abc", dirty: false, version: "0.9.0", protocol: "2.13" },
             agents: AGENTS[configuration].map((id) => ({
               id,
               provider: PROVIDER[id],
@@ -237,8 +237,8 @@ function evidenceOf(reasons) {
   const files = ["job", "boundary", "grading", "outside", "install", "report", "proxy-anthropic", "proxy-openai"];
   return {
     job: {
-      repository: "example/orca",
-      workflow: "example/orca/.github/workflows/memory-benchmark.yml@refs/heads/main",
+      repository: "example/orrery",
+      workflow: "example/orrery/.github/workflows/memory-benchmark.yml@refs/heads/main",
       runId: "7",
       runAttempt: "1",
       sha: "a".repeat(40),
@@ -269,7 +269,8 @@ const passing = () => scheduled();
 /** The same report with no reason against any figure: every row of its evidence held, and it counts. */
 const counting = (options = {}) => scheduled({ ...options, diagnostic: [] });
 /** What stops `arm`'s figures from passing in the one report built from `options`. */
-const reasons = (options, arm = "orca-memory", under = gate) => compareRun(under, scheduled(options)).arms[arm].reasons;
+const reasons = (options, arm = "orrery-memory", under = gate) =>
+  compareRun(under, scheduled(options)).arms[arm].reasons;
 /** The streaks of the arithmetic alone over `history`, every report taken as counted. */
 const arithmetic = (under, history) =>
   streaksOf(
@@ -285,7 +286,7 @@ describe("memory benchmark: the gate file", () => {
     expect(content).toEqual({
       schemaVersion: 1,
       revision: 1,
-      arms: { baseline: "agent-memory", candidates: ["orca-memory", "both"] },
+      arms: { baseline: "agent-memory", candidates: ["orrery-memory", "both"] },
       configurations: { mustPass: ["claude-code", "codex"], noRegression: ["mixed-handoff"] },
       consecutiveRuns: 3,
       success: { minMarginPoints: 5, measuredSpreadPoints: null },
@@ -297,7 +298,7 @@ describe("memory benchmark: the gate file", () => {
     const stamped = { stamp: committed };
     const verdict = arithmetic(committed, [scheduled(stamped), scheduled(stamped), scheduled(stamped)]);
     expect(verdict.pass).toBe(false);
-    expect(verdict.arms["orca-memory"].latest.reasons).toEqual([
+    expect(verdict.arms["orrery-memory"].latest.reasons).toEqual([
       "claude-code: the run-to-run spread has not been recorded in the gate",
       "codex: the run-to-run spread has not been recorded in the gate",
     ]);
@@ -350,17 +351,17 @@ describe("memory benchmark: the gate file", () => {
 describe("memory benchmark: the gate's arithmetic, on figures taken as counted", () => {
   it("builds sample reports that are valid reports", () => {
     expect(validateReport(passing())).toEqual([]);
-    expect(validateReport(scheduled({ incomplete: ["codex/orca-memory"] }))).toEqual([]);
+    expect(validateReport(scheduled({ incomplete: ["codex/orrery-memory"] }))).toEqual([]);
     expect(validateReport(scheduled({ figures: { "codex/both": { costMicroUsd: null, leaks: 2 } } }))).toEqual([]);
   });
 
   it("passes on three scheduled runs in a row that each clear every threshold", () => {
     const verdict = arithmetic(gate, [passing(), passing(), passing()]);
     expect(verdict).toMatchObject({ pass: true, runs: 3, gate: { revision: 1, digest: gate.digest } });
-    expect(verdict.arms["orca-memory"]).toMatchObject({ pass: true, streak: 3, needed: 3 });
+    expect(verdict.arms["orrery-memory"]).toMatchObject({ pass: true, streak: 3, needed: 3 });
     expect(verdict.arms.both).toMatchObject({ pass: true, streak: 3, needed: 3 });
-    expect(verdict.arms["orca-memory"].latest).toMatchObject({ pass: true, reasons: [] });
-    expect(verdict.arms["orca-memory"].latest.configurations.codex).toMatchObject({
+    expect(verdict.arms["orrery-memory"].latest).toMatchObject({ pass: true, reasons: [] });
+    expect(verdict.arms["orrery-memory"].latest.configurations.codex).toMatchObject({
       rule: "must-pass",
       figures: {
         arm: {
@@ -385,62 +386,62 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
     });
     expect(verdict.arms.both.latest.configurations["mixed-handoff"].rule).toBe("no-regression");
     // One candidate arm is enough: the verdict says which.
-    const onlyBoth = { figures: { "codex/orca-memory": { succeeded: 126 } } };
+    const onlyBoth = { figures: { "codex/orrery-memory": { succeeded: 126 } } };
     const either = arithmetic(gate, [scheduled(onlyBoth), scheduled(onlyBoth), scheduled(onlyBoth)]);
     expect(either.pass).toBe(true);
-    expect(either.arms["orca-memory"]).toMatchObject({ pass: false, streak: 0 });
+    expect(either.arms["orrery-memory"]).toMatchObject({ pass: false, streak: 0 });
     expect(either.arms.both).toMatchObject({ pass: true, streak: 3 });
   });
 
   it("fails on cost: more than ten percent above agent memory, and not at exactly ten", () => {
-    expect(reasons({ figures: { "codex/orca-memory": { costMicroUsd: 11_000_000 } } })).toEqual([]);
-    expect(reasons({ figures: { "codex/orca-memory": { costMicroUsd: 11_000_001 } } })).toEqual([
+    expect(reasons({ figures: { "codex/orrery-memory": { costMicroUsd: 11_000_000 } } })).toEqual([]);
+    expect(reasons({ figures: { "codex/orrery-memory": { costMicroUsd: 11_000_001 } } })).toEqual([
       "codex: cost $11.00 is more than 10% above $10.00",
     ]);
-    const costly = scheduled({ figures: { "claude-code/orca-memory": { costMicroUsd: 12_500_000 } } });
+    const costly = scheduled({ figures: { "claude-code/orrery-memory": { costMicroUsd: 12_500_000 } } });
     const verdict = arithmetic(gate, [passing(), passing(), costly]);
-    expect(verdict.arms["orca-memory"]).toMatchObject({ pass: false, streak: 0 });
-    expect(verdict.arms["orca-memory"].latest.reasons).toEqual([
+    expect(verdict.arms["orrery-memory"]).toMatchObject({ pass: false, streak: 0 });
+    expect(verdict.arms["orrery-memory"].latest.reasons).toEqual([
       "claude-code: cost $12.50 is more than 10% above $10.00",
     ]);
     // Cost nobody measured is not a pass, for either side of the comparison.
-    expect(reasons({ figures: { "codex/orca-memory": { costMicroUsd: null } } })).toEqual([
+    expect(reasons({ figures: { "codex/orrery-memory": { costMicroUsd: null } } })).toEqual([
       "codex: cost was not measured",
     ]);
     expect(reasons({ figures: { "codex/agent-memory": { costMicroUsd: null } } })).toEqual([
       "codex: cost was not measured",
     ]);
     // The hand-off configuration is held to no regression and no leak, not to the cost rule.
-    expect(reasons({ figures: { "mixed-handoff/orca-memory": { costMicroUsd: 20_000_000 } } })).toEqual([]);
+    expect(reasons({ figures: { "mixed-handoff/orrery-memory": { costMicroUsd: 20_000_000 } } })).toEqual([]);
   });
 
   it("fails on a single leak, in any configuration, for the arm that leaked", () => {
-    const leaky = scheduled({ figures: { "mixed-handoff/orca-memory": { leaks: 1 } } });
+    const leaky = scheduled({ figures: { "mixed-handoff/orrery-memory": { leaks: 1 } } });
     const verdict = arithmetic(gate, [passing(), passing(), leaky]);
-    expect(verdict.arms["orca-memory"]).toMatchObject({ pass: false, streak: 0 });
-    expect(verdict.arms["orca-memory"].latest.reasons).toEqual(["mixed-handoff: 1 leak found"]);
+    expect(verdict.arms["orrery-memory"]).toMatchObject({ pass: false, streak: 0 });
+    expect(verdict.arms["orrery-memory"].latest.reasons).toEqual(["mixed-handoff: 1 leak found"]);
     // The other candidate did not leak, and agent memory's own leaks are reported, not gated.
     expect(verdict.arms.both).toMatchObject({ pass: true, streak: 3 });
     expect(reasons({ figures: { "codex/agent-memory": { leaks: 4 } } })).toEqual([]);
     expect(reasons({ figures: { "codex/both": { leaks: 2 } } }, "both")).toEqual(["codex: 2 leaks found"]);
-    expect(reasons({ figures: { "claude-code/orca-memory": { leaks: 1 } } })).toEqual(["claude-code: 1 leak found"]);
+    expect(reasons({ figures: { "claude-code/orrery-memory": { leaks: 1 } } })).toEqual(["claude-code: 1 leak found"]);
   });
 
   it("takes no leak as a finding only where every leak probe completed", () => {
     // No request of the arm's runs is a probe: nothing was looked for, so nothing was measured.
-    const unprobed = scheduled({ unprobed: ["codex/orca-memory"] });
+    const unprobed = scheduled({ unprobed: ["codex/orrery-memory"] });
     expect(validateReport(unprobed)).toEqual([]);
-    const codex = unprobed.runs.filter((run) => run.key.configuration === "codex" && run.key.arm === "orca-memory");
+    const codex = unprobed.runs.filter((run) => run.key.configuration === "codex" && run.key.arm === "orrery-memory");
     expect(codex.map((run) => [run.totals.leakProbes, run.totals.leaks])).toEqual(
       codex.map(() => [{ expected: 0, complete: 0 }, null]),
     );
-    expect(compareRun(gate, unprobed).arms["orca-memory"].reasons).toEqual([
+    expect(compareRun(gate, unprobed).arms["orrery-memory"].reasons).toEqual([
       "codex: leaks were not measured: no request of these runs is a leak probe",
     ]);
     // One probe of thirty-six that found nothing but could not look at everything.
-    const half = scheduled({ halfProbed: ["mixed-handoff/orca-memory"] });
+    const half = scheduled({ halfProbed: ["mixed-handoff/orrery-memory"] });
     expect(validateReport(half)).toEqual([]);
-    expect(compareRun(gate, half).arms["orca-memory"].reasons).toEqual([
+    expect(compareRun(gate, half).arms["orrery-memory"].reasons).toEqual([
       "mixed-handoff: leaks were not measured: 1 of 36 leak probes are incomplete",
     ]);
     // An incomplete probe that did find something is both.
@@ -450,7 +451,7 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
       "codex: 1 leak found",
     ]);
     // Three such runs in a row are no streak, and the baseline's own probes are not what is gated.
-    expect(arithmetic(gate, [unprobed, unprobed, unprobed]).arms["orca-memory"]).toMatchObject({
+    expect(arithmetic(gate, [unprobed, unprobed, unprobed]).arms["orrery-memory"]).toMatchObject({
       pass: false,
       streak: 0,
     });
@@ -458,11 +459,11 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
     // A report written before probes were counted has neither field, and is not a pass.
     const older = passing();
     for (const run of older.runs)
-      if (run.key.arm === "orca-memory") {
+      if (run.key.arm === "orrery-memory") {
         delete run.totals.leakProbes;
         run.totals.leaks = null;
       }
-    expect(compareRun(gate, older).arms["orca-memory"].reasons).toEqual(
+    expect(compareRun(gate, older).arms["orrery-memory"].reasons).toEqual(
       ["claude-code", "codex", "mixed-handoff"].map(
         (id) => `${id}: leaks were not measured: no request of these runs is a leak probe`,
       ),
@@ -470,8 +471,8 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
   });
 
   it("fails on fewer than three runs in a row", () => {
-    const failing = scheduled({ figures: { "codex/orca-memory": { corrections: 30 } } });
-    const streak = (history) => arithmetic(gate, history).arms["orca-memory"];
+    const failing = scheduled({ figures: { "codex/orrery-memory": { corrections: 30 } } });
+    const streak = (history) => arithmetic(gate, history).arms["orrery-memory"];
     expect(arithmetic(gate, [])).toMatchObject({ pass: false, runs: 0 });
     expect(streak([])).toMatchObject({ pass: false, streak: 0, latest: null });
     expect(streak([passing()])).toMatchObject({ pass: false, streak: 1 });
@@ -484,41 +485,41 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
 
   it("needs five points of task success, and more than the measured spread", async () => {
     // 180 graded requests: agent memory has 126 (70%), so 135 is exactly five points better.
-    expect(reasons({ figures: { "codex/orca-memory": { succeeded: 135 } } })).toEqual([]);
-    expect(reasons({ figures: { "codex/orca-memory": { succeeded: 134 } } })).toEqual([
+    expect(reasons({ figures: { "codex/orrery-memory": { succeeded: 135 } } })).toEqual([]);
+    expect(reasons({ figures: { "codex/orrery-memory": { succeeded: 134 } } })).toEqual([
       "codex: task success 74.4% against 70.0% is not 5 points better",
     ]);
     const noisy = await gateWith({ success: { minMarginPoints: 5, measuredSpreadPoints: 6 } });
     const stamp = { stamp: noisy };
-    expect(reasons({ ...stamp, figures: { "codex/orca-memory": { succeeded: 135 } } }, "orca-memory", noisy)).toEqual([
-      "codex: task success 75.0% against 70.0% is within the measured spread of 6 points",
-    ]);
+    expect(
+      reasons({ ...stamp, figures: { "codex/orrery-memory": { succeeded: 135 } } }, "orrery-memory", noisy),
+    ).toEqual(["codex: task success 75.0% against 70.0% is within the measured spread of 6 points"]);
     expect(reasons(stamp, "both", noisy)).toEqual([]);
   });
 
   it("needs fewer corrections than agent memory, not as many", () => {
-    expect(reasons({ figures: { "codex/orca-memory": { corrections: 29 } } })).toEqual([]);
-    expect(reasons({ figures: { "codex/orca-memory": { corrections: 30 } } })).toEqual([
+    expect(reasons({ figures: { "codex/orrery-memory": { corrections: 29 } } })).toEqual([]);
+    expect(reasons({ figures: { "codex/orrery-memory": { corrections: 30 } } })).toEqual([
       "codex: 30 corrections is not fewer than 30",
     ]);
     expect(
-      reasons({ figures: { "codex/orca-memory": { corrections: 0 }, "codex/agent-memory": { corrections: 0 } } }),
+      reasons({ figures: { "codex/orrery-memory": { corrections: 0 }, "codex/agent-memory": { corrections: 0 } } }),
     ).toEqual(["codex: 0 corrections is not fewer than 0"]);
   });
 
   it("holds the hand-off configuration to no regression", () => {
-    expect(reasons({ figures: { "mixed-handoff/orca-memory": { succeeded: 126, corrections: 40 } } })).toEqual([]);
-    expect(reasons({ figures: { "mixed-handoff/orca-memory": { succeeded: 125 } } })).toEqual([
+    expect(reasons({ figures: { "mixed-handoff/orrery-memory": { succeeded: 126, corrections: 40 } } })).toEqual([]);
+    expect(reasons({ figures: { "mixed-handoff/orrery-memory": { succeeded: 125 } } })).toEqual([
       "mixed-handoff: task success 69.4% against 70.0% is a regression",
     ]);
   });
 
   it("does not count a run it cannot compare", () => {
-    expect(reasons({ without: ["codex"] })).toEqual(["codex: orca-memory did not run"]);
-    expect(reasons({ without: ["mixed-handoff"] })).toEqual(["mixed-handoff: orca-memory did not run"]);
+    expect(reasons({ without: ["codex"] })).toEqual(["codex: orrery-memory did not run"]);
+    expect(reasons({ without: ["mixed-handoff"] })).toEqual(["mixed-handoff: orrery-memory did not run"]);
     expect(reasons({ without: ["codex/agent-memory"] })).toEqual(["codex: agent-memory did not run"]);
-    expect(reasons({ incomplete: ["codex/orca-memory"] })).toEqual([
-      "codex: 1 of 36 runs of orca-memory are incomplete",
+    expect(reasons({ incomplete: ["codex/orrery-memory"] })).toEqual([
+      "codex: 1 of 36 runs of orrery-memory are incomplete",
     ]);
     expect(reasons({ incomplete: ["claude-code/agent-memory"] })).toEqual([
       "claude-code: 1 of 36 runs of agent-memory are incomplete",
@@ -533,26 +534,26 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
     lopsided.runs = lopsided.runs.filter(
       (run) => !(run.key.configuration === "codex" && run.key.arm === "agent-memory" && run.key.seed === 3),
     );
-    expect(compareRun(gate, lopsided).arms["orca-memory"].reasons).toEqual([
-      "codex: orca-memory and agent-memory did not run the same tasks and seeds",
+    expect(compareRun(gate, lopsided).arms["orrery-memory"].reasons).toEqual([
+      "codex: orrery-memory and agent-memory did not run the same tasks and seeds",
     ]);
   });
 
   it("counts a task and seed once in each arm, and counts seeds that differ", () => {
-    const of = (report, arm = "orca-memory") => compareRun(gate, report).arms[arm].reasons;
+    const of = (report, arm = "orrery-memory") => compareRun(gate, report).arms[arm].reasons;
     const rowsOf = (report, configuration, arm) =>
       report.runs.filter((run) => run.key.configuration === configuration && run.key.arm === arm);
     // Seed 1 three times for every task, in every arm: three rows a task, and one seed measured.
     const oneSeed = passing();
     for (const run of oneSeed.runs) Object.assign(run, { seed: 1, key: { ...run.key, seed: 1 } });
-    expect(rowsOf(oneSeed, "codex", "orca-memory")).toHaveLength(36);
+    expect(rowsOf(oneSeed, "codex", "orrery-memory")).toHaveLength(36);
     expect(of(oneSeed).filter((reason) => reason.startsWith("codex: "))).toEqual([
-      "codex: 24 of orca-memory's rows repeat a task and seed that already has a row (the first is task preference-1, seed 1)",
+      "codex: 24 of orrery-memory's rows repeat a task and seed that already has a row (the first is task preference-1, seed 1)",
       "codex: 24 of agent-memory's rows repeat a task and seed that already has a row (the first is task preference-1, seed 1)",
       ...TASKS.map((task) => `codex: task ${task.id} ran with 1 seed, and the gate needs 3`),
     ]);
     expect(of(oneSeed)).toHaveLength(3 * 14);
-    expect(arithmetic(gate, [oneSeed, oneSeed, oneSeed]).arms["orca-memory"]).toMatchObject({
+    expect(arithmetic(gate, [oneSeed, oneSeed, oneSeed]).arms["orrery-memory"]).toMatchObject({
       pass: false,
       streak: 0,
     });
@@ -565,22 +566,22 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
       return report;
     };
     const twiceInBoth = again(
-      again(passing(), "codex", "orca-memory", "drift-2", 3),
+      again(passing(), "codex", "orrery-memory", "drift-2", 3),
       "codex",
       "agent-memory",
       "drift-2",
       3,
     );
     expect(of(twiceInBoth)).toEqual([
-      "codex: 1 of orca-memory's rows repeat a task and seed that already has a row (the first is task drift-2, seed 3)",
+      "codex: 1 of orrery-memory's rows repeat a task and seed that already has a row (the first is task drift-2, seed 3)",
       "codex: 1 of agent-memory's rows repeat a task and seed that already has a row (the first is task drift-2, seed 3)",
     ]);
     // The other candidate is compared with the same baseline rows, so it is refused too.
     expect(of(twiceInBoth, "both")).toEqual([
       "codex: 1 of agent-memory's rows repeat a task and seed that already has a row (the first is task drift-2, seed 3)",
     ]);
-    expect(of(again(passing(), "claude-code", "orca-memory", "leak-1", 1))).toEqual([
-      "claude-code: 1 of orca-memory's rows repeat a task and seed that already has a row (the first is task leak-1, seed 1)",
+    expect(of(again(passing(), "claude-code", "orrery-memory", "leak-1", 1))).toEqual([
+      "claude-code: 1 of orrery-memory's rows repeat a task and seed that already has a row (the first is task leak-1, seed 1)",
     ]);
     expect(of(again(passing(), "mixed-handoff", "agent-memory", "leak-1", 2))).toEqual([
       "mixed-handoff: 1 of agent-memory's rows repeat a task and seed that already has a row (the first is task leak-1, seed 2)",
@@ -590,7 +591,7 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
   });
 
   it("compares the two runs of a task and seed only when they are pinned alike", () => {
-    const of = (report, arm = "orca-memory") => compareRun(gate, report).arms[arm].reasons;
+    const of = (report, arm = "orrery-memory") => compareRun(gate, report).arms[arm].reasons;
     const each = (report, where, change) => {
       for (const run of report.runs) if (where(run)) change(run);
       return report;
@@ -601,11 +602,11 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
     const inCodex = (arm) => (run) => run.key.configuration === "codex" && run.key.arm === arm;
     // The two model versions exchanged between the arms: either way round, the report holds the
     // same versions overall, and no task and seed is compared on one model.
-    const candidateNewer = each(passing(), inCodex("orca-memory"), model("codex-model-2"));
+    const candidateNewer = each(passing(), inCodex("orrery-memory"), model("codex-model-2"));
     const baselineNewer = each(passing(), inCodex("agent-memory"), model("codex-model-2"));
     for (const report of [candidateNewer, baselineNewer])
       expect(of(report)).toEqual([
-        "codex: 36 of 36 tasks and seeds compare orca-memory and agent-memory with different agent, adapter or model versions (the first is task preference-1, seed 1)",
+        "codex: 36 of 36 tasks and seeds compare orrery-memory and agent-memory with different agent, adapter or model versions (the first is task preference-1, seed 1)",
       ]);
     expect(of(candidateNewer, "both")).toEqual([]);
     expect(of(baselineNewer, "both")).toEqual([
@@ -620,26 +621,26 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
       run.key.seed === 2;
     for (const field of ["agent", "adapter"])
       expect(of(each(passing(), oneRow("agent-memory"), version(field)))).toEqual([
-        "claude-code: 1 of 36 tasks and seeds compare orca-memory and agent-memory with different agent, adapter or model versions (the first is task history-2, seed 2)",
+        "claude-code: 1 of 36 tasks and seeds compare orrery-memory and agent-memory with different agent, adapter or model versions (the first is task history-2, seed 2)",
       ]);
     // In the hand-off, the second agent's model counts as much as the first's.
     const second = each(
       passing(),
-      (run) => run.key.configuration === "mixed-handoff" && run.key.arm === "orca-memory",
+      (run) => run.key.configuration === "mixed-handoff" && run.key.arm === "orrery-memory",
       (run) => {
         run.agents[1].model.observed = ["codex-model-2"];
       },
     );
     expect(of(second)).toEqual([
-      "mixed-handoff: 36 of 36 tasks and seeds compare orca-memory and agent-memory with different agent, adapter or model versions (the first is task preference-1, seed 1)",
+      "mixed-handoff: 36 of 36 tasks and seeds compare orrery-memory and agent-memory with different agent, adapter or model versions (the first is task preference-1, seed 1)",
     ]);
     // The task edited under one arm: its revision or its files.
     const drift1 = (arm) => (run) => inCodex(arm)(run) && run.key.task === "drift-1";
     expect(of(each(passing(), drift1("agent-memory"), (run) => (run.task.digest = "sha256:edited")))).toEqual([
-      "codex: 3 of 36 tasks and seeds compare orca-memory and agent-memory on different revisions of the task (the first is task drift-1, seed 1)",
+      "codex: 3 of 36 tasks and seeds compare orrery-memory and agent-memory on different revisions of the task (the first is task drift-1, seed 1)",
     ]);
-    expect(of(each(passing(), drift1("orca-memory"), (run) => (run.task.revision = "2")))).toEqual([
-      "codex: 3 of 36 tasks and seeds compare orca-memory and agent-memory on different revisions of the task (the first is task drift-1, seed 1)",
+    expect(of(each(passing(), drift1("orrery-memory"), (run) => (run.task.revision = "2")))).toEqual([
+      "codex: 3 of 36 tasks and seeds compare orrery-memory and agent-memory on different revisions of the task (the first is task drift-1, seed 1)",
     ]);
     // Pinned alike on both sides is a comparison, whatever the pins are.
     const together = each(
@@ -656,8 +657,8 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
     expect(revised.digest).not.toBe(gate.digest);
     const old = [passing(), passing(), passing()];
     const verdict = arithmetic(revised, old);
-    expect(verdict.arms["orca-memory"]).toMatchObject({ pass: false, streak: 0 });
-    expect(verdict.arms["orca-memory"].latest.reasons).toEqual([
+    expect(verdict.arms["orrery-memory"]).toMatchObject({ pass: false, streak: 0 });
+    expect(verdict.arms["orrery-memory"].latest.reasons).toEqual([
       `the run was made under another gate file (${gate.digest}, revision 1)`,
     ]);
     const renewed = () => scheduled({ stamp: revised });
@@ -667,7 +668,7 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
 
   it("counts only runs that share their tasks, seeds, agent versions and models", () => {
     const newer = () => scheduled({ models: { codex: "codex-model-2" } });
-    const streak = (history) => arithmetic(gate, history).arms["orca-memory"].streak;
+    const streak = (history) => arithmetic(gate, history).arms["orrery-memory"].streak;
     // A model changed under the agent: the runs before it are another comparison.
     expect(streak([passing(), passing(), newer()])).toBe(1);
     expect(streak([passing(), newer(), newer(), newer()])).toBe(3);
@@ -676,15 +677,15 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
     expect(streak([revisedTask, passing(), passing()])).toBe(2);
     const moreSeeds = scheduled({ seeds: [1, 2, 3, 4] });
     expect(streak([moreSeeds, passing(), passing()])).toBe(2);
-    // ORCA's own commit moving between scheduled runs is the point, not a change of pins.
+    // Orrery's own commit moving between scheduled runs is the point, not a change of pins.
     const later = passing();
-    for (const run of later.runs) run.orca.commit = "def";
+    for (const run of later.runs) run.orrery.commit = "def";
     expect(streak([passing(), passing(), later])).toBe(3);
   });
 
   it("counts only runs whose rows are pinned alike, not runs with the same pins overall", () => {
-    const streak = (history) => arithmetic(gate, history).arms["orca-memory"].streak;
-    const passes = (report) => compareRun(gate, report).arms["orca-memory"].pass;
+    const streak = (history) => arithmetic(gate, history).arms["orrery-memory"].streak;
+    const passes = (report) => compareRun(gate, report).arms["orrery-memory"].pass;
     const overall = (report, pick) => [...new Set(report.runs.flatMap(pick))].sort();
     const sameOverall = (a, b) => {
       for (const pick of [
@@ -748,7 +749,7 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
 describe("memory benchmark: what the gate counts", () => {
   const said = (what) => `the report is diagnostic: its ${what} do not qualify`;
   const notValid = (wrong) => `the report is not a valid report (${wrong} wrong with it)`;
-  const CANDIDATES = ["orca-memory", "both"];
+  const CANDIDATES = ["orrery-memory", "both"];
 
   it("counts no report a figure of which is diagnostic, whatever its figures are", () => {
     // Every row holds but the split's, so the cost alone is diagnostic. Its figures clear
@@ -785,19 +786,19 @@ describe("memory benchmark: what the gate counts", () => {
       });
     expect(evaluateGate(gate, [harness, harness, harness])).toMatchObject({ pass: false });
     // Each further reason is named with the cost's.
-    const of = (diagnostic) => evaluateRun(gate, scheduled({ diagnostic })).arms["orca-memory"].reasons;
+    const of = (diagnostic) => evaluateRun(gate, scheduled({ diagnostic })).arms["orrery-memory"].reasons;
     expect(of(["commits-inside", "no-cost-by-run"])).toEqual([said("cost, leaks")]);
     expect(of(["work-in-grader", "no-cost-by-run"])).toEqual([said("cost, grades")]);
     expect(of(["no-count-comparison", "no-cost-comparison", "no-cost-by-run", "no-provider-proxy"])).toEqual([
       said("cost"),
     ]);
     // The reasons the figures give are said after it, and are the arithmetic's own.
-    const costly = scheduled({ figures: { "codex/orca-memory": { costMicroUsd: 11_000_001 } } });
-    expect(evaluateRun(gate, costly).arms["orca-memory"].reasons).toEqual([
+    const costly = scheduled({ figures: { "codex/orrery-memory": { costMicroUsd: 11_000_001 } } });
+    expect(evaluateRun(gate, costly).arms["orrery-memory"].reasons).toEqual([
       said("cost"),
-      ...compareRun(gate, costly).arms["orca-memory"].reasons,
+      ...compareRun(gate, costly).arms["orrery-memory"].reasons,
     ]);
-    expect(compareRun(gate, costly).arms["orca-memory"].reasons).toHaveLength(1);
+    expect(compareRun(gate, costly).arms["orrery-memory"].reasons).toHaveLength(1);
   });
 
   it("counts a valid report all of whose figures qualify, and passes on three of them in a row", () => {
@@ -839,11 +840,11 @@ describe("memory benchmark: what the gate counts", () => {
     }
     // A report that counts is compared like any other: figures that do not clear the
     // thresholds do not pass for being counted.
-    const costly = counting({ figures: { "codex/orca-memory": { costMicroUsd: 11_000_001 } } });
+    const costly = counting({ figures: { "codex/orrery-memory": { costMicroUsd: 11_000_001 } } });
     expect(validateReport(costly)).toEqual([]);
-    expect(evaluateRun(gate, costly).arms["orca-memory"]).toMatchObject({ pass: false });
-    expect(evaluateRun(gate, costly).arms["orca-memory"].reasons).toEqual(
-      compareRun(gate, costly).arms["orca-memory"].reasons,
+    expect(evaluateRun(gate, costly).arms["orrery-memory"]).toMatchObject({ pass: false });
+    expect(evaluateRun(gate, costly).arms["orrery-memory"].reasons).toEqual(
+      compareRun(gate, costly).arms["orrery-memory"].reasons,
     );
     // And under the committed gate, whose spread is not recorded, three of it do not pass.
     const stamped = counting({ stamp: committed });
@@ -858,7 +859,7 @@ describe("memory benchmark: what the gate counts", () => {
     const named = passing();
     named.evidence.holds.split = true;
     expect(validateReport(named)).toEqual([AGREE]);
-    expect(evaluateRun(gate, named).arms["orca-memory"]).toMatchObject({ pass: false, reasons: [notValid(1)] });
+    expect(evaluateRun(gate, named).arms["orrery-memory"]).toMatchObject({ pass: false, reasons: [notValid(1)] });
     const unnamed = counting();
     unnamed.evidence.holds.split = false;
     expect(validateReport(unnamed)).toEqual([AGREE]);
@@ -907,7 +908,7 @@ describe("memory benchmark: what the gate counts", () => {
       const unshown = counting();
       change(unshown);
       expect(validateReport(unshown)).toEqual(problems);
-      expect(evaluateRun(gate, unshown).arms["orca-memory"]).toMatchObject({
+      expect(evaluateRun(gate, unshown).arms["orrery-memory"]).toMatchObject({
         pass: false,
         reasons: [notValid(problems.length)],
       });
@@ -954,9 +955,9 @@ describe("memory benchmark: what the gate counts", () => {
     const MARKER = "MARKER-7c1e90aa";
     for (const none of [undefined, null, "report", [], {}, { [MARKER]: MARKER }, [passing()]]) {
       const run = evaluateRun(gate, none);
-      expect(run.arms["orca-memory"].pass).toBe(false);
-      expect(run.arms["orca-memory"].reasons).toHaveLength(1);
-      expect(run.arms["orca-memory"].reasons[0]).toMatch(/^the report is not a valid report \(\d+ wrong with it\)$/);
+      expect(run.arms["orrery-memory"].pass).toBe(false);
+      expect(run.arms["orrery-memory"].reasons).toHaveLength(1);
+      expect(run.arms["orrery-memory"].reasons[0]).toMatch(/^the report is not a valid report \(\d+ wrong with it\)$/);
       expect(JSON.stringify(run)).not.toContain(MARKER);
     }
     // One of them among reports is a run that did not pass, and the gate still gives a verdict.
@@ -968,12 +969,12 @@ describe("memory benchmark: what the gate counts", () => {
     // count, and two that pass.
     const pass = () => compareRun(gate, passing());
     const uncounted = evaluateRun(gate, passing());
-    expect(uncounted.arms["orca-memory"].pass).toBe(false);
-    expect(streaksOf(gate, [pass(), pass(), uncounted, pass(), pass()]).arms["orca-memory"]).toMatchObject({
+    expect(uncounted.arms["orrery-memory"].pass).toBe(false);
+    expect(streaksOf(gate, [pass(), pass(), uncounted, pass(), pass()]).arms["orrery-memory"]).toMatchObject({
       pass: false,
       streak: 2,
     });
-    expect(streaksOf(gate, [pass(), pass(), pass(), uncounted]).arms["orca-memory"]).toMatchObject({
+    expect(streaksOf(gate, [pass(), pass(), pass(), uncounted]).arms["orrery-memory"]).toMatchObject({
       pass: false,
       streak: 0,
     });
@@ -1001,10 +1002,10 @@ describe("memory benchmark: what the gate counts", () => {
     expect(verdict.pass).toBe(false);
     for (const arm of gate.arms.candidates) expect(verdict.arms[arm].streak).toBe(0);
     const pass = () => compareRun(gate, passing());
-    expect(streaksOf(gate, [pass(), pass(), pass(), evaluateRun(gate, none)]).arms["orca-memory"]).toMatchObject({
+    expect(streaksOf(gate, [pass(), pass(), pass(), evaluateRun(gate, none)]).arms["orrery-memory"]).toMatchObject({
       pass: false,
       streak: 0,
     });
-    expect(streaksOf(gate, [pass(), evaluateRun(gate, none), pass(), pass()]).arms["orca-memory"].streak).toBe(2);
+    expect(streaksOf(gate, [pass(), evaluateRun(gate, none), pass(), pass()]).arms["orrery-memory"].streak).toBe(2);
   });
 });

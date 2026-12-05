@@ -9,7 +9,7 @@
  *
  * There are two ways to read one back, because there are two kinds of caller:
  *
- * - `content(id)` decodes UTF-8 and returns a `string`. Every artifact ORCA produces today
+ * - `content(id)` decodes UTF-8 and returns a `string`. Every artifact Orrery produces today
  *   is text - specs, plans, diffs, reports - and this is unchanged for all of them: a
  *   string put in is the same string read out, and the hash of it is the hash it always was,
  *   because hashing a string in Node is hashing its UTF-8 bytes.
@@ -23,7 +23,7 @@
 import { randomUUID } from "node:crypto";
 import { link, mkdir, open, readdir, readFile, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { ArtifactSchema, OrcaError, sha256, type Artifact, type Logger } from "@orca/core";
+import { ArtifactSchema, OrreryError, sha256, type Artifact, type Logger } from "@orrery/core";
 import { JsonlLogDir } from "./jsonl-log.js";
 
 export interface ArtifactQuery {
@@ -50,8 +50,8 @@ function toBytes(content: ArtifactContent): Buffer {
   return typeof content === "string" ? Buffer.from(content, "utf8") : Buffer.from(content);
 }
 
-function invalidBlob(artifact: Artifact): OrcaError {
-  return new OrcaError("ARTIFACT_INVALID", `artifact ${artifact.id} content does not match its SHA-256 hash`, {
+function invalidBlob(artifact: Artifact): OrreryError {
+  return new OrreryError("ARTIFACT_INVALID", `artifact ${artifact.id} content does not match its SHA-256 hash`, {
     id: artifact.id,
     name: artifact.name,
     version: artifact.version,
@@ -159,7 +159,7 @@ export class InMemoryArtifactStore implements ArtifactStore {
   private async blob(id: string): Promise<Buffer> {
     const a = this.index.get(id);
     const c = a && this.blobs.get(a.contentHash);
-    if (c === undefined) throw new OrcaError("ARTIFACT_MISSING", `artifact ${id} not in store`);
+    if (c === undefined) throw new OrreryError("ARTIFACT_MISSING", `artifact ${id} not in store`);
     return c;
   }
   async list(query: ArtifactQuery = {}): Promise<Artifact[]> {
@@ -214,10 +214,10 @@ export class FileArtifactStore implements ArtifactStore {
    */
   private async blob(id: string): Promise<Buffer> {
     const a = await this.get(id);
-    if (!a) throw new OrcaError("ARTIFACT_MISSING", `artifact ${id} not in store`);
+    if (!a) throw new OrreryError("ARTIFACT_MISSING", `artifact ${id} not in store`);
     const bytes = await readFile(blobPath(join(this.base, "blobs"), a)).catch((error: unknown) => {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      throw new OrcaError(
+      throw new OrreryError(
         "ARTIFACT_MISSING",
         `artifact ${id} blob is missing`,
         {

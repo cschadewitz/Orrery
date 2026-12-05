@@ -1,5 +1,5 @@
 {
-  "name": "@orca/engine",
+  "name": "@orrery/engine",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -15,9 +15,9 @@
     "dist"
   ],
   "dependencies": {
-    "@orca/core": "workspace:*",
-    "@orca/store": "workspace:*",
-    "@orca/agents": "workspace:*",
+    "@orrery/core": "workspace:*",
+    "@orrery/store": "workspace:*",
+    "@orrery/agents": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

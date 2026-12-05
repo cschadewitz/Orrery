@@ -25,7 +25,7 @@ import { z } from "zod";
 import { PendingRevisionViewSchema, RevisionBoundaryViewSchema } from "./revision-input.js";
 import { LiveInputViewSchema } from "./live-input.js";
 // The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
-import { GateOptionSchema, PermissionRuleSchema } from "@orca/core/schemas";
+import { GateOptionSchema, PermissionRuleSchema } from "@orrery/core/schemas";
 
 /**
  * An agent's question (#1133, #1169) is a `question` input whose `context.elicitation` is the
@@ -41,7 +41,7 @@ export {
   type ElicitationField,
   type ElicitationForm,
   type ElicitationValue,
-} from "@orca/core/schemas";
+} from "@orrery/core/schemas";
 import { AgentHostTypeSchema } from "./agents.js";
 import { ArtifactViewSchema, WorkItemViewSchema } from "./views.js";
 

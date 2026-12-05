@@ -1,24 +1,24 @@
 /**
- * The Claude `PreToolUse` hook that puts ORCA's permission policy in front of every tool call
+ * The Claude `PreToolUse` hook that puts Orrery's permission policy in front of every tool call
  * (#704), not only in front of the ones Claude decides to ask about.
  *
- * ORCA decides a tool call when the agent sends ACP `session/request_permission`
+ * Orrery decides a tool call when the agent sends ACP `session/request_permission`
  * (`resolvePermission` in `permissions.ts`). Claude Code sends that only when its own
  * permission check has no answer. Once somebody has answered "always allow" natively, Claude
- * remembers the grant and the next identical call never reaches ORCA, so a grant that ORCA
+ * remembers the grant and the next identical call never reaches Orrery, so a grant that Orrery
  * revoked, or a policy that changed since, does not apply to it. `PreToolUse` runs before
  * Claude's permission check on every call, remembered grant or not, which is the one place
- * ORCA can see a cached repeat.
+ * Orrery can see a cached repeat.
  *
  * The hook is a command Claude Code runs per tool call. It reads the call from stdin, decides
  * it against the same layered policy the ACP ask uses (`loadEffectivePermissionPolicy`, read
  * fresh per call, so a revoked grant decides the very next call) and answers:
  *
  * - **allow**: exit 0 with no output. That is Claude's "no decision": the call goes on to
- *   Claude's own permission check, so an ORCA allow never widens what Claude would allow on
- *   its own. A call Claude would ask about still asks, and that ask still reaches ORCA.
+ *   Claude's own permission check, so an Orrery allow never widens what Claude would allow on
+ *   its own. A call Claude would ask about still asks, and that ask still reaches Orrery.
  * - **ask**: `permissionDecision: "ask"`. Claude asks even when it remembers a grant, and the
- *   ask arrives at ORCA as `session/request_permission`, where a person or the run's answerer
+ *   ask arrives at Orrery as `session/request_permission`, where a person or the run's answerer
  *   decides it. This is what a revoked grant turns into.
  * - **deny**: `permissionDecision: "deny"`. Nothing runs.
  * - **anything going wrong** (a frame it cannot read, a context file it cannot read, a frame
@@ -27,18 +27,18 @@
  *   `onFailure: "block"`'s to handle (`claudePreToolHookSettings`).
  *
  * The hook is never the one that says `allow`. A `permissionDecision: "allow"` would skip
- * Claude's own permission check, and an ORCA rule must not grant more than the native policy
+ * Claude's own permission check, and an Orrery rule must not grant more than the native policy
  * and sandbox already would.
  *
- * What the hook knows about the session comes from a context file ORCA writes when it opens
+ * What the hook knows about the session comes from a context file Orrery writes when it opens
  * the session (`ClaudeHookContext`): the agent's configured rules, the sidecar files, the
- * workspace and ORCA's protected paths. The context lives with ORCA's private files and the
+ * workspace and Orrery's protected paths. The context lives with Orrery's private files and the
  * hook refuses native tool calls that touch protected paths, so the agent cannot rewrite what
  * the hook checks against through the tools the hook guards.
  *
  * Limits, said plainly: a hook is not an operating-system boundary. It sees one tool call's
  * input, not every file a shell command goes on to touch, and a command's title is matched
- * as text. The native sandbox and ORCA's protected-path rules for its own file handlers stay
+ * as text. The native sandbox and Orrery's protected-path rules for its own file handlers stay
  * in force beside it.
  */
 import { createHmac } from "node:crypto";
@@ -52,7 +52,7 @@ import {
   type HookTelemetryLine,
   type PermissionDecision,
   type PermissionPolicy,
-} from "@orca/core";
+} from "@orrery/core";
 import type { PolicyCall } from "./policy-call.js";
 import { claudeAcpTitle } from "./claude-acp-title.js";
 import { fitHookTelemetryLine, type HookTelemetryTarget } from "./hook-telemetry.js";
@@ -73,7 +73,7 @@ const CONTEXT_LIMIT = 1024 * 1024;
 /** How long Claude Code gives the hook, in seconds, before `onFailure` blocks the call. */
 export const CLAUDE_PRE_TOOL_TIMEOUT_SECONDS = 10;
 
-/** What ORCA tells the hook about the session it guards. Written once, when the session opens. */
+/** What Orrery tells the hook about the session it guards. Written once, when the session opens. */
 export interface ClaudeHookContext {
   version: 1;
   /** The agent whose sidecar rules apply (`agents[].id`). */
@@ -86,18 +86,18 @@ export interface ClaudeHookContext {
   workspaceCwd: string;
   /** Other directories the session may work in. A call whose cwd is in none of these asks. */
   additionalDirectories?: string[] | undefined;
-  /** ORCA's own files, which no rule opens to an agent (C4-01). */
+  /** Orrery's own files, which no rule opens to an agent (C4-01). */
   protectedPaths?: ProtectedPaths | undefined;
   /**
    * The key the hook signs its startup-probe receipt with (#705), 32 random bytes as hex. It
-   * lives only here, in a file no agent may read, so a receipt that verifies shows ORCA that
+   * lives only here, in a file no agent may read, so a receipt that verifies shows Orrery that
    * whatever answered the probe could read this context and blocked the probe's call. It does
-   * not tell ORCA's hook apart from another process under the same OS account.
+   * not tell Orrery's hook apart from another process under the same OS account.
    */
   probeKey?: string | undefined;
   /**
    * Where the hook records what it decided (#1000), when the agent keeps tool-call telemetry
-   * (`diagnostics.toolCalls: keep`): the spool ORCA made beside this context file, and the
+   * (`diagnostics.toolCalls: keep`): the spool Orrery made beside this context file, and the
    * device and inode it made it with. Absent, the hook records nothing.
    */
   telemetry?: HookTelemetryTarget | undefined;
@@ -296,7 +296,7 @@ export function codexPatchFiles(patch: string): { op: "add" | "update" | "delete
  * The kinds, the titles a rule can match (`execute`'s command, a fetch's URL, an MCP tool's
  * `server: tool`) and the locations follow the Claude ACP adapter's tool reporters. Titles
  * the adapter only shows to people (a read's line range, a search's flags) are kept close,
- * but no ORCA-written rule matches them: ORCA scopes those grants by path. A tool this does
+ * but no Orrery-written rule matches them: Orrery scopes those grants by path. A tool this does
  * not know is `other`, which the default policy asks about.
  */
 export function claudeToolCall(frame: ClaudePreToolFrame): ClaudePreToolVerdict["toolCall"] {
@@ -351,7 +351,7 @@ export function claudeToolCall(frame: ClaudePreToolFrame): ClaudePreToolVerdict[
     }
     case "SandboxNetworkAccess": {
       // Not a tool call: Claude Code's sandbox asking whether a command may reach a host that is
-      // not on its allowlist (#1136). It reaches ORCA only as an ask, never through a hook.
+      // not on its allowlist (#1136). It reaches Orrery only as an ask, never through a hook.
       const host = str(input, "host");
       return { title: host ? `Connect to ${host}` : "Connect to a host", kind: "fetch", locations: [] };
     }
@@ -449,7 +449,7 @@ export interface PreToolCallSite {
 
 /**
  * Decide a call that is already in ACP shape: `checkClaudePreTool` without the reading of a
- * hook frame. ORCA's gate in Codex's executor path (#1026, `codex-exec-gate-policy.ts`) builds
+ * hook frame. Orrery's gate in Codex's executor path (#1026, `codex-exec-gate-policy.ts`) builds
  * its calls from the executor request itself and decides them here, so one rule answers a call
  * the same way whether it arrives as an ask, through the hook or at the gate.
  *
@@ -473,7 +473,7 @@ export async function checkPreToolCall(
     ...(context.protectedPaths ? { protectedPaths: context.protectedPaths } : {}),
   };
 
-  // ORCA's own files first: nothing below reaches them, the same order `resolvePermission` uses.
+  // Orrery's own files first: nothing below reaches them, the same order `resolvePermission` uses.
   const access =
     toolCall.kind === "read" || toolCall.kind === "search"
       ? "read"
@@ -503,11 +503,11 @@ export async function checkPreToolCall(
 }
 
 const REASON_TEXT: Record<ClaudePreToolReason, string> = {
-  policy: "ORCA's permission policy",
-  protected: "the call touches ORCA's own files, which no rule opens to an agent",
+  policy: "Orrery's permission policy",
+  protected: "the call touches Orrery's own files, which no rule opens to an agent",
   "cwd-outside-workspace": "the call runs outside the run's workspace, so no workspace grant covers it",
-  "sidecar-unreadable": "ORCA's permission sidecar could not be read, so its grants are not assumed",
-  "hook-error": "ORCA could not check this call",
+  "sidecar-unreadable": "Orrery's permission sidecar could not be read, so its grants are not assumed",
+  "hook-error": "Orrery could not check this call",
 };
 
 /** How the hook answers Claude Code for a verdict. */
@@ -515,8 +515,8 @@ export function claudePreToolHookOutput(verdict: ClaudePreToolVerdict): ClaudePr
   if (verdict.decision === "allow") return { exitCode: 0, stdout: "", stderr: "" };
   const reason =
     verdict.decision === "deny"
-      ? `Denied by ORCA: ${REASON_TEXT[verdict.reason]}.`
-      : `ORCA asks first: ${REASON_TEXT[verdict.reason]}.`;
+      ? `Denied by Orrery: ${REASON_TEXT[verdict.reason]}.`
+      : `Orrery asks first: ${REASON_TEXT[verdict.reason]}.`;
   return {
     exitCode: 0,
     stdout: `${JSON.stringify({
@@ -543,16 +543,16 @@ export function codexPreToolHookOutput(verdict: ClaudePreToolVerdict): ClaudePre
   if (verdict.decision === "allow") return { exitCode: 0, stdout: "", stderr: "" };
   const reason =
     verdict.decision === "deny"
-      ? `Denied by ORCA: ${REASON_TEXT[verdict.reason]}.`
-      : `Blocked by ORCA: its policy asks a person first (${REASON_TEXT[verdict.reason]}), and Codex cannot pause a call for that, so it does not run. A rule in ORCA can allow it.`;
+      ? `Denied by Orrery: ${REASON_TEXT[verdict.reason]}.`
+      : `Blocked by Orrery: its policy asks a person first (${REASON_TEXT[verdict.reason]}), and Codex cannot pause a call for that, so it does not run. A rule in Orrery can allow it.`;
   return { exitCode: 2, stdout: "", stderr: `${reason}\n` };
 }
 
 /**
- * ORCA's startup probe of the Codex hook (#705) sends a frame with this tool-use id: a fixed
+ * Orrery's startup probe of the Codex hook (#705) sends a frame with this tool-use id: a fixed
  * prefix and a fresh nonce. Codex makes its own ids; this one only matters with a `probeKey`.
  */
-export const CODEX_PROBE_TOOL_USE_ID = /^orca-hook-probe:([0-9a-f]{32})$/;
+export const CODEX_PROBE_TOOL_USE_ID = /^orrery-hook-probe:([0-9a-f]{32})$/;
 
 /**
  * The receipt line the hook adds to its stderr when it blocks the probe's call: an HMAC, under
@@ -562,8 +562,10 @@ export const CODEX_PROBE_TOOL_USE_ID = /^orca-hook-probe:([0-9a-f]{32})$/;
  * decided block: a hook that fails, or allows, writes none.
  */
 export function codexProbeReceipt(probeKey: string, nonce: string): string {
-  const mac = createHmac("sha256", Buffer.from(probeKey, "hex")).update(`orca-hook-probe-block:${nonce}`).digest("hex");
-  return `orca-hook-receipt: ${mac}`;
+  const mac = createHmac("sha256", Buffer.from(probeKey, "hex"))
+    .update(`orrery-hook-probe-block:${nonce}`)
+    .digest("hex");
+  return `orrery-hook-receipt: ${mac}`;
 }
 
 /** Which agent the hook answers, as its command line says (`--codex` before the context file). */
@@ -572,7 +574,7 @@ export type PreToolHookDialect = "claude" | "codex";
 /** The answer for a hook that could not decide: exit 2, which Claude Code treats as a block. */
 export function claudePreToolHookFailure(error: unknown): ClaudePreToolHookResult {
   const detail = error instanceof HookInputError ? error.message : "internal error";
-  return { exitCode: 2, stdout: "", stderr: `Blocked by ORCA: ${REASON_TEXT["hook-error"]} (${detail}).\n` };
+  return { exitCode: 2, stdout: "", stderr: `Blocked by Orrery: ${REASON_TEXT["hook-error"]} (${detail}).\n` };
 }
 
 /**
@@ -591,7 +593,7 @@ export async function runClaudePreToolHook(
   const at = new Date().toISOString();
   const seen: { target?: HookTelemetryTarget; frame?: ClaudePreToolFrame } = {};
   let out: ClaudePreToolHookResult;
-  /** What the line records; undefined for ORCA's own Codex probe, which records nothing. */
+  /** What the line records; undefined for Orrery's own Codex probe, which records nothing. */
   let decided: { verdict: ClaudePreToolVerdict } | { error: unknown } | undefined;
   try {
     const result = await decideClaudePreTool(args, input, seen);
@@ -621,7 +623,7 @@ export async function runClaudePreToolHook(
 
 /**
  * Decide one call; `seen` collects the spool target and the frame as they are read, for the
- * telemetry line. `verdict` is undefined for ORCA's own Codex startup probe, which is not one
+ * telemetry line. `verdict` is undefined for Orrery's own Codex startup probe, which is not one
  * of the agent's calls and is not recorded.
  */
 async function decideClaudePreTool(
@@ -644,7 +646,7 @@ async function decideClaudePreTool(
     throw new HookInputError("hook context file is not JSON");
   }
   const context = parseClaudeHookContext(raw);
-  // The spool must be the one ORCA made beside this context; any other path records nothing.
+  // The spool must be the one Orrery made beside this context; any other path records nothing.
   if (context.telemetry !== undefined && dirname(context.telemetry.file) === dirname(file))
     seen.target = context.telemetry;
   const frame = parseClaudePreToolFrame(input);
@@ -703,7 +705,7 @@ export const claudeRuntimeAttestationFile = (contextFile: string): string => `${
 
 /**
  * What the session-start hook records: the process id of the program that ran it, which is
- * meant to be Claude Code itself. It is only a pointer. ORCA never runs or trusts anything
+ * meant to be Claude Code itself. It is only a pointer. Orrery never runs or trusts anything
  * the record names: it checks from its own side that the process is one the agent it started
  * runs, and that the image that process actually runs is a pinned one.
  */
@@ -715,7 +717,7 @@ export interface ClaudeRuntimeAttestation {
 /**
  * The session-start half of the hook (`--attest <context file>`): Claude Code runs it when the
  * session starts, before `session/new` returns. It records its parent's process id. Every
- * failure records nothing, which ORCA reads as an unverified runtime.
+ * failure records nothing, which Orrery reads as an unverified runtime.
  */
 export async function runClaudeRuntimeAttestation(
   args: readonly string[],

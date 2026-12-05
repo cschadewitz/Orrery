@@ -1,9 +1,9 @@
 /**
- * `DecisionMatrix` — a weighted decision matrix over `.orca-table.orca-matrix` (#173).
+ * `DecisionMatrix` — a weighted decision matrix over `.orrery-table.orrery-matrix` (#173).
  *
  * Criteria are rows, with their weight and whether lower is better; options are columns,
  * with the score each one was given; the last row is each option's weighted total as the
- * matrix ranked it. The recommended column is marked `.orca-matrix__win` — the accent
+ * matrix ranked it. The recommended column is marked `.orrery-matrix__win` — the accent
  * ground and an accent outline, because its header is a control (rule 5: accent means
  * interactive) and deciding is an act.
  *
@@ -16,7 +16,7 @@
  * are words again, with the chosen column named as such.
  */
 import type { JSX } from "react";
-import type { DecisionView } from "@orca/protocol";
+import type { DecisionView } from "@orrery/protocol";
 import { Button } from "./button.js";
 import { textClass } from "./text.js";
 
@@ -53,16 +53,16 @@ export function DecisionMatrix({
   label,
 }: DecisionMatrixProps): JSX.Element {
   const recommended = result?.recommended;
-  const win = (option: string): string => (option === recommended ? "orca-matrix__win" : "");
+  const win = (option: string): string => (option === recommended ? "orrery-matrix__win" : "");
 
   return (
-    <table className={`orca-table orca-matrix ${textClass("label")}`} aria-label={label}>
+    <table className={`orrery-table orrery-matrix ${textClass("label")}`} aria-label={label}>
       <thead>
         <tr>
           <th className={textClass("caption")} scope="col">
             Criterion
           </th>
-          <th className={`orca-table__num ${textClass("caption")}`} scope="col">
+          <th className={`orrery-table__num ${textClass("caption")}`} scope="col">
             Weight
           </th>
           {options.map((option) => (
@@ -93,15 +93,15 @@ export function DecisionMatrix({
             <th scope="row" className={textClass("label")}>
               {criterion.name}
               {criterion.direction === "minimize" ? (
-                <span className={`orca-matrix__w ${textClass("mono-id")}`}> lower is better</span>
+                <span className={`orrery-matrix__w ${textClass("mono-id")}`}> lower is better</span>
               ) : null}
             </th>
-            <td className={`orca-table__num orca-matrix__w ${textClass("mono-id")}`}>{`w${criterion.weight}`}</td>
+            <td className={`orrery-table__num orrery-matrix__w ${textClass("mono-id")}`}>{`w${criterion.weight}`}</td>
             {options.map((option) => {
               const score = option.scores[criterion.key];
               return (
-                <td key={option.key} className={`orca-table__num ${win(option.key)} ${textClass("mono-id")}`}>
-                  <span className="orca-matrix__score">{score === undefined ? "—" : `${score}/${scale}`}</span>
+                <td key={option.key} className={`orrery-table__num ${win(option.key)} ${textClass("mono-id")}`}>
+                  <span className="orrery-matrix__score">{score === undefined ? "—" : `${score}/${scale}`}</span>
                 </td>
               );
             })}
@@ -115,7 +115,7 @@ export function DecisionMatrix({
           {options.map((option) => {
             const value = rankedTotal(result, option.key);
             return (
-              <td key={option.key} className={`orca-table__num ${win(option.key)} ${textClass("mono-id")}`}>
+              <td key={option.key} className={`orrery-table__num ${win(option.key)} ${textClass("mono-id")}`}>
                 {value === undefined ? "—" : value.toFixed(2)}
               </td>
             );

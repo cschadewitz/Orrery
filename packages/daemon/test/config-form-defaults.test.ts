@@ -1,8 +1,8 @@
 /** The audited literal defaults (#1363): each still equals core's own default, and only non-secret fields show one. */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { OrcaConfigSchema } from "@orca/core";
-import type { ConfigFieldShape } from "@orca/protocol";
+import { OrreryConfigSchema } from "@orrery/core";
+import type { ConfigFieldShape } from "@orrery/protocol";
 import { AUDITED_CONFIG_DEFAULTS } from "../src/config-form-defaults.js";
 import { describeConfigFormSchema, describeFormNode } from "../src/config-form-schema.js";
 import { configFieldVisibility } from "../src/config-form-visibility.js";
@@ -56,7 +56,7 @@ function describedDefaults(): Map<string, ConfigFieldShape["default"]> {
 
 describe("audited configuration defaults (#1363)", () => {
   it.each(Object.entries(AUDITED_CONFIG_DEFAULTS))("%s equals core's own default", (path, value) => {
-    const declared = coreDefaults(OrcaConfigSchema as unknown as ZodNode, split(path));
+    const declared = coreDefaults(OrreryConfigSchema as unknown as ZodNode, split(path));
     expect(declared.length).toBeGreaterThan(0);
     for (const each of declared) expect(each).toEqual(value);
   });
@@ -82,7 +82,7 @@ describe("audited configuration defaults (#1363)", () => {
       calls += 1;
       return "from the factory";
     });
-    expect(describeFormNode(schema, "storeDir").default).toEqual({ state: "available", value: ".orca" });
+    expect(describeFormNode(schema, "storeDir").default).toEqual({ state: "available", value: ".orrery" });
     expect(calls).toBe(0);
   });
 

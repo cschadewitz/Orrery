@@ -8,13 +8,13 @@
  * `selectDefinition` in a daemon, a fixture in a test. The resolver being the one admission
  * uses is what keeps a preflight and the launch it guards on the same definition.
  */
-import { validateWorkflowInputs, type WorkflowDefinition } from "@orca/core";
-import { workflowRevision, type Orchestrator } from "@orca/engine";
+import { validateWorkflowInputs, type WorkflowDefinition } from "@orrery/core";
+import { workflowRevision, type Orchestrator } from "@orrery/engine";
 import {
   WorkflowsValidateInputsParamsSchema,
   type WorkflowsValidateInputsParams,
   type WorkflowsValidateInputsResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 /**
  * The definition a launch of `workflowId` (at `version`, when given) would be admitted on. It

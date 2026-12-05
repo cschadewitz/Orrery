@@ -14,7 +14,7 @@
  * narrowed them and mean something else.
  */
 import type { JSX } from "react";
-import type { ItemClassification, PlanView } from "@orca/protocol";
+import type { ItemClassification, PlanView } from "@orrery/protocol";
 import { ObjectId, Text, textClass, useIdTails } from "../ui/index.js";
 import {
   CLASSIFICATIONS,
@@ -35,12 +35,12 @@ export interface PlanSidebarProps {
 export function PlanSidebar({ plan, filters, onRequest, onClassification, onStatus }: PlanSidebarProps): JSX.Element {
   const tailOf = useIdTails(plan.requestIds);
   return (
-    <nav className="orca-plan__rail" aria-label="Requests and filters">
-      <div className="orca-plan__group">
+    <nav className="orrery-plan__rail" aria-label="Requests and filters">
+      <div className="orrery-plan__group">
         <Text style="eyebrow" as="h2">
           Requests
         </Text>
-        <div className="orca-chips">
+        <div className="orrery-chips">
           <Filter label="All requests" pressed={filters.requestId === undefined} onPress={() => onRequest(undefined)} />
           {plan.requestIds.map((requestId) => (
             <Filter
@@ -55,11 +55,11 @@ export function PlanSidebar({ plan, filters, onRequest, onClassification, onStat
         </div>
       </div>
 
-      <div className="orca-plan__group">
+      <div className="orrery-plan__group">
         <Text style="eyebrow" as="h2">
           Schedule
         </Text>
-        <div className="orca-chips">
+        <div className="orrery-chips">
           {CLASSIFICATIONS.map((classification) => (
             <Filter
               key={classification}
@@ -74,11 +74,11 @@ export function PlanSidebar({ plan, filters, onRequest, onClassification, onStat
         </div>
       </div>
 
-      <div className="orca-plan__group">
+      <div className="orrery-plan__group">
         <Text style="eyebrow" as="h2">
           Status
         </Text>
-        <div className="orca-chips">
+        <div className="orrery-chips">
           {ITEM_STATUSES.map((status) => (
             <Filter
               key={status}
@@ -125,11 +125,11 @@ function Filter({
   return (
     <button
       type="button"
-      className={`orca-plan__filter ${textClass(request === undefined ? "caption" : "mono-id")}`}
+      className={`orrery-plan__filter ${textClass(request === undefined ? "caption" : "mono-id")}`}
       aria-pressed={pressed}
       onClick={onPress}
     >
-      <span className="orca-plan__filter-label">
+      <span className="orrery-plan__filter-label">
         {request !== undefined ? (
           <ObjectId id={request.id} kind="request" tail={request.tail} />
         ) : count === undefined ? (

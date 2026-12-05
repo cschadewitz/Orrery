@@ -46,13 +46,13 @@ function renderPanel(target: ArtifactTarget, onRender: () => void = () => {}): v
 
 const SPEC: ArtifactTarget = { runId: "run-art", name: "spec", version: 3 };
 
-const panel = (): HTMLElement => document.querySelector<HTMLElement>(".orca-panel")!;
+const panel = (): HTMLElement => document.querySelector<HTMLElement>(".orrery-panel")!;
 const versionButtons = (): HTMLElement[] =>
   within(screen.getByRole("group", { name: "Artifact versions" })).getAllByRole("button");
 const diffLines = (): { gutter: string; text: string; kind: string }[] =>
-  [...document.querySelectorAll<HTMLElement>(".orca-diff__line")].map((line) => ({
-    gutter: line.querySelector(".orca-diff__gutter")?.textContent ?? "",
-    text: (line.textContent ?? "").slice(line.querySelector(".orca-diff__gutter")?.textContent?.length ?? 0),
+  [...document.querySelectorAll<HTMLElement>(".orrery-diff__line")].map((line) => ({
+    gutter: line.querySelector(".orrery-diff__gutter")?.textContent ?? "",
+    text: (line.textContent ?? "").slice(line.querySelector(".orrery-diff__gutter")?.textContent?.length ?? 0),
     kind: line.className.includes("--add") ? "add" : line.className.includes("--del") ? "del" : "same",
   }));
 
@@ -108,7 +108,7 @@ describe("the artifact panel", () => {
     renderPanel(SPEC);
     await screen.findByText(/Rotate the refresh token/);
 
-    expect(document.querySelector(".orca-artifact__body")?.tagName).toBe("PRE");
+    expect(document.querySelector(".orrery-artifact__body")?.tagName).toBe("PRE");
     // The toggle is absent, not disabled: a markdown renderer is a dependency decision
     // this package has not taken, and a disabled control would promise one.
     expect(screen.queryByRole("button", { name: /render|preview|markdown/i })).toBeNull();
@@ -177,8 +177,8 @@ describe("the artifact panel", () => {
     "keeps the loaded historical body through a metadata refresh failure (diff: %s)",
     async (diff) => {
       renderPanel({ ...SPEC, version: 2, ...(diff ? { compareWith: 1 } : {}) });
-      await waitFor(() => expect(document.querySelector(".orca-artifact__body")).not.toBeNull());
-      const body = document.querySelector(".orca-artifact__body")!;
+      await waitFor(() => expect(document.querySelector(".orrery-artifact__body")).not.toBeNull());
+      const body = document.querySelector(".orrery-artifact__body")!;
       const before = body.textContent;
       const lines = diffLines();
       const bodies = fake.calls.filter((c) => c.method === "artifacts.get");
@@ -186,7 +186,7 @@ describe("the artifact panel", () => {
 
       await act(async () => fake.notify(artifactRecorded("run-art", RUN_ART.artifacts[2]!)));
 
-      expect(document.querySelector(".orca-artifact__body")).toBe(body);
+      expect(document.querySelector(".orrery-artifact__body")).toBe(body);
       expect(body.textContent).toBe(before);
       expect(diffLines()).toEqual(lines);
       expect(screen.getByText(/Could not read artifact versions/)).toBeTruthy();
@@ -207,7 +207,7 @@ describe("the artifact panel", () => {
       await act(async () => fake.notify(artifactRecorded("run-art", artifacts[3]!, 101)));
       expect(screen.queryByText(/Could not read artifact versions/)).toBeNull();
       expect(versionButtons()).toHaveLength(4);
-      expect(document.querySelector(".orca-artifact__body")).toBe(body);
+      expect(document.querySelector(".orrery-artifact__body")).toBe(body);
       expect(body.textContent).toBe(before);
       expect(fake.calls.filter((c) => c.method === "artifacts.get")).toEqual(bodies);
       expect(fake.calls.filter((c) => c.method === "artifacts.list")).toHaveLength(3);
@@ -317,7 +317,7 @@ describe("the artifact panel", () => {
   it("names the artifact in the panel header, so the dock says what is in it", async () => {
     renderPanel(SPEC);
     await screen.findByText(/Rotate the refresh token/);
-    const head = document.querySelector<HTMLElement>(".orca-pane__head")!;
+    const head = document.querySelector<HTMLElement>(".orrery-pane__head")!;
     expect(within(head).getByText("spec@v3")).toBeTruthy();
   });
 });

@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HostSpecSchema } from "@orca/core";
-import { isHostFileMissing, SshHost, type SshHostOptions } from "@orca/agents";
+import { HostSpecSchema } from "@orrery/core";
+import { isHostFileMissing, SshHost, type SshHostOptions } from "@orrery/agents";
 
 const server = fileURLToPath(new URL("./fixtures/fake-sftp-server.ts", import.meta.url));
 let root: string;
@@ -14,7 +14,7 @@ let counter: string;
 const hosts: SshHost[] = [];
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "orca-sftp-"));
+  root = await mkdtemp(join(tmpdir(), "orrery-sftp-"));
   counter = join(root, "sessions.log");
 });
 afterEach(async () => {
@@ -35,7 +35,7 @@ function host(
       id: "remote",
       type: "ssh",
       host: "invalid",
-      sshBinary: "orca-no-such-ssh-binary",
+      sshBinary: "orrery-no-such-ssh-binary",
       ...spec,
     }) as never,
     {
@@ -111,7 +111,7 @@ describe("a read of a file that is not there (#703)", () => {
         id: "remote",
         type: "ssh",
         host: "invalid",
-        sshBinary: "orca-no-such-ssh-binary",
+        sshBinary: "orrery-no-such-ssh-binary",
       }) as never,
     );
     hosts.push(h);
@@ -313,7 +313,7 @@ describe("opening a session", () => {
         id: "remote",
         type: "ssh",
         host: "invalid",
-        sshBinary: "orca-no-such-ssh-binary",
+        sshBinary: "orrery-no-such-ssh-binary",
       }) as never,
     );
     hosts.push(h);

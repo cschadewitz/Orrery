@@ -91,7 +91,7 @@ jobs:
         run: pnpm run build
 
       - name: Build the bundled daemon
-        run: pnpm --filter @orca/app run build:daemon
+        run: pnpm --filter @orrery/app run build:daemon
 
       # Identical to desktop.yml's step (tools/test/feed-update-e2e.test.js holds it so).
       - name: Stage native addons for all requested Windows architectures
@@ -100,7 +100,7 @@ jobs:
           set -euo pipefail
           node_version=$(node -p 'process.versions.node')
           case "$node_version" in *[!0-9.]*|'') exit 1 ;; esac
-          headers_scratch=$(mktemp -d "$RUNNER_TEMP/orca-win-native-headers.XXXXXX")
+          headers_scratch=$(mktemp -d "$RUNNER_TEMP/orrery-win-native-headers.XXXXXX")
           trap 'rm -rf -- "$headers_scratch"' EXIT
           archive="node-v${node_version}-headers.tar.gz"
           base="https://nodejs.org/download/release/v${node_version}"
@@ -135,7 +135,7 @@ jobs:
         run: |
           set -euo pipefail
           for version in "$FROM_VERSION" "$TO_VERSION"; do
-            pnpm --filter @orca/app exec electron-builder --win nsis --"$ARCH" --publish never \
+            pnpm --filter @orrery/app exec electron-builder --win nsis --"$ARCH" --publish never \
               -c.extraMetadata.version="$version" -c.directories.output="dist/release/update-e2e/$version" \
               -c.publish.channel="latest-$ARCH"
           done
@@ -145,17 +145,17 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $installer = "packages/app/dist/release/update-e2e/$env:FROM_VERSION/ORCA-$env:FROM_VERSION-win-$env:ARCH.exe"
+          $installer = "packages/app/dist/release/update-e2e/$env:FROM_VERSION/Orrery-$env:FROM_VERSION-win-$env:ARCH.exe"
           $process = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "installer exited $($process.ExitCode)" }
           $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
-            Where-Object DisplayName -like 'ORCA*' | Select-Object -First 1
-          if (-not $entry) { throw 'no ORCA uninstall entry' }
+            Where-Object DisplayName -like 'Orrery*' | Select-Object -First 1
+          if (-not $entry) { throw 'no Orrery uninstall entry' }
           # electron-builder writes no InstallLocation to the Uninstall key; DisplayIcon is
-          # "<install dir>\ORCA.exe,0".
+          # "<install dir>\Orrery.exe,0".
           $exe = ($entry.DisplayIcon -replace ',\d+$', '').Trim('"')
           if (-not (Test-Path $exe)) { throw "missing $exe" }
-          "ORCA_UPDATE_EXECUTABLE=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "ORRERY_UPDATE_EXECUTABLE=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "installed $($entry.DisplayVersion) at $exe"
 
       # A throwaway certificate for localhost, trusted machine-wide for this job only: the
@@ -179,7 +179,7 @@ jobs:
           for version in "$FROM_VERSION" "$TO_VERSION"; do
             dir="packages/app/dist/release/update-e2e/$version"
             node tools/deploy/feed-local.js snapshot "$feed/bucket" "$version" \
-              "$dir/ORCA-$version-win-$ARCH.exe" "$dir/ORCA-$version-win-$ARCH.exe.blockmap" "$dir/latest-$ARCH.yml"
+              "$dir/Orrery-$version-win-$ARCH.exe" "$dir/Orrery-$version-win-$ARCH.exe.blockmap" "$dir/latest-$ARCH.yml"
           done
           node tools/deploy/feed-local.js rings "$feed/bucket" \
             "{\"format\":1,\"rings\":{\"internal\":{\"version\":\"$TO_VERSION\"},\"preview\":{\"version\":\"$FROM_VERSION\"}}}"
@@ -192,16 +192,16 @@ jobs:
           node -e 'console.log(JSON.stringify(Object.assign({}, ...process.argv.slice(1).map(JSON.parse))))' \
             "${entries[@]}" > "$feed/tokens.json"
           {
-            echo "ORCA_UPDATE_TOKEN_INTERNAL=$(cygpath -w "$feed/token-internal.txt")"
-            echo "ORCA_UPDATE_TOKEN_PREVIEW=$(cygpath -w "$feed/token-preview.txt")"
+            echo "ORRERY_UPDATE_TOKEN_INTERNAL=$(cygpath -w "$feed/token-internal.txt")"
+            echo "ORRERY_UPDATE_TOKEN_PREVIEW=$(cygpath -w "$feed/token-preview.txt")"
           } >> "$GITHUB_ENV"
 
       - name: Update N to N+1 through the local feed
         env:
-          ORCA_UPDATE_URL: https://localhost:8443/
-          ORCA_UPDATE_FROM: ${{ env.FROM_VERSION }}
-          ORCA_UPDATE_TO: ${{ env.TO_VERSION }}
-          ORCA_UPDATE_MODE: ${{ matrix.mode }}
+          ORRERY_UPDATE_URL: https://localhost:8443/
+          ORRERY_UPDATE_FROM: ${{ env.FROM_VERSION }}
+          ORRERY_UPDATE_TO: ${{ env.TO_VERSION }}
+          ORRERY_UPDATE_MODE: ${{ matrix.mode }}
         run: |
           set -euo pipefail
           feed="$RUNNER_TEMP/feed"
@@ -222,9 +222,9 @@ jobs:
         if: failure()
         shell: pwsh
         run: |
-          Get-Process | Where-Object { $_.MainWindowTitle -or $_.ProcessName -like 'ORCA*' } |
+          Get-Process | Where-Object { $_.MainWindowTitle -or $_.ProcessName -like 'Orrery*' } |
             Format-Table Id, ProcessName, MainWindowTitle, Path -AutoSize -Wrap
-          Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'ORCA' } |
+          Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'Orrery' } |
             Format-Table ProcessId, Name, CommandLine -AutoSize -Wrap
           Get-ChildItem "$env:LOCALAPPDATA" -Directory -Filter '*updater*' -ErrorAction SilentlyContinue |
             Get-ChildItem -Recurse -ErrorAction SilentlyContinue | Format-Table FullName, Length -AutoSize
@@ -236,13 +236,13 @@ jobs:
             if (-not $run.WaitForExit(300000)) { "the pending installer is still running after 300s"; $run | Stop-Process -Force }
             else { "the pending installer exited $($run.ExitCode)" }
             (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
-              Where-Object DisplayName -like 'ORCA*').DisplayVersion | ForEach-Object { "Windows now reports $_" }
+              Where-Object DisplayName -like 'Orrery*').DisplayVersion | ForEach-Object { "Windows now reports $_" }
           }
 
       - name: Stop anything the update left running
         if: always()
         shell: pwsh
-        run: Get-Process ORCA -ErrorAction SilentlyContinue | Stop-Process -Force
+        run: Get-Process Orrery -ErrorAction SilentlyContinue | Stop-Process -Force
 
       - name: Upload the update test's output
         if: ${{ !cancelled() }}

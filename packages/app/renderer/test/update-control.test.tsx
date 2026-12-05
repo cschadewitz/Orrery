@@ -35,7 +35,7 @@ it.each(["light", "dark"] as const)("offers explicit actions and protects drafts
   }
   const view = (dirty: boolean) => (
     <h.Providers>
-      <div className="orca-window">
+      <div className="orrery-window">
         <Draft dirty={dirty} />
         <UpdateControl />
       </div>
@@ -50,7 +50,7 @@ it.each(["light", "dark"] as const)("offers explicit actions and protects drafts
     expect(action).toHaveBeenLastCalledWith("download");
     act(() => push({ phase: "ready", current: "0.6.0", version: "0.6.1" }));
     expect(prepare(true)).toBe(false);
-    expect(document.querySelector<HTMLElement>(".orca-window")!.inert).toBe(true);
+    expect(document.querySelector<HTMLElement>(".orrery-window")!.inert).toBe(true);
     prepare(false);
     mounted.rerender(view(false));
     expect(prepare(true)).toBe(true);
@@ -81,14 +81,14 @@ it.each(["missing root", "prior inert"] as const)("requires an available owned i
       {mode === "missing root" ? (
         <UpdateControl />
       ) : (
-        <div className="orca-window">
+        <div className="orrery-window">
           <UpdateControl />
         </div>
       )}
     </h.Providers>,
   );
   try {
-    const root = document.querySelector<HTMLElement>(".orca-window");
+    const root = document.querySelector<HTMLElement>(".orrery-window");
     if (root) root.inert = true;
     expect(prepare(true)).toBe(false);
     expect(prepare(true)).toBe(false);
@@ -117,7 +117,7 @@ it("offers the automatic-updates switch in the palette and flags an overdue inst
   const write = vi.spyOn(fake.bridge.preferences, "write");
   const mounted = render(
     <h.Providers>
-      <div className="orca-window">
+      <div className="orrery-window">
         <UpdateControl />
       </div>
     </h.Providers>,

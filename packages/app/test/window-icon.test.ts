@@ -10,12 +10,12 @@ import { parse } from "yaml";
 import { LINUX_ICON_RESOURCE, windowIcon } from "../src/main/window-icon.js";
 
 const appRoot = fileURLToPath(new URL("..", import.meta.url));
-const where = { resourcesPath: "/opt/ORCA/resources", appRoot };
+const where = { resourcesPath: "/opt/Orrery/resources", appRoot };
 
 describe("windowIcon", () => {
   test("Linux gets the packaged PNG beside app.asar", () => {
     expect(windowIcon("linux", { ...where, packaged: true })).toEqual({
-      icon: join("/opt/ORCA/resources", "icon.png"),
+      icon: join("/opt/Orrery/resources", "icon.png"),
     });
   });
 

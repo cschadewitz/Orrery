@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { WorkflowDraftDryRunResult } from "@orca/protocol";
+import type { WorkflowDraftDryRunResult } from "@orrery/protocol";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
 import { draftBridge, type Doc } from "./fixtures-workflow-drafts.js";
 
@@ -86,7 +86,7 @@ function answer(revision: number, params: Record<string, unknown>): WorkflowDraf
 }
 
 async function openEditor() {
-  const fake = installBridge({ deepLink: "orca://workflow/ai-sdlc" });
+  const fake = installBridge({ deepLink: "orrery://workflow/ai-sdlc" });
   teardown.push(fake.install());
   const drafts = draftBridge(fake, { base: FLOW, dryRun: answer });
   let epoch = 1;

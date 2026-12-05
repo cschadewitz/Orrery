@@ -29,8 +29,8 @@
  *
  * Electron-free so the per-target fencing is a plain test (`test/fleet.test.ts`).
  */
-import type { ConnectionState } from "@orca/design";
-import { elicitationOf } from "@orca/protocol";
+import type { ConnectionState } from "@orrery/design";
+import { elicitationOf } from "@orrery/protocol";
 import type {
   DaemonNotification,
   HelloResult,
@@ -39,7 +39,7 @@ import type {
   RunsListParams,
   RunsListResult,
   SessionSlotsSummary,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { appSpeaks } from "../client/protocol-window.js";
 import type { RetryCount, SubscriptionState } from "../client/subscription.js";
 import type { AlertItem, AlertsUpdate } from "../bridge.js";

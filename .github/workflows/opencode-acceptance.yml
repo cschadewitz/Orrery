@@ -1,4 +1,4 @@
-# OpenCode acceptance (#710): ORCA's ACP session and the OpenCode provider guard against the real
+# OpenCode acceptance (#710): Orrery's ACP session and the OpenCode provider guard against the real
 # OpenCode 1.19.4 binary, on each platform the guard admits. The binary is the npm platform
 # package, checked against the integrity pinned in docs/preparation/opencode-acp-710/source-pins.json
 # and extracted without running any package script. The model is a scripted stand-in on loopback
@@ -62,12 +62,12 @@ jobs:
           tar -xzf "$dir/pkg.tgz" -C "$dir/x"
           install -m 0555 "$dir/x/package/bin/opencode" "$dir/opencode"
           shasum -a 256 "$dir/opencode"
-          echo "ORCA_OPENCODE_BIN=$dir/opencode" >> "$GITHUB_ENV"
+          echo "ORRERY_OPENCODE_BIN=$dir/opencode" >> "$GITHUB_ENV"
 
       - name: Run the acceptance suite
         shell: bash
         env:
-          ORCA_REQUIRE_OPENCODE: "1"
+          ORRERY_REQUIRE_OPENCODE: "1"
         run: |
           set -euo pipefail
           npx vitest run packages/agents/test/opencode-acceptance-710.test.ts --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/opencode.json"

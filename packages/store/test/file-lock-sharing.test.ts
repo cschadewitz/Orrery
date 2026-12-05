@@ -22,7 +22,7 @@ afterEach(async () => {
 describe("Windows lock sharing windows", () => {
   it.each(["EPERM", "EACCES"])("retries %s under the bounded lock wait without removing the holder", async (code) => {
     Object.defineProperty(process, "platform", { ...platform, value: "win32" });
-    const dir = await mkdtemp(join(tmpdir(), "orca-lock-sharing-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-lock-sharing-"));
     dirs.push(dir);
     const path = join(dir, "mutation.lock");
     const contents = JSON.stringify({ pid: process.pid, at: Date.now() });

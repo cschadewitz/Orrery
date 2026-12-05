@@ -1,5 +1,5 @@
 /**
- * EventStore - append-only log of OrcaEvents, partitioned by run.
+ * EventStore - append-only log of OrreryEvents, partitioned by run.
  *
  * Implementations must assign `seq` (per run, gap-free, starting at 0), `id`
  * and `at`, persist atomically per append, and fan out to subscribers *after*
@@ -9,21 +9,21 @@ import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import {
   newId,
-  OrcaError,
-  OrcaEventSchema,
+  OrreryError,
+  OrreryEventSchema,
   type Clock,
   systemClock,
-  type OrcaEvent,
-  type OrcaEventInput,
+  type OrreryEvent,
+  type OrreryEventInput,
   type EventJournalCorrelation,
-} from "@orca/core";
+} from "@orrery/core";
 
 export interface EventFilter {
   runId?: string;
-  types?: readonly OrcaEvent["type"][];
+  types?: readonly OrreryEvent["type"][];
 }
 
-export type EventListener = (event: OrcaEvent) => void;
+export type EventListener = (event: OrreryEvent) => void;
 
 /**
  * One page of a run's log, by sequence number. `after` walks forward from a cursor and
@@ -48,7 +48,7 @@ export interface EventRange {
    * `stepRunId`, say, which lives in a payload. Applied after `types`, and counted against
    * `limit` like `types` is, so paging stays correct through it.
    */
-  match?: ((event: OrcaEvent) => boolean) | undefined;
+  match?: ((event: OrreryEvent) => boolean) | undefined;
 }
 
 /** Journal publication under the caller-held run fence and the store's append lock. */
@@ -57,12 +57,12 @@ export interface DurableEventAppend {
   expectedSeq: number;
   correlation: EventJournalCorrelation;
   /** Compare authenticated private command material before replaying an existing marker. */
-  equivalent(existing: OrcaEvent): boolean | Promise<boolean>;
+  equivalent(existing: OrreryEvent): boolean | Promise<boolean>;
 }
 
 /** Internal public evidence with a bounded verifier that never hydrates private payloads. */
 export interface EventObservation {
-  events: OrcaEvent[];
+  events: OrreryEvent[];
   /** Re-read and sync public evidence, failing closed if the captured history changed. */
   verifyUnchanged(this: void): Promise<void>;
 }
@@ -83,25 +83,25 @@ export interface EventStore {
    * execution original; callers must keep that result private and hold the run fence.
    * Missing support or any mismatch must fail closed at the caller.
    */
-  synchronizeEvent?(expected: OrcaEvent): Promise<OrcaEvent>;
+  synchronizeEvent?(expected: OrreryEvent): Promise<OrreryEvent>;
   /** Verify and sync an existing marker; never publish, reconstruct, or notify. */
   synchronizeJournal?(runId: string, correlation: EventJournalCorrelation): Promise<void>;
   /** Optional: production journal services refuse stores without durable unique publication. */
-  appendDurableUnique?(input: OrcaEventInput, options: DurableEventAppend): Promise<OrcaEvent>;
-  append(input: OrcaEventInput): Promise<OrcaEvent>;
-  read(runId: string): Promise<OrcaEvent[]>;
+  appendDurableUnique?(input: OrreryEventInput, options: DurableEventAppend): Promise<OrreryEvent>;
+  append(input: OrreryEventInput): Promise<OrreryEvent>;
+  read(runId: string): Promise<OrreryEvent[]>;
   /**
    * Only the events of `types`, in order. Implementations may skip the rest
    * without materialising them, which is what makes summary projections cheap
    * on runs whose logs are dominated by `agent.update`.
    */
-  readTypes(runId: string, types: readonly OrcaEvent["type"][]): Promise<OrcaEvent[]>;
+  readTypes(runId: string, types: readonly OrreryEvent["type"][]): Promise<OrreryEvent[]>;
   /**
    * One page of the run's log, oldest first whichever direction it was taken in.
    * Implementations may stop reading once `limit` is reached, which is what keeps a page
    * of a long log from costing the whole log.
    */
-  readRange(runId: string, range?: EventRange): Promise<OrcaEvent[]>;
+  readRange(runId: string, range?: EventRange): Promise<OrreryEvent[]>;
   /**
    * The highest `seq` in the run - the timeline's cursor - or `undefined` when the store has
    * no such run. Separate from the page because it is the answer regardless of any filter,
@@ -114,7 +114,7 @@ export interface EventStore {
 }
 
 /** Whether an event passes a range's filters. The anchors and `limit` are the caller's; these are not. */
-export function matchesRange(event: OrcaEvent, range: EventRange): boolean {
+export function matchesRange(event: OrreryEvent, range: EventRange): boolean {
   if (range.types?.length && !range.types.includes(event.type)) return false;
   return !range.match || range.match(event);
 }
@@ -128,12 +128,12 @@ export abstract class BaseEventStore implements EventStore {
    * writing the event are one step, so the store decides where they are made atomic -
    * in memory, or on disk under a lock shared with other processes.
    */
-  protected abstract write(runId: string, build: (seq: number) => OrcaEvent): Promise<OrcaEvent>;
-  abstract read(runId: string): Promise<OrcaEvent[]>;
+  protected abstract write(runId: string, build: (seq: number) => OrreryEvent): Promise<OrreryEvent>;
+  abstract read(runId: string): Promise<OrreryEvent[]>;
   abstract listRuns(): Promise<string[]>;
 
   /** Correct for any store; override when the backing format allows skipping the other events. */
-  async readTypes(runId: string, types: readonly OrcaEvent["type"][]): Promise<OrcaEvent[]> {
+  async readTypes(runId: string, types: readonly OrreryEvent["type"][]): Promise<OrreryEvent[]> {
     return (await this.read(runId)).filter((e) => types.includes(e.type));
   }
 
@@ -142,7 +142,7 @@ export abstract class BaseEventStore implements EventStore {
    * already an array. A store that reads from disk overrides it so the page, not the log, is
    * what it reads.
    */
-  async readRange(runId: string, range: EventRange = {}): Promise<OrcaEvent[]> {
+  async readRange(runId: string, range: EventRange = {}): Promise<OrreryEvent[]> {
     const matching = (await this.read(runId)).filter((e) => matchesRange(e, range));
     const { after, before, limit } = range;
     if (before !== undefined) {
@@ -159,7 +159,7 @@ export abstract class BaseEventStore implements EventStore {
     return events[events.length - 1]?.seq;
   }
 
-  async append(input: OrcaEventInput): Promise<OrcaEvent> {
+  async append(input: OrreryEventInput): Promise<OrreryEvent> {
     const event = await this.write(input.runId, (seq) => ({
       ...input,
       id: newId("evt", this.clock.now()),
@@ -171,7 +171,7 @@ export abstract class BaseEventStore implements EventStore {
   }
 
   /** Notify only after the concrete append has reached its promised durability boundary. */
-  protected publish(event: OrcaEvent): void {
+  protected publish(event: OrreryEvent): void {
     for (const { listener, filter } of this.listeners) {
       if (filter?.runId && filter.runId !== event.runId) continue;
       if (filter?.types && !filter.types.includes(event.type)) continue;
@@ -191,13 +191,13 @@ export abstract class BaseEventStore implements EventStore {
 }
 
 export class InMemoryEventStore extends BaseEventStore {
-  private readonly runs = new Map<string, OrcaEvent[]>();
+  private readonly runs = new Map<string, OrreryEvent[]>();
 
   /** Complete isolated public evidence; this backend makes no disk-durability promise. */
   async readObservation(runId: string, limits: { maxEvents: number; maxBytes: number }): Promise<EventObservation> {
     const bounds = { ...limits };
     const events = this.observationEvents(runId, bounds);
-    const digest = (history: readonly OrcaEvent[]) => {
+    const digest = (history: readonly OrreryEvent[]) => {
       const hash = createHash("sha256");
       for (const event of history) hash.update(JSON.stringify(event)).update("\n");
       return hash.digest("hex");
@@ -207,29 +207,29 @@ export class InMemoryEventStore extends BaseEventStore {
       events,
       verifyUnchanged: async () => {
         if (digest(this.observationEvents(runId, bounds)) !== expected)
-          throw new OrcaError("RUN_STATE", "Event observation history changed", { reason: "observation-changed" });
+          throw new OrreryError("RUN_STATE", "Event observation history changed", { reason: "observation-changed" });
       },
     };
   }
 
-  private observationEvents(runId: string, limits: { maxEvents: number; maxBytes: number }): OrcaEvent[] {
+  private observationEvents(runId: string, limits: { maxEvents: number; maxBytes: number }): OrreryEvent[] {
     const { maxEvents, maxBytes } = limits;
     if (!Number.isSafeInteger(maxEvents) || maxEvents < 1 || !Number.isSafeInteger(maxBytes) || maxBytes < 1)
-      throw new OrcaError("RUN_STATE", "Invalid event observation limits");
+      throw new OrreryError("RUN_STATE", "Invalid event observation limits");
     const history = this.runs.get(runId);
-    if (!history?.length) throw new OrcaError("RUN_STATE", "Event observation requires an existing history");
-    if (history.length > maxEvents) throw new OrcaError("RUN_STATE", "Event observation exceeds its event limit");
-    const events: OrcaEvent[] = [];
+    if (!history?.length) throw new OrreryError("RUN_STATE", "Event observation requires an existing history");
+    if (history.length > maxEvents) throw new OrreryError("RUN_STATE", "Event observation exceeds its event limit");
+    const events: OrreryEvent[] = [];
     const ids = new Set<string>();
     let bytes = 0;
     for (const raw of history) {
-      const parsed = OrcaEventSchema.safeParse(raw);
-      if (!parsed.success) throw new OrcaError("RUN_STATE", "Event observation contains an invalid record");
+      const parsed = OrreryEventSchema.safeParse(raw);
+      if (!parsed.success) throw new OrreryError("RUN_STATE", "Event observation contains an invalid record");
       const event = parsed.data;
       if (event.runId !== runId || event.seq !== events.length || ids.has(event.id))
-        throw new OrcaError("RUN_STATE", "Event observation history is inconsistent");
+        throw new OrreryError("RUN_STATE", "Event observation history is inconsistent");
       bytes += Buffer.byteLength(JSON.stringify(event)) + 1;
-      if (bytes > maxBytes) throw new OrcaError("RUN_STATE", "Event observation exceeds its byte limit");
+      if (bytes > maxBytes) throw new OrreryError("RUN_STATE", "Event observation exceeds its byte limit");
       ids.add(event.id);
       events.push(structuredClone(event));
     }
@@ -237,32 +237,32 @@ export class InMemoryEventStore extends BaseEventStore {
   }
 
   /** Exact existing evidence for the memory backend; this makes no disk-durability promise. */
-  async synchronizeEvent(expected: OrcaEvent): Promise<OrcaEvent> {
-    const snapshot = OrcaEventSchema.parse(structuredClone(expected));
+  async synchronizeEvent(expected: OrreryEvent): Promise<OrreryEvent> {
+    const snapshot = OrreryEventSchema.parse(structuredClone(expected));
     const events = structuredClone(this.runs.get(snapshot.runId) ?? []);
-    let verified: OrcaEvent | undefined;
+    let verified: OrreryEvent | undefined;
     for (const [seq, raw] of events.entries()) {
-      const event = OrcaEventSchema.parse(raw);
+      const event = OrreryEventSchema.parse(raw);
       if (event.runId !== snapshot.runId || event.seq !== seq)
-        throw new OrcaError("RUN_STATE", "Existing event history is inconsistent");
+        throw new OrreryError("RUN_STATE", "Existing event history is inconsistent");
       if (event.id !== snapshot.id && event.seq !== snapshot.seq) continue;
       if (verified || !isDeepStrictEqual(event, snapshot))
-        throw new OrcaError("RUN_STATE", "The existing event has different material");
+        throw new OrreryError("RUN_STATE", "The existing event has different material");
       verified = event;
     }
-    if (!verified) throw new OrcaError("RUN_STATE", "The existing event is missing");
+    if (!verified) throw new OrreryError("RUN_STATE", "The existing event is missing");
     return verified;
   }
 
   /** Synchronous from reading the length to pushing, so concurrent appends cannot share a seq. */
-  protected async write(runId: string, build: (seq: number) => OrcaEvent): Promise<OrcaEvent> {
+  protected async write(runId: string, build: (seq: number) => OrreryEvent): Promise<OrreryEvent> {
     const list = this.runs.get(runId) ?? [];
     const event = build(list.length);
     list.push(event);
     this.runs.set(runId, list);
     return event;
   }
-  async read(runId: string): Promise<OrcaEvent[]> {
+  async read(runId: string): Promise<OrreryEvent[]> {
     return [...(this.runs.get(runId) ?? [])];
   }
   async listRuns(): Promise<string[]> {

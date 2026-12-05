@@ -3,14 +3,14 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
-import { FileExecutionStore, fileStores, executionEvents } from "@orca/store";
+import { FileExecutionStore, fileStores, executionEvents } from "@orrery/store";
 
 const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((p) => rm(p, { recursive: true, force: true })));
 });
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "orca-scoped-protected-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-scoped-protected-"));
   roots.push(root);
   const stores = fileStores(root);
   await stores.execution.putInputs({
@@ -55,7 +55,7 @@ it("protects explicit Save independently of secret matching, survives restart, a
 it.each(["ordinary", "secret", "uuid-secret"] as const)(
   "redacts every scoped approval metadata field from public reads and notifications (%s)",
   async (kind) => {
-    const root = await mkdtemp(join(tmpdir(), "orca-scoped-metadata-"));
+    const root = await mkdtemp(join(tmpdir(), "orrery-scoped-metadata-"));
     roots.push(root);
     const stores = fileStores(root);
     const secret = "synthetic-secret";
@@ -147,7 +147,7 @@ it("a fresh observer refuses missing proof and never repairs or recreates it", a
   expect(await readdir(f.path(""))).not.toContain(`${f.event.executionPayloadRef!}.payload.json`);
 });
 it("approval cannot use public-only fallback when protected inputs are absent", async () => {
-  const root = await mkdtemp(join(tmpdir(), "orca-scoped-no-input-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-scoped-no-input-"));
   roots.push(root);
   const stores = fileStores(root);
   await expect(

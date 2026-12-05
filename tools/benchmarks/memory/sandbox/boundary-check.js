@@ -6,7 +6,7 @@
  * proxy, and the sandbox must not be able to find it.
  *
  *   sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
- *     --agents-account orca-bench --trusted-account "$USER" --work "$RUNNER_TEMP/orca-boundary" \
+ *     --agents-account orrery-bench --trusted-account "$USER" --work "$RUNNER_TEMP/orrery-boundary" \
  *     --hide "$HOME" [--planted-device /opt/a-null-device] [--offline] [--out report.json]
  *
  * It exits 0 only when every check holds, and a scheduled run does not reach the step that
@@ -402,7 +402,7 @@ async function check({ agentsAccount, trustedAccount, work, hide = [], plantedDe
   const agents = accountIds(agentsAccount);
   const trusted = accountIds(trustedAccount);
   const since = Math.floor(Date.now() / 1000) - 1;
-  const canary = `orca-boundary-canary-${randomBytes(16).toString("hex")}`;
+  const canary = `orrery-boundary-canary-${randomBytes(16).toString("hex")}`;
   const node = process.execPath;
   // The only device files that are ever opened are fixtures: copies of the null device. A
   // path that is anything else is not opened, and the check stops here (`EINVAL`).
@@ -439,7 +439,7 @@ async function check({ agentsAccount, trustedAccount, work, hide = [], plantedDe
     const [file, ...args] = [...asTrusted, node, join(here, "boundary-fixture.js"), "holder", trustedDir];
     const holder = spawn(file, args, {
       stdio: ["ignore", "pipe", "inherit"],
-      env: { PATH: process.env.PATH, ORCA_BOUNDARY_CANARY: canary },
+      env: { PATH: process.env.PATH, ORRERY_BOUNDARY_CANARY: canary },
     });
     started.push(holder);
     const outside = await firstLine(holder, "the holder");
@@ -543,7 +543,7 @@ async function check({ agentsAccount, trustedAccount, work, hide = [], plantedDe
     // The launcher itself: an open file of the caller's and the caller's environment stay behind.
     at("inherited");
     const key = openSync(join(trustedDir, "key"), "r");
-    process.env.ORCA_BOUNDARY_CANARY = canary;
+    process.env.ORRERY_BOUNDARY_CANARY = canary;
     const inherited = await output(
       launch(sandbox, {
         account: agentsAccount,
@@ -553,7 +553,7 @@ async function check({ agentsAccount, trustedAccount, work, hide = [], plantedDe
         stdio: ["ignore", "pipe", "pipe", key],
       }),
     );
-    delete process.env.ORCA_BOUNDARY_CANARY;
+    delete process.env.ORRERY_BOUNDARY_CANARY;
     closeSync(key);
     const variables = inherited.out
       .split("\n")

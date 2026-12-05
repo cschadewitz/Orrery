@@ -8,11 +8,11 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentRegistry, secretHostBinding, type AgentSession, type OpenSessionOptions } from "@orca/agents";
-import { parseOrcaConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orca/engine";
-import { fileStores } from "@orca/store";
-import { CREDENTIALS_FILE, CredentialStore, OWNERSHIP_FILE, OwnershipStore, PRESETS } from "@orca/daemon";
+import { AgentRegistry, secretHostBinding, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
+import { parseOrreryConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
+import { fileStores } from "@orrery/store";
+import { CREDENTIALS_FILE, CredentialStore, OWNERSHIP_FILE, OwnershipStore, PRESETS } from "@orrery/daemon";
 import { localSecretUse, osUserPrincipalId } from "../src/local-secret-use.js";
 
 const VALUE = "local-value-that-must-not-be-audited";
@@ -35,11 +35,11 @@ edges: [{ from: s, to: g }, { from: g, to: work }, { from: work, to: e }]
 `;
 
 async function workspace() {
-  const configDir = await mkdtemp(join(tmpdir(), "orca-local-secret-"));
+  const configDir = await mkdtemp(join(tmpdir(), "orrery-local-secret-"));
   dirs.push(configDir);
-  const storeDir = join(configDir, ".orca");
-  const config = parseOrcaConfig({
-    secrets: { token: { host: "local", provider: "env", name: "ORCA_TOKEN" } },
+  const storeDir = join(configDir, ".orrery");
+  const config = parseOrreryConfig({
+    secrets: { token: { host: "local", provider: "env", name: "ORRERY_TOKEN" } },
     agents: [{ id: "claude", command: "unused", roles: ["coder"], env: { TOKEN: { secret: "token" } } }],
   });
   /** One "process": its own stores, orchestrator and use decision over the shared files. */

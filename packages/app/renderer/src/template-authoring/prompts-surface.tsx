@@ -2,7 +2,7 @@
  * The Prompts tab of Workflows (#1380): every prompt template in the catalog, grouped as
  * prompt templates, partials and pack variants with what uses each, beside the editor for the
  * one selected. It replaces the Templates view that sat in Config's header, so prompts live next
- * to the workflows whose steps use them, and has its own route, `orca://prompts/<id>`.
+ * to the workflows whose steps use them, and has its own route, `orrery://prompts/<id>`.
  *
  * The list owns the selection: a row is a link through the route table, so a row, a pasted URL
  * and the palette land on the same template. The bare route selects the first template; a route
@@ -78,7 +78,7 @@ function Prompts({
   const [removing, setRemoving] = useState<{ key: string; id: string } | undefined>(undefined);
   /** The Rename sheet (#1606), for the saved template it was opened on. */
   const [renaming, setRenaming] = useState<{ key: string; id: string } | undefined>(undefined);
-  const live = window.orca.connection.read();
+  const live = window.orrery.connection.read();
   const deletable =
     live.state === "live" &&
     live.methods?.includes("templates.delete") === true &&
@@ -203,10 +203,10 @@ function Prompts({
   };
   return (
     <>
-      <div className="orca-prompts">
-        <nav className="orca-prompts__list" aria-label="Prompt templates">
+      <div className="orrery-prompts">
+        <nav className="orrery-prompts__list" aria-label="Prompt templates">
           {(newButton !== null || renameButton !== null || deleteButton !== null) && (
-            <div className="orca-prompts__actions">
+            <div className="orrery-prompts__actions">
               {newButton}
               {renameButton}
               {deleteButton}
@@ -228,7 +228,7 @@ function Prompts({
             onChoose={choose}
           />
         </nav>
-        <div className="orca-prompts__editor">
+        <div className="orrery-prompts__editor">
           {selected === undefined ? (
             <StateView
               kind="empty"
@@ -270,23 +270,23 @@ function Group({
 }): JSX.Element | null {
   if (rows.length === 0) return null;
   return (
-    <section className="orca-prompts__group" aria-label={title}>
-      <Text style="label-strong" as="h2" className="orca-prompts__group-title">
+    <section className="orrery-prompts__group" aria-label={title}>
+      <Text style="label-strong" as="h2" className="orrery-prompts__group-title">
         {title}
       </Text>
       {note !== undefined && <Text style="caption">{note}</Text>}
-      <ul className="orca-tree orca-prompts__rows">
+      <ul className="orrery-tree orrery-prompts__rows">
         {rows.map((row) => (
           <li key={row.key}>
             <button
               type="button"
-              className={`orca-tree-row orca-prompts__row${row.key === selected ? " orca-tree-row--selected" : ""}`}
+              className={`orrery-tree-row orrery-prompts__row${row.key === selected ? " orrery-tree-row--selected" : ""}`}
               aria-current={row.key === selected ? "page" : undefined}
               title={row.usedBy.length ? `Used by ${row.usedBy.join(", ")}` : "Not used by any step"}
               onClick={() => onChoose(row)}
             >
-              <span className={`orca-tree-row__name ${textClass("mono-body")}`}>{row.id}</span>
-              <span className={`orca-tree-row__meta ${textClass("caption")}`}>
+              <span className={`orrery-tree-row__name ${textClass("mono-body")}`}>{row.id}</span>
+              <span className={`orrery-tree-row__meta ${textClass("caption")}`}>
                 {row.draft ? "draft" : row.usedBy.length ? `used by ${row.usedBy.length}` : "unused"}
               </span>
             </button>

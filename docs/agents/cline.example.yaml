@@ -1,7 +1,7 @@
-# Example (#711): a Cline CLI agent ORCA will start. Nothing in ORCA loads this file. Copy the
+# Example (#711): a Cline CLI agent Orrery will start. Nothing in Orrery loads this file. Copy the
 # agent into your config, replace /REPLACE-WITH-ABSOLUTE-PREFIX, and follow docs/agents/cline.md.
 #
-# Target: Cline CLI's own ACP server (`cline --acp`), pinned to 3.0.75. ORCA's Cline provider
+# Target: Cline CLI's own ACP server (`cline --acp`), pinned to 3.0.75. Orrery's Cline provider
 # guard (packages/agents/src/providers/cline.ts) refuses a profile that differs from this one
 # in a way that matters: see docs/agent-support.md for each check and how it is known.
 version: 1
@@ -26,12 +26,12 @@ agents:
     command: /REPLACE-WITH-ABSOLUTE-PREFIX/cline/3.0.75/node_modules/@cline/cli-linux-x64/bin/cline
     args:
       - --acp
-      # Cline's own state for ORCA: sign-in, settings, sessions. Not ~/.cline, so another
+      # Cline's own state for Orrery: sign-in, settings, sessions. Not ~/.cline, so another
       # profile's hooks, plugins, MCP servers and credentials do not apply.
       - --config
       - /REPLACE-WITH-ABSOLUTE-PREFIX/cline/profile
     env:
-      # Run sessions in the agent process ORCA starts, not in Cline's detached background hub.
+      # Run sessions in the agent process Orrery starts, not in Cline's detached background hub.
       CLINE_SESSION_BACKEND_MODE: local
       # Keep the pinned version.
       CLINE_NO_AUTO_UPDATE: "1"
@@ -43,4 +43,4 @@ agents:
     hostId: local
     roles: []
     sessionMode: per-step
-    # No `permissions:` block: ORCA's defaults (in-workspace read/search/edit, `ask` for the rest).
+    # No `permissions:` block: Orrery's defaults (in-workspace read/search/edit, `ask` for the rest).

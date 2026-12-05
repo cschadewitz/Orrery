@@ -152,17 +152,17 @@ describe("guided launch workspace", () => {
 
     /* `KeyValueList`, the display a run's variables are read in once it has started, rather
        than a line of `name: {"paths":[…],"depth":2}` per input. */
-    const list = launchPreview().querySelector("dl.orca-kv")!;
+    const list = launchPreview().querySelector("dl.orrery-kv")!;
     expect(list).toBeTruthy();
     const names = [...list.querySelectorAll("dt")];
     expect(names.map((dt) => dt.textContent).sort()).toEqual(["scope", "task"]);
     // An input's name is an identifier the workflow declared: mono (rule 8).
-    for (const dt of names) expect(dt.classList.contains("orca-text-mono-id"), dt.textContent ?? "").toBe(true);
+    for (const dt of names) expect(dt.classList.contains("orrery-text-mono-id"), dt.textContent ?? "").toBe(true);
 
     // A string is itself, on the line; an object is its indented JSON in a sunken well.
     expect(previewed("task")).toBe("Make a small change");
     const value = names.find((dt) => dt.textContent === "scope")!.nextElementSibling!;
-    const well = value.querySelector("pre.orca-well")!;
+    const well = value.querySelector("pre.orrery-well")!;
     expect(well).toBeTruthy();
     expect(well.textContent).toBe(JSON.stringify(scope, null, 2));
     expect(launchPreview().textContent).not.toContain(JSON.stringify(scope));

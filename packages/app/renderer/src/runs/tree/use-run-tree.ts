@@ -13,7 +13,7 @@
  * folded into the projection already held (`tree-rows.ts`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { RunSummaryView, RunsGetResult } from "@orca/protocol";
+import type { RunSummaryView, RunsGetResult } from "@orrery/protocol";
 import { useSubscriptionGeneration } from "../../chrome/use-connection.js";
 import { useNotifications } from "../../notifications-context.js";
 import {
@@ -127,7 +127,7 @@ export function useRunTree(roots: readonly RunSummaryView[]): RunTree {
     const entry = { again: false, pending: [] as PendingChange[] };
     rereading.current.set(runId, entry);
     const requestEpoch = epoch.current;
-    const settle = (result: Awaited<ReturnType<typeof window.orca.runs.get>> | undefined): void => {
+    const settle = (result: Awaited<ReturnType<typeof window.orrery.runs.get>> | undefined): void => {
       // A reconnect cleared the map; a newer request may own the slot now, so only remove ours.
       if (rereading.current.get(runId) === entry) rereading.current.delete(runId);
       if (requestEpoch !== epoch.current) return;
@@ -143,7 +143,7 @@ export function useRunTree(roots: readonly RunSummaryView[]): RunTree {
       }
       if (entry.again) read(runId);
     };
-    void window.orca.runs.get({ runId }).then(settle, () => settle(undefined));
+    void window.orrery.runs.get({ runId }).then(settle, () => settle(undefined));
   }, []);
 
   const reread = useCallback(
@@ -170,7 +170,7 @@ export function useRunTree(roots: readonly RunSummaryView[]): RunTree {
       if (details.has(runId) || fetching.current.has(runId)) continue;
       const pending: PendingChange[] = [];
       fetching.current.set(runId, pending);
-      const settle = (result: Awaited<ReturnType<typeof window.orca.runs.get>> | undefined): void => {
+      const settle = (result: Awaited<ReturnType<typeof window.orrery.runs.get>> | undefined): void => {
         if (requestEpoch !== epoch.current) return;
         if (fetching.current.get(runId) === pending) fetching.current.delete(runId);
         const settled = rereadAfterFetch.current.delete(runId);
@@ -181,7 +181,7 @@ export function useRunTree(roots: readonly RunSummaryView[]): RunTree {
         setDetails((prev) => new Map(prev).set(runId, detail));
         if (again) read(runId);
       };
-      void window.orca.runs.get({ runId }).then(settle, () => settle(undefined));
+      void window.orrery.runs.get({ runId }).then(settle, () => settle(undefined));
     }
   }, [all, details, wanted, generation, read]);
 

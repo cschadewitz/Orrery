@@ -30,7 +30,7 @@
  *   so whether the daemon would refuse the release has to come from `claims.list`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ClaimView, DependencyView, PlanItemView, RisksUpdateParams, RiskView } from "@orca/protocol";
+import type { ClaimView, DependencyView, PlanItemView, RisksUpdateParams, RiskView } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import type { PaletteChoice } from "../keyboard-map.js";
 import { usePaletteWrites, type PaletteWrite } from "../palette/use-write-actions.js";
@@ -41,8 +41,8 @@ import { idWords } from "../ui/object-id-model.js";
 /**
  * A risk's lifecycle, in the order `plan-control.ts` writes it: `open -> mitigating ->
  * mitigated | accepted | realized -> closed`. The words are `RiskStatusSchema`'s, which
- * lives in `@orca/core` — a package the renderer may not import (AGENTS.md: packages/app
- * imports only `@orca/protocol` and `@orca/design`) — so they are written out here and the
+ * lives in `@orrery/core` — a package the renderer may not import (AGENTS.md: packages/app
+ * imports only `@orrery/protocol` and `@orrery/design`) — so they are written out here and the
  * type keeps them honest: a status added to the enum fails this file to compile.
  */
 const RISK_STATUSES: readonly RisksUpdateParams["status"][] = [
@@ -133,7 +133,7 @@ export function usePlanWrites({ planId, item, dependencies, risks }: PlanWriteTa
               label: `Which option for ${key}?`,
               empty: "This decision offers no options; it is decided in the plan document.",
               load: async () => {
-                const result = await window.orca.plan.decisions({ planId: plan });
+                const result = await window.orrery.plan.decisions({ planId: plan });
                 if (!result.ok) return [];
                 const decision = result.result.decisions.find((d) => d.key === key || d.id === key);
                 return (decision?.options ?? []).map((option): PaletteChoice => ({
@@ -145,7 +145,7 @@ export function usePlanWrites({ planId, item, dependencies, risks }: PlanWriteTa
                 }));
               },
               choose: (option) => {
-                void window.orca.plan.decide({ planId: plan, key, option }).then((result) => {
+                void window.orrery.plan.decide({ planId: plan, key, option }).then((result) => {
                   settle(result.ok, result.ok ? `${key} is decided: ${result.result.choice}.` : result.error.message);
                 });
               },
@@ -160,7 +160,7 @@ export function usePlanWrites({ planId, item, dependencies, risks }: PlanWriteTa
             labelMachine: key,
             detail: "Clears the choice and reopens every dependency it satisfied",
             action: () => {
-              void window.orca.plan.reopen({ planId: plan, key }).then((result) => {
+              void window.orrery.plan.reopen({ planId: plan, key }).then((result) => {
                 settle(
                   result.ok,
                   result.ok
@@ -179,14 +179,14 @@ export function usePlanWrites({ planId, item, dependencies, risks }: PlanWriteTa
           scope: "list",
           method: "dependencies.waive",
           label: `Waive dependency on ${name}`,
-          /* The target's slug or key is ORCA's own name for it, so it is set in mono in
+          /* The target's slug or key is Orrery's own name for it, so it is set in mono in
              both states of the row — the label and the confirmation (rule 8). */
           labelMachine: name,
           detail: `${dependency.type}, now ${dependency.evaluation.state}: ${dependency.evaluation.detail}`,
           tone: "danger",
           confirm: `Waive ${name} — confirm; the way back is to add it again`,
           action: () => {
-            void window.orca.plan.waive({ planId: plan, dependencyId: dependency.id }).then((result) => {
+            void window.orrery.plan.waive({ planId: plan, dependencyId: dependency.id }).then((result) => {
               settle(result.ok, result.ok ? `The dependency on ${name} is waived.` : result.error.message);
             });
           },
@@ -216,7 +216,7 @@ export function usePlanWrites({ planId, item, dependencies, risks }: PlanWriteTa
               })),
             ),
           choose: (status) => {
-            void window.orca.plan
+            void window.orrery.plan
               .updateRisk({ planId: plan, key: risk.key, status: status as RisksUpdateParams["status"] })
               .then((result) => {
                 settle(result.ok, result.ok ? `${risk.key} is ${result.result.risk.status}.` : result.error.message);
@@ -230,7 +230,7 @@ export function usePlanWrites({ planId, item, dependencies, risks }: PlanWriteTa
     /* The same act the Agents surface offers on the same claim, with the same confirmation
        and the same refusal: a claim whose owner could still resume gets no row at all,
        because `owner.releasable` predicts that refusal exactly and forcing one is
-       `orca claims release --force` (#176). */
+       `orrery claims release --force` (#176). */
     if (claimed?.owner.releasable === true) {
       /* `claims.list` may leave the work item out; the plan holds it, and its title is what a
          person knows the work by. */
@@ -251,7 +251,7 @@ export function usePlanWrites({ planId, item, dependencies, risks }: PlanWriteTa
         detail: `Takes it back from ${claimed.owner.name ?? idWords(claimed.owner.runId, { kind: "run" })}; the item goes back to the scheduler`,
         tone: "danger",
         action: () => {
-          void window.orca.claims.release({ workItemId: claimed.workItemId }).then((result) => {
+          void window.orrery.claims.release({ workItemId: claimed.workItemId }).then((result) => {
             settle(
               result.ok,
               result.ok ? (result.result.note ?? releasedSentence(named, claimed.workItemId)) : result.error.message,
@@ -288,7 +288,7 @@ function useItemClaim(item: PlanItemView | undefined): ClaimView | undefined {
       return;
     }
     let live = true;
-    void window.orca.claims.list({ workItemId }).then((result) => {
+    void window.orrery.claims.list({ workItemId }).then((result) => {
       if (!live) return;
       setClaim(result.ok ? result.result.claims.find((c) => c.workItemId === workItemId) : undefined);
     });

@@ -16,7 +16,7 @@
  * slot. This is a panel inside the Agents surface, drawn beside the cards, which is what
  * keeps the agent it is about on screen next to it.
  *
- * What it shows, in the order ORCA evaluates it:
+ * What it shows, in the order Orrery evaluates it:
  *
  * - **the configured rules and the fallthrough, editable** (#1365). They are the YAML's, a
  *   person wrote them, and nothing machine-written may rewrite the hand-curated `agents:` array
@@ -37,13 +37,13 @@
  * - **the fallthrough**, which is configuration's alone and edited with the configured rules.
  *   The sidecar cannot carry one, and a list of rules without it is half a policy.
  *
- * And one thing it deliberately does not show: **how often a rule fired.** Nothing in ORCA
+ * And one thing it deliberately does not show: **how often a rule fired.** Nothing in Orrery
  * counts auto-approvals — `decidePermission` is evaluated per tool call and no running total
  * is kept anywhere, on the wire or off it — so the "auto-approval count explained" the issue
  * asks for cannot be rendered. Rule 12: it is absent rather than approximated.
  */
 import { useCallback, useLayoutEffect, useMemo, useRef, useId, type JSX } from "react";
-import { CONFIG_SET_METHOD, PERMISSION_DECISIONS, TOOL_KINDS, type ConfigDocument } from "@orca/protocol";
+import { CONFIG_SET_METHOD, PERMISSION_DECISIONS, TOOL_KINDS, type ConfigDocument } from "@orrery/protocol";
 import type { EditIntent } from "./structured-form/contracts.js";
 import { useMethodPresent, useWritability } from "../chrome/use-connection.js";
 import {
@@ -137,7 +137,7 @@ export interface PolicyEditorProps {
   agentId: string;
   /** The shared draft model — one per mounting, never one per row. */
   feed: ConfigFeed;
-  /** Open an `orca://` URL: Configuration, where an edit to a configured rule is reviewed and saved. */
+  /** Open an `orrery://` URL: Configuration, where an edit to a configured rule is reviewed and saved. */
   onOpen?: (url: string) => void;
   onClose: () => void;
   /** Whether the daemon is answering, so the provenance timestamps stop reading as relative. */
@@ -260,23 +260,23 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
   }, [typedKeys, judgedKeys]);
 
   const configured = policy ? rowsFrom(policy, "config") : [];
-  /* ORCA's own floor, appended after the sidecar (#140). Read-only like the configured
+  /* Orrery's own floor, appended after the sidecar (#140). Read-only like the configured
      rules and for a stronger reason: those at least have a file to be edited in. */
   const defaults = policy ? rowsFrom(policy, "default") : [];
   const editable = canSet && held !== undefined;
 
   return (
-    <aside className="orca-policy" aria-label={`Permissions for ${agentId}`}>
-      <div className="orca-policy__head">
+    <aside className="orrery-policy" aria-label={`Permissions for ${agentId}`}>
+      <div className="orrery-policy__head">
         <Text style="heading" as="h2">
           Permissions
         </Text>
         {/* The same id the card is named by, and kept whole the same way: one line, cut at
             its end only when the panel cannot hold it, with the id in its title. */}
-        <span className={`orca-id ${textClass("mono-strong")} orca-policy__agent`} title={agentId}>
+        <span className={`orrery-id ${textClass("mono-strong")} orrery-policy__agent`} title={agentId}>
           {agentId}
         </span>
-        <span className="orca-spacer" />
+        <span className="orrery-spacer" />
         {/* No warning on Close any more: the draft is held above this panel (#175's
             review), so closing it puts the edits down rather than throwing them away. */}
         <Button size="sm" tone="ghost" onClick={onClose}>
@@ -284,14 +284,14 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
         </Button>
       </div>
       {changes > 0 && (
-        <Text style="caption" className="orca-policy__none">
+        <Text style="caption" className="orrery-policy__none">
           Unsaved grant edits are kept while you look elsewhere. They are written only by Save.
         </Text>
       )}
 
       {feed.state.phase === "loading" && <Text style="caption">Reading the policy…</Text>}
       {feed.state.phase === "error" && (
-        <Text style="caption" className="orca-policy__none">
+        <Text style="caption" className="orrery-policy__none">
           {`Could not read the configuration: ${feed.state.error.code}: ${feed.state.error.message}`}
         </Text>
       )}
@@ -299,8 +299,8 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
       {data && (
         <>
           <Text style="caption">
-            In the order ORCA evaluates it: the rules in the config first, then the ones written to the sidecar, then
-            ORCA&apos;s own defaults. Sidecar allows marked ignored do not participate. Among the remaining rules, the
+            In the order Orrery evaluates it: the rules in the config first, then the ones written to the sidecar, then
+            Orrery&apos;s own defaults. Sidecar allows marked ignored do not participate. Among the remaining rules, the
             first rule that matches decides, and anything no rule matches takes the fallthrough below. Written rules
             below include unsaved edits; only Save writes them.
           </Text>
@@ -321,30 +321,30 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
           {/* The written half. Focusable from script and never a `Tab` stop: it is where focus
               goes when the last grant leaves with no Add a grant to land on, and when Save or
               Discard empties the draft and the save bar leaves. */}
-          <section ref={section} className="orca-policy__section" aria-label="Written grants" tabIndex={-1}>
-            <div className="orca-policy__section-head">
+          <section ref={section} className="orrery-policy__section" aria-label="Written grants" tabIndex={-1}>
+            <div className="orrery-policy__section-head">
               <Text style="label-strong">Written by &quot;allow always&quot;</Text>
               <Chip>sidecar</Chip>
-              <span className="orca-spacer" />
+              <span className="orrery-spacer" />
               {editable && (
                 <Button size="sm" data-grant-add="" onClick={() => write([...rules, handRule((now ?? isoNow)())])}>
                   Add a grant
                 </Button>
               )}
             </div>
-            <span className={`orca-config__path ${textClass("mono-id")}`}>{data.permissions.path}</span>
+            <span className={`orrery-config__path ${textClass("mono-id")}`}>{data.permissions.path}</span>
 
             {held === undefined ? (
-              <Text style="caption" className="orca-policy__none">
-                The sidecar cannot be edited here: it is not valid JSON, or a rule in it is one ORCA would refuse. It is
-                left as it is. Open it in the configuration&apos;s raw view and fix it there.
+              <Text style="caption" className="orrery-policy__none">
+                The sidecar cannot be edited here: it is not valid JSON, or a rule in it is one Orrery would refuse. It
+                is left as it is. Open it in the configuration&apos;s raw view and fix it there.
               </Text>
             ) : typed.length === 0 ? (
-              <Text style="caption" className="orca-policy__none">
+              <Text style="caption" className="orrery-policy__none">
                 Nothing has been granted with &quot;always&quot; for this agent.
               </Text>
             ) : (
-              <ol ref={list} className="orca-policy__grants">
+              <ol ref={list} className="orrery-policy__grants">
                 {typed.map(({ rule, index, key }, position) => (
                   <Grant
                     /* The rule's name, not its place (`grantKeys`): the grants after a removed
@@ -377,14 +377,14 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
           {held !== undefined && (
             <section
               ref={judgedSection}
-              className="orca-policy__section"
+              className="orrery-policy__section"
               aria-label="Plain-language rules"
               tabIndex={-1}
             >
-              <div className="orca-policy__section-head">
+              <div className="orrery-policy__section-head">
                 <Text style="label-strong">Plain-language rules</Text>
                 <Chip>sidecar</Chip>
-                <span className="orca-spacer" />
+                <span className="orrery-spacer" />
                 {editable && (
                   <Button
                     size="sm"
@@ -395,18 +395,18 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
                   </Button>
                 )}
               </div>
-              <Text style="caption" className="orca-policy__none">
-                A rule in a sentence, for reads. When the rules above answer ask on a file ORCA reads for the agent, a
+              <Text style="caption" className="orrery-policy__none">
+                A rule in a sentence, for reads. When the rules above answer ask on a file Orrery reads for the agent, a
                 judge on your own key decides whether the read fits the sentence. A yes allows that one read once;
                 anything else goes to you, searches and reads the agent makes itself included. A judge is used only in a
                 session given one. {PLAIN_RULES_SETUP_NOTE}
               </Text>
               {judged.length === 0 ? (
-                <Text style="caption" className="orca-policy__none">
+                <Text style="caption" className="orrery-policy__none">
                   No plain-language rules for this agent.
                 </Text>
               ) : (
-                <ol ref={judgedList} className="orca-policy__grants">
+                <ol ref={judgedList} className="orrery-policy__grants">
                   {judged.map(({ rule, index, key }, position) => (
                     <JudgedGrant
                       key={key}
@@ -428,25 +428,25 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
             </section>
           )}
 
-          {/* ORCA's floor, last. Its own group because it is neither of the documents: no
+          {/* Orrery's floor, last. Its own group because it is neither of the documents: no
               path under it, no link out of it, and nothing here or on the Config surface
               that can edit it — the way to change it is to write a `default:` in the
               config, which opts out of these rules entirely (#140). */}
           {defaults.length > 0 && (
-            <section className="orca-policy__section" aria-label={POLICY_LAYERS[2].title}>
-              <div className="orca-policy__section-head">
+            <section className="orrery-policy__section" aria-label={POLICY_LAYERS[2].title}>
+              <div className="orrery-policy__section-head">
                 <Text style="label-strong">{POLICY_LAYERS[2].title}</Text>
                 <Chip>default</Chip>
               </div>
-              <Text style="caption" className="orca-policy__none">
-                ORCA&apos;s own floor, applied because the config left the fallthrough unset. No file holds them, so
+              <Text style="caption" className="orrery-policy__none">
+                Orrery&apos;s own floor, applied because the config left the fallthrough unset. No file holds them, so
                 there is nothing to open and nothing to edit; writing a fallthrough in the config opts out of them.
               </Text>
-              <ol className="orca-config__rules">
+              <ol className="orrery-config__rules">
                 {defaults.map((row) => (
-                  <li key={row.order} className="orca-config__rule">
-                    <span className={`orca-config__order ${textClass("mono-id")}`}>{row.order}</span>
-                    <span className={`orca-config__rule-text ${textClass("mono-body")}`} title={row.text}>
+                  <li key={row.order} className="orrery-config__rule">
+                    <span className={`orrery-config__order ${textClass("mono-id")}`}>{row.order}</span>
+                    <span className={`orrery-config__rule-text ${textClass("mono-body")}`} title={row.text}>
                       {row.text}
                     </span>
                     <Chip>{row.source}</Chip>
@@ -457,9 +457,9 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
           )}
 
           {/* Said once, here, because the issue asks for it and the runtime cannot supply it. */}
-          <Text style="caption" className="orca-policy__none">
-            ORCA does not count how often a rule fired: permission decisions are evaluated per tool call and no running
-            total is kept, so there is no auto-approval count to show.
+          <Text style="caption" className="orrery-policy__none">
+            Orrery does not count how often a rule fired: permission decisions are evaluated per tool call and no
+            running total is kept, so there is no auto-approval count to show.
           </Text>
         </>
       )}
@@ -501,7 +501,7 @@ interface ConfiguredRulesProps {
   canSet: boolean;
   /** The effective policy's configured rows, drawn read-only when there is no draft to edit. */
   fallbackRows: readonly PermissionRow[];
-  /** The fallthrough ORCA evaluates with, which may be its own when the config sets none. */
+  /** The fallthrough Orrery evaluates with, which may be its own when the config sets none. */
   effectiveDefault: string | undefined;
   onOpen?: (url: string) => void;
 }
@@ -555,11 +555,11 @@ function ConfiguredRules({
   });
 
   return (
-    <section ref={section} className="orca-policy__section" aria-label="Configured rules" tabIndex={-1}>
-      <div className="orca-policy__section-head">
+    <section ref={section} className="orrery-policy__section" aria-label="Configured rules" tabIndex={-1}>
+      <div className="orrery-policy__section-head">
         <Text style="label-strong">From the config</Text>
         <Chip>config</Chip>
-        <span className="orca-spacer" />
+        <span className="orrery-spacer" />
         {editable && (
           <Button size="sm" data-configured-add="" onClick={() => edit(addRule(policy, value))}>
             Add a rule
@@ -568,21 +568,21 @@ function ConfiguredRules({
       </div>
       {policy === undefined ? (
         <>
-          <Text style="caption" className="orca-policy__none">
+          <Text style="caption" className="orrery-policy__none">
             {studio === undefined
               ? "These are the config's own rules, written in the configuration file."
               : "The configuration has no agent entry with this id, so its rules cannot be edited here."}
           </Text>
           {fallbackRows.length === 0 ? (
-            <Text style="caption" className="orca-policy__none">
+            <Text style="caption" className="orrery-policy__none">
               No configured rules; every tool call falls through to the sidecar and then to the fallthrough.
             </Text>
           ) : (
-            <ol className="orca-config__rules">
+            <ol className="orrery-config__rules">
               {fallbackRows.map((row) => (
-                <li key={row.order} className="orca-config__rule">
-                  <span className={`orca-config__order ${textClass("mono-id")}`}>{row.order}</span>
-                  <span className={`orca-config__rule-text ${textClass("mono-body")}`} title={row.text}>
+                <li key={row.order} className="orrery-config__rule">
+                  <span className={`orrery-config__order ${textClass("mono-id")}`}>{row.order}</span>
+                  <span className={`orrery-config__rule-text ${textClass("mono-body")}`} title={row.text}>
                     {row.text}
                   </span>
                   <Chip>{row.source}</Chip>
@@ -592,13 +592,13 @@ function ConfiguredRules({
           )}
           <Text style="caption">
             {effectiveDefault === undefined
-              ? "The effective policy does not name this agent, so ORCA has not said what happens when no rule matches."
+              ? "The effective policy does not name this agent, so Orrery has not said what happens when no rule matches."
               : `Anything no rule matches: ${effectiveDefault}.`}
           </Text>
         </>
       ) : (
         <>
-          <Text style="caption" className="orca-policy__none">
+          <Text style="caption" className="orrery-policy__none">
             {blocked ??
               "Changes here join the configuration draft and are reviewed and saved in Settings, which confirms a permission change before writing it."}
           </Text>
@@ -610,11 +610,11 @@ function ConfiguredRules({
             </div>
           )}
           {policy.rules.length === 0 ? (
-            <Text style="caption" className="orca-policy__none">
+            <Text style="caption" className="orrery-policy__none">
               No configured rules; every tool call falls through to the sidecar and then to the fallthrough.
             </Text>
           ) : (
-            <ol className="orca-policy__grants">
+            <ol className="orrery-policy__grants">
               {policy.rules.map((entry, at) =>
                 entry.kind === "typed" ? (
                   <Grant
@@ -633,9 +633,9 @@ function ConfiguredRules({
                     onLeaveHoldingFocus={onLeaveHoldingFocus}
                   />
                 ) : (
-                  <li key={keys[at]} className="orca-config__rule">
-                    <span className={`orca-config__order ${textClass("mono-id")}`}>{entry.index + 1}</span>
-                    <span className={`orca-config__rule-text ${textClass("mono-body")}`} title={entry.text}>
+                  <li key={keys[at]} className="orrery-config__rule">
+                    <span className={`orrery-config__order ${textClass("mono-id")}`}>{entry.index + 1}</span>
+                    <span className={`orrery-config__rule-text ${textClass("mono-body")}`} title={entry.text}>
                       {entry.text}
                     </span>
                     <Chip>config</Chip>
@@ -645,7 +645,7 @@ function ConfiguredRules({
             </ol>
           )}
           {policy.rules.some((entry) => entry.kind === "other") && (
-            <Text style="caption" className="orca-policy__none">
+            <Text style="caption" className="orrery-policy__none">
               A plain-language rule written in the config is edited in Edit YAML in Settings.
             </Text>
           )}
@@ -656,8 +656,8 @@ function ConfiguredRules({
             choices={PERMISSION_DECISIONS}
             editable={editable}
             document="config"
-            unset="ORCA's defaults"
-            help="The fallthrough. Left unset, ORCA's own defaults below decide, then ask. The sidecar carries no fallthrough, because answering one prompt must not change the answer to every other one."
+            unset="Orrery's defaults"
+            help="The fallthrough. Left unset, Orrery's own defaults below decide, then ask. The sidecar carries no fallthrough, because answering one prompt must not change the answer to every other one."
             onChoose={(next) => edit(setDefault(policy, next as RuleDecision | undefined))}
           />
         </>
@@ -717,11 +717,11 @@ function Grant({
   const base = configured?.base ?? `agents.${agentId}.rules[${index}]`;
   const inDocument: ConfigDocument = configured ? "config" : DOCUMENT;
   /* A configured allow the daemon would refuse is refused on Save with its reason; the
-     sidecar's own warning is about a grant ORCA keeps but ignores, which a config rule is not. */
+     sidecar's own warning is about a grant Orrery keeps but ignores, which a config rule is not. */
   const warning = configured ? undefined : sidecarRuleWarning(rule);
   const warningId = useId();
   const summary = describeRule({ ...rule, source: "permissions" });
-  const text = warning === undefined ? summary : `Ignored by ORCA: ${summary}`;
+  const text = warning === undefined ? summary : `Ignored by Orrery: ${summary}`;
   const row = useRef<HTMLLIElement>(null);
 
   /* The last moment the row can tell whether it holds focus, as `ClaimRow` does it. A layout
@@ -737,16 +737,16 @@ function Grant({
   }, [rowKey, onLeaveHoldingFocus]);
 
   return (
-    <li ref={row} className="orca-policy__grant" aria-describedby={warning === undefined ? undefined : warningId}>
-      <div className="orca-policy__grant-head">
-        <span className={`orca-config__order ${textClass("mono-id")}`}>{order}</span>
+    <li ref={row} className="orrery-policy__grant" aria-describedby={warning === undefined ? undefined : warningId}>
+      <div className="orrery-policy__grant-head">
+        <span className={`orrery-config__order ${textClass("mono-id")}`}>{order}</span>
         {/* The same sentence the Config surface's read-only list draws, tagged with the
             document it is in — which for a rule in this section is always the sidecar. It
             truncates at its end in a narrow panel, so the whole of it is in its title. */}
-        <span className={`orca-config__rule-text ${textClass("mono-body")}`} title={text}>
+        <span className={`orrery-config__rule-text ${textClass("mono-body")}`} title={text}>
           {text}
         </span>
-        <span className="orca-spacer" />
+        <span className="orrery-spacer" />
         {/* The default tone, and no armed second state — unlike Release on the claims list.
             Remove edits the draft and nothing else: the grant leaves this list, the save bar
             counts one change, and the file is untouched until Save, with Discard as the way
@@ -774,15 +774,15 @@ function Grant({
         </Text>
       )}
 
-      <div className="orca-policy__provenance">
+      <div className="orrery-policy__provenance">
         {rule.addedAt !== undefined && <Time at={new Date(rule.addedAt)} show={live ? "both" : "absolute"} />}
         {rule.grantedFor !== undefined && (
-          <Text style="caption" className="orca-config__granted">
+          <Text style="caption" className="orrery-config__granted">
             {`granted for ${rule.grantedFor}`}
           </Text>
         )}
         {rule.expiresAt !== undefined && (
-          <Text style="caption" className="orca-config__granted">
+          <Text style="caption" className="orrery-config__granted">
             {Date.parse(rule.expiresAt) <= Date.now()
               ? `expired ${formatAbsolute(new Date(rule.expiresAt))}; decides nothing`
               : `expires ${formatAbsolute(new Date(rule.expiresAt))}`}
@@ -910,13 +910,13 @@ function JudgedGrant({
   }, [rowKey, onLeaveHoldingFocus]);
 
   return (
-    <li ref={row} className="orca-policy__grant" aria-describedby={problem === undefined ? undefined : problemId}>
-      <div className="orca-policy__grant-head">
-        <span className={`orca-config__order ${textClass("mono-id")}`}>{`sidecar:${index}`}</span>
-        <span className={`orca-config__rule-text ${textClass("mono-body")}`} title={`judge ${gate}`}>
+    <li ref={row} className="orrery-policy__grant" aria-describedby={problem === undefined ? undefined : problemId}>
+      <div className="orrery-policy__grant-head">
+        <span className={`orrery-config__order ${textClass("mono-id")}`}>{`sidecar:${index}`}</span>
+        <span className={`orrery-config__rule-text ${textClass("mono-body")}`} title={`judge ${gate}`}>
           {`judge ${gate}`}
         </span>
-        <span className="orca-spacer" />
+        <span className="orrery-spacer" />
         {editable && (
           <Button
             size="sm"
@@ -935,10 +935,10 @@ function JudgedGrant({
         </Text>
       )}
 
-      <div className="orca-policy__provenance">
+      <div className="orrery-policy__provenance">
         {rule.addedAt !== undefined && <Time at={new Date(rule.addedAt)} show={live ? "both" : "absolute"} />}
         {rule.expiresAt !== undefined && (
-          <Text style="caption" className="orca-config__granted">
+          <Text style="caption" className="orrery-config__granted">
             {Date.parse(rule.expiresAt) <= Date.now()
               ? `expired ${formatAbsolute(new Date(rule.expiresAt))}; decides nothing`
               : `expires ${formatAbsolute(new Date(rule.expiresAt))}`}
@@ -956,14 +956,14 @@ function JudgedGrant({
           editable ? (
             <textarea
               {...control}
-              className={`orca-input orca-policy__criterion ${textClass("body")}`}
+              className={`orrery-input orrery-policy__criterion ${textClass("body")}`}
               rows={3}
               maxLength={JUDGED_RULE_CRITERION_MAX}
               value={rule.judge.criterion}
               onChange={(event) => onCriterion(event.target.value)}
             />
           ) : (
-            <span {...control} className={`orca-config__value ${textClass("body")}`}>
+            <span {...control} className={`orrery-config__value ${textClass("body")}`}>
               {rule.judge.criterion}
             </span>
           )
@@ -1046,12 +1046,12 @@ function Choice({
             label={`${label}, currently ${value ?? unset.toLowerCase()}`}
             items={items}
             onChoose={(item) => onChoose(item === items[0] && !required ? undefined : item.id)}
-            triggerClassName={`orca-input ${textClass("mono-body")}`}
+            triggerClassName={`orrery-input ${textClass("mono-body")}`}
           >
             {value ?? unset}
           </Menu>
         ) : (
-          <span {...control} className={`orca-config__value ${textClass("mono-body")}`}>
+          <span {...control} className={`orrery-config__value ${textClass("mono-body")}`}>
             {value ?? unset}
           </span>
         )
@@ -1086,7 +1086,7 @@ function Entry({ label, path, value, editable, help, document = DOCUMENT, onChan
         editable ? (
           <input
             {...control}
-            className={`orca-input ${textClass("mono-body")}`}
+            className={`orrery-input ${textClass("mono-body")}`}
             type="text"
             value={value ?? ""}
             onChange={(event) => onChange(event.target.value === "" ? undefined : event.target.value)}
@@ -1094,7 +1094,7 @@ function Entry({ label, path, value, editable, help, document = DOCUMENT, onChan
         ) : (
           /* "Any" and not an empty box: an unset narrowing means the rule does not narrow
              on this key, which is the same sentence `Choice` reads out. */
-          <span {...control} className={`orca-config__value ${textClass("mono-body")}`}>
+          <span {...control} className={`orrery-config__value ${textClass("mono-body")}`}>
             {value ?? "Any"}
           </span>
         )

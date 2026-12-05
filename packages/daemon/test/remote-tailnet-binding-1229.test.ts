@@ -6,7 +6,7 @@
  * typed host.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { RemoteDaemonSpecSchema } from "@orca/core";
+import { RemoteDaemonSpecSchema } from "@orrery/core";
 import { delegationBinding, remoteProfile } from "../src/delegation/index.js";
 import { routeOf, sameRoute, tailnetDial, type Enrollment } from "../src/delegation/enrollment.js";
 
@@ -15,12 +15,12 @@ const remote = (fields: Record<string, unknown> = {}) =>
 
 let saved: string | undefined;
 beforeEach(() => {
-  saved = process.env.ORCA_EXPERIMENTAL;
-  process.env.ORCA_EXPERIMENTAL = "tailnet-hosts";
+  saved = process.env.ORRERY_EXPERIMENTAL;
+  process.env.ORRERY_EXPERIMENTAL = "tailnet-hosts";
 });
 afterEach(() => {
-  if (saved === undefined) delete process.env.ORCA_EXPERIMENTAL;
-  else process.env.ORCA_EXPERIMENTAL = saved;
+  if (saved === undefined) delete process.env.ORRERY_EXPERIMENTAL;
+  else process.env.ORRERY_EXPERIMENTAL = saved;
 });
 
 describe("a remote bound to a tailnet node", () => {
@@ -37,7 +37,7 @@ describe("a remote bound to a tailnet node", () => {
   });
 
   it("is refused without the tailnet-hosts flag, never dialled at the typed host", () => {
-    delete process.env.ORCA_EXPERIMENTAL;
+    delete process.env.ORRERY_EXPERIMENTAL;
     expect(() => remoteProfile(remote({ tailnet: { node: "nBuild1" } }))).toThrow(/needs? the tailnet-hosts feature/);
     // An unbound remote is unaffected.
     expect(remoteProfile(remote()).destination).toBe("ci@build-1.example.ts.net");

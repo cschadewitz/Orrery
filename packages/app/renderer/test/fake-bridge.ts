@@ -1,5 +1,5 @@
 /**
- * A `window.orca` for tests: the handshake, the run, workflow, config and plan reads, the
+ * A `window.orrery` for tests: the handshake, the run, workflow, config and plan reads, the
  * writes, the OS-alert channel and daemon notifications, answered from `fixtures.ts`,
  * `fixtures-workflows.ts`, `fixtures-config.ts` and `fixtures-plan.ts`.
  *
@@ -26,7 +26,7 @@
  *
  * The bridge this implements is `packages/app/src/bridge.ts`, whole: the handshake, the
  * read methods, the notification stream, the connection, the workspace, the deep-link queue
- * and the preferences. It is typed as `OrcaBridge`
+ * and the preferences. It is typed as `OrreryBridge`
  * rather than as a shape of its own, so the day the real bridge grows a method this file
  * fails to compile instead of quietly holding a second opinion about what the bridge is.
  */
@@ -104,14 +104,14 @@ import type {
   MemoryDigestResult,
   MemoryEntryResult,
   MemoryForgetResult,
-} from "@orca/protocol";
-import { isAfterRunsListCursor, runsListCursor } from "@orca/protocol";
+} from "@orrery/protocol";
+import { isAfterRunsListCursor, runsListCursor } from "@orrery/protocol";
 import type {
   AlertActivation,
   AlertsUpdate,
   BridgeResult,
   ConnectionSnapshot,
-  OrcaBridge,
+  OrreryBridge,
   RecoveryIntentOutcome,
   RecoveryIntentView,
   WorkspaceSnapshot,
@@ -138,7 +138,7 @@ import {
 /** Params as a caller passes them: the schema defaults (`limit`, `offset`) are the daemon's job. */
 type Params<T> = Partial<T>;
 
-export type FakeOrcaBridge = OrcaBridge;
+export type FakeOrreryBridge = OrreryBridge;
 
 export type MethodName =
   | "hello"
@@ -214,20 +214,20 @@ export interface Handlers {
   "runs.resume": (params: RunsResumeParams) => Answer<RunsResumeResult>;
   "runs.start": (params: Params<RunsStartParams> & { workflowId: string }) => Answer<RunsStartResult>;
   "runs.recovery": (
-    params: import("@orca/protocol").RunsRecoveryParams,
-  ) => Answer<import("@orca/protocol").RunsRecoveryResult>;
+    params: import("@orrery/protocol").RunsRecoveryParams,
+  ) => Answer<import("@orrery/protocol").RunsRecoveryResult>;
   "runs.reviewEffect": (
-    params: import("@orca/protocol").RunsReviewEffectParams,
-  ) => Answer<import("@orca/protocol").RunsReviewEffectResult>;
+    params: import("@orrery/protocol").RunsReviewEffectParams,
+  ) => Answer<import("@orrery/protocol").RunsReviewEffectResult>;
   "runs.restoreFiles": (
-    params: import("@orca/protocol").RunsRestoreFilesParams,
-  ) => Answer<import("@orca/protocol").RunsRestoreFilesResult>;
+    params: import("@orrery/protocol").RunsRestoreFilesParams,
+  ) => Answer<import("@orrery/protocol").RunsRestoreFilesResult>;
   "runs.liveSession": (
-    params: import("@orca/protocol").RunsLiveSessionParams,
-  ) => Answer<import("@orca/protocol").RunsLiveSessionResult>;
+    params: import("@orrery/protocol").RunsLiveSessionParams,
+  ) => Answer<import("@orrery/protocol").RunsLiveSessionResult>;
   "runs.controlSession": (
-    params: import("@orca/protocol").RunsControlSessionParams,
-  ) => Answer<import("@orca/protocol").RunsControlSessionResult>;
+    params: import("@orrery/protocol").RunsControlSessionParams,
+  ) => Answer<import("@orrery/protocol").RunsControlSessionResult>;
   "recoveryIntents.list": (params: { runId: string }) => Answer<RecoveryIntentView[]>;
   "recoveryIntents.start": (params: { runId: string; checkpoint: string }) => Answer<RecoveryIntentOutcome>;
   "recoveryIntents.finish": (params: { id: string }) => Answer<RecoveryIntentOutcome>;
@@ -252,8 +252,8 @@ export interface Handlers {
   "memory.accept": (params: MemoryAcceptParams) => Answer<MemoryEntryResult>;
   "memory.reject": (params: { id: string }) => Answer<MemoryForgetResult>;
   "memory.undo": (params: { id: string }) => Answer<MemoryForgetResult>;
-  "memory.pin": (params: import("@orca/protocol").MemoryPinParams) => Answer<MemoryEntryResult>;
-  "memory.declinePin": (params: { id: string }) => Answer<import("@orca/protocol").MemoryDeclinePinResult>;
+  "memory.pin": (params: import("@orrery/protocol").MemoryPinParams) => Answer<MemoryEntryResult>;
+  "memory.declinePin": (params: { id: string }) => Answer<import("@orrery/protocol").MemoryDeclinePinResult>;
 }
 
 export interface BridgeCall {
@@ -269,7 +269,7 @@ export interface FakeBridgeOptions {
   connection?: ConnectionSnapshot;
   /** The store on screen. Defaults to a writable workspace, which is the ordinary case. */
   workspace?: WorkspaceSnapshot;
-  /** The `orca://` URL this window was opened for, the way a cold start delivers one (#165). */
+  /** The `orrery://` URL this window was opened for, the way a cold start delivers one (#165). */
   deepLink?: string;
   /**
    * A daemon target with a known workspace and instance, the way the desktop preload reports a
@@ -279,7 +279,7 @@ export interface FakeBridgeOptions {
 }
 
 /** The desktop preload's daemon target, connected and identified, for a test that edits configuration. */
-export function authoritativeDaemonTarget(): NonNullable<OrcaBridge["daemonConnection"]> {
+export function authoritativeDaemonTarget(): NonNullable<OrreryBridge["daemonConnection"]> {
   return {
     read: () => ({
       epoch: 1,
@@ -298,10 +298,10 @@ export function authoritativeDaemonTarget(): NonNullable<OrcaBridge["daemonConne
 }
 
 export interface FakeBridge {
-  readonly bridge: FakeOrcaBridge;
+  readonly bridge: FakeOrreryBridge;
   /** Every call made through the bridge, oldest first. */
   readonly calls: readonly BridgeCall[];
-  /** Put this on `window.orca`. Returns the restore, which belongs in `afterEach`. */
+  /** Put this on `window.orrery`. Returns the restore, which belongs in `afterEach`. */
   install: () => () => void;
   /** Replace what one or more methods answer, for the rest of the test. */
   script: (handlers: Partial<Handlers>) => void;
@@ -326,7 +326,7 @@ export interface FakeBridge {
   readonly subscribers: number;
   /** The preferences the fake is holding, after any writes a test has made. */
   readonly preferences: Preferences;
-  /** Deliver an `orca://` URL to every subscriber, the way `open-url` reaches a window. */
+  /** Deliver an `orrery://` URL to every subscriber, the way `open-url` reaches a window. */
   link: (url: string) => void;
   /** What `workspace.read()` would answer right now. */
   readonly workspace: WorkspaceSnapshot;
@@ -360,7 +360,7 @@ const JOURNAL_LIST_LIMIT = 200;
 const LIVE_CONNECTION: ConnectionSnapshot = {
   state: "live",
   since: AS_OF,
-  orcaVersion: HELLO.orcaVersion,
+  orreryVersion: HELLO.orreryVersion,
   capabilities: HELLO.capabilities,
   ...(HELLO.methods === undefined ? {} : { methods: HELLO.methods }),
 };
@@ -369,7 +369,7 @@ const LIVE_CONNECTION: ConnectionSnapshot = {
  * The workspace a test gets unless it says otherwise: a writable store the app found for
  * itself, which is what every screen but the file-mode banner is written against.
  */
-const DEFAULT_WORKSPACE: WorkspaceSnapshot = { path: "/work/orca", readOnly: false, source: "default" };
+const DEFAULT_WORKSPACE: WorkspaceSnapshot = { path: "/work/orrery", readOnly: false, source: "default" };
 
 /**
  * One `runs.list` page over rows already filtered and in the daemon's order, the way the
@@ -526,7 +526,7 @@ const defaults: Handlers = {
   "workflows.get": ({ id, version }) => {
     const workflow = WORKFLOW_VIEWS[id];
     if (!workflow) return err("WORKFLOW_NOT_FOUND", `workflow '${id}' not registered`);
-    // The daemon's rule, not a convenience of this fake: ORCA keeps one definition per
+    // The daemon's rule, not a convenience of this fake: Orrery keeps one definition per
     // workflow, so a version other than the one on disk is not a graph it can produce.
     if (version !== undefined && version !== workflow.version)
       return err("WORKFLOW_NOT_FOUND", `workflow '${id}' is at version ${workflow.version}`);
@@ -564,7 +564,7 @@ const defaults: Handlers = {
      wants the input gone scripts `inputs.list` to say so, or pushes `input.answered`.
 
      `permission` is absent unless a test asks for it, exactly as the daemon leaves it
-     absent unless `always` was sent, so nothing promises "ORCA will not ask again" by
+     absent unless `always` was sent, so nothing promises "Orrery will not ask again" by
      default. */
   "inputs.answer": (params) => {
     const input = INPUTS.find((i) => i.id === params.requestId);
@@ -836,7 +836,7 @@ const defaults: Handlers = {
   "memory.declinePin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
 };
 
-/** A fake `window.orca`. Nothing is installed until `install()` is called. */
+/** A fake `window.orrery`. Nothing is installed until `install()` is called. */
 export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
   const handlers: Handlers = { ...defaults };
   const calls: BridgeCall[] = [];
@@ -868,7 +868,7 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     return (handlers[method] as (p: unknown) => Answer<unknown>)(params);
   }
 
-  const bridge: FakeOrcaBridge = {
+  const bridge: FakeOrreryBridge = {
     platform: options.platform ?? "darwin",
     updates: {
       read: () => ({ phase: "unavailable", current: "0.0.0" }),
@@ -915,15 +915,17 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       resume: (params) => call("runs.resume", params) as Promise<BridgeResult<RunsResumeResult>>,
       start: (params) => call("runs.start", params) as Promise<BridgeResult<RunsStartResult>>,
       recovery: (params) =>
-        call("runs.recovery", params) as Promise<BridgeResult<import("@orca/protocol").RunsRecoveryResult>>,
+        call("runs.recovery", params) as Promise<BridgeResult<import("@orrery/protocol").RunsRecoveryResult>>,
       reviewEffect: (params) =>
-        call("runs.reviewEffect", params) as Promise<BridgeResult<import("@orca/protocol").RunsReviewEffectResult>>,
+        call("runs.reviewEffect", params) as Promise<BridgeResult<import("@orrery/protocol").RunsReviewEffectResult>>,
       restoreFiles: (params) =>
-        call("runs.restoreFiles", params) as Promise<BridgeResult<import("@orca/protocol").RunsRestoreFilesResult>>,
+        call("runs.restoreFiles", params) as Promise<BridgeResult<import("@orrery/protocol").RunsRestoreFilesResult>>,
       liveSession: (params) =>
-        call("runs.liveSession", params) as Promise<BridgeResult<import("@orca/protocol").RunsLiveSessionResult>>,
+        call("runs.liveSession", params) as Promise<BridgeResult<import("@orrery/protocol").RunsLiveSessionResult>>,
       controlSession: (params) =>
-        call("runs.controlSession", params) as Promise<BridgeResult<import("@orca/protocol").RunsControlSessionResult>>,
+        call("runs.controlSession", params) as Promise<
+          BridgeResult<import("@orrery/protocol").RunsControlSessionResult>
+        >,
     },
     recoveryIntents: {
       list: (params) => call("recoveryIntents.list", params) as Promise<BridgeResult<RecoveryIntentView[]>>,
@@ -942,7 +944,7 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       undo: (params) => call("memory.undo", params) as Promise<BridgeResult<MemoryForgetResult>>,
       pin: (params) => call("memory.pin", params) as Promise<BridgeResult<MemoryEntryResult>>,
       declinePin: (params) =>
-        call("memory.declinePin", params) as Promise<BridgeResult<import("@orca/protocol").MemoryDeclinePinResult>>,
+        call("memory.declinePin", params) as Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>,
     },
     claims: {
       list: (params = {}) => call("claims.list", params) as Promise<BridgeResult<ClaimsListResult>>,
@@ -1009,11 +1011,11 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     bridge,
     calls,
     install() {
-      const had = Object.getOwnPropertyDescriptor(window, "orca");
-      Object.defineProperty(window, "orca", { configurable: true, writable: true, value: bridge });
+      const had = Object.getOwnPropertyDescriptor(window, "orrery");
+      Object.defineProperty(window, "orrery", { configurable: true, writable: true, value: bridge });
       return () => {
-        if (had) Object.defineProperty(window, "orca", had);
-        else delete (window as { orca?: unknown }).orca;
+        if (had) Object.defineProperty(window, "orrery", had);
+        else delete (window as { orrery?: unknown }).orrery;
       };
     },
     script(overrides) {

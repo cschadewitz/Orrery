@@ -1,20 +1,20 @@
 /** Selection validation is side-effect free and uses the captured generation's registries. */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
+import { AgentRegistry } from "@orrery/agents";
 import {
   FakeClock,
   TemplateRegistry,
   WorkflowRegistry,
-  parseOrcaConfig,
+  parseOrreryConfig,
   parsePromptTemplate,
   parseWorkflow,
-} from "@orca/core";
-import { memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { memoryStores } from "@orrery/store";
 import { Orchestrator } from "../src/orchestrator.js";
 import { submissionRequest } from "../src/program/request-submission.js";
 import type { GenerationMaterial } from "../src/configuration-generation.js";
 import { launchProvenance } from "../src/configuration-provenance.js";
-import { RunProvenanceSchema } from "@orca/core/schemas";
+import { RunProvenanceSchema } from "@orrery/core/schemas";
 
 const flow = parseWorkflow(`
 id: flow
@@ -65,7 +65,7 @@ describe("launch selection validation", () => {
       snapshot: {
         id: "captured",
         savedRevision: "saved",
-        config: parseOrcaConfig({}),
+        config: parseOrreryConfig({}),
         workflows: [],
         templates: [],
       },
@@ -106,7 +106,7 @@ describe("launch selection validation", () => {
       agents: f.agents,
       workflows: f.workflows,
       templates: f.templates,
-      snapshot: { id: "captured", savedRevision: "saved", config: parseOrcaConfig({}), workflows: [], templates: [] },
+      snapshot: { id: "captured", savedRevision: "saved", config: parseOrreryConfig({}), workflows: [], templates: [] },
     };
     const vars = { itemWorkflow: "flow", privateInput: "PRIVATE" };
     for (const [supplied, overrides, injected, source] of [

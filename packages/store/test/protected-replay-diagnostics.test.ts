@@ -3,14 +3,14 @@ import { chmod, cp, mkdtemp, readFile, rename, rm, symlink, writeFile } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import {
   observePrivateReads,
   protectedRecordInvalid,
   readPrivateJsonBatch,
   writePrivateJson,
 } from "../src/protected-file.js";
-import { FileExecutionStore } from "@orca/store";
+import { FileExecutionStore } from "@orrery/store";
 
 const dirs: string[] = [];
 const generic = "protected execution record or key is missing, invalid or unreadable";
@@ -22,7 +22,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-replay-diagnostics-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-replay-diagnostics-"));
   dirs.push(dir);
   const store = new FileExecutionStore(dir);
   await store.putInputs({
@@ -56,8 +56,8 @@ async function failure(work: Promise<unknown>, message: string) {
   const output = vi.fn();
   const error: unknown = await work.then(output).catch((error: unknown) => error);
   expect(output).not.toHaveBeenCalled();
-  expect(error).toBeInstanceOf(OrcaError);
-  const fault = error as OrcaError;
+  expect(error).toBeInstanceOf(OrreryError);
+  const fault = error as OrreryError;
   expect(fault.toJSON()).toEqual({
     code: "RUN_STATE",
     message,
@@ -113,9 +113,9 @@ it.each([1, 2])("retains fixed authenticated schema/input/sensitivity refusals (
 
 const hostile = [
   () => new Error(secret, { cause: { secret } }),
-  () => new OrcaError("RUN_STATE", secret, { secret }, { cause: secret }),
-  () => new OrcaError("RUN_STATE", invalid, { secret }),
-  () => Object.assign(new OrcaError("RUN_STATE", invalid), { extra: secret }),
+  () => new OrreryError("RUN_STATE", secret, { secret }, { cause: secret }),
+  () => new OrreryError("RUN_STATE", invalid, { secret }),
+  () => Object.assign(new OrreryError("RUN_STATE", invalid), { extra: secret }),
   () => ({ code: "RUN_STATE", message: secret, details: { secret } }),
   () => secret,
   () => undefined,
@@ -196,7 +196,7 @@ it.each([1, 2])("poisons observations for storage and unexpected validator failu
     if (kind === "storage") await writeFile(join(f.privateDir, "one.payload.json"), secret);
     else
       vi.spyOn(f.store, "getInputs").mockImplementationOnce(async () => {
-        throw new OrcaError("INTERNAL", secret, { secret });
+        throw new OrreryError("INTERNAL", secret, { secret });
       });
     await failure(
       f.store.observe(

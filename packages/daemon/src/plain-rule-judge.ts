@@ -31,7 +31,7 @@
  * build's switch: no parameter or setting can turn it on or off.
  */
 import { isDeepStrictEqual } from "node:util";
-import type { OrcaConfig } from "@orca/core";
+import type { OrreryConfig } from "@orrery/core";
 import {
   preparePlainRuleJudge,
   type HttpsRequestFn,
@@ -39,9 +39,9 @@ import {
   type JudgePermission,
   type PlainRuleConnectionRefusal,
   type PreparedPlainRuleJudge,
-} from "@orca/agents/review-judge";
-import type { AgentHost, SecretUse } from "@orca/agents";
-import type { SessionFactory } from "@orca/engine";
+} from "@orrery/agents/review-judge";
+import type { AgentHost, SecretUse } from "@orrery/agents";
+import type { SessionFactory } from "@orrery/engine";
 import type { AuditSink } from "./auth/audit.js";
 import type { CredentialStore } from "./auth/credentials.js";
 import { credentialJudgeDisclosure } from "./auth/judge-disclosure.js";
@@ -111,7 +111,7 @@ export interface PlainRuleJudgeSourceOptions {
    * The active generation's config (`generations.effectiveConfig()`), never the boot config. Only
    * `review.plainRules` is read, and only to check the run's pinned settings still match it.
    */
-  readonly config: () => Pick<OrcaConfig, "review"> | undefined;
+  readonly config: () => Pick<OrreryConfig, "review"> | undefined;
   /** The daemon's qualified budget (`qualifiedJudgeBudget({ storeDir, workspaceId })`). */
   readonly budget: () => Promise<QualifiedJudgeBudget>;
   readonly resolver: ResourceResolver;
@@ -129,9 +129,9 @@ export interface PlainRuleJudgeSource {
       readonly runId: string;
       readonly agentId: string;
       readonly host: Pick<AgentHost, "id" | "spec">;
-      readonly secrets: OrcaConfig["secrets"];
+      readonly secrets: OrreryConfig["secrets"];
       /** Whether the run is bound to a configuration generation, and that generation's `review`. */
-      readonly pinned: { readonly review: OrcaConfig["review"] } | undefined;
+      readonly pinned: { readonly review: OrreryConfig["review"] } | undefined;
     },
     /** The run's cancellation combined with the preparation deadline. */
     signal: AbortSignal,

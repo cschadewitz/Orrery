@@ -1,20 +1,20 @@
 /**
- * Plugin API. A plugin is an ES module exporting `default: OrcaPlugin`. It can
+ * Plugin API. A plugin is an ES module exporting `default: OrreryPlugin`. It can
  * add node executors, prompt templates, workflows, hosts/agents, planning
  * signal extractors, or wrap the human-input port. Listed under `plugins:` in
- * orca.config.yaml.
+ * orrery.config.yaml.
  *
  * An executor with a `validate(node)` has its custom node's fields checked when the
- * workflows are validated - bootstrap and `orca validate` both load the plugins first (#308).
+ * workflows are validated - bootstrap and `orrery validate` both load the plugins first (#308).
  */
-import type { AgentRegistry } from "@orca/agents";
-import type { TemplateRegistry, WorkflowRegistry } from "@orca/core";
+import type { AgentRegistry } from "@orrery/agents";
+import type { TemplateRegistry, WorkflowRegistry } from "@orrery/core";
 import type { NodeExecutor, NodeExecutorRegistry } from "./executors/types.js";
 import type { HumanInputPort } from "./human-input.js";
 import type { PlanService } from "./plan/service.js";
 import type { WorkspaceProvider } from "./workspace/provider.js";
 import { z } from "zod";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import { Buffer } from "node:buffer";
 
 /** Non-secret, explicitly validated behavioral inputs, never credentials or live authority. */
@@ -141,8 +141,8 @@ export type PluginRestorationReason =
   | "legacy_generation"
   | "reconstruction_failed";
 /** Stable non-secret diagnostic; never propagate plugin exceptions or descriptor values. */
-export function pluginRestorationRefusal(reason: PluginRestorationReason): OrcaError {
-  return new OrcaError(
+export function pluginRestorationRefusal(reason: PluginRestorationReason): OrreryError {
+  return new OrreryError(
     "RUN_STATE",
     `plugin restoration refused: ${reason}; use a compatible installation or the original process`,
     {
@@ -164,12 +164,12 @@ export interface PluginApi {
   setWorkspaceProvider(provider: WorkspaceProvider): void;
 }
 
-export interface OrcaPlugin {
+export interface OrreryPlugin {
   name: string;
   register(api: PluginApi): void | Promise<void>;
   restoration?: PluginRestoration;
 }
 
-export function definePlugin(plugin: OrcaPlugin): OrcaPlugin {
+export function definePlugin(plugin: OrreryPlugin): OrreryPlugin {
   return plugin;
 }

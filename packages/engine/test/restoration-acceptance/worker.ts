@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
-import { consoleLogger, OrcaError, type DirectAdmissionAuthority } from "@orca/core";
+import { consoleLogger, OrreryError, type DirectAdmissionAuthority } from "@orrery/core";
 import { LiveHumanInput, type LiveDecisionTarget } from "../../src/live-input.js";
 import { bootstrap } from "../../../cli/src/bootstrap.js";
 import { bindLocalAdmissionExecution } from "../../../cli/src/admission-execution-authority.js";
@@ -68,7 +68,7 @@ async function run(command: Command): Promise<Report> {
       );
     };
     const app = await bootstrap({
-      configPath: join(command.root, "orca.config.json"),
+      configPath: join(command.root, "orrery.config.json"),
       ...(trusted.length && command.verification !== "absent" ? { verifyPluginRestorationIdentity } : {}),
       logger: consoleLogger("debug", {}, (line) => {
         report.logLeak ||= containsCanary(line);
@@ -206,7 +206,7 @@ async function run(command: Command): Promise<Report> {
           await app.generations.restore(receipt.generationId);
           throw new Error("Expected reconstruction refusal");
         } catch (error) {
-          if (!(error instanceof OrcaError)) throw error;
+          if (!(error instanceof OrreryError)) throw error;
           {
             const reason = restorationReason(error);
             if (reason) report.restorationReason = reason;
@@ -264,12 +264,12 @@ async function run(command: Command): Promise<Report> {
     report.outcome = "refused";
     // Assert raw error secrecy internally; never transport raw plugin/parser/credential diagnostics.
     report.errorLeak = containsCanary(
-      error instanceof Error ? [error.message, error instanceof OrcaError ? error.details : {}] : error,
+      error instanceof Error ? [error.message, error instanceof OrreryError ? error.details : {}] : error,
     );
-    report.code = error instanceof OrcaError ? error.code : "FIXTURE_FAILURE";
+    report.code = error instanceof OrreryError ? error.code : "FIXTURE_FAILURE";
     if (error instanceof Error && error.message.startsWith("JEV restoration options-unsupported:"))
       report.adapterReason = "options-unsupported";
-    if (error instanceof OrcaError) {
+    if (error instanceof OrreryError) {
       const reason = restorationReason(error);
       if (reason) report.restorationReason = reason;
     }
@@ -282,7 +282,7 @@ async function run(command: Command): Promise<Report> {
   return report;
 }
 
-function restorationReason(error: OrcaError): string | undefined {
+function restorationReason(error: OrreryError): string | undefined {
   const reason = error.details?.pluginRestorationReason;
   return typeof reason === "string" &&
     [
@@ -297,20 +297,20 @@ function restorationReason(error: OrcaError): string | undefined {
     ? reason
     : undefined;
 }
-function authorityFor(command: Command, store: import("@orca/store").ExecutionStore): DirectAdmissionAuthority {
+function authorityFor(command: Command, store: import("@orrery/store").ExecutionStore): DirectAdmissionAuthority {
   const actor = { principalId: command.authority === "principal-mismatch" ? "another-owner" : "fixture-owner" };
   return {
     workspaceId: command.authority === "workspace-mismatch" ? "another-workspace" : command.owner,
     actor,
     authorize: async () => {
-      if (command.authority === "revoked") throw new OrcaError("RUN_STATE", "Synthetic authority revoked");
+      if (command.authority === "revoked") throw new OrreryError("RUN_STATE", "Synthetic authority revoked");
     },
     onRunAdmitted: async (runId) => {
       await store.putGeneration(`fixture-owner:${runId}`, { principalId: actor.principalId });
     },
     verifyRunAdmitted: async (runId) => {
       const owner = (await store.getGeneration(`fixture-owner:${runId}`)) as { principalId?: unknown } | undefined;
-      if (owner?.principalId !== actor.principalId) throw new OrcaError("RUN_STATE", "Synthetic owner mismatch");
+      if (owner?.principalId !== actor.principalId) throw new OrreryError("RUN_STATE", "Synthetic owner mismatch");
     },
   };
 }

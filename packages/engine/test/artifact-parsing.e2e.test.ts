@@ -1,8 +1,8 @@
 /** Malformed deliverables use the existing bounded repair loop; operational failures still escape it. */
 import { rm } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OrcaError, parseWorkflow, WorkflowRegistry } from "@orca/core";
-import { memoryStores } from "@orca/store";
+import { OrreryError, parseWorkflow, WorkflowRegistry } from "@orrery/core";
+import { memoryStores } from "@orrery/store";
 import { harness } from "./helpers.js";
 
 const dirs: string[] = [];
@@ -103,7 +103,7 @@ describe("artifact parsing failures", () => {
     async (operation) => {
       const h = await setup([operation === "reject" ? malformed : corrected]);
       const code = operation === "lease" ? "RUN_LEASED" : operation === "authorization" ? "RUN_STATE" : "STORE_WRITE";
-      const failure = new OrcaError(code, `synthetic ${operation} refusal`, { marker: operation });
+      const failure = new OrreryError(code, `synthetic ${operation} refusal`, { marker: operation });
       const append = h.stores.events.append.bind(h.stores.events);
       if (operation === "read") {
         const { host } = h.orchestrator.agents.resolve({ role: "builder" });

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 
-declare const __ORCA_FIRST_RUN_BUNDLED__: boolean | undefined;
+declare const __ORRERY_FIRST_RUN_BUNDLED__: boolean | undefined;
 const identity = z
   .object({
     path: z.string(),
@@ -19,7 +19,7 @@ let loaded: Native | undefined;
 function addonPath(name: "first_run_windows" | "diagnostics_clock"): string {
   if (process.platform !== "win32" || !["x64", "arm64"].includes(process.arch))
     throw new Error("Windows first-run unavailable");
-  if (typeof __ORCA_FIRST_RUN_BUNDLED__ !== "undefined" && __ORCA_FIRST_RUN_BUNDLED__)
+  if (typeof __ORRERY_FIRST_RUN_BUNDLED__ !== "undefined" && __ORRERY_FIRST_RUN_BUNDLED__)
     return fileURLToPath(new URL(`../native/diagnostics/win32-${process.arch}/${name}.node`, import.meta.url));
   if (process.versions.electron) {
     const root = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;

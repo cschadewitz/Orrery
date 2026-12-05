@@ -23,17 +23,17 @@
  */
 import { statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
-import type { AgentRegistry, AgentHealth } from "@orca/agents";
+import type { AgentRegistry, AgentHealth } from "@orrery/agents";
 import {
   describeError,
   featureEnabled,
   resolveCapabilities,
   secretRefs,
   type Clock,
-  type OrcaConfig,
-} from "@orca/core";
-import type { Orchestrator } from "@orca/engine";
-import { agentKindOf } from "@orca/protocol";
+  type OrreryConfig,
+} from "@orrery/core";
+import type { Orchestrator } from "@orrery/engine";
+import { agentKindOf } from "@orrery/protocol";
 import type {
   AgentsListResult,
   AgentsPingParams,
@@ -41,7 +41,7 @@ import type {
   AgentView,
   RemotePoolView,
   SessionSlotsSummary,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { DetectableAgent } from "./agent-detect.js";
 import type { ReadModel } from "./read-model.js";
 
@@ -55,7 +55,7 @@ export interface AgentModelOptions {
    * The active configuration's pools and remotes (#1237), read at each `agents.list`. Without
    * it the list carries no pools even with `tailnet-hosts` on.
    */
-  pools?: (() => Pick<OrcaConfig, "pools" | "remotes">) | undefined;
+  pools?: (() => Pick<OrreryConfig, "pools" | "remotes">) | undefined;
   /** What this daemon has learned of a remote's session cap (`RemoteCapacity.learned`). */
   remoteCap?: ((remoteId: string) => { cap?: number } | undefined) | undefined;
 }
@@ -160,7 +160,7 @@ export class AgentModel {
     if (!spec) return undefined;
     const local = registry.hasHost(spec.hostId) && registry.host(spec.hostId).spec.type === "local";
     return {
-      command: spec.type === "orca-daemon" ? "" : spec.command,
+      command: spec.type === "orrery-daemon" ? "" : spec.command,
       local,
       ...(typeof spec.env.PATH === "string" ? { path: spec.env.PATH } : {}),
     };
@@ -257,7 +257,7 @@ function agentView(health: AgentHealth, registry: AgentRegistry): AgentView {
     // model. Never its arguments or environment, which may carry values a card has no use for.
     ...(spec?.name ? { name: spec.name } : {}),
     ...(spec ? { kind: agentKindOf(spec.type, spec.command, spec.args) } : {}),
-    ...(spec && spec.type !== "orca-daemon" && spec.command !== "" ? { command: spec.command } : {}),
+    ...(spec && spec.type !== "orrery-daemon" && spec.command !== "" ? { command: spec.command } : {}),
     ...(spec?.defaultModel ? { defaultModel: spec.defaultModel } : {}),
     hostId: spec?.hostId ?? "",
     ...(hostType === undefined ? {} : { hostType }),

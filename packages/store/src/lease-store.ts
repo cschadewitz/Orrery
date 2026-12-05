@@ -2,8 +2,8 @@
  * LeaseStore - who is allowed to *write* to a resource right now.
  *
  * The event log settles what happened; it cannot settle who gets to decide what happens next.
- * Two interpreters over one run id (an `orca acp` facade beside an `orca resume`, two
- * `orca resume` invocations, later a daemon beside a one-shot CLI command) each reduce the
+ * Two interpreters over one run id (an `orrery acp` facade beside an `orrery resume`, two
+ * `orrery resume` invocations, later a daemon beside a one-shot CLI command) each reduce the
  * same log, each pick the next node, and each append their own `step.started`/`step.finished`.
  * #97 made that log well-numbered; it is still two runs of one workflow interleaved into one
  * story. A lease is the missing arbiter: exactly one holder may drive `run:<runId>` at a time.
@@ -32,7 +32,7 @@ import { randomUUID } from "node:crypto";
 import { link, mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { OrcaError, systemClock, type Clock } from "@orca/core";
+import { OrreryError, systemClock, type Clock } from "@orrery/core";
 import { breakIfStale, processAlive, withFileLock } from "./file-lock.js";
 import { replaceFile } from "./durable-file.js";
 
@@ -57,7 +57,7 @@ export const LeaseSchema = z.object({
   guardedHost: z.string().optional(),
   /** Attachment incarnation, retained by a live same-holder refresh only. */
   guardedId: z.string().optional(),
-  /** Free-form, for operators staring at `orca leases`: the command, the run's workflow. */
+  /** Free-form, for operators staring at `orrery leases`: the command, the run's workflow. */
   note: z.string().optional(),
 });
 export type Lease = z.infer<typeof LeaseSchema>;
@@ -392,7 +392,7 @@ export class FileLeaseStore implements LeaseStore {
       // sentinels also prevent an older automatic contender from bypassing that mutex.
       const verdict = await breakIfStale(file, (text) => {
         const parsed = parse(text);
-        if (!parsed) throw new OrcaError("RUN_LEASED", `unreadable lease ${file}; refusing takeover`);
+        if (!parsed) throw new OrreryError("RUN_LEASED", `unreadable lease ${file}; refusing takeover`);
         assertLegacySafe(parsed);
         return lapsed(parsed, this.clock.now());
       });
@@ -496,7 +496,7 @@ export class FileLeaseStore implements LeaseStore {
     }
     const lease = parse(text);
     if (!lease)
-      throw new OrcaError("RUN_LEASED", `unreadable lease ${file}; ownership cannot be established safely`, { file });
+      throw new OrreryError("RUN_LEASED", `unreadable lease ${file}; ownership cannot be established safely`, { file });
     return lease;
   }
 }
@@ -544,7 +544,7 @@ function ignoreMissing(e: NodeJS.ErrnoException): void {
 function assertOwnership(current: Lease | undefined, lease: Lease, now: number): asserts current is Lease {
   if (current) assertLegacySafe(current);
   if (!current || !sameLease(current, lease) || lapsed(current, now))
-    throw new OrcaError("RUN_LEASED", `ownership of ${lease.resource} was lost; refusing obsolete write`, {
+    throw new OrreryError("RUN_LEASED", `ownership of ${lease.resource} was lost; refusing obsolete write`, {
       resource: lease.resource,
     });
 }
@@ -554,7 +554,7 @@ function serializeLease(lease: Lease): string {
   return JSON.stringify(
     {
       ...lease,
-      host: "\u0000orca-guarded-lease",
+      host: "\u0000orrery-guarded-lease",
       guardedHost: lease.host,
       ttlMs: Number.MAX_SAFE_INTEGER,
       guardedTtlMs: lease.ttlMs,
@@ -566,7 +566,7 @@ function serializeLease(lease: Lease): string {
 
 function assertLegacySafe(lease: Lease): void {
   if (lease.guardedTtlMs === undefined || lease.guardedId === undefined || lease.guardedHost === undefined)
-    throw new OrcaError(
+    throw new OrreryError(
       "RUN_LEASED",
       `legacy lease on ${lease.resource} cannot be safely taken over: quiesce all writers before removing the legacy lease record`,
       {
@@ -589,7 +589,7 @@ function assertSameHolderProcess(lease: Lease, request: LeaseRequest, now: numbe
     !lapsed(lease, now) &&
     (lease.pid !== process.pid || lease.host !== hostname())
   )
-    throw new OrcaError("RUN_LEASED", `holder ${request.holder} is already active in another process`, {
+    throw new OrreryError("RUN_LEASED", `holder ${request.holder} is already active in another process`, {
       resource: request.resource,
       pid: lease.pid,
       host: lease.host,

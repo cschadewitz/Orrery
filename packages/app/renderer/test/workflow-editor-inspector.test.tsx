@@ -7,7 +7,7 @@
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { DraftGraphPath, DraftIssue } from "@orca/protocol";
+import type { DraftGraphPath, DraftIssue } from "@orrery/protocol";
 import { editorGraph, newNode, type EditorGraph } from "../src/workflow/editor/draft-model.js";
 import type { EditorSelection } from "../src/workflow/editor/editor-canvas.js";
 import { EditorInspector, type InspectorHandle } from "../src/workflow/editor/editor-inspector.js";

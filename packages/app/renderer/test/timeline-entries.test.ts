@@ -10,7 +10,7 @@
  * duplicate" means.
  */
 import { describe, expect, it } from "vitest";
-import type { AgentUpdateParams, RunsEventsResult } from "@orca/protocol";
+import type { AgentUpdateParams, RunsEventsResult } from "@orrery/protocol";
 import {
   AGENT_NOTICE_KIND,
   AUTO_GATE_SOURCE,
@@ -30,7 +30,7 @@ import { counted } from "../src/ui/count.js";
 import { EVENTS } from "./fixtures.js";
 import { AUTO_SEQ, EVENT_COUNT, MANY_EVENTS, MANY_RUN_ID, UPDATES_PER_NODE, serveEvents } from "./fixtures-events.js";
 
-type OrcaEvent = RunsEventsResult["events"][number];
+type OrreryEvent = RunsEventsResult["events"][number];
 
 const PARENT = EVENTS["run-parent"]!;
 const names = nodeNames(PARENT);
@@ -118,7 +118,7 @@ describe("what a row says, per event type", () => {
   const AT = "2026-03-01T09:00:00.000Z";
   const NAMES = new Map([[STEP, "build"]]);
   const GONE = { code: "AGENT_TRANSPORT", message: "agent went away" };
-  const WORKSPACE = { hostId: "local", cwd: "/work/orca" };
+  const WORKSPACE = { hostId: "local", cwd: "/work/orrery" };
   const SPEC = {
     id: "art-1",
     kind: "spec",
@@ -135,10 +135,10 @@ describe("what a row says, per event type", () => {
 
   /** An event without the four fields the store assigns; `stored` puts those back. */
   type EventBody = {
-    [T in OrcaEvent["type"]]: { type: T; payload: Extract<OrcaEvent, { type: T }>["payload"] };
-  }[OrcaEvent["type"]];
+    [T in OrreryEvent["type"]]: { type: T; payload: Extract<OrreryEvent, { type: T }>["payload"] };
+  }[OrreryEvent["type"]];
 
-  const stored = (body: EventBody): OrcaEvent => ({ id: "evt-1", seq: 1, runId: "run-words", at: AT, ...body });
+  const stored = (body: EventBody): OrreryEvent => ({ id: "evt-1", seq: 1, runId: "run-words", at: AT, ...body });
 
   const LINES: ReadonlyArray<{ event: EventBody; reads: string }> = [
     {
@@ -307,7 +307,7 @@ describe("what a row says, per event type", () => {
     {
       event: {
         type: "agent.session.opened",
-        payload: { stepRunId: STEP, sessionId: SESSION, agentId: "claude", hostId: "local", cwd: "/work/orca" },
+        payload: { stepRunId: STEP, sessionId: SESSION, agentId: "claude", hostId: "local", cwd: "/work/orrery" },
       },
       reads: "build opened a session with claude",
     },
@@ -368,7 +368,7 @@ describe("what a row says, per event type", () => {
         payload: {
           stepRunId: STEP,
           kind: "spec",
-          path: "/work/orca/spec.md",
+          path: "/work/orrery/spec.md",
           reason: "no verdict in the front matter",
         },
       },
@@ -479,12 +479,12 @@ describe("an auto-approved gate", () => {
     expect(row.autoApproved).toBe(true);
     expect(row.summary).toBe(`approve auto-approved as approve, by ${AUTO_GATE_SOURCE}`);
     // `autoApproveWhen` is configuration and is not on the event; a row that printed it
-    // would be inventing data ORCA never sent (rule 12).
+    // would be inventing data Orrery never sent (rule 12).
     expect(row.summary).not.toContain("when");
   });
 
   it("is an ordinary decision when a person settled it", () => {
-    const byHand = { ...auto, payload: { ...auto.payload, source: "human" } } as OrcaEvent;
+    const byHand = { ...auto, payload: { ...auto.payload, source: "human" } } as OrreryEvent;
     const row = toEntry(byHand, new Map([["s-gate-auto", "approve"]]));
     expect(row.autoApproved).toBeUndefined();
     expect(row.summary).toBe("approve resolved to approve, by human");
@@ -657,7 +657,7 @@ describe("merging pages", () => {
 
 describe("agent notices (#1145)", () => {
   const at = "2026-12-03T10:00:00.000Z";
-  const update = (seq: number, summary: { kind: string; text?: string }): OrcaEvent => ({
+  const update = (seq: number, summary: { kind: string; text?: string }): OrreryEvent => ({
     id: `evt-n-${seq}`,
     runId: "run-n",
     seq,

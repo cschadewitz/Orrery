@@ -6,19 +6,19 @@ import {
   updateExistingWorkAllowed,
   type UpdateWriterLease,
   enrollUpdateWindowRoots,
-} from "@orca/protocol/update-window";
+} from "@orrery/protocol/update-window";
 import { resolve, isAbsolute, basename } from "node:path";
 import { createRequire } from "node:module";
 import { assertNoUnownedTypedWorkspace } from "./typed-workspace-gate.js";
 
-const attempt = process.env.ORCA_UPDATE_ATTEMPT;
-const token = process.env.ORCA_UPDATE_LAUNCH;
-const managedControl = process.env.ORCA_MANAGED_UPDATE_CONTROL;
-const managedAddon = process.env.ORCA_MANAGED_UPDATE_ADDON;
-delete process.env.ORCA_UPDATE_ATTEMPT;
-delete process.env.ORCA_UPDATE_LAUNCH;
-delete process.env.ORCA_MANAGED_UPDATE_CONTROL;
-delete process.env.ORCA_MANAGED_UPDATE_ADDON;
+const attempt = process.env.ORRERY_UPDATE_ATTEMPT;
+const token = process.env.ORRERY_UPDATE_LAUNCH;
+const managedControl = process.env.ORRERY_MANAGED_UPDATE_CONTROL;
+const managedAddon = process.env.ORRERY_MANAGED_UPDATE_ADDON;
+delete process.env.ORRERY_UPDATE_ATTEMPT;
+delete process.env.ORRERY_UPDATE_LAUNCH;
+delete process.env.ORRERY_MANAGED_UPDATE_CONTROL;
+delete process.env.ORRERY_MANAGED_UPDATE_ADDON;
 const launch = attempt && token ? { attempt, token } : undefined;
 const invalid = Boolean(attempt || token) && !launch;
 const owners = new Map<string, Promise<UpdateWriterLease | undefined>>();
@@ -38,7 +38,7 @@ export function configuredUpdateExistingWorkOpen(): boolean {
 export const isClosedUpdateBootstrap = () => Boolean(launch);
 /** Source-supported file-store compatibility identifier, independent of downloaded
  * declarations. Changing supported store semantics requires changing this identifier. */
-export const CLOSED_UPDATE_STORE_EPOCH = "orca-file-stores-v1";
+export const CLOSED_UPDATE_STORE_EPOCH = "orrery-file-stores-v1";
 export async function closedUpdateStartupReceipt(
   configDir: string,
   storeDir: string,

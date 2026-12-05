@@ -1,14 +1,14 @@
-# ORCA's Claude pre-tool hook (#704) against the real Claude ACP adapter and the Claude Code
+# Orrery's Claude pre-tool hook (#704) against the real Claude ACP adapter and the Claude Code
 # it bundles, pinned below. A scripted local stand-in answers for the model, so the run needs
 # no account, key or secret and costs nothing. It observes on the installed Claude Code what
-# the unit tests cannot: a natively remembered call still reaches ORCA's policy, a revoked
+# the unit tests cannot: a natively remembered call still reaches Orrery's policy, a revoked
 # grant becomes a permission ask, and a failing hook blocks the call.
 #
 # CLAUDE_ADAPTER_VERSION and the Claude Code it bundles (fixed by the adapter's exact SDK
-# dependency) are the one pair ORCA has verified; ORCA installs the hook with that pair only,
+# dependency) are the one pair Orrery has verified; Orrery installs the hook with that pair only,
 # and only on Linux x64 (CLAUDE_HOOK_VERIFIED_PAIRS, with the pinned SHA-256 of that Claude
 # Code's image, and CLAUDE_HOOK_VERIFIED_PLATFORMS in packages/agents/src/native-tool-hook-session.ts;
-# the suite fails if they disagree). ORCA hashes the image the session's runtime process
+# the suite fails if they disagree). Orrery hashes the image the session's runtime process
 # actually runs before giving it work, so the run also points the adapter at another Claude
 # Code (OTHER_CLAUDE_SDK_VERSION, Claude Code 2.1.329) and checks that session is refused.
 # Moving to another pair is a reviewed change to both. Weekly runs catch a change in
@@ -20,8 +20,8 @@
 # every tool, and keeps the connected receipt it writes as an artifact for review. The support
 # matrix promotes nothing on that receipt while promotion is disabled.
 #
-# Last, Claude's AskUserQuestion through the same adapter (#1133): the question reaches ORCA as a
-# live input with its form, and an answer handed to ORCA's live answer path is delivered through
+# Last, Claude's AskUserQuestion through the same adapter (#1133): the question reaches Orrery as a
+# live input with its form, and an answer handed to Orrery's live answer path is delivered through
 # the real adapter to the model. Delivery only: authorization is injected, and the operator
 # transport and its grant checks are covered by their own tests. The job also runs when that
 # live answer path (the daemon's control model, the engine's live input) changes.
@@ -99,7 +99,7 @@ jobs:
           npm install --no-audit --no-fund --ignore-scripts "@agentclientprotocol/claude-agent-acp@${CLAUDE_ADAPTER_VERSION}"
           entry="$d/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
           test -f "$entry"
-          echo "ORCA_CLAUDE_ADAPTER=$entry" >> "$GITHUB_ENV"
+          echo "ORRERY_CLAUDE_ADAPTER=$entry" >> "$GITHUB_ENV"
 
       - name: Install a Claude Code the adapter is not paired with
         shell: bash
@@ -112,7 +112,7 @@ jobs:
           npm install --no-audit --no-fund --ignore-scripts "@anthropic-ai/claude-agent-sdk-linux-x64@${OTHER_CLAUDE_SDK_VERSION}"
           bin="$d/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude"
           "$bin" --version
-          echo "ORCA_CLAUDE_OTHER_RUNTIME=$bin" >> "$GITHUB_ENV"
+          echo "ORRERY_CLAUDE_OTHER_RUNTIME=$bin" >> "$GITHUB_ENV"
 
       # Claude Code's command sandbox (sandbox: on, #1134) runs on bubblewrap and socat. Ubuntu
       # 24.04 keeps unprivileged user namespaces behind AppArmor, which bubblewrap needs.
@@ -139,7 +139,7 @@ jobs:
           ' "$RUNNER_TEMP/acceptance.json"
 
       # The agent's own memory under project memory (#1399): a remembered note with a canary
-      # reaches the model as the agent ships, and does not once ORCA switches the memory off.
+      # reaches the model as the agent ships, and does not once Orrery switches the memory off.
       - name: Run the own-memory probe
         shell: bash
         run: |
@@ -155,7 +155,7 @@ jobs:
       - name: Run the enforcement suite through the live agent (#706)
         shell: bash
         env:
-          ORCA_ENFORCEMENT_RECEIPT_DIR: ${{ runner.temp }}/enforcement-receipts
+          ORRERY_ENFORCEMENT_RECEIPT_DIR: ${{ runner.temp }}/enforcement-receipts
         run: |
           set -euo pipefail
           pnpm exec vitest run tools/test/enforcement-connected-706.test.js \
@@ -166,8 +166,8 @@ jobs:
               throw new Error(`expected every connected case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/connected.json"
 
-      # Claude's AskUserQuestion through the same pinned adapter (#1133): the question reaches ORCA
-      # as a live input with its form, and an answer handed to ORCA's live answer path is
+      # Claude's AskUserQuestion through the same pinned adapter (#1133): the question reaches Orrery
+      # as a live input with its form, and an answer handed to Orrery's live answer path is
       # delivered through the real adapter to the model. Required here, so a skipped case fails.
       - name: Run an agent question through the live agent (#1133)
         shell: bash

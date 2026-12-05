@@ -1,6 +1,6 @@
 /**
- * Codex's questions and MCP servers' forms as ORCA's forms (#1170): what a person is shown, what
- * Codex is answered, and what ORCA declines to show.
+ * Codex's questions and MCP servers' forms as Orrery's forms (#1170): what a person is shown, what
+ * Codex is answered, and what Orrery declines to show.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -161,7 +161,7 @@ describe("an MCP server's own form", () => {
     });
   });
 
-  it("is declined from another server, outside a turn, as a URL or OpenAI form, or beyond what ORCA shows", () => {
+  it("is declined from another server, outside a turn, as a URL or OpenAI form, or beyond what Orrery shows", () => {
     for (const bad of [
       FORM({ serverName: "x" }),
       FORM({ turnId: null }),

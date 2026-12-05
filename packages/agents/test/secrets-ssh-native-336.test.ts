@@ -2,22 +2,22 @@
  * Secret delivery over a real SSH connection (#336): a throwaway loopback sshd, the real
  * `ssh` client and the default `bash -lc` remote shell. Both ends are on this machine, so a
  * scan of every process's argument list while the agent starts covers the client and the
- * server side. Skipped without `/usr/sbin/sshd`, unless ORCA_REQUIRE_SSHD=1 (the Two daemons
+ * server side. Skipped without `/usr/sbin/sshd`, unless ORRERY_REQUIRE_SSHD=1 (the Two daemons
  * workflow sets it).
  */
 import { readdir, readFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AgentSpecSchema, HostSpecSchema } from "@orca/core";
-import { SshHost } from "@orca/agents";
-import { loopbackSshd, type LoopbackSshd } from "@orca/testing/two-daemons";
+import { AgentSpecSchema, HostSpecSchema } from "@orrery/core";
+import { SshHost } from "@orrery/agents";
+import { loopbackSshd, type LoopbackSshd } from "@orrery/testing/two-daemons";
 
 let sshd: LoopbackSshd | undefined;
 let dir: string;
 beforeAll(async () => {
   sshd = await loopbackSshd({ commands: true });
-  dir = await mkdtemp(join(tmpdir(), "orca-ssh-secrets-"));
+  dir = await mkdtemp(join(tmpdir(), "orrery-ssh-secrets-"));
 }, 60_000);
 afterAll(async () => {
   await sshd?.close();
@@ -39,7 +39,7 @@ async function allArgv(): Promise<string[]> {
 
 describe("secret delivery over a real sshd", () => {
   it("reads the value in the agent's own connection and never shows it in any argument list", async (context) => {
-    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORCA_REQUIRE_SSHD=1 to require it");
+    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
     const value = "native-secret-value-5555";
     await writeFile(join(dir, "token"), `${value}\n`, { mode: 0o600 });
     const out = join(dir, "seen");
@@ -80,7 +80,7 @@ describe("secret delivery over a real sshd", () => {
   }, 60_000);
 
   it("answers an exit-status-only probe over the real connection, output discarded", async (context) => {
-    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORCA_REQUIRE_SSHD=1 to require it");
+    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
     const host = new SshHost(
       HostSpecSchema.parse({
         id: "loopback",

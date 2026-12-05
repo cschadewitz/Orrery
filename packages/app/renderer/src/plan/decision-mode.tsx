@@ -18,7 +18,7 @@
  *   the daemon pushes `plan.changed`, and the read above this re-runs on that.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
-import type { DecisionView } from "@orca/protocol";
+import type { DecisionView } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useMethodPresent, useWritability } from "../chrome/use-connection.js";
 import { PaneSplitter } from "../chrome/pane-splitter.js";
@@ -84,11 +84,11 @@ function DecisionSplit({
   );
 
   return (
-    <div className="orca-plan__decision">
-      <div className="orca-plan__register">
-        <div className="orca-plan__bar">
+    <div className="orrery-plan__decision">
+      <div className="orrery-plan__register">
+        <div className="orrery-plan__bar">
           <Text style="label-strong">Decisions</Text>
-          <Text style="caption" className="orca-plan__count">
+          <Text style="caption" className="orrery-plan__count">
             {countedOf(decisions.length, all.length, "decision")}
           </Text>
         </div>
@@ -96,7 +96,7 @@ function DecisionSplit({
           <StateView kind="empty" title="No decisions here" body="No decision gates the items the filter leaves." />
         ) : (
           <VirtualList
-            className="orca-plan__table"
+            className="orrery-plan__table"
             label="Decisions"
             noun="decision"
             scope="list"
@@ -104,7 +104,7 @@ function DecisionSplit({
             items={decisions}
             rowId={(decision) => decisionRowId(decision.id)}
             rowClassName={(_d, _i, isSelected) =>
-              isSelected ? "orca-plan__decision-row orca-plan__row--selected" : "orca-plan__decision-row"
+              isSelected ? "orrery-plan__decision-row orrery-plan__row--selected" : "orrery-plan__decision-row"
             }
             header={<DecisionHead />}
             renderRow={(decision) => <DecisionRow decision={decision} onOpenKey={openKey} />}
@@ -119,11 +119,11 @@ function DecisionSplit({
 
       <PaneSplitter boundary="plan-decision" label="Resize the decision list" />
 
-      <div className="orca-plan__decision-detail">
+      <div className="orrery-plan__decision-detail">
         {selected === undefined ? (
           /* A hint, not a state view: nothing failed or is loading, and a `role="status"`
              here would be a live region that speaks on every mode switch. */
-          <Text style="caption" className="orca-plan__hint">
+          <Text style="caption" className="orrery-plan__hint">
             Select a decision to see its matrix.
           </Text>
         ) : (
@@ -143,7 +143,7 @@ function DecisionSplit({
 /** The column headings, in the substrate's sticky header so they stay above the rows (#1112). */
 function DecisionHead(): JSX.Element {
   return (
-    <span className={`orca-plan__decision-head ${textClass("caption")}`}>
+    <span className={`orrery-plan__decision-head ${textClass("caption")}`}>
       <span>Status</span>
       <span>Decision</span>
       <span>Question</span>
@@ -166,30 +166,30 @@ function DecisionRow({
   const confidence = confidenceWord(decision);
   return (
     <>
-      <span className="orca-plan__cell" role="gridcell">
+      <span className="orrery-plan__cell" role="gridcell">
         <Chip>{decision.status}</Chip>
       </span>
-      <span className={`orca-plan__id ${textClass("mono-id")}`} role="gridcell">
+      <span className={`orrery-plan__id ${textClass("mono-id")}`} role="gridcell">
         {decision.key}
       </span>
-      <span className={`orca-plan__cell ${textClass("label")}`} role="gridcell">
+      <span className={`orrery-plan__cell ${textClass("label")}`} role="gridcell">
         {decision.title}
       </span>
-      <span className={`orca-plan__cell ${textClass("caption")}`} role="gridcell">
+      <span className={`orrery-plan__cell ${textClass("caption")}`} role="gridcell">
         {decision.dueBy === undefined ? "" : `due ${decision.dueBy}`}
       </span>
-      <span className={`orca-plan__cell ${textClass("caption")}`} role="gridcell">
+      <span className={`orrery-plan__cell ${textClass("caption")}`} role="gridcell">
         {decision.chosen !== undefined
           ? `chose ${optionName(decision, decision.chosen)}`
           : recommended === undefined
             ? ""
             : `recommends ${optionName(decision, recommended)}${confidence === undefined ? "" : `, ${confidence}`}`}
       </span>
-      <span className="orca-plan__cell" role="gridcell">
+      <span className="orrery-plan__cell" role="gridcell">
         {decision.supersedes !== undefined && (
           <button
             type="button"
-            className={`orca-bare orca-link ${textClass("mono-id")}`}
+            className={`orrery-bare orrery-link ${textClass("mono-id")}`}
             onClick={() => onOpenKey(decision.supersedes!)}
           >
             {`supersedes ${decision.supersedes}`}
@@ -248,7 +248,7 @@ function DecisionDetail({ planId, decision, live, onOpenKey }: DecisionDetailPro
     const version = draftVersion.current;
     submission.current = request;
     setBusy(true);
-    void window.orca.plan.decide(decideParams(planId, decision.key, pending, rationale)).then((result) => {
+    void window.orrery.plan.decide(decideParams(planId, decision.key, pending, rationale)).then((result) => {
       if (submission.current !== request) return;
       submission.current = undefined;
       setBusy(false);
@@ -267,23 +267,23 @@ function DecisionDetail({ planId, decision, live, onOpenKey }: DecisionDetailPro
   };
 
   return (
-    <section className="orca-plan__inspector" aria-label={`Decision ${decision.key}`} tabIndex={-1}>
-      <div className="orca-plan__section">
+    <section className="orrery-plan__inspector" aria-label={`Decision ${decision.key}`} tabIndex={-1}>
+      <div className="orrery-plan__section">
         <Text style="label-strong" as="h2">
           {decision.title}
         </Text>
-        <span className={`orca-plan__id ${textClass("mono-id")}`}>{decision.key}</span>
+        <span className={`orrery-plan__id ${textClass("mono-id")}`}>{decision.key}</span>
         {decision.question !== "" && <Text style="caption">{decision.question}</Text>}
       </div>
 
-      <div className="orca-plan__meta">
+      <div className="orrery-plan__meta">
         <Chip>{decision.status}</Chip>
-        {/* An input somebody stated, never a projection: ORCA computes no dates (#174). */}
+        {/* An input somebody stated, never a projection: Orrery computes no dates (#174). */}
         {decision.dueBy !== undefined && <Chip>{`due by ${decision.dueBy}`}</Chip>}
         {decision.supersedes !== undefined && (
           <button
             type="button"
-            className={`orca-bare orca-link ${textClass("mono-id")}`}
+            className={`orrery-bare orrery-link ${textClass("mono-id")}`}
             onClick={() => onOpenKey(decision.supersedes!)}
           >
             {`supersedes ${decision.supersedes}`}
@@ -299,18 +299,18 @@ function DecisionDetail({ planId, decision, live, onOpenKey }: DecisionDetailPro
           The matrix has no ranking: an option is missing a score, or there is nothing to rank.
         </Text>
       ) : (
-        <p className={`orca-plan__recommendation ${textClass("label")}`}>
+        <p className={`orrery-plan__recommendation ${textClass("label")}`}>
           <span>{`The matrix recommends ${optionName(decision, recommended)}`}</span>
           {confidence !== undefined && <Chip>{confidence}</Chip>}
           {decision.resultIsPreview === true && (
-            <Text style="caption" className="orca-plan__preview">
+            <Text style="caption" className="orrery-plan__preview">
               Preview — worked out for this view; nothing has evaluated or decided it yet.
             </Text>
           )}
         </p>
       )}
 
-      <div className="orca-plan__matrix-table">
+      <div className="orrery-plan__matrix-table">
         <DecisionMatrix
           label={`Decision matrix for ${decision.key}`}
           criteria={decision.criteria}
@@ -332,17 +332,17 @@ function DecisionDetail({ planId, decision, live, onOpenKey }: DecisionDetailPro
 
       {pending !== undefined && !decided && (
         <form
-          className="orca-plan__decide"
+          className="orrery-plan__decide"
           aria-label={`Decide ${decision.key}`}
           onSubmit={(event) => {
             event.preventDefault();
             decide();
           }}
         >
-          <label className={`orca-plan__field ${textClass("caption")}`}>
+          <label className={`orrery-plan__field ${textClass("caption")}`}>
             <span>Rationale, recorded in the journal</span>
             <textarea
-              className={`orca-input ${textClass("label")}`}
+              className={`orrery-input ${textClass("label")}`}
               value={rationale}
               onChange={(event) => {
                 draftVersion.current += 1;
@@ -350,7 +350,7 @@ function DecisionDetail({ planId, decision, live, onOpenKey }: DecisionDetailPro
               }}
             />
           </label>
-          <div className="orca-plan__actions">
+          <div className="orrery-plan__actions">
             <Button
               type="submit"
               tone="primary"
@@ -376,7 +376,7 @@ function DecisionDetail({ planId, decision, live, onOpenKey }: DecisionDetailPro
       )}
 
       {decided && (
-        <section className="orca-plan__section" aria-label="Decided">
+        <section className="orrery-plan__section" aria-label="Decided">
           <Text style="eyebrow" as="h3">
             Decided
           </Text>
@@ -415,7 +415,7 @@ function Reopen({
     const owner = confirmation.question;
     if (!owner || busy) return;
     setBusy(true);
-    void window.orca.plan.reopen({ planId, key: decision.key }).then((result) => {
+    void window.orrery.plan.reopen({ planId, key: decision.key }).then((result) => {
       if (!confirmation.isMounted()) return;
       setBusy(false);
       confirmation.close(owner, !result.ok);
@@ -433,7 +433,7 @@ function Reopen({
   return confirmation.question ? (
     <InlineConfirmation confirmation={confirmation} label={`Reopen ${decision.key}`}>
       <Text style="caption">{reopenQuestion(decision)}</Text>
-      <div className="orca-plan__actions">
+      <div className="orrery-plan__actions">
         <Button data-plan-confirm-keep="" size="sm" tone="ghost" onClick={confirmation.cancel}>
           Keep the decision
         </Button>
@@ -449,7 +449,7 @@ function Reopen({
       </div>
     </InlineConfirmation>
   ) : (
-    <div className="orca-plan__actions">
+    <div className="orrery-plan__actions">
       <InlineConfirmationTrigger confirmation={confirmation} size="sm">
         Reopen…
       </InlineConfirmationTrigger>

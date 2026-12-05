@@ -3,7 +3,7 @@
  * (Validate and review, then Save and apply), must survive a quit
  * and reopen. Before the fix the reopened app never started its bundled daemon, because the
  * saved configuration was never bound for reopening, and the first screen said only "Start one
- * with orca serve".
+ * with orrery serve".
  *
  * The reopened app must connect by itself, with no Project setup step in between, and the
  * agent must be on Agents. The screenshot of that Agents surface is this spec's evidence.
@@ -32,7 +32,7 @@ test.afterAll(async () => {
 async function saveRawConfig(page: Page, text: string): Promise<void> {
   await openConfig(page);
   await page.getByRole("button", { name: "Edit YAML", exact: true }).click();
-  await page.getByRole("textbox", { name: "orca.config.yaml" }).fill(text);
+  await page.getByRole("textbox", { name: "orrery.config.yaml" }).fill(text);
   const bar = page.getByRole("group", { name: "Unsaved configuration changes" });
   await bar.getByRole("button", { name: "Validate and review" }).click();
   const save = bar.getByRole("button", { name: "Save and apply" });
@@ -54,7 +54,7 @@ test("an agent added in Config > Raw, saved and applied, is there after quit and
   try {
     await firstRunSetup(first.app, first.page, chosen);
     // First-run setup writes block YAML (#1200); this edits it and pastes it back as YAML.
-    const doc = parseYaml(await readFile(join(chosen.workspace, "orca.config.yaml"), "utf8")) as {
+    const doc = parseYaml(await readFile(join(chosen.workspace, "orrery.config.yaml"), "utf8")) as {
       agents: unknown[];
     };
     doc.agents = [{ id: "echo", name: "Echo", command: "/bin/cat", args: [], roles: [] }];

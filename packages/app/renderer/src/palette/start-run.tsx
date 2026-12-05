@@ -9,13 +9,13 @@
  * **The workflow is chosen, the vars are not asked for.** The picker lists `workflows.list`
  * — name, id, version and node count, which is everything a row of that method carries —
  * and the choice calls durable direct admission with `{ workflowId }` with no vars at all, so the run takes the
- * workflow's own. A vars form is specified nowhere: `orca run --var` takes arbitrary keys,
+ * workflow's own. A vars form is specified nowhere: `orrery run --var` takes arbitrary keys,
  * `WorkflowSummaryView` does not carry the workflow's `inputs`, and a form that guessed at
  * the keys would be inventing them (docs/design/RULES.md rule 12). The row says which vars
  * it starts with rather than leaving a person to find out from the run.
  *
  * **The admitted run is opened.** Prompt admission answers as soon as the run
- * exists, so the palette navigates to `orca://run/<id>` through the route table — the same
+ * exists, so the palette navigates to `orrery://run/<id>` through the route table — the same
  * resolver every link, crumb and palette row goes through — and the sentence goes in the
  * app's one live region for anybody who did not see the screen change.
  */
@@ -26,7 +26,7 @@ import { counted } from "../ui/count.js";
 import { usePaletteWrites, type PaletteWrite } from "./use-write-actions.js";
 
 export interface PaletteStartRunProps {
-  /** Open an `orca://` URL — `App`'s `navigate`, which is the route table. */
+  /** Open an `orrery://` URL — `App`'s `navigate`, which is the route table. */
   onOpen: (url: string) => void;
 }
 
@@ -47,7 +47,7 @@ export function PaletteStartRun({ onOpen }: PaletteStartRunProps): JSX.Element |
           // Read when the row is chosen. A palette that listed the workflows to draw one
           // row would read them on every ⌘K, for everybody who wanted something else.
           load: async () => {
-            const result = await window.orca.workflows.list();
+            const result = await window.orrery.workflows.list();
             if (!result.ok) return [];
             return result.result.workflows.map((workflow) => ({
               id: workflow.id,
@@ -59,7 +59,7 @@ export function PaletteStartRun({ onOpen }: PaletteStartRunProps): JSX.Element |
             }));
           },
           choose: (workflowId) => {
-            const bridge = window.orca.admissionIntents;
+            const bridge = window.orrery.admissionIntents;
             if (!bridge) {
               announce("Durable run admission is unavailable in this app.");
               return;
@@ -88,7 +88,7 @@ export function PaletteStartRun({ onOpen }: PaletteStartRunProps): JSX.Element |
           label: "Which retained intent?",
           empty: "No retained intents for this target and principal.",
           load: async () => {
-            const result = await window.orca.admissionIntents?.list();
+            const result = await window.orrery.admissionIntents?.list();
             if (!result?.ok) {
               announce(result?.error.message ?? "Durable run admission is unavailable.");
               return [];
@@ -96,7 +96,7 @@ export function PaletteStartRun({ onOpen }: PaletteStartRunProps): JSX.Element |
             return result.result.map((row) => ({ id: row.id, label: row.workflowId }));
           },
           choose: (id) => {
-            void window.orca.admissionIntents?.abandon(id).then((result) => {
+            void window.orrery.admissionIntents?.abandon(id).then((result) => {
               if (!result.ok) announce(result.error.message);
               else if (result.result.abandoned) announce("Run intent abandoned. The next start creates separate work.");
             });

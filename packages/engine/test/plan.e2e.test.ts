@@ -8,8 +8,8 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { parseWorkflow } from "@orca/core";
-import { PausingHumanInput, ProgramService } from "@orca/engine";
+import { parseWorkflow } from "@orrery/core";
+import { PausingHumanInput, ProgramService } from "@orrery/engine";
 import { harness, loadShippedWorkflows } from "./helpers.js";
 
 const dirs: string[] = [];
@@ -141,11 +141,11 @@ describe("planning layer (e2e)", () => {
     expect(Object.values(decideRun.artifacts)[0]?.path).toBe(
       join(
         h.dir,
-        ".orca",
+        ".orrery",
         "program",
         request.id,
         "decisions",
-        ".orca-attempts",
+        ".orrery-attempts",
         decideRun.run.id,
         matrixStep.id,
         "store.md",
@@ -206,7 +206,7 @@ describe("planning layer (e2e)", () => {
     // The decision was resolved once, although the artifact was ingested at `artifact.recorded`
     // and then handed to `custom:decision-matrix` (#79).
     expect(journal.filter((e) => e.type === "decision.resolved")).toHaveLength(1);
-    // Every status `orca plan show` reports is backed by a `work-item.updated` entry the run-log
+    // Every status `orrery plan show` reports is backed by a `work-item.updated` entry the run-log
     // projection wrote: the plan side no longer sets the field alongside it, so the journal and
     // the read model cannot drift apart when a run dies mid-dispatch.
     const projected = journal.filter(
@@ -316,7 +316,7 @@ describe("planning layer (e2e)", () => {
     const b = await program.submitAndRun({ title: "B", body: "second" });
     expect(b.state.run.status, JSON.stringify(b.state.run.error)).toBe("completed");
 
-    // What `orca plan dispatch` does: seed `vars.itemWorkflow` from `program.itemWorkflow`.
+    // What `orrery plan dispatch` does: seed `vars.itemWorkflow` from `program.itemWorkflow`.
     const resume = await h.orchestrator.startAndRun({
       workflowId: "plan-resume",
       vars: { plan: "default", itemWorkflow: "my-sdlc" },

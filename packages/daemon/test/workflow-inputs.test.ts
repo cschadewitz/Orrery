@@ -3,9 +3,9 @@
  * model (not yet registered as a method) and the declaration in the `workflows.get` view.
  */
 import { describe, expect, it } from "vitest";
-import { parseWorkflow, type WorkflowDefinition } from "@orca/core";
-import { workflowRevision } from "@orca/engine";
-import { WorkflowViewSchema, WorkflowsValidateInputsResultSchema } from "@orca/protocol";
+import { parseWorkflow, type WorkflowDefinition } from "@orrery/core";
+import { workflowRevision } from "@orrery/engine";
+import { WorkflowViewSchema, WorkflowsValidateInputsResultSchema } from "@orrery/protocol";
 import { orchestratorDefinitionResolver, WorkflowInputsModel } from "../src/workflow-inputs.js";
 import { workflowView } from "../src/workflow-model.js";
 import { emptyFixture } from "./fixture.js";

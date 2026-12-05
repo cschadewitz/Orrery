@@ -1,4 +1,4 @@
-# The host question of the Codex exec gate (#1026): on one exact stock host, with ORCA's
+# The host question of the Codex exec gate (#1026): on one exact stock host, with Orrery's
 # installed package and nothing else changed, may the daemon's own program make the closed
 # executor? A closed executor needs a user namespace for two system programs, bubblewrap and
 # `unshare`. Ubuntu 24.04 withholds that from a plain program through AppArmor
@@ -7,9 +7,9 @@
 # own; this one loads no profile of its own and changes no host setting.
 #
 # The host: the GitHub-hosted ubuntu-24.04 image, x64, with the distribution's `bubblewrap`
-# package installed from the archive and ORCA's .deb (orca-desktop, #853) built from this
+# package installed from the archive and Orrery's .deb (orrery-desktop, #853) built from this
 # commit and installed through apt. The package's postinst loads one AppArmor profile, for
-# /opt/ORCA/orca-desktop. The daemon the desktop app starts is that program run as Node
+# /opt/Orrery/orrery-desktop. The daemon the desktop app starts is that program run as Node
 # (packages/app/src/main/daemon-process.ts), so the probe is run the same way.
 #
 # What it shows, and only this: whether that program, and a plain program beside it, are
@@ -55,9 +55,9 @@ jobs:
       # With the Electron binary: it is what the package carries.
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
-      - run: pnpm --filter @orca/app run build:daemon
+      - run: pnpm --filter @orrery/app run build:daemon
       - name: Package the x64 .deb
-        run: pnpm --filter @orca/app exec electron-builder --linux deb --x64 --publish never
+        run: pnpm --filter @orrery/app exec electron-builder --linux deb --x64 --publish never
 
       - name: The host as it comes
         shell: bash
@@ -74,7 +74,7 @@ jobs:
           # (The stock `lxc-unshare` profile is for /usr/bin/lxc-unshare, another program.)
           attached=$(sudo grep -rlE '(/usr)?/bin/(bwrap|unshare)([^-a-z]|$)' /etc/apparmor.d || true)
           if [ -n "$attached" ]; then echo "$attached"; echo "::error::a profile names bwrap or unshare"; exit 1; fi
-          if ls /etc/apparmor.d | grep -qiE 'orca'; then echo "::error::an ORCA profile is there before the package"; exit 1; fi
+          if ls /etc/apparmor.d | grep -qiE 'orrery'; then echo "::error::an Orrery profile is there before the package"; exit 1; fi
           if bwrap --unshare-user --ro-bind / / /bin/true 2>/dev/null; then
             echo "::error::bubblewrap makes a user namespace on this image as it comes"; exit 1
           fi
@@ -88,7 +88,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          debs=(packages/app/dist/release/ORCA-*-linux-amd64.deb)
+          debs=(packages/app/dist/release/Orrery-*-linux-amd64.deb)
           test "${#debs[@]}" = 1
           # The commit checked out and built, beside the digest of the package built from it. On
           # a pull request that is GitHub's merge of the head into the base; both are named.
@@ -97,7 +97,7 @@ jobs:
             echo "package $(sha256sum "${debs[0]}")"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           sudo apt-get install -y -q "$(readlink -f "${debs[0]}")"
-          sudo grep '^orca-desktop ' /sys/kernel/security/apparmor/profiles
+          sudo grep '^orrery-desktop ' /sys/kernel/security/apparmor/profiles
           test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
           # Still nothing for a plain program.
           if bwrap --unshare-user --ro-bind / / /bin/true 2>/dev/null; then
@@ -113,10 +113,10 @@ jobs:
           mkdir -p "$scratch"
           node tools/codex-exec-host-probe.mjs "$scratch" > plain.json
           plain=$?
-          ELECTRON_RUN_AS_NODE=1 /opt/ORCA/orca-desktop tools/codex-exec-host-probe.mjs "$scratch" > installed.json
+          ELECTRON_RUN_AS_NODE=1 /opt/Orrery/orrery-desktop tools/codex-exec-host-probe.mjs "$scratch" > installed.json
           installed=$?
           echo "--- plain node (exit $plain) ---"; cat plain.json
-          echo "--- /opt/ORCA/orca-desktop as Node (exit $installed) ---"; cat installed.json
+          echo "--- /opt/Orrery/orrery-desktop as Node (exit $installed) ---"; cat installed.json
           {
             echo "| program | exit | admitted | label | bubblewrap's label | refused |"
             echo "| --- | --- | --- | --- | --- | --- |"
@@ -134,5 +134,5 @@ jobs:
           test "$installed" = 0
           # And every claim above, from the reports themselves: the control's refusals, each
           # label, and what a command could and could not do inside.
-          node tools/codex-exec-host-verdict.mjs plain.json installed.json "orca-desktop (unconfined)" \
+          node tools/codex-exec-host-verdict.mjs plain.json installed.json "orrery-desktop (unconfined)" \
             | tee -a "$GITHUB_STEP_SUMMARY"

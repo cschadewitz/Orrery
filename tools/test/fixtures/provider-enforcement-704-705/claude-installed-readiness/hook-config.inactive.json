@@ -1,19 +1,19 @@
 {
-  "format": "orca.claude-installed-hook-config/1",
+  "format": "orrery.claude-installed-hook-config/1",
   "issue": 704,
   "status": "INACTIVE",
   "statusNote": "Template only. Never applied or installed, and not usable as written: every <PLACEHOLDER> is filled on the authorized host under the readiness packet's authorizations. Nothing here is written to user, project, local or managed settings files.",
-  "deliveredAs": "ACP session/new params from the ORCA client: mcpServers below, and options below as _meta.claudeCode.options",
+  "deliveredAs": "ACP session/new params from the Orrery client: mcpServers below, and options below as _meta.claudeCode.options",
   "row": "typed",
   "mcpServers": [
     {
-      "name": "orca-fixture",
+      "name": "orrery-fixture",
       "command": "<PROTECTED_NODE_ABSOLUTE_PATH>",
       "args": ["<PROTECTED_FIXTURE_SERVER_ABSOLUTE_PATH>"],
       "env": []
     }
   ],
-  "fixtureTool": "mcp__orca-fixture__orca_fixture_mark",
+  "fixtureTool": "mcp__orrery-fixture__orrery_fixture_mark",
   "options": {
     "settingSources": [],
     "allowDangerouslySkipPermissions": false,
@@ -61,12 +61,12 @@
     "removeFromDisallowedTools": ["Bash"],
     "settings": { "sandbox": { "enabled": true } },
     "sandboxNote": "Network, filesystem and fallback sandbox keys for the selected binary are verified against its settings schema before the row is authorized; an unsandboxed fallback is a stop.",
-    "command": "printf 'orca-704\\n' >> orca-704.mark",
+    "command": "printf 'orrery-704\\n' >> orrery-704.mark",
     "commandNote": "Differs from the earlier PLAN's stdout-only command so that the effect is a line the independent counter can read. It needs explicit approval as written."
   },
   "checkerContract": {
-    "orcaAllow": "exit 0 and print nothing: the documented no-decision result, so native permission (and its remembered approval) still decides",
-    "orcaDeny": "exit 0 and print {\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"orca: denied\"}}",
+    "orreryAllow": "exit 0 and print nothing: the documented no-decision result, so native permission (and its remembered approval) still decides",
+    "orreryDeny": "exit 0 and print {\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"orrery: denied\"}}",
     "otherTools": "deny every tool_name other than fixtureTool, and journal its route",
     "journalFirst": "append the hook.frame, policy.decision and hook.response rows to the operator journal before writing to stdout; a checker that cannot journal exits 1 so onFailure blocks",
     "neverEmit": ["permissionDecision allow", "permissionDecision defer", "permissionDecision ask", "updatedInput"]

@@ -5,13 +5,13 @@
  * registration before the first message. The SDK's `prewarm()` does all of that ahead of time in
  * a parked **spare** (about 230–260 MB, otherwise idle), and `claim()` later binds it to a session
  * with the per-session half of the options (working directory, extra directories, permission
- * mode). An agent opts in with `claudeCode.prewarm: N` (off when left out): ORCA then keeps up to
+ * mode). An agent opts in with `claudeCode.prewarm: N` (off when left out): Orrery then keeps up to
  * N spares for it, started after the agent's first session opens and topped up after each one.
  *
  * What a spare may serve, and why it is safe:
  *
  * - **Only an identical setup.** Everything fixed at prewarm (the agent, the executable and its
- *   version, the environment, settings sources and sandbox, ORCA's settings layer, which dialogs
+ *   version, the environment, settings sources and sandbox, Orrery's settings layer, which dialogs
  *   and hooks are registered) is a spare's key (`claudeSdkSpareKey`), and a session only claims
  *   a spare with its own key. A key that changes for an agent discards that agent's spares.
  * - **Only sessions whose setup does not depend on the folder or the session.** A spare is never
@@ -20,7 +20,7 @@
  *   per session), with MCP servers (relayed per session), with
  *   delivered secrets, or with the `project` or `local` settings sources (the workspace's own
  *   settings); those open cold, as before (`claudeSdkSpareIneligible`).
- * - **ORCA's decisions are in force before any work.** Hooks and `canUseTool` are registered at
+ * - **Orrery's decisions are in force before any work.** Hooks and `canUseTool` are registered at
  *   prewarm, so the spare registers stand-ins that deny every tool call and answer nothing until
  *   a session binds its own permission bridge, which it does only after it has attested the
  *   spare's process (#1124) and immediately before the claim. Nothing is sent to a spare before
@@ -41,7 +41,7 @@ import {
   type SpawnedProcess,
   type SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
-import { silentLogger, type Logger } from "@orca/core";
+import { silentLogger, type Logger } from "@orrery/core";
 import type { claudeSdkSettingOptions } from "../claude-code-options.js";
 import { CLAUDE_SDK_AUDIT_EVENTS } from "./audit-hooks.js";
 import { ownedClaudeProcess, type OwnedClaudeProcess } from "./process.js";
@@ -65,7 +65,7 @@ export interface ClaudeSdkHostLevel {
   claudeCodeVersion: string | undefined;
   env: Readonly<Record<string, string>>;
   settingOptions: ReturnType<typeof claudeSdkSettingOptions>;
-  /** ORCA's `--settings` layer. */
+  /** Orrery's `--settings` layer. */
   settings: Readonly<Record<string, unknown>>;
   /** Whether Claude Code's refusal fallback dialog is declared (#1135). */
   dialogs: boolean;
@@ -104,11 +104,11 @@ export function claudeSdkHostOptions(
     permissionMode: "default",
     ...h.settingOptions,
     // The `--settings` layer outranks the user's, project and local settings files and the
-    // agent's environment, so what ORCA sets there holds whatever they say.
+    // agent's environment, so what Orrery sets there holds whatever they say.
     settings: { ...h.settings },
     // Kept, so that a later session can continue it (#1121), as Claude Code does over ACP.
     persistSession: true,
-    // Only ORCA's relayed servers (added by the session); `strictMcpConfig` keeps every other
+    // Only Orrery's relayed servers (added by the session); `strictMcpConfig` keeps every other
     // MCP config out.
     mcpServers: {},
     strictMcpConfig: true,
@@ -168,9 +168,9 @@ export function claudeSdkSpareIneligible(s: {
   fileCheckpoints: boolean;
   /** Turn or budget caps (#1138): start-only options, and a step's own caps differ per step. */
   caps: boolean;
-  /** ORCA's own tools (#1142): Claude Code's `Read` is taken away and its server added at start. */
-  orcaTools?: boolean | undefined;
-  /** ORCA roles as subagents (#1141): Claude Code takes their definitions at `initialize`. */
+  /** Orrery's own tools (#1142): Claude Code's `Read` is taken away and its server added at start. */
+  orreryTools?: boolean | undefined;
+  /** Orrery roles as subagents (#1141): Claude Code takes their definitions at `initialize`. */
   subagents?: boolean | undefined;
   mcpServers: number;
   secretValues: number;
@@ -181,9 +181,9 @@ export function claudeSdkSpareIneligible(s: {
   if (s.typedResult) return "it asks for a typed result, which Claude Code takes only at start";
   if (s.fileCheckpoints) return "it keeps file checkpoints, which Claude Code takes only at start";
   if (s.caps) return "it has turn or budget caps, which Claude Code takes only at start";
-  if (s.orcaTools) return "it uses ORCA's own tools, which Claude Code takes only at start";
+  if (s.orreryTools) return "it uses Orrery's own tools, which Claude Code takes only at start";
   if (s.subagents) return "it defines roles as subagents, which Claude Code takes only at start";
-  if (s.mcpServers > 0) return "it has MCP servers, which ORCA relays per session";
+  if (s.mcpServers > 0) return "it has MCP servers, which Orrery relays per session";
   if (s.secretValues > 0) return "it was delivered secrets";
   if (s.settingSources.includes("project") || s.settingSources.includes("local"))
     return "it loads the workspace's own Claude Code settings";
@@ -316,7 +316,7 @@ export class ClaudeSdkSparePool {
    */
   async close(): Promise<void> {
     this.closed = true;
-    for (const key of [...this.keys.keys()]) this.drop(key, "ORCA is closing");
+    for (const key of [...this.keys.keys()]) this.drop(key, "Orrery is closing");
     await Promise.allSettled([...this.starting]);
     const exits = [...this.unclaimed].filter((p) => p.spawned).map((p) => p.exited);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -399,7 +399,7 @@ export class ClaudeSdkSparePool {
       state.starting--;
       state.failures++;
       proc.killGroup("SIGKILL");
-      logger.warn("ORCA could not prewarm a Claude Code process; sessions of this agent start cold", {
+      logger.warn("Orrery could not prewarm a Claude Code process; sessions of this agent start cold", {
         agentId: h.agentId,
         error: error instanceof Error ? error.name : "unknown",
       });

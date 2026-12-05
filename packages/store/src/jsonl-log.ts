@@ -5,8 +5,8 @@
  *
  * `seq` is decided on disk, not in memory. Every append takes the file's lock
  * (`<key>.jsonl.lock`, see file-lock.ts) and numbers the record after the last one already
- * in the file, so two processes over one directory - an `orca acp` facade beside an
- * `orca resume`, two CLI invocations - extend one log consistently. An in-process counter
+ * in the file, so two processes over one directory - an `orrery acp` facade beside an
+ * `orrery resume`, two CLI invocations - extend one log consistently. An in-process counter
  * cannot: it only knows about its own writes. The lock is also what keeps lines whole:
  * `appendJsonl` is a plain `O_APPEND` write, which is atomic per `write(2)` but not per
  * line, and only serialised writers make that distinction moot.
@@ -32,7 +32,7 @@ import { mkdir, open, readdir, readFile, rm, stat, truncate, type FileHandle } f
 import { isUtf8 } from "node:buffer";
 import { dirname, join } from "node:path";
 import {
-  OrcaError,
+  OrreryError,
   anyJson,
   appendJsonl,
   parseJsonlLine,
@@ -42,7 +42,7 @@ import {
   splitJsonlLines,
   type JsonlParser,
   type Logger,
-} from "@orca/core";
+} from "@orrery/core";
 import { replaceFile } from "./durable-file.js";
 import { withFileLock, type FileLockOptions } from "./file-lock.js";
 
@@ -128,7 +128,7 @@ export class JsonlLogDir {
    */
   appendDurableUnique<T>(key: string, options: DurableUniqueAppend<T>): Promise<{ record: T; fresh: boolean }> {
     if (!Number.isSafeInteger(options.expectedSeq) || options.expectedSeq < 0)
-      return Promise.reject(new OrcaError("RUN_STATE", "Invalid durable journal boundary"));
+      return Promise.reject(new OrreryError("RUN_STATE", "Invalid durable journal boundary"));
     const prev = this.chains.get(key) ?? Promise.resolve();
     const next = prev.then(async () => {
       await this.init();
@@ -147,14 +147,14 @@ export class JsonlLogDir {
               try {
                 raw = JSON.parse(line) as unknown;
               } catch {
-                throw new OrcaError("RUN_STATE", "Durable journal contains an invalid complete record");
+                throw new OrreryError("RUN_STATE", "Durable journal contains an invalid complete record");
               }
               if ((raw as { seq?: unknown } | null)?.seq !== nextSeq++)
-                throw new OrcaError("RUN_STATE", "Durable journal sequence is inconsistent");
+                throw new OrreryError("RUN_STATE", "Durable journal sequence is inconsistent");
               const match = await options.findExisting(raw);
               if (match !== undefined) {
                 if (existing !== undefined)
-                  throw new OrcaError("RUN_STATE", "Durable journal contains duplicate correlations");
+                  throw new OrreryError("RUN_STATE", "Durable journal contains duplicate correlations");
                 existing = match;
               }
             }
@@ -172,23 +172,23 @@ export class JsonlLogDir {
               if (tail !== undefined) {
                 const match = await options.findExisting(tail);
                 if (match === undefined)
-                  throw new OrcaError("RUN_STATE", "A complete unrelated journal tail requires explicit recovery");
+                  throw new OrreryError("RUN_STATE", "A complete unrelated journal tail requires explicit recovery");
                 if (match !== undefined) {
                   const sequence = typeof tail === "object" && tail !== null && "seq" in tail ? tail.seq : undefined;
                   if (existing !== undefined || sequence !== nextSeq)
-                    throw new OrcaError("RUN_STATE", "Durable journal trailing correlation is inconsistent");
+                    throw new OrreryError("RUN_STATE", "Durable journal trailing correlation is inconsistent");
                   existing = match;
                   finishExistingLine = true;
                 }
               }
             }
             if (existing === undefined && nextSeq !== options.expectedSeq)
-              throw options.stale?.() ?? new OrcaError("RUN_STATE", "Durable journal boundary changed");
+              throw options.stale?.() ?? new OrreryError("RUN_STATE", "Durable journal boundary changed");
             let record = existing;
             if (record === undefined) {
               record = await options.build(nextSeq);
               if ((record as { seq?: unknown } | null)?.seq !== nextSeq)
-                throw new OrcaError("RUN_STATE", "Durable journal record has an invalid sequence");
+                throw new OrreryError("RUN_STATE", "Durable journal record has an invalid sequence");
               // Prepare completely before touching a torn tail or extending the journal.
               const serialized = JSON.stringify(record) + "\n";
               if (end !== bytes.length) await handle.truncate(end);
@@ -256,16 +256,18 @@ export class JsonlLogDir {
           // Decoding would replace invalid UTF-8 and still parse; the rewrite would then commit
           // changed text in records it was never asked to touch.
           if (!isUtf8(bytes.subarray(0, end)))
-            throw new OrcaError("STORE_WRITE", `${file}: a record that is not valid UTF-8; nothing was rewritten`);
+            throw new OrreryError("STORE_WRITE", `${file}: a record that is not valid UTF-8; nothing was rewritten`);
           const records = splitJsonlLines(bytes.toString("utf8", 0, end)).map((line, seq) => {
             let raw: unknown;
             try {
               raw = JSON.parse(line) as unknown;
             } catch {
-              throw new OrcaError("STORE_WRITE", `${file}: a record that is not JSON; nothing was rewritten`, { seq });
+              throw new OrreryError("STORE_WRITE", `${file}: a record that is not JSON; nothing was rewritten`, {
+                seq,
+              });
             }
             if ((raw as { seq?: unknown } | null)?.seq !== seq)
-              throw new OrcaError("STORE_WRITE", `${file}: records out of sequence; nothing was rewritten`, { seq });
+              throw new OrreryError("STORE_WRITE", `${file}: records out of sequence; nothing was rewritten`, { seq });
             return parser.parse(raw);
           });
           const replaced = await transform(records);
@@ -274,7 +276,7 @@ export class JsonlLogDir {
             replaced.length !== records.length ||
             replaced.some((record, seq) => (record as { seq?: unknown } | null)?.seq !== seq)
           )
-            throw new OrcaError(
+            throw new OrreryError(
               "STORE_WRITE",
               `${file}: a rewrite keeps every record at its seq; nothing was rewritten`,
             );
@@ -317,7 +319,7 @@ export class JsonlLogDir {
           try {
             const bytes = await handle.readFile();
             if (bytes.length > 0 && bytes[bytes.length - 1] !== NEWLINE)
-              throw new OrcaError("RUN_STATE", "Journal synchronization requires complete records");
+              throw new OrreryError("RUN_STATE", "Journal synchronization requires complete records");
             let seq = 0;
             let found = false;
             for (const line of splitJsonlLines(bytes.toString("utf8"))) {
@@ -325,16 +327,16 @@ export class JsonlLogDir {
               try {
                 raw = JSON.parse(line) as unknown;
               } catch {
-                throw new OrcaError("RUN_STATE", "Durable journal contains an invalid complete record");
+                throw new OrreryError("RUN_STATE", "Durable journal contains an invalid complete record");
               }
               if ((raw as { seq?: unknown } | null)?.seq !== seq++)
-                throw new OrcaError("RUN_STATE", "Durable journal sequence is inconsistent");
+                throw new OrreryError("RUN_STATE", "Durable journal sequence is inconsistent");
               if (matches(raw)) {
-                if (found) throw new OrcaError("RUN_STATE", "Durable journal contains duplicate correlations");
+                if (found) throw new OrreryError("RUN_STATE", "Durable journal contains duplicate correlations");
                 found = true;
               }
             }
-            if (!found) throw new OrcaError("RUN_STATE", "The durable journal marker is missing");
+            if (!found) throw new OrreryError("RUN_STATE", "The durable journal marker is missing");
             await handle.sync();
             await this.syncDirectories();
           } finally {
@@ -381,7 +383,7 @@ export class JsonlLogDir {
   ): Promise<T[]> {
     const { maxRecords, maxBytes } = limits;
     if (!Number.isSafeInteger(maxRecords) || maxRecords < 1 || !Number.isSafeInteger(maxBytes) || maxBytes < 1)
-      return Promise.reject(new OrcaError("RUN_STATE", "Invalid event observation limits"));
+      return Promise.reject(new OrreryError("RUN_STATE", "Invalid event observation limits"));
     const prev = this.chains.get(key) ?? Promise.resolve();
     // Observations must not emit even the append path's stale-lock warning.
     const { onBroken: _onBroken, ...lock } = this.lock;
@@ -396,15 +398,16 @@ export class JsonlLogDir {
             try {
               const before = await handle.stat();
               if (!before.isFile() || before.size === 0)
-                throw new OrcaError("RUN_STATE", "Event observation requires an existing history");
-              if (before.size > maxBytes) throw new OrcaError("RUN_STATE", "Event observation exceeds its byte limit");
+                throw new OrreryError("RUN_STATE", "Event observation requires an existing history");
+              if (before.size > maxBytes)
+                throw new OrreryError("RUN_STATE", "Event observation exceeds its byte limit");
               const records: T[] = [];
               let pos = 0;
               let fragments: Buffer[] = [];
               while (pos < before.size) {
                 const buffer = Buffer.allocUnsafe(Math.min(SCAN_CHUNK, before.size - pos));
                 const { bytesRead } = await handle.read(buffer, 0, buffer.length, pos);
-                if (bytesRead === 0) throw new OrcaError("RUN_STATE", "Event observation changed during its read");
+                if (bytesRead === 0) throw new OrreryError("RUN_STATE", "Event observation changed during its read");
                 pos += bytesRead;
                 const chunk = buffer.subarray(0, bytesRead);
                 let start = 0;
@@ -412,21 +415,21 @@ export class JsonlLogDir {
                   const end = chunk.indexOf(NEWLINE, start);
                   if (end < 0) break;
                   if (records.length >= maxRecords)
-                    throw new OrcaError("RUN_STATE", "Event observation exceeds its event limit");
+                    throw new OrreryError("RUN_STATE", "Event observation exceeds its event limit");
                   const last = chunk.subarray(start, end);
                   const bytes = fragments.length ? Buffer.concat([...fragments, last]) : last;
-                  if (!isUtf8(bytes)) throw new OrcaError("RUN_STATE", "Event observation contains invalid UTF-8");
+                  if (!isUtf8(bytes)) throw new OrreryError("RUN_STATE", "Event observation contains invalid UTF-8");
                   fragments = [];
                   const raw = JSON.parse(bytes.toString("utf8")) as unknown;
                   if ((raw as { seq?: unknown } | null)?.seq !== records.length)
-                    throw new OrcaError("RUN_STATE", "Event observation sequence is inconsistent");
+                    throw new OrreryError("RUN_STATE", "Event observation sequence is inconsistent");
                   records.push(parser.parse(raw));
                   start = end + 1;
                 }
                 // Retain fragments once, rather than repeatedly copying a large record.
                 if (start < chunk.length) fragments.push(chunk.subarray(start));
               }
-              if (fragments.length) throw new OrcaError("RUN_STATE", "Event observation requires complete records");
+              if (fragments.length) throw new OrreryError("RUN_STATE", "Event observation requires complete records");
               await handle.sync();
               await this.syncDirectories();
               for (const after of [await handle.stat(), await stat(file)]) {
@@ -437,7 +440,7 @@ export class JsonlLogDir {
                   after.mtimeMs !== before.mtimeMs ||
                   after.ctimeMs !== before.ctimeMs
                 )
-                  throw new OrcaError("RUN_STATE", "Event observation changed during its read");
+                  throw new OrreryError("RUN_STATE", "Event observation changed during its read");
               }
               return records;
             } finally {
@@ -448,8 +451,8 @@ export class JsonlLogDir {
         ),
       )
       .catch((error: unknown) => {
-        if (error instanceof OrcaError && error.code === "RUN_STATE") throw error;
-        throw new OrcaError("RUN_STATE", "Event observation could not verify complete existing history");
+        if (error instanceof OrreryError && error.code === "RUN_STATE") throw error;
+        throw new OrreryError("RUN_STATE", "Event observation could not verify complete existing history");
       });
     this.chains.set(
       key,

@@ -3,13 +3,13 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseOrcaConfig } from "@orca/core";
+import { parseOrreryConfig } from "@orrery/core";
 import { parse as parseYaml } from "yaml";
-import { InMemoryWorkflowVersionStore } from "@orca/store";
-import type { ConfigSetParams, ConfigApplyParams } from "@orca/protocol";
+import { InMemoryWorkflowVersionStore } from "@orrery/store";
+import type { ConfigSetParams, ConfigApplyParams } from "@orrery/protocol";
 import { ConfigurationGenerations, type GenerationSnapshot } from "../../engine/src/configuration-generation.js";
 import { ConfigModel } from "../src/config-model.js";
-import type { OrcaBridge, BridgeResult } from "../../app/src/bridge.js";
+import type { OrreryBridge, BridgeResult } from "../../app/src/bridge.js";
 import { ConfigurationStudio } from "../../app/renderer/src/config/configuration-studio.js";
 import {
   configurationPolicyChanged,
@@ -29,7 +29,7 @@ async function boundary<T>(command: () => Promise<T>): Promise<BridgeResult<T>> 
   }
 }
 async function fixture(text = "# retained source comment\nroles: {}\n") {
-  const dir = await mkdtemp(join(tmpdir(), "orca-studio-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-studio-"));
   dirs.push(dir);
   const records = new Map<string, GenerationSnapshot>();
   const generations = new ConfigurationGenerations({
@@ -43,8 +43,8 @@ async function fixture(text = "# retained source comment\nroles: {}\n") {
     loadAssets: async () => ({ workflows: [], templates: [] }),
     admission: { validateStartRun: async () => {}, startRun: async () => "unused" },
   });
-  await generations.initialize(parseOrcaConfig({}), "");
-  if (text) await writeFile(join(dir, "orca.config.yaml"), text);
+  await generations.initialize(parseOrreryConfig({}), "");
+  if (text) await writeFile(join(dir, "orrery.config.yaml"), text);
   const model = new ConfigModel({ configDir: dir, generations });
   let epoch = 1;
   const target = { workspaceId: "workspace", instanceId: "daemon", epoch };
@@ -68,7 +68,7 @@ async function fixture(text = "# retained source comment\nroles: {}\n") {
         return boundary(() => model.apply(params));
       },
     },
-  } as unknown as OrcaBridge;
+  } as unknown as OrreryBridge;
   const data = await model.get();
   const studio = new ConfigurationStudio(data, target, bridge, () => changed++);
   return {
@@ -100,7 +100,7 @@ describe("the wired structured editor and daemon boundary", () => {
     expect(f.applies).toHaveLength(0);
     await f.studio.save();
     expect(f.studio.state.phase).toBe("saved");
-    expect(await readFile(join(f.dir, "orca.config.yaml"), "utf8")).toBe(candidate);
+    expect(await readFile(join(f.dir, "orrery.config.yaml"), "utf8")).toBe(candidate);
     expect(f.sets.at(-1)).toMatchObject({ text: candidate, expectedRevision: f.data.config.revision });
     expect(f.sets.at(-1)?.edits).toBeUndefined();
     expect(f.studio.source.generation?.state).toBe("pending");
@@ -152,7 +152,7 @@ describe("the wired structured editor and daemon boundary", () => {
     expect(JSON.stringify(f.studio.review?.changes)).not.toContain("--acp");
     await f.studio.save();
     expect(f.studio.state.phase).toBe("saved");
-    const saved = parseOrcaConfig(parseYaml(await readFile(join(f.dir, "orca.config.yaml"), "utf8")));
+    const saved = parseOrreryConfig(parseYaml(await readFile(join(f.dir, "orrery.config.yaml"), "utf8")));
     expect(saved.agents[0]).toMatchObject({ id: "gemini", command: "gemini", args: ["--acp"] });
   });
   it("binds an agent's variable to a declared secret and refuses a reference to an undeclared one (#1364)", async () => {
@@ -201,7 +201,7 @@ describe("the wired structured editor and daemon boundary", () => {
   it("reconciles independent form edits onto current comments and requires a fresh review", async () => {
     const f = await fixture();
     f.studio.edit([{ kind: "set", path: ["humanInput"], value: { mode: "pause" } }]);
-    await writeFile(join(f.dir, "orca.config.yaml"), "# external\nroles: {}\n");
+    await writeFile(join(f.dir, "orrery.config.yaml"), "# external\nroles: {}\n");
     await f.studio.validate();
     expect(f.studio.frozen).toBe(true);
     const retained = f.studio.state.edits;

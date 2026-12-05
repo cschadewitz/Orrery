@@ -9,10 +9,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost } from "@orca/agents";
-import { FakeClock, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orca/engine";
-import { fileStores, memoryStores, type Stores } from "@orca/store";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
+import { FakeClock, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
+import { fileStores, memoryStores, type Stores } from "@orrery/store";
 
 const dirs: string[] = [];
 afterAll(async () => {
@@ -88,7 +88,7 @@ async function park(stores: Stores) {
 describe("workflow version pinning (#179)", () => {
   for (const storage of ["memory", "file"] as const) {
     it(`${storage}: a run started on v1 resumes and completes on v1 after v2 replaces the file`, async () => {
-      const dir = storage === "file" ? await mkdtemp(join(tmpdir(), "orca-pin-")) : undefined;
+      const dir = storage === "file" ? await mkdtemp(join(tmpdir(), "orrery-pin-")) : undefined;
       if (dir) dirs.push(dir);
       const stores = dir ? fileStores(dir) : memoryStores();
       const { runId, queryId } = await park(stores);
@@ -116,7 +116,7 @@ describe("workflow version pinning (#179)", () => {
 
   for (const storage of ["memory", "file"] as const) {
     it(`${storage}: resumes on its stored snapshot after a same-version edit of the file (#330)`, async () => {
-      const dir = storage === "file" ? await mkdtemp(join(tmpdir(), "orca-pin-")) : undefined;
+      const dir = storage === "file" ? await mkdtemp(join(tmpdir(), "orrery-pin-")) : undefined;
       if (dir) dirs.push(dir);
       const stores = dir ? fileStores(dir) : memoryStores();
       const { runId, queryId } = await park(stores);

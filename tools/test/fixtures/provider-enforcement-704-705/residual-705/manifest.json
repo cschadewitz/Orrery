@@ -1,6 +1,6 @@
 {
-  "format": "orca.provider-residual-contracts/1",
-  "issue": "https://github.com/cschadewitz/Project_Orca/issues/705",
+  "format": "orrery.provider-residual-contracts/1",
+  "issue": "https://github.com/cschadewitz/Orrery/issues/705",
   "status": "offline-proposal-only-not-submitted-not-capability-negotiation",
   "checkedAt": "2026-10-27",
   "evidence": "Excerpts are unmodified upstream lines at the named revision. Gemini excerpts named in tests are source-function-tested with synthetic dependencies; Codex Rust excerpts and codex-acp excerpts are source-reviewed only (static text assertions). Installed-tested: none.",
@@ -455,7 +455,7 @@
       "license": "Apache-2.0"
     }
   ],
-  "orcaAuthored": [
+  "orreryAuthored": [
     {
       "path": "pi/pi-bash-cwd-addendum.diff",
       "upstreamPath": "packages/coding-agent/src/core/tools/bash.ts",

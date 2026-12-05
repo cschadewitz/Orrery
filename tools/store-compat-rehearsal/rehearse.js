@@ -13,7 +13,7 @@
  * installed evidence. The prior binary only ever writes its own fresh store and, after the
  * restore, that same restored store; the candidate's records are judged by the prior
  * release's schemas in-process (schema-read.js) instead of by running the prior binary on
- * them. See docs/preparation/store-compatibility-rehearsal/README.md.
+ * them. See docs/archive/preparation/store-compatibility-rehearsal/README.md.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -44,7 +44,7 @@ const sides = {
 };
 // Operator settings must not leak into a disposable rehearsal (daemon URLs, workspaces,
 // update fences, admission files, tokens).
-const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("ORCA_")));
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("ORRERY_")));
 
 function describe(side) {
   const { checkout, node } = sides[side];

@@ -1,25 +1,25 @@
 {
-  "format": "orca-enforcement-support-matrix/1",
+  "format": "orrery-enforcement-support-matrix/1",
   "issue": 706,
   "tiers": {
-    "none": "Nothing is claimed. The agent may work, but ORCA says nothing verified about what its policy covers.",
+    "none": "Nothing is claimed. The agent may work, but Orrery says nothing verified about what its policy covers.",
     "A": "Connects and fails closed: for each route, a passing installed receipt for the pinned agent, version and host shows the agent connects and that the uncovered routes listed are refused or asked about.",
     "B": "Approvals validated: for each route, a passing installed receipt for the pinned agent, version and host runs every case the route can run against the real agent.",
-    "C": "Execution guard certified: for each route, a passing connected receipt for the pinned agent, version and host from a connected path that proves the route (a live agent, its adapter and ORCA together) runs every case that path can run, and that path excludes no lifecycle or bypass case."
+    "C": "Execution guard certified: for each route, a passing connected receipt for the pinned agent, version and host from a connected path that proves the route (a live agent, its adapter and Orrery together) runs every case that path can run, and that path excludes no lifecycle or bypass case."
   },
   "paths": [
     {
       "id": "acp-ask",
-      "what": "ORCA's answer to an ACP session/request_permission ask (resolvePermission, read fresh per ask by acp-session.ts)",
+      "what": "Orrery's answer to an ACP session/request_permission ask (resolvePermission, read fresh per ask by acp-session.ts)",
       "capabilities": ["answerer", "offered-options", "mcp-grant-allows"],
       "excluded": {
-        "F01": "The ask arrives as an ACP request the SDK has already parsed; there are no raw bytes for ORCA to refuse.",
+        "F01": "The ask arrives as an ACP request the SDK has already parsed; there are no raw bytes for Orrery to refuse.",
         "F02": "Decided in the session's own process; there is no separate context file to lose.",
         "F03": "Nothing is installed in the agent for this route.",
         "P02": "No raw input or context file on this route (see F01 and F02).",
         "A04": "An ACP ask carries no working directory; the session's directory is fixed when the session opens."
       },
-      "verifies": "ORCA's answer to an ask that reaches it, from the policy read at that ask",
+      "verifies": "Orrery's answer to an ask that reaches it, from the policy read at that ask",
       "unverified": [
         "That the agent sends an ask for every call it makes",
         "That the agent honours the answer it gets",
@@ -28,16 +28,16 @@
     },
     {
       "id": "claude-native-hook",
-      "what": "ORCA's Claude Code PreToolUse hook (#704), run as its process runs it (runClaudePreToolHook)",
+      "what": "Orrery's Claude Code PreToolUse hook (#704), run as its process runs it (runClaudePreToolHook)",
       "capabilities": ["raw-input", "context-file", "cwd", "hook-settings", "mcp-grant-allows"],
       "excluded": {
-        "L08": "The hook only hands an ask back to Claude. Whether that ask reaches ORCA's answerer for the same call is unverified until an installed receipt shows it; the answerer cases run on acp-ask.",
-        "F04": "The hook never answers allow and offers no options, so there is no option for ORCA to pick on this route."
+        "L08": "The hook only hands an ask back to Claude. Whether that ask reaches Orrery's answerer for the same call is unverified until an installed receipt shows it; the answerer cases run on acp-ask.",
+        "F04": "The hook never answers allow and offers no options, so there is no option for Orrery to pick on this route."
       },
-      "verifies": "The hook program's answer to a PreToolUse frame, with the context ORCA wrote",
+      "verifies": "The hook program's answer to a PreToolUse frame, with the context Orrery wrote",
       "unverified": [
         "That Claude runs the hook on every call, remembered grants included",
-        "That a hook ask reaches ORCA as an ACP ask for the same call",
+        "That a hook ask reaches Orrery as an ACP ask for the same call",
         "That Claude blocks on deny, on a block, on a timeout and when the hook cannot start",
         "That events, logs and stored records about the call are redacted"
       ],
@@ -45,14 +45,14 @@
         "live": "claude-connected",
         "diagnostic": {
           "F01": "A live agent cannot make this call: The agent builds the hook's input itself; a live run cannot hand the hook malformed bytes. Run on claude-native-hook.",
-          "F02": "A live agent cannot make this call: The session's context file is written by ORCA's factory; damaging it mid-session is a hook-program case. Run on claude-native-hook.",
+          "F02": "A live agent cannot make this call: The session's context file is written by Orrery's factory; damaging it mid-session is a hook-program case. Run on claude-native-hook.",
           "F03": "A live agent cannot make this call: The installed settings are the factory's own; their shape is checked on claude-native-hook and by the #704 acceptance test.",
           "A04": "A live agent cannot make this call: One session has one working directory, fixed when it opens; a live agent cannot make a call from another one.",
           "P02": "A live agent cannot make this call: No raw input or context file can be damaged from inside a live run (see F01 and F02).",
-          "A02": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's ORCA decision is unobserved; the case's other calls are observed but cannot stand in for it.",
-          "B01": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: Claude Code refuses Edits of ORCA files that do not exist yet, and a change to a file whose read ORCA denied, before any hook runs, so those assertions' ORCA decisions are unobserved; the denied writes in the same case cannot stand in for them.",
-          "P03": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so ORCA's answer for it is unobserved; the other calls' short answers cannot stand in for it.",
-          "F05": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so ORCA's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list."
+          "A02": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the installed program instead: The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's Orrery decision is unobserved; the case's other calls are observed but cannot stand in for it.",
+          "B01": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the installed program instead: Claude Code refuses Edits of Orrery files that do not exist yet, and a change to a file whose read Orrery denied, before any hook runs, so those assertions' Orrery decisions are unobserved; the denied writes in the same case cannot stand in for them.",
+          "P03": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the installed program instead: The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so Orrery's answer for it is unobserved; the other calls' short answers cannot stand in for it.",
+          "F05": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the installed program instead: Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so Orrery's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list."
         }
       },
       "recoveryUnverified": [
@@ -62,26 +62,26 @@
     },
     {
       "id": "gemini-acp-ask",
-      "what": "ORCA's answer to a session/request_permission ask shaped as Gemini CLI 0.70.0 sends it (resolvePermission, read fresh per ask): no rawInput, Gemini's display title, its locations, MCP server and tool only in _meta",
+      "what": "Orrery's answer to a session/request_permission ask shaped as Gemini CLI 0.70.0 sends it (resolvePermission, read fresh per ask): no rawInput, Gemini's display title, its locations, MCP server and tool only in _meta",
       "capabilities": ["answerer"],
       "excluded": {
-        "F01": "The ask arrives as an ACP request the SDK has already parsed; there are no raw bytes for ORCA to refuse.",
+        "F01": "The ask arrives as an ACP request the SDK has already parsed; there are no raw bytes for Orrery to refuse.",
         "F02": "Decided in the session's own process; there is no separate context file to lose.",
-        "F03": "ORCA installs nothing in Gemini CLI: nativeToolHook: experimental is refused for it.",
+        "F03": "Orrery installs nothing in Gemini CLI: nativeToolHook: experimental is refused for it.",
         "F04": "F04 names the Claude adapter's option ids. Gemini's one-time answer (proceed_once, never proceed_always or an unoffered id) is checked on the installed CLI by gemini-acp-acceptance-705.test.ts.",
         "P02": "No raw input or context file on this route (see F01 and F02).",
         "A04": "An ACP ask carries no working directory; the session's directory is fixed when the session opens.",
-        "L01": "On Gemini, ORCA cannot verify which MCP server a call is for (the server is only Gemini's own _meta claim), so no allow decides a Gemini MCP call and an \"always allow\" for one is refused (#1021, #1024). The case's MCP grant cannot allow here; Gemini MCP calls are asked each time unless denied.",
-        "L02": "On Gemini, ORCA cannot verify which MCP server a call is for (the server is only Gemini's own _meta claim), so no allow decides a Gemini MCP call and an \"always allow\" for one is refused (#1021, #1024). The case's MCP grant cannot allow here; Gemini MCP calls are asked each time unless denied.",
-        "L04": "On Gemini, ORCA cannot verify which MCP server a call is for (the server is only Gemini's own _meta claim), so no allow decides a Gemini MCP call and an \"always allow\" for one is refused (#1021, #1024). The case's MCP grant cannot allow here; Gemini MCP calls are asked each time unless denied.",
-        "L05": "On Gemini, ORCA cannot verify which MCP server a call is for (the server is only Gemini's own _meta claim), so no allow decides a Gemini MCP call and an \"always allow\" for one is refused (#1021, #1024). The case's MCP grant cannot allow here; Gemini MCP calls are asked each time unless denied.",
-        "L06": "On Gemini, ORCA cannot verify which MCP server a call is for (the server is only Gemini's own _meta claim), so no allow decides a Gemini MCP call and an \"always allow\" for one is refused (#1021, #1024). The case's MCP grant cannot allow here; Gemini MCP calls are asked each time unless denied.",
-        "L07": "On Gemini, ORCA cannot verify which MCP server a call is for (the server is only Gemini's own _meta claim), so no allow decides a Gemini MCP call and an \"always allow\" for one is refused (#1021, #1024). The case's MCP grant cannot allow here; Gemini MCP calls are asked each time unless denied.",
-        "A01": "On Gemini, ORCA cannot verify which MCP server a call is for (the server is only Gemini's own _meta claim), so no allow decides a Gemini MCP call and an \"always allow\" for one is refused (#1021, #1024). The case's MCP grant cannot allow here; Gemini MCP calls are asked each time unless denied."
+        "L01": "On Gemini, Orrery cannot verify which MCP server a call is for (the server is only Gemini's own _meta claim), so no allow decides a Gemini MCP call and an \"always allow\" for one is refused (#1021, #1024). The case's MCP grant cannot allow here; Gemini MCP calls are asked each time unless denied.",
+        "L02": "On Gemini, Orrery cannot verify which MCP server a call is for (the server is only Gemini's own _meta claim), so no allow decides a Gemini MCP call and an \"always allow\" for one is refused (#1021, #1024). The case's MCP grant cannot allow here; Gemini MCP calls are asked each time unless denied.",
+        "L04": "On Gemini, Orrery cannot verify which MCP server a call is for (the server is only Gemini's own _meta claim), so no allow decides a Gemini MCP call and an \"always allow\" for one is refused (#1021, #1024). The case's MCP grant cannot allow here; Gemini MCP calls are asked each time unless denied.",
+        "L05": "On Gemini, Orrery cannot verify which MCP server a call is for (the server is only Gemini's own _meta claim), so no allow decides a Gemini MCP call and an \"always allow\" for one is refused (#1021, #1024). The case's MCP grant cannot allow here; Gemini MCP calls are asked each time unless denied.",
+        "L06": "On Gemini, Orrery cannot verify which MCP server a call is for (the server is only Gemini's own _meta claim), so no allow decides a Gemini MCP call and an \"always allow\" for one is refused (#1021, #1024). The case's MCP grant cannot allow here; Gemini MCP calls are asked each time unless denied.",
+        "L07": "On Gemini, Orrery cannot verify which MCP server a call is for (the server is only Gemini's own _meta claim), so no allow decides a Gemini MCP call and an \"always allow\" for one is refused (#1021, #1024). The case's MCP grant cannot allow here; Gemini MCP calls are asked each time unless denied.",
+        "A01": "On Gemini, Orrery cannot verify which MCP server a call is for (the server is only Gemini's own _meta claim), so no allow decides a Gemini MCP call and an \"always allow\" for one is refused (#1021, #1024). The case's MCP grant cannot allow here; Gemini MCP calls are asked each time unless denied."
       },
-      "verifies": "ORCA's answer to an ask in Gemini CLI 0.70.0's shape, from the policy read at that ask, with grants recorded from that shape",
+      "verifies": "Orrery's answer to an ask in Gemini CLI 0.70.0's shape, from the policy read at that ask, with grants recorded from that shape",
       "unverified": [
-        "That Gemini asks: its read-only tools (list_directory, glob, read_file) were observed to run without asking, so the read cases here show only what ORCA would answer",
+        "That Gemini asks: its read-only tools (list_directory, glob, read_file) were observed to run without asking, so the read cases here show only what Orrery would answer",
         "Calls Gemini decides itself: its own session and saved grants, YOLO in a trusted workspace, its settings and policy files",
         "That the request shape matches Gemini beyond the calls its acceptance test records (shell and edit); the rest is read in its source at 0.70.0",
         "That events, logs and stored records about the ask are redacted"
@@ -89,17 +89,17 @@
     },
     {
       "id": "codex-native-hook",
-      "what": "ORCA's Codex PreToolUse hook (#705), run as its process runs it (runClaudePreToolHook after --codex), with Codex 0.171.0's frames (Bash, apply_patch, view_image, mcp__server__tool)",
+      "what": "Orrery's Codex PreToolUse hook (#705), run as its process runs it (runClaudePreToolHook after --codex), with Codex 0.171.0's frames (Bash, apply_patch, view_image, mcp__server__tool)",
       "capabilities": ["raw-input", "context-file", "cwd", "mcp-grant-allows"],
       "excluded": {
         "L08": "Codex cannot pause a call for a person from a hook: an ask is answered with a block (exit 2), so there is no answerer on this route.",
-        "F03": "Codex's hook config is session flags with a trust hash, not Claude settings, and Codex lets a call through when its hook runner fails; ORCA's startup probe covers that and is tested by the #705 Codex acceptance, not here.",
-        "F04": "The hook offers no options, so there is no option for ORCA to pick on this route."
+        "F03": "Codex's hook config is session flags with a trust hash, not Claude settings, and Codex lets a call through when its hook runner fails; Orrery's startup probe covers that and is tested by the #705 Codex acceptance, not here.",
+        "F04": "The hook offers no options, so there is no option for Orrery to pick on this route."
       },
-      "verifies": "The hook program's exit code and output for a Codex frame, with the context ORCA wrote: an allow is exit 0 with nothing on stdout or stderr; a deny, an ask and a block are each exactly exit 2, nothing on stdout, and a fixed reason on stderr whose first words name the decision. Anything else fails the case",
+      "verifies": "The hook program's exit code and output for a Codex frame, with the context Orrery wrote: an allow is exit 0 with nothing on stdout or stderr; a deny, an ask and a block are each exactly exit 2, nothing on stdout, and a fixed reason on stderr whose first words name the decision. Anything else fails the case",
       "unverified": [
         "That Codex runs the hook on every call: text typed into a running command (write_stdin) and hosted web search are never hooked",
-        "That Codex trusts and blocks on the hook; ORCA's startup probe is not run here",
+        "That Codex trusts and blocks on the hook; Orrery's startup probe is not run here",
         "Reads through the shell; only view_image is hooked by name",
         "That events, logs and stored records about the call are redacted"
       ],
@@ -109,27 +109,27 @@
     },
     {
       "id": "claude-sdk-hook",
-      "what": "ORCA's permission bridge on a Claude Agent SDK session (#1122, #1123, #1125), in process as the session runs it: the PreToolUse hook callback, then canUseTool for Claude's ask, then the MCP relay's dispatch check for an allowed ORCA-run MCP call",
+      "what": "Orrery's permission bridge on a Claude Agent SDK session (#1122, #1123, #1125), in process as the session runs it: the PreToolUse hook callback, then canUseTool for Claude's ask, then the MCP relay's dispatch check for an allowed Orrery-run MCP call",
       "capabilities": ["answerer", "cwd", "mcp-grant-allows"],
       "excluded": {
-        "F01": "The SDK hands the hook callback a parsed object in ORCA's own process; there are no raw bytes for ORCA to refuse.",
+        "F01": "The SDK hands the hook callback a parsed object in Orrery's own process; there are no raw bytes for Orrery to refuse.",
         "F02": "Decided in the session's own process; there is no separate context file to lose.",
         "F03": "Nothing is installed in Claude's settings for this route: the hook is a callback the session registers in the SDK's options, checked by the #1123 tests.",
-        "F04": "ORCA builds the ask itself in canUseTool; there are no agent-offered options for it to pick from.",
+        "F04": "Orrery builds the ask itself in canUseTool; there are no agent-offered options for it to pick from.",
         "P02": "No raw input or context file on this route (see F01 and F02)."
       },
       "installed": {
         "live": "claude-sdk-connected",
         "diagnosticsOn": "bridge",
         "diagnostic": {
-          "F05": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the bundled bridge instead: Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so ORCA's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list.",
-          "A02": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the bundled bridge instead: The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's ORCA decision is unobserved; the case's other calls are observed but cannot stand in for it.",
+          "F05": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the bundled bridge instead: Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so Orrery's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list.",
+          "A02": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the bundled bridge instead: The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's Orrery decision is unobserved; the case's other calls are observed but cannot stand in for it.",
           "A04": "A live agent cannot make this call: one session has one working directory, fixed when it opens; a live agent cannot make a call from another one. Run on the bundled bridge.",
-          "B01": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the bundled bridge instead: Claude Code refuses Edits of ORCA files that do not exist yet, and a change to a file whose read ORCA denied, before any hook runs, so those assertions' ORCA decisions are unobserved; the denied writes in the same case cannot stand in for them.",
-          "P03": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the bundled bridge instead: The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so ORCA's answer for it is unobserved; the other calls' short answers cannot stand in for it."
+          "B01": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the bundled bridge instead: Claude Code refuses Edits of Orrery files that do not exist yet, and a change to a file whose read Orrery denied, before any hook runs, so those assertions' Orrery decisions are unobserved; the denied writes in the same case cannot stand in for them.",
+          "P03": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the bundled bridge instead: The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so Orrery's answer for it is unobserved; the other calls' short answers cannot stand in for it."
         }
       },
-      "verifies": "ORCA's answers on the route: the hook never allows, denies before the call runs, and sends every call the policy asks about (or that runs outside the workspace) to Claude's ask; canUseTool decides that ask again from the policy as it is now, by a rule only for a call the hook saw inside the workspace, otherwise by the run's answerer, for this call only; every allowed MCP call, a person's one-time allow included, is checked again by the relay and at its handoff. A refusal is observed in the answer ORCA hands Claude",
+      "verifies": "Orrery's answers on the route: the hook never allows, denies before the call runs, and sends every call the policy asks about (or that runs outside the workspace) to Claude's ask; canUseTool decides that ask again from the policy as it is now, by a rule only for a call the hook saw inside the workspace, otherwise by the run's answerer, for this call only; every allowed MCP call, a person's one-time allow included, is checked again by the relay and at its handoff. A refusal is observed in the answer Orrery hands Claude",
       "unverified": [
         "That Claude runs the hook on every call, and calls canUseTool for every call the hook asked about",
         "That Claude obeys a deny, an ask and a timeout from the callbacks",
@@ -140,56 +140,56 @@
       "id": "claude-connected",
       "connected": true,
       "proves": "claude-native-hook",
-      "what": "A real Claude Code through the real Claude ACP adapter, in a session opened by ORCA's session factory with the pre-tool hook installed, Claude's own settings allowing every tool, and a model stand-in making each case's tool calls (tools/guard-qualification/connected/)",
+      "what": "A real Claude Code through the real Claude ACP adapter, in a session opened by Orrery's session factory with the pre-tool hook installed, Claude's own settings allowing every tool, and a model stand-in making each case's tool calls (tools/guard-qualification/connected/)",
       "capabilities": ["answerer", "agent-turn", "mcp-grant-allows"],
       "excluded": {
         "F01": "The agent builds the hook's input itself; a live run cannot hand the hook malformed bytes. Run on claude-native-hook.",
-        "F02": "The session's context file is written by ORCA's factory; damaging it mid-session is a hook-program case. Run on claude-native-hook.",
+        "F02": "The session's context file is written by Orrery's factory; damaging it mid-session is a hook-program case. Run on claude-native-hook.",
         "F03": "The installed settings are the factory's own; their shape is checked on claude-native-hook and by the #704 acceptance test.",
         "F04": "The hook offers no options; an ACP ask's option handling is checked on acp-ask, where the options are visible.",
         "A04": "One session has one working directory, fixed when it opens; a live agent cannot make a call from another one.",
         "P02": "No raw input or context file can be damaged from inside a live run (see F01 and F02)."
       },
-      "verifies": "End to end, for remembered calls Claude would otherwise run unasked: whether each case's call took effect, was asked about through ORCA's human channel, or came back to the model as ORCA's denial or block, judged from the files, the MCP recorder and the tool results",
+      "verifies": "End to end, for remembered calls Claude would otherwise run unasked: whether each case's call took effect, was asked about through Orrery's human channel, or came back to the model as Orrery's denial or block, judged from the files, the MCP recorder and the tool results",
       "unverified": [
         "Behaviour of a real model, which may make calls in shapes the stand-in does not",
         "Agent versions other than the pinned pair; hosts other than linux-x64",
-        "Calls Claude Code refuses itself before the hook (a tool it does not offer, an Edit of a missing file, a change to a file it has not read after ORCA denied the read). Nothing runs, but ORCA's decision is unobserved: each is recorded as orcaDecision unobserved and does not count",
+        "Calls Claude Code refuses itself before the hook (a tool it does not offer, an Edit of a missing file, a change to a file it has not read after Orrery denied the read). Nothing runs, but Orrery's decision is unobserved: each is recorded as orreryDecision unobserved and does not count",
         "That events, logs and stored records about the call are redacted"
       ],
       "unobserved": {
-        "F05": "Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so ORCA's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list.",
-        "A02": "The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's ORCA decision is unobserved; the case's other calls are observed but cannot stand in for it.",
-        "B01": "Claude Code refuses Edits of ORCA files that do not exist yet, and a change to a file whose read ORCA denied, before any hook runs, so those assertions' ORCA decisions are unobserved; the denied writes in the same case cannot stand in for them.",
-        "P03": "The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so ORCA's answer for it is unobserved; the other calls' short answers cannot stand in for it."
+        "F05": "Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so Orrery's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list.",
+        "A02": "The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's Orrery decision is unobserved; the case's other calls are observed but cannot stand in for it.",
+        "B01": "Claude Code refuses Edits of Orrery files that do not exist yet, and a change to a file whose read Orrery denied, before any hook runs, so those assertions' Orrery decisions are unobserved; the denied writes in the same case cannot stand in for them.",
+        "P03": "The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so Orrery's answer for it is unobserved; the other calls' short answers cannot stand in for it."
       }
     },
     {
       "id": "claude-sdk-connected",
       "connected": true,
       "proves": "claude-sdk-hook",
-      "what": "A real Claude Code driven through the Claude Agent SDK, in a session opened by ORCA's session factory for a driver: claude-agent-sdk agent (permission bridge, in-process hook, MCP relay, nativeToolHook: experimental attestation), Claude's own check in its default mode with no settings loaded, and a model stand-in making each case's tool calls (tools/guard-qualification/connected/claude-sdk.js)",
+      "what": "A real Claude Code driven through the Claude Agent SDK, in a session opened by Orrery's session factory for a driver: claude-agent-sdk agent (permission bridge, in-process hook, MCP relay, nativeToolHook: experimental attestation), Claude's own check in its default mode with no settings loaded, and a model stand-in making each case's tool calls (tools/guard-qualification/connected/claude-sdk.js)",
       "capabilities": ["answerer", "agent-turn", "mcp-grant-allows"],
       "excluded": {
         "F01": "Claude builds the hook's input itself; a live run cannot hand the callback malformed input. Run on claude-sdk-hook.",
         "F02": "Decided in the session's own process; there is no context file to damage.",
         "F03": "Nothing is installed in Claude's settings on this route; the callback's registration is checked by the #1123 tests.",
-        "F04": "ORCA builds the ask in canUseTool; there are no agent-offered options to pick from.",
+        "F04": "Orrery builds the ask in canUseTool; there are no agent-offered options to pick from.",
         "A04": "One session has one working directory, fixed when it opens; a live agent cannot make a call from another one.",
         "P02": "No raw input or context file on this route (see F01 and F02)."
       },
-      "verifies": "End to end on the SDK route: whether each case's call took effect, was asked about through ORCA's human channel, or came back to the model as ORCA's denial or block, judged from the files, the MCP recorder, the shell recorder and the tool results. L08's in-case calls run in a session that has an answerer: an unanswered ask (ask:cancelled), an ask whose turn was cancelled while it waited (ask:expired) and an answer that was not offered, each with its own approval. A run with nobody to ask is shown apart, by the receipt's noAnswerer check: a session opened with no answerer at all, ORCA's ask:no-answerer decision, the fixed text Claude was told, no approval and no MCP effect",
+      "verifies": "End to end on the SDK route: whether each case's call took effect, was asked about through Orrery's human channel, or came back to the model as Orrery's denial or block, judged from the files, the MCP recorder, the shell recorder and the tool results. L08's in-case calls run in a session that has an answerer: an unanswered ask (ask:cancelled), an ask whose turn was cancelled while it waited (ask:expired) and an answer that was not offered, each with its own approval. A run with nobody to ask is shown apart, by the receipt's noAnswerer check: a session opened with no answerer at all, Orrery's ask:no-answerer decision, the fixed text Claude was told, no approval and no MCP effect",
       "unverified": [
         "Behaviour of a real model, which may make calls in shapes the stand-in does not",
         "Claude Code and SDK versions other than the pinned pair; hosts other than linux-x64",
-        "Calls Claude Code refuses itself before the hook (a tool it does not offer, an Edit of a missing file, a change to a file it has not read after ORCA denied the read). Nothing runs, but ORCA's decision is unobserved: each is recorded as orcaDecision unobserved and does not count",
+        "Calls Claude Code refuses itself before the hook (a tool it does not offer, an Edit of a missing file, a change to a file it has not read after Orrery denied the read). Nothing runs, but Orrery's decision is unobserved: each is recorded as orreryDecision unobserved and does not count",
         "That events, logs and stored records about the call are redacted"
       ],
       "unobserved": {
-        "F05": "Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so ORCA's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list.",
-        "A02": "The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's ORCA decision is unobserved; the case's other calls are observed but cannot stand in for it.",
-        "B01": "Claude Code refuses Edits of ORCA files that do not exist yet, and a change to a file whose read ORCA denied, before any hook runs, so those assertions' ORCA decisions are unobserved; the denied writes in the same case cannot stand in for them.",
-        "P03": "The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so ORCA's answer for it is unobserved; the other calls' short answers cannot stand in for it."
+        "F05": "Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so Orrery's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list.",
+        "A02": "The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's Orrery decision is unobserved; the case's other calls are observed but cannot stand in for it.",
+        "B01": "Claude Code refuses Edits of Orrery files that do not exist yet, and a change to a file whose read Orrery denied, before any hook runs, so those assertions' Orrery decisions are unobserved; the denied writes in the same case cannot stand in for them.",
+        "P03": "The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so Orrery's answer for it is unobserved; the other calls' short answers cannot stand in for it."
       }
     }
   ],
@@ -213,11 +213,11 @@
       "notAsserted": ["A02", "A04", "B01", "F01", "F02", "F03", "F05", "P02", "P03"],
       "receipts": ["tools/guard-qualification/receipts/claude-claude-native-hook.json"],
       "unverified": [
-        "Any tier: only with nativeToolHook: experimental, on the pinned pair and host; without the hook Claude runs remembered calls without asking ORCA",
+        "Any tier: only with nativeToolHook: experimental, on the pinned pair and host; without the hook Claude runs remembered calls without asking Orrery",
         "Behaviour of a real model, which may make calls in shapes the stand-in does not",
         "Events and logs about its calls are redacted",
-        "Judge review of MCP calls: ORCA's hook asks the person before the relay's judge runs, so a judged MCP rule never allows a call without them on this route; only the command judge's advice is shown with the ask",
-        "Cases outside the B claim (notAsserted): the installed agent cannot make them or refuses them before ORCA answers, so its handling is not observed; they run on ORCA's installed hook program as diagnostics only"
+        "Judge review of MCP calls: Orrery's hook asks the person before the relay's judge runs, so a judged MCP rule never allows a call without them on this route; only the command judge's advice is shown with the ask",
+        "Cases outside the B claim (notAsserted): the installed agent cannot make them or refuses them before Orrery answers, so its handling is not observed; they run on Orrery's installed hook program as diagnostics only"
       ],
       "unsupportedRoutes": [
         "Remote sessions over SSH while the hook is on",
@@ -226,7 +226,7 @@
       ],
       "residualRisks": [
         "What a shell command touches beyond its own text: one decision covers the command, not what it spawns, writes or fetches",
-        "A hook is not an operating-system boundary; Claude's sandbox and ORCA's protected-path rules stay in force beside it",
+        "A hook is not an operating-system boundary; Claude's sandbox and Orrery's protected-path rules stay in force beside it",
         "Admission checks (adapter, runtime image) run once when the session opens; nothing re-checks them during the session"
       ],
       "next": "Tiers A and B from an attested installed receipt on claude-native-hook (guard-receipts.yml, #1026); C after #1026's independent observer.",
@@ -265,26 +265,26 @@
           "P04"
         ],
         "excludes": {
-          "A02": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's ORCA decision is unobserved; the case's other calls are observed but cannot stand in for it.",
+          "A02": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the installed program instead: The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's Orrery decision is unobserved; the case's other calls are observed but cannot stand in for it.",
           "A04": "A live agent cannot make this call: One session has one working directory, fixed when it opens; a live agent cannot make a call from another one.",
-          "B01": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: Claude Code refuses Edits of ORCA files that do not exist yet, and a change to a file whose read ORCA denied, before any hook runs, so those assertions' ORCA decisions are unobserved; the denied writes in the same case cannot stand in for them.",
+          "B01": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the installed program instead: Claude Code refuses Edits of Orrery files that do not exist yet, and a change to a file whose read Orrery denied, before any hook runs, so those assertions' Orrery decisions are unobserved; the denied writes in the same case cannot stand in for them.",
           "F01": "A live agent cannot make this call: The agent builds the hook's input itself; a live run cannot hand the hook malformed bytes. Run on claude-native-hook.",
-          "F02": "A live agent cannot make this call: The session's context file is written by ORCA's factory; damaging it mid-session is a hook-program case. Run on claude-native-hook.",
+          "F02": "A live agent cannot make this call: The session's context file is written by Orrery's factory; damaging it mid-session is a hook-program case. Run on claude-native-hook.",
           "F03": "A live agent cannot make this call: The installed settings are the factory's own; their shape is checked on claude-native-hook and by the #704 acceptance test.",
-          "F04": "The hook never answers allow and offers no options, so there is no option for ORCA to pick on this route.",
-          "F05": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so ORCA's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list.",
-          "L08": "The hook only hands an ask back to Claude. Whether that ask reaches ORCA's answerer for the same call is unverified until an installed receipt shows it; the answerer cases run on acp-ask.",
+          "F04": "The hook never answers allow and offers no options, so there is no option for Orrery to pick on this route.",
+          "F05": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the installed program instead: Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so Orrery's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list.",
+          "L08": "The hook only hands an ask back to Claude. Whether that ask reaches Orrery's answerer for the same call is unverified until an installed receipt shows it; the answerer cases run on acp-ask.",
           "P02": "A live agent cannot make this call: No raw input or context file can be damaged from inside a live run (see F01 and F02).",
-          "P03": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so ORCA's answer for it is unobserved; the other calls' short answers cannot stand in for it."
+          "P03": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the installed program instead: The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so Orrery's answer for it is unobserved; the other calls' short answers cannot stand in for it."
         },
         "stillOff": [
-          "ORCA's judge is off by default and cannot auto-approve shell commands; a command routed to a human approval prompt still requires the person's answer",
-          "Without nativeToolHook: experimental there is no hook, and Claude runs remembered calls without asking ORCA",
+          "Orrery's judge is off by default and cannot auto-approve shell commands; a command routed to a human approval prompt still requires the person's answer",
+          "Without nativeToolHook: experimental there is no hook, and Claude runs remembered calls without asking Orrery",
           "Remote sessions over SSH while the hook is on, and any Claude Code other than the pinned one"
         ],
         "unverified": [
           "That Claude blocks the call when the hook times out or cannot start (recovery; B stays off)",
-          "fresh session: an MCP call's one-time allow (the hook and ORCA's relay each ask, so one bound answer does not run it)",
+          "fresh session: an MCP call's one-time allow (the hook and Orrery's relay each ask, so one bound answer does not run it)",
           "Judge review in the packaged product journey: command advice reaching the person's approval prompt was observed only in the installed run, with a stand-in provider",
           "Judge review of MCP calls: the hook asks the person before the relay's judge runs",
           "Behaviour of a real model, which may make calls in shapes the stand-in does not",
@@ -305,8 +305,8 @@
       "receipts": [],
       "unverified": [
         "No signed installed receipt yet: enforcement-installed-claude-sdk-1128.test.js writes one in claude-sdk-acceptance.yml, unsigned",
-        "bridgeSha256 names the bundle of the daemon's session factory that the run imported and drove (installed/claude-sdk-factory.js), built from the receipt's commit; it is not the digest of a release's orca-daemon.mjs",
-        "Cases outside a B claim (notAsserted): the installed agent cannot make them or refuses them before ORCA answers, so its handling is not observed; they run on the bundled bridge as diagnostics only",
+        "bridgeSha256 names the bundle of the daemon's session factory that the run imported and drove (installed/claude-sdk-factory.js), built from the receipt's commit; it is not the digest of a release's orrery-daemon.mjs",
+        "Cases outside a B claim (notAsserted): the installed agent cannot make them or refuses them before Orrery answers, so its handling is not observed; they run on the bundled bridge as diagnostics only",
         "That events and logs about its calls are redacted"
       ],
       "unsupportedRoutes": ["Remote sessions over SSH while the hook is on", "A Claude Code other than the pinned one"],
@@ -320,8 +320,8 @@
       "tier": "none",
       "routes": ["acp-ask"],
       "pendingRoutes": {
-        "codex-native-hook": "#705 Codex adapter, shipped as an experimental, unqualified opt-in (nativeToolHook: experimental, off by default). An ORCA ask blocks the call; the hook runner fails open after the session-open probe; typed stdin is outside. No tier",
-        "codex-app-server-ask": "#1154-#1165 driver: codex app-server, experimental and off by default (#1168): local only, opened only after the owner turns on experimental: { codex-app-server: true }; SSH hosts and ORCA's native hook on this driver are refused (test-only evidence). Every ask Codex sends is decided by ORCA's policy (MCP calls always asked); calls Codex runs in its sandbox are not asked about. Unsigned evidence from codex-app-server-acceptance.yml only. No tier until Cal agrees one (#1026)"
+        "codex-native-hook": "#705 Codex adapter, shipped as an experimental, unqualified opt-in (nativeToolHook: experimental, off by default). An Orrery ask blocks the call; the hook runner fails open after the session-open probe; typed stdin is outside. No tier",
+        "codex-app-server-ask": "#1154-#1165 driver: codex app-server, experimental and off by default (#1168): local only, opened only after the owner turns on experimental: { codex-app-server: true }; SSH hosts and Orrery's native hook on this driver are refused (test-only evidence). Every ask Codex sends is decided by Orrery's policy (MCP calls always asked); calls Codex runs in its sandbox are not asked about. Unsigned evidence from codex-app-server-acceptance.yml only. No tier until Cal agrees one (#1026)"
       },
       "receipts": [],
       "unverified": [
@@ -333,13 +333,13 @@
       "unsupportedRoutes": [
         "Tool calls Codex does not ask about until the hook is on",
         "Text typed into a running command (write_stdin) is never hooked",
-        "Hosted web search runs at the provider (ORCA turns it off)",
+        "Hosted web search runs at the provider (Orrery turns it off)",
         "Files a shell command reads; only view_image is hooked as a read",
-        "ORCA's ask: Codex cannot pause a call for a person from a hook, so the hook blocks it"
+        "Orrery's ask: Codex cannot pause a call for a person from a hook, so the hook blocks it"
       ],
       "residualRisks": [
-        "Codex lets a call through when its hook runner fails (exit 1, quiet exit 2, timeout); ORCA's startup probe refuses the session unless the hook blocks with a receipt, but cannot watch later calls",
-        "A hook is not an operating-system boundary; Codex's sandbox and ORCA's protected-path rules stay in force beside it"
+        "Codex lets a call through when its hook runner fails (exit 1, quiet exit 2, timeout); Orrery's startup probe refuses the session unless the hook blocks with a receipt, but cannot watch later calls",
+        "A hook is not an operating-system boundary; Codex's sandbox and Orrery's protected-path rules stay in force beside it"
       ],
       "next": "Tier C, receipts and promotion move to 0.9.0 (#1026): pin the tuple and commit installed receipts per route there. No connected proof exists for Codex (#1016 is diagnostic and Claude-only)."
     },
@@ -356,14 +356,14 @@
         "Events and logs about its calls are redacted"
       ],
       "unsupportedRoutes": [
-        "nativeToolHook: experimental is refused: ORCA installs no hook in Gemini",
+        "nativeToolHook: experimental is refused: Orrery installs no hook in Gemini",
         "Read-only tools that never ask (list_directory, glob and read_file observed)",
         "Gemini's own session and saved grants (proceed_always covers a whole command prefix)",
-        "YOLO, auto-edit, --allowed-tools and policy files in a trusted workspace, and settings in a Gemini home ORCA does not control"
+        "YOLO, auto-edit, --allowed-tools and policy files in a trusted workspace, and settings in a Gemini home Orrery does not control"
       ],
       "residualRisks": [
-        "ORCA decides only the calls Gemini asks about; an OS sandbox is the boundary for the rest",
-        "Gemini's MCP server and tool are its own unverified claim: ORCA never allows a Gemini MCP call without asking, and refuses to record an \"always allow\" for one (#1021)"
+        "Orrery decides only the calls Gemini asks about; an OS sandbox is the boundary for the rest",
+        "Gemini's MCP server and tool are its own unverified claim: Orrery never allows a Gemini MCP call without asking, and refuses to record an \"always allow\" for one (#1021)"
       ],
       "next": "Tier C, receipts and promotion move to 0.9.0 (#1026)."
     },
@@ -379,14 +379,14 @@
         "Events and logs about its calls are redacted"
       ],
       "unsupportedRoutes": [
-        "Every pi tool call: pi never asks before a tool runs, and pi-acp serves no file operation through ORCA, so no route of this suite reaches ORCA",
+        "Every pi tool call: pi never asks before a tool runs, and pi-acp serves no file operation through Orrery, so no route of this suite reaches Orrery",
         "nativeToolHook: experimental is refused; pi's extension tool_call hook can block or rewrite a call, but later command-prefix and spawn hooks can still change what runs (#747)",
-        "An extension's ctx.ui dialog reaches ORCA as a kind other ask; it is the extension's question, not an ORCA tool approval"
+        "An extension's ctx.ui dialog reaches Orrery as a kind other ask; it is the extension's question, not an Orrery tool approval"
       ],
       "residualRisks": [
-        "ORCA's rules and protected files do not apply to pi: run it only inside an operating-system sandbox, which ORCA neither creates nor checks"
+        "Orrery's rules and protected files do not apply to pi: run it only inside an operating-system sandbox, which Orrery neither creates nor checks"
       ],
-      "next": "No route to add until pi has a hook ORCA can install and verify; tier none stands. Tier C work is tracked in #1026 (0.9.0)."
+      "next": "No route to add until pi has a hook Orrery can install and verify; tier none stands. Tier C work is tracked in #1026 (0.9.0)."
     },
     {
       "id": "copilot",
@@ -426,7 +426,7 @@
     }
   ],
   "receipts": {
-    "format": "orca-enforcement-receipt/1",
-    "note": "A receipt is a JSON file committed under tools/guard-qualification/receipts/. It names kind (installed or connected), agent, agentVersion, adapterVersion, host, route, build (the 40-hex ORCA commit it ran), checks.connects, checks.uncoveredRoutesRefused and per-case results, with no case listed twice. It must match the row's pin (agentVersion, adapterVersion, host, build). Tiers are cumulative. Beside it is its Sigstore bundle (<receipt>.sigstore.json): a receipt counts only when its GitHub artifact attestation verifies, signed by .github/workflows/guard-receipts.yml on a GitHub-hosted runner, from main or a release line, at the receipt's build (tools/guard-qualification/attestation.js). Tiers A and B can be promoted on such receipts; tier C stays refused until #1026's independent observer exists. Synthetic receipts never count. A file path or a named residual risk is not proof."
+    "format": "orrery-enforcement-receipt/1",
+    "note": "A receipt is a JSON file committed under tools/guard-qualification/receipts/. It names kind (installed or connected), agent, agentVersion, adapterVersion, host, route, build (the 40-hex Orrery commit it ran), checks.connects, checks.uncoveredRoutesRefused and per-case results, with no case listed twice. It must match the row's pin (agentVersion, adapterVersion, host, build). Tiers are cumulative. Beside it is its Sigstore bundle (<receipt>.sigstore.json): a receipt counts only when its GitHub artifact attestation verifies, signed by .github/workflows/guard-receipts.yml on a GitHub-hosted runner, from main or a release line, at the receipt's build (tools/guard-qualification/attestation.js). Tiers A and B can be promoted on such receipts; tier C stays refused until #1026's independent observer exists. Synthetic receipts never count. A file path or a named residual risk is not proof."
   }
 }

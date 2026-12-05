@@ -1,8 +1,9 @@
 /** Bounded, allowlisted operator projections. Registration is an integrator-owned seam. */
 import { z } from "zod";
-import { ElicitationFormSchema, RunOverridesSchema, SubmissionCommandSchema } from "@orca/core/schemas";
+import { ElicitationFormSchema, RunOverridesSchema, SubmissionCommandSchema } from "@orrery/core/schemas";
 import { ValidationResultSchema, WorkflowInputSchemaViewSchema } from "./workflow-inputs.js";
 import { LiveInputViewSchema } from "./live-input.js";
+import { LEGACY_VERSION_SHAPE, readingLegacyVersion } from "./legacy-wire.js";
 
 export const OPERATOR_PAGE_SIZE = 50;
 export const OPERATOR_MAX_PAGE_SIZE = 100;
@@ -22,27 +23,31 @@ export const OperatorScopeSchema = z.object({
   workflows: z.union([z.literal("*"), z.array(OperatorIdSchema).max(100)]),
   permissions: z.array(z.string().max(80)).max(32),
 });
-export const OperatorDiscoverySchema = z.object({
-  target: OperatorTargetSchema,
-  protocol: z.object({ major: z.number().int(), minor: z.number().int() }),
-  orcaVersion: z.string().max(100),
-  principalId: OperatorIdSchema,
-  authentication: z.literal("credential"),
-  scope: OperatorScopeSchema,
-  /**
-   * The methods this principal may call, as a client before 2.37 knows them: every permitted
-   * method except those added after 2.36 (`DISCOVERY_ADDED_AFTER_2_36`), so the list stays within
-   * the 100 an earlier client's schema accepts. A complete, authorized set, never a truncation.
-   */
-  operations: z.array(z.string().max(80)).max(100),
-  /**
-   * Every method this principal may call (2.37, #1378). Absent from an older daemon. A client
-   * reads it through `discoveredOperations`, which falls back to `operations`.
-   */
-  allOperations: z.array(z.string().max(80)).max(256).optional(),
-  collections: z.array(z.string().max(80)).max(20),
-  asOf: z.iso.datetime(),
-});
+export const OperatorDiscoverySchema = readingLegacyVersion(
+  z.object({
+    ...LEGACY_VERSION_SHAPE,
+    target: OperatorTargetSchema,
+    protocol: z.object({ major: z.number().int(), minor: z.number().int() }),
+    /** The release the daemon runs. Sent under its old name too until 0.10 (legacy-wire.ts). */
+    orreryVersion: z.string().max(100),
+    principalId: OperatorIdSchema,
+    authentication: z.literal("credential"),
+    scope: OperatorScopeSchema,
+    /**
+     * The methods this principal may call, as a client before 2.37 knows them: every permitted
+     * method except those added after 2.36 (`DISCOVERY_ADDED_AFTER_2_36`), so the list stays within
+     * the 100 an earlier client's schema accepts. A complete, authorized set, never a truncation.
+     */
+    operations: z.array(z.string().max(80)).max(100),
+    /**
+     * Every method this principal may call (2.37, #1378). Absent from an older daemon. A client
+     * reads it through `discoveredOperations`, which falls back to `operations`.
+     */
+    allOperations: z.array(z.string().max(80)).max(256).optional(),
+    collections: z.array(z.string().max(80)).max(20),
+    asOf: z.iso.datetime(),
+  }),
+);
 export type OperatorDiscovery = z.infer<typeof OperatorDiscoverySchema>;
 
 /**

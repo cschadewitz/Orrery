@@ -9,7 +9,7 @@
  * component.
  */
 import { describe, expect, it } from "vitest";
-import type { InputsAnswerResult, OpenInputView } from "@orca/protocol";
+import type { InputsAnswerResult, OpenInputView } from "@orrery/protocol";
 import {
   alwaysOutcome,
   artifactsReady,
@@ -61,7 +61,7 @@ describe("binding options to digits", () => {
 describe("what an always answer may promise", () => {
   const rule = { match: { kind: "execute" as const, path: "scripts/deploy.sh" }, decision: "allow" as const };
   const record = (over: Partial<NonNullable<InputsAnswerResult["permission"]>>) => ({
-    file: "/work/orca/orca.permissions.json",
+    file: "/work/orrery/orrery.permissions.json",
     agentId: "claude",
     rules: [rule],
     added: [],
@@ -74,21 +74,21 @@ describe("what an always answer may promise", () => {
   });
 
   it("promises only when something was written", () => {
-    expect(alwaysOutcome(record({ added: [rule] }))).toContain("ORCA will not ask again");
+    expect(alwaysOutcome(record({ added: [rule] }))).toContain("Orrery will not ask again");
     expect(alwaysOutcome(record({ added: [rule, rule] }))).toContain("2\u00a0rules");
   });
 
   it("does not promise when the rule was already there, and says where it is", () => {
     const message = alwaysOutcome(record({ alreadyPresent: [rule] }));
     expect(message).toContain("already had this rule");
-    expect(message).toContain("orca.permissions.json");
+    expect(message).toContain("orrery.permissions.json");
   });
 
-  it("says ORCA will ask again when the rule was refused", () => {
+  it("says Orrery will ask again when the rule was refused", () => {
     const message = alwaysOutcome(
       record({ refused: { reason: "nothing to derive a rule from", detail: "the ask named no tool" } }),
     );
-    expect(message).toContain("ORCA will ask again");
+    expect(message).toContain("Orrery will ask again");
     expect(message).toContain("held once");
   });
 

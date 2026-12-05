@@ -1,10 +1,10 @@
 /**
- * Errors on the wire. A daemon-side `OrcaError` travels as its `toJSON()` shape with the
+ * Errors on the wire. A daemon-side `OrreryError` travels as its `toJSON()` shape with the
  * same stable `code`; the protocol adds the few codes that only make sense between
  * processes (version mismatch, unknown method, bad message).
  */
 import { z } from "zod";
-import type { OrcaErrorCode } from "@orca/core";
+import type { OrreryErrorCode } from "@orrery/core";
 
 export const PROTOCOL_ERROR_CODES = ["PROTOCOL_VERSION", "PROTOCOL_METHOD", "PROTOCOL_MESSAGE"] as const;
 
@@ -15,7 +15,7 @@ export const PROTOCOL_ERROR_CODES = ["PROTOCOL_VERSION", "PROTOCOL_METHOD", "PRO
  * not exist" from "another process is driving this run", and the engine says `RUN_STATE` to
  * all three because a CLI reads the message and a screen cannot.
  *
- * They live here rather than in `core`'s `OrcaErrorCode` because they are only ever raised
+ * They live here rather than in `core`'s `OrreryErrorCode` because they are only ever raised
  * between processes. A code a client branches on is the wire's business.
  */
 export const CONTROL_ERROR_CODES = [
@@ -33,7 +33,7 @@ export const CONTROL_ERROR_CODES = [
   "RUN_LEASED_ELSEWHERE",
   /**
    * A `config.set` was made against a revision the file no longer has: somebody - a person
-   * in an editor, another client, or ORCA itself answering "always" - wrote it in between.
+   * in an editor, another client, or Orrery itself answering "always" - wrote it in between.
    * `details` carries `document`, `expectedRevision` and `actualRevision`, so a form can say
    * "this changed underneath you" and offer the current text rather than silently winning.
    *
@@ -48,7 +48,7 @@ export const AUTH_ERROR_CODES = ["AUTH_REQUIRED", "AUTH_INVALID", "AUTH_FORBIDDE
 
 export type ProtocolOnlyErrorCode =
   (typeof PROTOCOL_ERROR_CODES)[number] | (typeof CONTROL_ERROR_CODES)[number] | (typeof AUTH_ERROR_CODES)[number];
-export type ProtocolErrorCode = OrcaErrorCode | ProtocolOnlyErrorCode;
+export type ProtocolErrorCode = OrreryErrorCode | ProtocolOnlyErrorCode;
 
 export const ProtocolErrorSchema = z.object({
   /** An engine, protocol, control or auth code; kept as a string so a newer daemon's codes still parse. */
@@ -69,7 +69,7 @@ export function protocolError(
 /**
  * A failure raised by a method with one of the protocol-only codes.
  *
- * `OrcaError` cannot carry them: its `code` is an `OrcaErrorCode`, and `describeError` -
+ * `OrreryError` cannot carry them: its `code` is an `OrreryErrorCode`, and `describeError` -
  * which is what turns a thrown thing into the error half of a response envelope - only ever
  * produces one of those. So a control method that wants to say `INPUT_ANSWERED` rather than
  * `RUN_STATE` throws this, and `dispatch` asks it for its own shape first.

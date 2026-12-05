@@ -10,7 +10,7 @@ import { LIMITS, plan, rotate, schedule, stats, summarize, unionMs } from "./mod
 import { supervise, usage } from "./supervisor.js";
 
 test("demo descendants cannot discover a Git checkout above the disposable root", async () => {
-  const outer = await mkdtemp(join(tmpdir(), "orca-git-boundary-"));
+  const outer = await mkdtemp(join(tmpdir(), "orrery-git-boundary-"));
   const root = join(outer, "scratch");
   const cwd = join(root, "demo");
   try {
@@ -32,7 +32,7 @@ test("demo descendants cannot discover a Git checkout above the disposable root"
 });
 
 test("supervisor retains timeout/output failures and refuses exhausted suites and disk bounds", async () => {
-  const root = await mkdtemp(join(tmpdir(), "orca-supervisor-selftest-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-supervisor-selftest-"));
   const run = (code, limits = {}) =>
     supervise(["-e", code], {
       cwd: root,
@@ -141,7 +141,7 @@ test(
   async () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const source = resolve(here, "../../..");
-    const root = await mkdtemp(join(tmpdir(), "orca-benchmark-selftest-"));
+    const root = await mkdtemp(join(tmpdir(), "orrery-benchmark-selftest-"));
     const spec = { ...plan("smoke")[0], readers: 2, runs: 2 };
     const worker = (action, cache) => {
       const result = spawnSync(

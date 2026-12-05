@@ -5,7 +5,7 @@
  *   are byte for byte the first rollout's.
  * - A judge made for one class refuses every other (`outside-envelope`), and a `command` judge recommends
  *   (`advise`) but never allows.
- * - The edit lane allows one write ORCA performs, to one existing file it verified, once; the MCP lane one relayed
+ * - The edit lane allows one write Orrery performs, to one existing file it verified, once; the MCP lane one relayed
  *   call by a rule naming that exact tool; the command lane only records advice. Typed deny and ask rules close each.
  *
  * Deterministic fakes only: no network, key, model or paid call.
@@ -15,14 +15,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, OrcaConfigSchema, PermissionPolicyFileSchema, type PermissionPolicy } from "@orca/core";
+import { AgentSpecSchema, OrreryConfigSchema, PermissionPolicyFileSchema, type PermissionPolicy } from "@orrery/core";
 import {
   explainPermission,
   judgedLane,
   loadEffectivePermissionPolicy,
   permissionRuleRecord,
   type PermissionEvalContext,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   createPlainRuleJudge,
   PLAIN_RULE_ACTION_CLASSES,
@@ -167,7 +167,7 @@ describe("#701 judge classes", () => {
     }
   });
 
-  it("refuses an edit of more than one file, or one ORCA did not verify", async () => {
+  it("refuses an edit of more than one file, or one Orrery did not verify", async () => {
     const judge = createPlainRuleJudge({ transport: coveringTransport().transport, actionClass: "edit" });
     for (const input of [
       { ...EDIT, action: { ...EDIT.action, locations: ["a.md", "b.md"] } },
@@ -195,11 +195,11 @@ describe("#701 judge classes", () => {
 let ws: string;
 let ctx: PermissionEvalContext;
 beforeEach(async () => {
-  ws = await realpath(await mkdtemp(join(tmpdir(), "orca-kinds-")));
+  ws = await realpath(await mkdtemp(join(tmpdir(), "orrery-kinds-")));
   await mkdir(join(ws, "docs"));
   await writeFile(join(ws, "docs", "a.md"), "# a\n");
-  await writeFile(join(ws, "orca.config.yaml"), "agents: []\n");
-  ctx = { workspaceCwd: ws, protectedPaths: { readOnly: [join(ws, "orca.config.yaml")], noAccess: [] } };
+  await writeFile(join(ws, "orrery.config.yaml"), "agents: []\n");
+  ctx = { workspaceCwd: ws, protectedPaths: { readOnly: [join(ws, "orrery.config.yaml")], noAccess: [] } };
 });
 afterEach(async () => {
   await rm(ws, { recursive: true, force: true });
@@ -225,7 +225,7 @@ function fakeJudge(answer?: Partial<PlainRuleJudgeOutcome>) {
 
 const EDIT_RULE = { match: { kind: "edit", pathPrefix: "docs" }, judge: { criterion: "Editing the docs." } };
 
-describe("the edit class: advice on ORCA's own writes, never an allow (#701 review)", () => {
+describe("the edit class: advice on Orrery's own writes, never an allow (#701 review)", () => {
   const write = (path: string) => ({
     request: { sessionId: "s", toolCall: fsToolCall(path, "write"), options: [] } as acp.RequestPermissionRequest,
     ctx,
@@ -261,7 +261,7 @@ describe("the edit class: advice on ORCA's own writes, never an allow (#701 revi
     expect(await adviseWith(judge)(anyEdit, write(join(ws, "docs", "new.md")), signal())).toMatchObject({
       verdict: "outside-envelope",
     });
-    expect(await adviseWith(judge)(anyEdit, write(join(ws, "orca.config.yaml")), signal())).toMatchObject({
+    expect(await adviseWith(judge)(anyEdit, write(join(ws, "orrery.config.yaml")), signal())).toMatchObject({
       verdict: "outside-envelope",
     });
     expect(await adviseWith(judge, false)(anyEdit, write(join(ws, "docs", "a.md")), signal())).toBeUndefined();
@@ -491,11 +491,11 @@ describe("where an MCP tool rule may be written", () => {
 
 describe("the config switch", () => {
   it("is off unless written, and takes only the known kinds", () => {
-    const parsed = OrcaConfigSchema.parse({ review: { plainRules: { experimental: { kinds: { edits: true } } } } });
+    const parsed = OrreryConfigSchema.parse({ review: { plainRules: { experimental: { kinds: { edits: true } } } } });
     expect(parsed.review?.plainRules?.experimental?.kinds).toEqual({ edits: true });
-    expect(OrcaConfigSchema.parse({}).review).toBeUndefined();
+    expect(OrreryConfigSchema.parse({}).review).toBeUndefined();
     expect(
-      OrcaConfigSchema.safeParse({ review: { plainRules: { experimental: { kinds: { writes: true } } } } }).success,
+      OrreryConfigSchema.safeParse({ review: { plainRules: { experimental: { kinds: { writes: true } } } } }).success,
     ).toBe(false);
   });
 });
@@ -558,7 +558,7 @@ describe("no session secret reaches a judge, in any part of what it would be sen
     expect(judge).not.toHaveBeenCalled();
   });
 
-  it("sends ORCA's own label for a read, never the agent's title", async () => {
+  it("sends Orrery's own label for a read, never the agent's title", async () => {
     const policy = await policyOf([{ match: { kind: "read", scope: "workspace" }, judge: { criterion: "Reading." } }]);
     const judge = fakeJudge();
     const read: acp.RequestPermissionRequest = {

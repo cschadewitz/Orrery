@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Fill an ORCA workspace with demo data, through its running daemon: agents with scripted
+// Fill an Orrery workspace with demo data, through its running daemon: agents with scripted
 // behaviours, extra workflows and prompt templates, a capability catalog and secret references,
 // then dozens of runs in every state, four programs with plans, risks and decisions, and
 // answered and unanswered gates. Made for a fresh install that is about to be swept for visual
@@ -7,7 +7,7 @@
 //
 // Everything goes through the daemon's own requests (`config.set`, `config.apply`,
 // `requests.submit`, `inputs.answer`, `runs.cancel`, `decisions.decide`, `risks.update`), so the
-// store holds real runs and events. The agents are ORCA's scripted ACP agent (no model, no
+// store holds real runs and events. The agents are Orrery's scripted ACP agent (no model, no
 // network), bundled into one file by build.mjs. The files the config points at go into
 // `<workspace>/demo-seed/`; nothing else in the workspace is touched.
 //
@@ -77,11 +77,13 @@ if (!["prepare", "populate", "all"].includes(args.phase)) throw new Error(`--pha
 
 // ---------------------------------------------------------------- assets
 
-/** Packed (dist/orca-demo-seed/) holds assets/ and scripted-agent.mjs beside this file; the repo does not. */
+/** Packed (dist/orrery-demo-seed/) holds assets/ and scripted-agent.mjs beside this file; the repo does not. */
 function assets() {
   const packed = existsSync(join(here, "assets"));
   const root = packed ? join(here, "assets") : resolve(here, "..", "..");
-  const agent = packed ? join(here, "scripted-agent.mjs") : join(here, "dist", "orca-demo-seed", "scripted-agent.mjs");
+  const agent = packed
+    ? join(here, "scripted-agent.mjs")
+    : join(here, "dist", "orrery-demo-seed", "scripted-agent.mjs");
   if (!existsSync(agent)) throw new Error(`no scripted agent bundle at ${agent}; run: node tools/demo-seed/build.mjs`);
   return { workflows: join(root, "workflows"), templates: join(root, "templates"), agent };
 }
@@ -125,7 +127,7 @@ function real(path) {
  */
 function discoverUrl(workspace) {
   if (process.platform !== "linux") return undefined;
-  const config = realpathSync(join(workspace, "orca.config.yaml"));
+  const config = realpathSync(join(workspace, "orrery.config.yaml"));
   const uid = process.getuid?.();
   const listening = new Map(); // socket inode -> { host, port }
   for (const file of ["/proc/net/tcp", "/proc/net/tcp6"]) {
@@ -149,11 +151,11 @@ function discoverUrl(workspace) {
       continue;
     }
     const serve = cmdline.indexOf("serve");
-    if (serve < 0 || !cmdline.slice(0, serve).some((part) => part.endsWith("orca-daemon.mjs"))) continue;
+    if (serve < 0 || !cmdline.slice(0, serve).some((part) => part.endsWith("orrery-daemon.mjs"))) continue;
     if (uid !== undefined && Number(/^Uid:\s+(\d+)/m.exec(status)?.[1]) !== uid) continue;
     const named = argument(cmdline, "--config");
     const cwd = argument(cmdline, "--cwd");
-    const served = named ? real(resolve(cwd ?? "/", named)) : cwd && real(join(cwd, "orca.config.yaml"));
+    const served = named ? real(resolve(cwd ?? "/", named)) : cwd && real(join(cwd, "orrery.config.yaml"));
     if (served !== config) continue;
     matches.push({ pid, host: argument(cmdline, "--host"), port: Number(argument(cmdline, "--port")) });
   }
@@ -235,7 +237,7 @@ function rpcClient(url, token) {
  * person named. Checked before either phase changes anything.
  */
 async function verifyTarget(call, workspace) {
-  const expected = realpathSync(join(workspace, "orca.config.yaml"));
+  const expected = realpathSync(join(workspace, "orrery.config.yaml"));
   const served = (await call("config.get")).config?.path;
   let actual;
   try {
@@ -255,7 +257,7 @@ async function connect() {
   const workspace = realpathSync(resolve(args.workspace));
   const tokenFile = args["token-file"] ?? join(workspace, "auth", "local-client.token");
   const token = readFileSync(tokenFile, "utf8").trim();
-  const named = args.url ?? process.env.ORCA_DAEMON_URL;
+  const named = args.url ?? process.env.ORRERY_DAEMON_URL;
   const url = loopbackUrl(
     named ??
       discoverUrl(workspace) ??
@@ -348,7 +350,7 @@ function writeFiles(workspace, config, files) {
     writeFileSync(join(base, "skills", id, "SKILL.md"), text);
   }
 
-  // The node that runs the agents: this one unless told otherwise. ORCA's own Electron binary
+  // The node that runs the agents: this one unless told otherwise. Orrery's own Electron binary
   // works too when it is told to behave as Node.
   const node = args["agent-node"] ? resolve(args["agent-node"]) : process.execPath;
   const electron = !/(^|[\\/])node(\.exe)?$/i.test(node);
@@ -681,9 +683,9 @@ async function populate(call, workspace) {
   const counts = {};
   for (const run of list) counts[run.status] = (counts[run.status] ?? 0) + 1;
   log(`runs in the store: ${list.length} ${JSON.stringify(counts)}`);
-  const files = countFiles(join(workspace, ".orca")) + countFiles(join(workspace, "auth"));
+  const files = countFiles(join(workspace, ".orrery")) + countFiles(join(workspace, "auth"));
   log(
-    `files under .orca and auth: ${files}${files > 6000 ? " (the desktop app checks at most 8192 when it reopens a workspace)" : ""}`,
+    `files under .orrery and auth: ${files}${files > 6000 ? " (the desktop app checks at most 8192 when it reopens a workspace)" : ""}`,
   );
   log("done; runs keep moving for a minute or two (the slow and stuck ones never finish)");
 
@@ -740,7 +742,7 @@ try {
   if (args.phase !== "populate") {
     const prepared = await prepare(call, workspace);
     if (prepared.restart) {
-      log("the daemon has not loaded the demo agents yet: restart it (quit and reopen ORCA), then run");
+      log("the daemon has not loaded the demo agents yet: restart it (quit and reopen Orrery), then run");
       log(`  node ${process.argv[1]} --phase populate --workspace ${workspace}`);
       process.exit(args.phase === "all" ? 2 : 0);
     }

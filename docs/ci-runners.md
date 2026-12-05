@@ -11,7 +11,7 @@ see [CI shadow selection](ci-shadow-selection.md) for that.
 The `pick runner` job (`runs-on: ubuntu-slim`) fetches the runner host's health
 endpoint, whose URL is the repository secret `CI_RUNNER_HEALTH_URL` (a secret so that
 logs mask it; fork and Dependabot runs get no secrets and so use hosted runners), and reads the
-idle runner count (`{"Project_Orca": <idle runners>}`) from it. With the secret unset, the picker
+idle runner count (`{"Orrery": <idle runners>}`) from it. With the secret unset, the picker
 selects GitHub-hosted runners.
 
 | Picker result | `check` runs on | Vitest workers | pnpm cache |
@@ -167,7 +167,7 @@ use it too when the health endpoint reports at least one idle runner, and GitHub
 `ubuntu-24.04` otherwise; [`tools/linux-runner.js`](../tools/linux-runner.js) makes that
 choice once per run, and `CI_FORCE_HOSTED` applies to it as well. On the hosted fallback a step installs xvfb if it is missing and loads an
 AppArmor profile that lets the one Electron executable the job launches (the development
-Electron, or the packaged `linux-unpacked/orca-desktop`, resolved through symlinks) create the
+Electron, or the packaged `linux-unpacked/orrery-desktop`, resolved through symlinks) create the
 user namespaces Chromium's sandbox needs. Ubuntu 24.04's restriction stays on for
 everything else, and the step checks that an unrelated program is still refused. The
 profile is otherwise unconfined, so it is a scoped exception, not a sandbox for the app.

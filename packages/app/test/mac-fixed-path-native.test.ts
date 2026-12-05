@@ -5,13 +5,13 @@ import { join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { ClosedUpdateWindow } from "@orca/protocol/update-window";
+import { ClosedUpdateWindow } from "@orrery/protocol/update-window";
 import { createPairTreePort } from "../src/main/mac-fixed-path-files.js";
 import { MacFixedPathRecovery } from "../src/main/mac-fixed-path-recovery.js";
 import { provisionMacUpdateNamespace } from "../src/main/mac-update-namespace.js";
 import type { NativeStorageBackend } from "../src/main/diagnostics/native-storage.js";
 
-const headers = process.env.ORCA_REPLACEMENT_NATIVE_TEST_HEADERS;
+const headers = process.env.ORRERY_REPLACEMENT_NATIVE_TEST_HEADERS;
 const roots: string[] = [],
   closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -21,7 +21,7 @@ afterEach(async () => {
 describe.runIf(process.platform === "linux" && headers)("compiled fixed-path descriptor backend", () => {
   let backend: NativeStorageBackend, addon: string, build: string;
   beforeAll(async () => {
-    build = await mkdtemp(join(process.cwd(), "orca-pair-native-build-"));
+    build = await mkdtemp(join(process.cwd(), "orrery-pair-native-build-"));
     addon = join(build, "storage.node");
     await promisify(execFile)(
       "/usr/bin/cc",
@@ -34,7 +34,7 @@ describe.runIf(process.platform === "linux" && headers)("compiled fixed-path des
         "-Wextra",
         "-Werror",
         "-DNAPI_VERSION=8",
-        "-DORCA_PAIR_FAULTS",
+        "-DORRERY_PAIR_FAULTS",
         "-I",
         headers!,
         resolve("packages/app/native/diagnostics/storage.c"),
@@ -49,11 +49,11 @@ describe.runIf(process.platform === "linux" && headers)("compiled fixed-path des
     if (build) await rm(build, { recursive: true, force: true });
   });
   async function fixture() {
-    const base = await mkdtemp(join(process.cwd(), "orca-pair-native-"));
+    const base = await mkdtemp(join(process.cwd(), "orrery-pair-native-"));
     roots.push(base);
     const control = join(base, "control"),
       data = join(base, "state"),
-      binary = join(base, "Orca.app");
+      binary = join(base, "Orrery.app");
     await mkdir(data, { mode: 0o700 });
     await mkdir(binary, { mode: 0o700 });
     await writeFile(join(data, "protected"), "original", { mode: 0o600 });
@@ -140,7 +140,7 @@ describe.runIf(process.platform === "linux" && headers)("compiled fixed-path des
     await symlink("manifest", join(f.binary, "current"));
     await promisify(execFile)("python", [
       "-c",
-      "import os,sys;os.setxattr(sys.argv[1],b'user.orca-test',b'original-attribute')",
+      "import os,sys;os.setxattr(sys.argv[1],b'user.orrery-test',b'original-attribute')",
       join(f.data, "protected"),
     ]);
     const saved = join(f.base, "saved");
@@ -148,7 +148,7 @@ describe.runIf(process.platform === "linux" && headers)("compiled fixed-path des
     expect((await lstat(join(saved, "protected"))).mode & 0o777).toBe(0o600);
     const observed = await promisify(execFile)("python", [
       "-c",
-      "import os,sys;assert os.getxattr(sys.argv[1],b'user.orca-test')==b'original-attribute';print('verified')",
+      "import os,sys;assert os.getxattr(sys.argv[1],b'user.orrery-test')==b'original-attribute';print('verified')",
       join(saved, "protected"),
     ]);
     expect(observed.stdout.trim()).toBe("verified");

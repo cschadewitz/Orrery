@@ -365,7 +365,7 @@ describe("composing in the card", () => {
     expect(submit.getAttribute("aria-disabled")).toBe("true");
     expect(submit.getAttribute("title")).toBe("Enter a JSON object for the correction values.");
     type('{"maxAttempts": 3}');
-    expect(within(preview()).getByText(/"maxAttempts": 3/, { selector: "pre.orca-well" })).toBeTruthy();
+    expect(within(preview()).getByText(/"maxAttempts": 3/, { selector: "pre.orrery-well" })).toBeTruthy();
   });
 
   it("without a pending correction, the first request is unchanged", () => {

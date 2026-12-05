@@ -1,7 +1,7 @@
 /**
  * Dataset scales for the store workload benchmark (#341). Each scale is a fixed, seeded shape so a
  * run on one backend can be compared with the same run on another. The sizes are chosen against
- * what ORCA stores today (see docs/performance/store-workloads/README.md for the reasoning):
+ * what Orrery stores today (see docs/performance/store-workloads/README.md for the reasoning):
  *
  * - small: one active plan and a handful of runs, a developer's first week.
  * - medium: a long-lived workspace: thousands of work items, runs with 10k-event agent logs.

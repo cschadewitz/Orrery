@@ -3,11 +3,11 @@
  * `spawnClaudeCodeProcess`: in its own process group, so that stopping it stops everything it
  * started, with its exit observed. A session starts one itself, or takes over the one a
  * prewarmed spare started (#1143, `prewarm.ts`); either way exactly one process is started, and
- * only the executable ORCA's preflight checked.
+ * only the executable Orrery's preflight checked.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import type { ClaudeSdkRemoteLaunch } from "./remote.js";
 
 export interface OwnedClaudeProcess {
@@ -31,7 +31,7 @@ export function ownedClaudeProcess(o: {
   executable: string;
   /** Where it runs when the SDK names no directory. */
   cwd?: string | undefined;
-  /** Claude Code on another machine (#1130): started there instead of as ORCA's own child. */
+  /** Claude Code on another machine (#1130): started there instead of as Orrery's own child. */
   remote?: ClaudeSdkRemoteLaunch | undefined;
   /** Called when the SDK's own signal fires (after its stdin-EOF grace), beside the group kill. */
   onSdkAbort?: (() => void) | undefined;
@@ -56,9 +56,9 @@ export function ownedClaudeProcess(o: {
   };
   const spawnClaude = (s: SpawnOptions): SpawnedProcess => {
     if (spawned)
-      throw new OrcaError("AGENT_PROTOCOL", "the Claude Agent SDK asked to start a second claude for one session");
+      throw new OrreryError("AGENT_PROTOCOL", "the Claude Agent SDK asked to start a second claude for one session");
     if (s.command !== o.executable)
-      throw new OrcaError(
+      throw new OrreryError(
         "AGENT_PROTOCOL",
         "the Claude Agent SDK asked to start a program other than the checked claude",
         {
@@ -86,7 +86,7 @@ export function ownedClaudeProcess(o: {
     if (!proc.stdin || !proc.stdout) {
       proc.kill("SIGKILL");
       markExited();
-      throw new OrcaError("INTERNAL", `agent ${o.agentId}: the Claude Code process has no stdin or stdout pipe`);
+      throw new OrreryError("INTERNAL", `agent ${o.agentId}: the Claude Code process has no stdin or stdout pipe`);
     }
     child = proc;
     // The SDK waits on the process's exit from a few places (more for a prewarmed spare), each

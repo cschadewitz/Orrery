@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { CHROME_GLYPHS, THEMES } from "@orca/design";
+import { CHROME_GLYPHS, THEMES } from "@orrery/design";
 import { LIVE, harness, renderChrome, stubBridge, stubMatchMedia, type Harness } from "./harness.js";
 import { expectedToken, installDesignSystem, resolved, setTheme } from "./themes.js";
 import { commandEntries, filterEntries, groupEntries } from "../src/palette/entries.js";
@@ -61,7 +61,7 @@ describe("the command palette", () => {
 
   it("gives the field the system's own focus ring, drawn from --border-focus (#260)", async () => {
     /* Rule 10 from the pixels' side, and the fix for #260. The field used to carry
-       `outline: none`, deferring to a ring on `.orca-palette` that was never written — so
+       `outline: none`, deferring to a ring on `.orrery-palette` that was never written — so
        ⌘K led to the only focusable thing on screen and nothing said so.
 
        `focus-and-selection.test.ts` reads the stylesheets as text and asserts nothing
@@ -69,7 +69,7 @@ describe("the command palette", () => {
        *this* field, focused, in the real cascade, comes out bound to `--border-focus`. The
        expected side is the token's value in the theme, never a hex written here. */
     installDesignSystem();
-    document.body.classList.add("orca"); // `index.html` puts it there; the layer is scoped under it.
+    document.body.classList.add("orrery"); // `index.html` puts it there; the layer is scoped under it.
     mount();
     await open();
     query().focus();
@@ -86,7 +86,7 @@ describe("the command palette", () => {
       expect(resolved(query(), "outline-offset"), theme).toBe(`calc(-1 * ${width})`);
     }
     setTheme(undefined);
-    document.body.classList.remove("orca");
+    document.body.classList.remove("orrery");
   });
 
   it("lists every registered shortcut, each with its key beside it", async () => {
@@ -112,7 +112,7 @@ describe("the command palette", () => {
   it("puts actions before navigation before search", async () => {
     mount();
     await open();
-    const headers = [...within(palette()).getByRole("listbox").querySelectorAll(".orca-palette__group")].map(
+    const headers = [...within(palette()).getByRole("listbox").querySelectorAll(".orrery-palette__group")].map(
       (h) => h.textContent,
     );
     expect(headers).toEqual(["Actions", "Navigation"]);
@@ -293,9 +293,9 @@ describe("palette entries", () => {
 describe("jump targets", () => {
   it("recognises a run id with or without its prefix, and canonicalises it", () => {
     const id = "01J7K3QF8ZC4W2M6NP0XYTB5RD";
-    expect(parseJump(id)?.url).toBe(`orca://run/run_${id}`);
-    expect(parseJump(`run_${id}`)?.url).toBe(`orca://run/run_${id}`);
-    expect(parseJump(`  run_${id.toLowerCase()}  `)?.url).toBe(`orca://run/run_${id}`);
+    expect(parseJump(id)?.url).toBe(`orrery://run/run_${id}`);
+    expect(parseJump(`run_${id}`)?.url).toBe(`orrery://run/run_${id}`);
+    expect(parseJump(`  run_${id.toLowerCase()}  `)?.url).toBe(`orrery://run/run_${id}`);
   });
 
   /* Every run admitted through `requests.submit` or a direct launch is `run_<uuid>`, and the
@@ -303,9 +303,9 @@ describe("jump targets", () => {
      app were the ones that could not be jumped to by id. */
   it("recognises a run admitted with a UUID id, prefix and all, and canonicalises it", () => {
     const id = "run_cae154fb-f778-47ba-ae71-bb4df6bb09e1";
-    expect(parseJump(id)).toEqual({ url: `orca://run/${id}`, label: "Open run", detail: id });
-    expect(parseJump(`  ${id.toUpperCase().replace("RUN_", "run_")}  `)?.url).toBe(`orca://run/${id}`);
-    expect(parseJump(id.toUpperCase())?.url).toBe(`orca://run/${id}`);
+    expect(parseJump(id)).toEqual({ url: `orrery://run/${id}`, label: "Open run", detail: id });
+    expect(parseJump(`  ${id.toUpperCase().replace("RUN_", "run_")}  `)?.url).toBe(`orrery://run/${id}`);
+    expect(parseJump(id.toUpperCase())?.url).toBe(`orrery://run/${id}`);
   });
 
   it("does not take a bare UUID for a run: it is as likely an intent or an operation", () => {
@@ -317,9 +317,9 @@ describe("jump targets", () => {
     expect(parseJump("req_cae154fb-f778-47ba-ae71-bb4df6bb09e1")).toBeUndefined();
   });
 
-  it("recognises an orca:// URL as typed", () => {
-    expect(parseJump("orca://gate/91c4")?.url).toBe("orca://gate/91c4");
-    expect(parseJump("orca://artifact/spec.md@v3")?.label).toBe("Open link");
+  it("recognises an orrery:// URL as typed", () => {
+    expect(parseJump("orrery://gate/91c4")?.url).toBe("orrery://gate/91c4");
+    expect(parseJump("orrery://artifact/spec.md@v3")?.label).toBe("Open link");
   });
 
   it("is not fooled by ordinary words or by a half-remembered id", () => {

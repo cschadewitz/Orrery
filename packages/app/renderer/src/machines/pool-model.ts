@@ -7,7 +7,7 @@
  * not learned yet is said to be not known, never the one session it allows meanwhile, and a
  * pool's line has no total cap, because a draining member's cap is not room for new steps.
  */
-import type { RemotePoolView } from "@orca/protocol";
+import type { RemotePoolView } from "@orrery/protocol";
 import { counted, unit } from "../ui/index.js";
 
 /** What one read said: the pools, and the slots held per remote (absent if not reported). */

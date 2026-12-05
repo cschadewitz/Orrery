@@ -4,7 +4,7 @@
  *
  * A Request is one ask; a Plan is the durable graph that several requests feed
  * over time. Work items from different requests can depend on each other, on a
- * decision that has not been made yet, or on something outside ORCA. The
+ * decision that has not been made yet, or on something outside Orrery. The
  * scheduler (plan/schedule.ts) reads this graph to decide which item may be
  * handed to an agent next, in which order, and why.
  *
@@ -355,7 +355,7 @@ export type Plan = z.infer<typeof PlanSchema>;
  *   soft:slug            soft ordering
  *   informs:slug@spec    hand the upstream spec to this item's agents
  *   decision:key         wait for a decision
- *   external:key         wait for something outside ORCA (a human satisfies it)
+ *   external:key         wait for something outside Orrery (a human satisfies it)
  *   ...#build            (suffix) the dependency must hold before this item's `build` phase
  */
 export const DependencyRefObjectSchema = z.object({

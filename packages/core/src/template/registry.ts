@@ -10,7 +10,7 @@
  *   You are the design agent ...
  */
 import { z } from "zod";
-import { OrcaError } from "../errors.js";
+import { OrreryError } from "../errors.js";
 import { parseFrontMatter } from "../util/frontmatter.js";
 
 export const PromptTemplateSchema = z.object({
@@ -39,7 +39,7 @@ export function parsePromptTemplate(text: string, fallbackId?: string): PromptTe
     meta,
   });
   if (!parsed.success)
-    throw new OrcaError(
+    throw new OrreryError(
       "TEMPLATE_RENDER",
       `invalid template ${typeof id === "string" ? id : (fallbackId ?? "[invalid id]")}: ${parsed.error.message}`,
     );
@@ -68,7 +68,7 @@ export class TemplateRegistry {
   get(id: string, options: { pack?: string } = {}): PromptTemplate {
     const t = (options.pack ? this.templates.get(`${options.pack}/${id}`) : undefined) ?? this.templates.get(id);
     if (!t)
-      throw new OrcaError("TEMPLATE_NOT_FOUND", `template '${id}' not registered`, {
+      throw new OrreryError("TEMPLATE_NOT_FOUND", `template '${id}' not registered`, {
         known: [...this.templates.keys()],
       });
     return t;

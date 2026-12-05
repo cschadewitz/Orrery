@@ -1,7 +1,7 @@
 # Dark code stays tested (#1239, docs/WORKSTREAMS.md). Unfinished work lands on main behind an
 # `incubating` flag (packages/core/src/features.ts) that is off by default, so the ordinary
 # CI run never exercises it. This runs the test suite again with every incubating flag on
-# (`ORCA_INCUBATING=all`), after a typecheck and build (which the flag does not change), so a dark
+# (`ORRERY_INCUBATING=all`), after a typecheck and build (which the flag does not change), so a dark
 # feature cannot rot until its promotion.
 #
 # Nightly, after each push to main or a feature branch, and on dispatch; GitHub-hosted, so it
@@ -76,5 +76,5 @@ jobs:
       - name: Test with every incubating flag on
         if: steps.flags.outputs.names != ''
         env:
-          ORCA_INCUBATING: all
+          ORRERY_INCUBATING: all
         run: pnpm exec vitest run --maxWorkers=2

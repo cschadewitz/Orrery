@@ -1,5 +1,5 @@
 /* Exact production syscall core; Linux fixture cannot establish Darwin ACL/flush proof. */
-#define ORCA_STORAGE_STANDALONE
+#define ORRERY_STORAGE_STANDALONE
 #include "../../native/diagnostics/storage.c"
 #include <assert.h>
 #include <sys/wait.h>

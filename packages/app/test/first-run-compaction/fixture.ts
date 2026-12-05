@@ -18,12 +18,12 @@ afterEach(async () => {
 });
 // Under the checkout, like the recovery tests: the lifetime fence refuses tmpfs volumes.
 export async function selected() {
-  const path = await mkdtemp(join(process.cwd(), ".orca-compaction-test-"));
+  const path = await mkdtemp(join(process.cwd(), ".orrery-compaction-test-"));
   roots.push(path);
   // A workspace whose first-run fence port lies outside kernel autobind (#1088), so no
   // worker's outgoing loopback socket can hold it.
   await selectFenceDirectory(path, [], { firstRun: true });
-  await writeFile(join(path, "orca.config.yaml"), "synthetic config\n");
+  await writeFile(join(path, "orrery.config.yaml"), "synthetic config\n");
   return path;
 }
 /** One whole owned launch: reserve, attest the writer, attach, observe the direct child's exit and settle. */

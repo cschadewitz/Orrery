@@ -7,7 +7,7 @@
  *
  * A command rule can **deny** or **ask**, never **allow** (`COMMAND_ALLOW_REFUSED`, #702
  * review). Words are what the agent shows, not what runs: the executable a word resolves to,
- * the working directory, an alias, an npm script or a config file decide that, and ORCA
+ * the working directory, an alias, an npm script or a config file decide that, and Orrery
  * attests none of them while the agent runs the command in its own process. So a word match
  * is a hint, good for refusing or asking and never proof for an automatic yes.
  *
@@ -370,7 +370,7 @@ export interface McpToolIdentity {
 /**
  * What a call's own metadata says about the MCP tool it runs (#1021). Gemini CLI titles an
  * MCP ask `create_issue(title: x)` and keeps the server and tool only in
- * `_meta["gemini-cli"].mcp`. That metadata is written by the agent and ORCA has no source of
+ * `_meta["gemini-cli"].mcp`. That metadata is written by the agent and Orrery has no source of
  * its own to check it against, so it is a claim and never authority: it can bring a deny or
  * an ask into play, never an allow, and never a standing grant. `identity` is absent when
  * the metadata says the call is an MCP call but does not name both plainly (a server name
@@ -379,7 +379,7 @@ export interface McpToolIdentity {
 export interface McpToolClaim {
   /**
    * Who claims it: Gemini CLI's call metadata (#1021), or a Codex app-server MCP tool-call
-   * elicitation, whose tool name Codex reports and ORCA cannot check (#1155).
+   * elicitation, whose tool name Codex reports and Orrery cannot check (#1155).
    */
   readonly source: "gemini-cli-meta" | "codex-app-server-elicitation";
   readonly verified: false;

@@ -3,7 +3,7 @@ import { chmod, cp, mkdtemp, readFile, readdir, rename, rm, stat, symlink, write
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { FileExecutionStore, InMemoryEventStore, executionEvents } from "@orca/store";
+import { FileExecutionStore, InMemoryEventStore, executionEvents } from "@orrery/store";
 import { writePrivateJson } from "../src/protected-file.js";
 
 const io = vi.hoisted(() => ({
@@ -80,7 +80,7 @@ function barrier() {
 }
 
 async function fixture(count = 2, overlay = false) {
-  const directory = await mkdtemp(join(tmpdir(), "orca-replay-batch-"));
+  const directory = await mkdtemp(join(tmpdir(), "orrery-replay-batch-"));
   dirs.push(directory);
   const store = new FileExecutionStore(directory);
   const privateDir = join(directory, "private-execution");

@@ -4,7 +4,7 @@
 // wide fan, and a copy of ai-sdlc that reviews with the strict template pack.
 
 const topicInput = { topic: "What this run is about: { slug, title }." };
-const out = (node) => `.orca/demo/{{ vars.topic.slug }}/${node}.md`;
+const out = (node) => `.orrery/demo/{{ vars.topic.slug }}/${node}.md`;
 
 function agentStep(id, name, role, template, vars = {}) {
   return {

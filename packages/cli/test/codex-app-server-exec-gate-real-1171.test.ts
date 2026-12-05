@@ -1,6 +1,6 @@
 /**
- * ORCA's exec gate as the only executor of a real Codex app-server thread (#1171), against the
- * pinned `codex app-server` and the shared model stand-in, when ORCA_CODEX_BIN names the
+ * Orrery's exec gate as the only executor of a real Codex app-server thread (#1171), against the
+ * pinned `codex app-server` and the shared model stand-in, when ORRERY_CODEX_BIN names the
  * pinned Codex (skipped otherwise). The gate runs in bearer mode in front of a real `codex
  * exec-server`; the executor's isolation is the exec gate acceptance workflow's, not this one's.
  *
@@ -8,7 +8,7 @@
  *   starts no executor;
  * - a command the model runs goes through the gate, which records it;
  * - a command naming Codex's own `local` environment runs nowhere;
- * - with the gate gone, the next command runs nowhere, and the session ends: at once on ORCA's
+ * - with the gate gone, the next command runs nowhere, and the session ends: at once on Orrery's
  *   word, or at the turn's answer deadline without it.
  */
 import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -16,7 +16,7 @@ import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed } from "vitest";
-import { AgentSpecSchema, silentLogger } from "@orca/core";
+import { AgentSpecSchema, silentLogger } from "@orrery/core";
 import {
   LocalHost,
   openCodexAppServerSession,
@@ -25,10 +25,10 @@ import {
   type CodexExecGate,
   type CodexExecGateCall,
   type CodexExecGateRecord,
-} from "@orca/agents";
+} from "@orrery/agents";
 import { modelStandIn, script, shell, type ModelStandIn, type Step } from "./codex-model-stand-in.js";
 
-const CODEX = process.env.ORCA_CODEX_BIN;
+const CODEX = process.env.ORRERY_CODEX_BIN;
 const host = () => new LocalHost({ id: "local", type: "local" });
 
 const exists = (path: string) =>
@@ -76,7 +76,7 @@ describe.skipIf(!CODEX)("the exec gate as the only executor of a real Codex thre
   });
   afterAll(() => model?.server.close());
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "orca-1171-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1171-")));
     workspace = join(root, "work");
     codexHome = join(root, "codex-home");
     await mkdir(workspace);
@@ -90,7 +90,7 @@ describe.skipIf(!CODEX)("the exec gate as the only executor of a real Codex thre
         `name = "standin"`,
         `base_url = "${model.url}"`,
         `wire_api = "responses"`,
-        `env_key = "ORCA_1171_KEY"`,
+        `env_key = "ORRERY_1171_KEY"`,
       ].join("\n") + "\n",
     );
     model.outputs.length = 0;
@@ -126,7 +126,7 @@ describe.skipIf(!CODEX)("the exec gate as the only executor of a real Codex thre
         driver: "codex-app-server",
         env: {
           CODEX_HOME: codexHome,
-          ORCA_1171_KEY: "sk-orca-1171-test",
+          ORRERY_1171_KEY: "sk-orrery-1171-test",
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },
@@ -180,7 +180,7 @@ describe.skipIf(!CODEX)("the exec gate as the only executor of a real Codex thre
     expect(model.outputs.join("\n")).toMatch(/local/);
   });
 
-  it("ends the session at once when ORCA's gate is gone, and runs nothing", async () => {
+  it("ends the session at once when Orrery's gate is gone, and runs nothing", async () => {
     const lost = new AbortController();
     const s = await open(lost.signal);
     try {
@@ -196,16 +196,16 @@ describe.skipIf(!CODEX)("the exec gate as the only executor of a real Codex thre
   });
 
   it(
-    "runs nothing when the gate is gone without ORCA's word, and stops the session",
+    "runs nothing when the gate is gone without Orrery's word, and stops the session",
     { timeout: 120_000 },
     async () => {
       const s = await open();
       try {
         await gate!.close();
-        // Codex holds turn/start while it retries the gate; ORCA's answer deadline then stops
+        // Codex holds turn/start while it retries the gate; Orrery's answer deadline then stops
         // the session, the turn's outcome unknown.
         await expect(s.prompt(script(shell("touch after-gate.txt")), { timeoutMs: 60_000 })).rejects.toThrow(
-          /ORCA stops the session/,
+          /Orrery stops the session/,
         );
       } finally {
         await s.close();

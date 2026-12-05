@@ -1,8 +1,8 @@
 /**
  * "Restart to finish update" for the Linux `.deb` (#905). The package has no updater: the
- * person upgrades it with `apt` while ORCA may still be running, which replaces the files under
- * `/opt/ORCA` beneath the running app. This notices that (dpkg reports an installed
- * `orca-desktop` version other than the running one) and offers a restart that hands the store
+ * person upgrades it with `apt` while Orrery may still be running, which replaces the files under
+ * `/opt/Orrery` beneath the running app. This notices that (dpkg reports an installed
+ * `orrery-desktop` version other than the running one) and offers a restart that hands the store
  * over exactly as the Windows in-app updater does (#897): drafts prepared, bundled daemon
  * admission closed and drained, the exact daemon stopped and its exit observed, then the store
  * handed off to the installed version, and only then is the new binary started.
@@ -31,10 +31,10 @@ import { compareVersions, parseVersion } from "./linux-release-notice.js";
 import { UpdatePreflightRefusal, type UpdateGuards } from "./updates.js";
 
 export const DPKG_STATUS = "/var/lib/dpkg/status";
-const PACKAGE = "orca-desktop";
+const PACKAGE = "orrery-desktop";
 
 /**
- * The `orca-desktop` version dpkg reports as fully installed, in the app's own spelling, or
+ * The `orrery-desktop` version dpkg reports as fully installed, in the app's own spelling, or
  * `undefined` while it is absent, half-installed or unreadable. The `.deb` writes a prerelease
  * `0.8.0-rc.1` as Debian version `0.8.0~rc.1` (app-smoke.yml checks this), so the first `~`
  * goes back to `-`.
@@ -62,13 +62,13 @@ export function readInstalledDebVersion(path = DPKG_STATUS): string | undefined 
   }
 }
 
-export const DPKG_MD5SUMS = "/var/lib/dpkg/info/orca-desktop.md5sums";
+export const DPKG_MD5SUMS = "/var/lib/dpkg/info/orrery-desktop.md5sums";
 /** The packaged executable, as dpkg lists it in the md5sums file (no leading slash). */
-const EXECUTABLE_ENTRY = "opt/ORCA/orca-desktop";
+const EXECUTABLE_ENTRY = "opt/Orrery/orrery-desktop";
 
 /** Whether `executable` is byte-for-byte the file the installed package recorded. */
 export function executableMatchesPackage(
-  executable = "/opt/ORCA/orca-desktop",
+  executable = "/opt/Orrery/orrery-desktop",
   md5sums = DPKG_MD5SUMS,
   read: (path: string) => Buffer = (path) => readFileSync(path),
 ): boolean {
@@ -187,7 +187,7 @@ export class LinuxPackageRestart {
       // in which apt may replace the package before Electron opens it: the record names
       // `installed`, so whatever version starts can carry the store only if it is that one.
       if (!this.options.verifyTarget(installed)) return this.stranded("changed");
-      this.set({ phase: "restarting", current, installed, message: `Starting ORCA ${installed}` });
+      this.set({ phase: "restarting", current, installed, message: `Starting Orrery ${installed}` });
       this.options.relaunch();
       return this.state;
     } catch (error) {
@@ -224,15 +224,15 @@ export class LinuxPackageRestart {
     const { current, installed } = this.state!;
     const cause =
       why === "changed"
-        ? `The installed ORCA package changed while ${installed} was being prepared, so it was not started.`
+        ? `The installed Orrery package changed while ${installed} was being prepared, so it was not started.`
         : why === "handoff"
-          ? `ORCA ${installed} could not be given this workspace's data safely, so it was not started.`
+          ? `Orrery ${installed} could not be given this workspace's data safely, so it was not started.`
           : "The background service could not be stopped or resumed with certainty.";
     this.set({
       phase: "error",
       current,
       installed,
-      message: `${cause} Nothing was converted. Quit ORCA and open it again; if the workspace then refuses to open, reinstall ORCA ${current} with apt (docs/INSTALL-LINUX.md).`,
+      message: `${cause} Nothing was converted. Quit Orrery and open it again; if the workspace then refuses to open, reinstall Orrery ${current} with apt (docs/INSTALL-LINUX.md).`,
     });
     return this.state!;
   }

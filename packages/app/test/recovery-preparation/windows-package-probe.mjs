@@ -24,7 +24,7 @@ const { load } = lib("js-yaml");
 const { getFileMatchers, copyFiles } = lib("./fileMatcher.js");
 const config = load(readFileSync(join(appRoot, "electron-builder.yml"), "utf8"));
 if (process.argv[2] !== "child") {
-  const base = mkdtempSync(join(tmpdir(), "orca-win-package-task12-"));
+  const base = mkdtempSync(join(tmpdir(), "orrery-win-package-task12-"));
   try {
     process.stdout.write(
       execFileSync(process.execPath, ["--import", "tsx", fileURLToPath(import.meta.url), "child", base], {
@@ -37,7 +37,7 @@ if (process.argv[2] !== "child") {
   } finally {
     // Loaded DLLs are only unmapped after the owned child exits; never bypass its lease.
     assert.equal(dirname(base), tmpdir());
-    assert.ok(base.startsWith(join(tmpdir(), "orca-win-package-task12-")));
+    assert.ok(base.startsWith(join(tmpdir(), "orrery-win-package-task12-")));
     rmSync(base, { recursive: true, force: true });
   }
 } else {

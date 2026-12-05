@@ -1,9 +1,9 @@
 /** Per-run routing of gates / `ask` permissions to the ACP session that owns the run. */
 import { describe, expect, it } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { toGateOption } from "@orca/core";
-import type { HumanInputQuery } from "@orca/engine";
-import { UpstreamHumanInput, type UpstreamTarget } from "@orca/integrations";
+import { toGateOption } from "@orrery/core";
+import type { HumanInputQuery } from "@orrery/engine";
+import { UpstreamHumanInput, type UpstreamTarget } from "@orrery/integrations";
 
 function target(sessionId: string, log: { sessionId: string; question: string }[]): UpstreamTarget {
   return {
@@ -36,8 +36,8 @@ describe("UpstreamHumanInput", () => {
     expect(await port.ask(query("run-a", "A?"))).toBe("ship");
     expect(await port.ask(query("run-b", "B?"))).toBe("ship");
     expect(log).toEqual([
-      { sessionId: "sess-a", question: "[orca decision] A?" },
-      { sessionId: "sess-b", question: "[orca decision] B?" },
+      { sessionId: "sess-a", question: "[orrery decision] A?" },
+      { sessionId: "sess-b", question: "[orrery decision] B?" },
     ]);
 
     // Unbinding A leaves B's routing untouched (the global-bind bug unbound everyone).
@@ -55,7 +55,7 @@ describe("UpstreamHumanInput", () => {
     port.bind("run-root", target("sess-root", log));
 
     expect(await port.ask(query("run-grandchild", "deep?"))).toBe("ship");
-    expect(log).toEqual([{ sessionId: "sess-root", question: "[orca decision] deep?" }]);
+    expect(log).toEqual([{ sessionId: "sess-root", question: "[orrery decision] deep?" }]);
     // The nearest bound ancestor wins when a child is bound separately.
     port.bind("run-child", target("sess-child", log));
     expect((await port.targetFor("run-grandchild"))?.sessionId).toBe("sess-child");

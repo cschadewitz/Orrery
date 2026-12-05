@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { PassThrough } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { admissionRetryFaults, OrcaError } from "@orca/core";
-import { ProgramService } from "@orca/engine";
-import { fileStores } from "@orca/store";
-import { serveAcpFacade } from "@orca/integrations";
+import { admissionRetryFaults, OrreryError } from "@orrery/core";
+import { ProgramService } from "@orrery/engine";
+import { fileStores } from "@orrery/store";
+import { serveAcpFacade } from "@orrery/integrations";
 import { FixtureLifetime } from "../../cli/test/fixture-lifetime.js";
 import { RegisteredRetryClaims } from "../../engine/src/admission-retry.js";
 import { FileAdmissionStore } from "../../engine/src/program/submission-store.js";
@@ -36,7 +36,7 @@ interface Frame {
 
 async function fixture() {
   return lifetime.run(async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-acp-conflict-wire-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-acp-conflict-wire-"));
     lifetime.root(() => rm(dir, { recursive: true, force: true }));
     const stores = fileStores(dir);
     const admissions = new FileAdmissionStore(dir);
@@ -105,7 +105,7 @@ async function fixture() {
     const prompt = (sessionId: string, text: string) =>
       wire("session/prompt", {
         sessionId,
-        _meta: { "orca/idempotencyKey": "PRIVATE_ORIGINAL_RETRY_KEY" },
+        _meta: { "orrery/idempotencyKey": "PRIVATE_ORIGINAL_RETRY_KEY" },
         prompt: [{ type: "text", text }],
       });
     const snapshot = async () => {
@@ -173,7 +173,7 @@ it("uses the canonical safe conflict reason instead of forwarding a thrown prote
   const f = await fixture();
   const before = await f.snapshot();
   vi.spyOn(f.program.submissions!, "submit").mockRejectedValueOnce(
-    new OrcaError("RETRY_CONFLICT", "PRIVATE_ERROR_MESSAGE", {
+    new OrreryError("RETRY_CONFLICT", "PRIVATE_ERROR_MESSAGE", {
       idempotencyKey: "PRIVATE_ORIGINAL_RETRY_KEY",
       payload: "PRIVATE_ERROR_PAYLOAD",
     }),
@@ -205,7 +205,7 @@ it("preserves the unsupported keyed direct-launch policy and other domain-error 
   });
   expect(await f.snapshot()).toEqual(before);
   vi.spyOn(f.program.submissions!, "submit").mockRejectedValueOnce(
-    new OrcaError("WORKFLOW_NOT_FOUND", "Fixture workflow is unavailable"),
+    new OrreryError("WORKFLOW_NOT_FOUND", "Fixture workflow is unavailable"),
   );
   expect((await f.prompt(sessionId, "Build it")).error).toEqual({
     code: -32603,

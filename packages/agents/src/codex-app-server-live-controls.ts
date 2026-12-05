@@ -1,11 +1,11 @@
 /**
  * What a running Codex app-server session reports about itself, for its live controls (#1181,
  * `./live-controls.ts`): Codex's answers to `model/list`, `mcpServerStatus/list` and
- * `hooks/list`, cleaned into ORCA's shapes.
+ * `hooks/list`, cleaned into Orrery's shapes.
  *
  * Codex's text is untrusted. Names and descriptions are cleaned and cut (`codexLabel`), counts
  * are bounded, a row without a usable id is left out, and error text Codex or a server gave is
- * never kept. Only ORCA's own MCP servers are reported: a server ORCA did not configure is the
+ * never kept. Only Orrery's own MCP servers are reported: a server Orrery did not configure is the
  * session's fence (`codex-app-server-mcp.ts`), never a row here.
  */
 import type { LiveHook, LiveMcpServer, LiveMcpServerState, LiveModelChoice } from "./live-controls.js";
@@ -15,7 +15,7 @@ const MAX_EFFORTS = 16;
 const MAX_HOOKS = 32;
 const MAX_NAME = 80;
 const MAX_DESCRIPTION = 200;
-/** A model id ORCA sends back to Codex in `turn/start`. Anything else is not offered. */
+/** A model id Orrery sends back to Codex in `turn/start`. Anything else is not offered. */
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const EFFORT = /^[a-z][a-z_-]{0,31}$/;
 const HOOK_WORD = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -31,7 +31,7 @@ export function codexLabel(value: unknown, max: number): string | undefined {
   return clean.length > max ? `${clean.slice(0, max - 1)}\u2026` : clean;
 }
 
-/** One model of Codex's `model/list`, as ORCA reads it. */
+/** One model of Codex's `model/list`, as Orrery reads it. */
 export interface CodexListedModel {
   model: string;
   displayName: string;
@@ -104,7 +104,7 @@ const MCP_STATES: Readonly<Record<string, LiveMcpServerState>> = {
 };
 
 /**
- * One page of `mcpServerStatus/list`, ORCA's servers only (`own`). A row for any other name is
+ * One page of `mcpServerStatus/list`, Orrery's servers only (`own`). A row for any other name is
  * left out here: the session's own check refuses it.
  */
 export function codexLiveMcpServers(answer: unknown, own: ReadonlySet<string>): LiveMcpServer[] {

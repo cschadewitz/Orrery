@@ -40,7 +40,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
 const RUN_WORK = join(here, "../benchmarks/memory/sandbox/run-work.js");
 const TASKS = join(here, "../benchmarks/memory/tasks");
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-work-test-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-work-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const node = process.execPath;
 /** The work's account of these tests. */
@@ -173,13 +173,13 @@ describe.skipIf(unavailable() !== null)("memory benchmark: work run to be graded
     const held = join(scratch, "held-open");
     writeFileSync(held, `${canary}\n`);
     const fd = openSync(held, "r");
-    process.env.ORCA_TEST_WORK_CANARY = canary;
+    process.env.ORRERY_TEST_WORK_CANARY = canary;
     const beside = spawn("sleep", ["60", canary], { stdio: "ignore" });
     let answer;
     try {
       answer = await ran("sees", {}, { extra: ["an argument"] });
     } finally {
-      delete process.env.ORCA_TEST_WORK_CANARY;
+      delete process.env.ORRERY_TEST_WORK_CANARY;
       beside.kill("SIGKILL");
     }
     expect(fd).toBeGreaterThan(2);

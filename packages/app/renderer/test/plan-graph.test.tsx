@@ -10,7 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { GRAPH_GEOMETRY } from "@orca/design";
+import { GRAPH_GEOMETRY } from "@orrery/design";
 import { depNodeDomId } from "../src/plan/dependency-graph.js";
 import { buildGraph, cycleDependencies, relationships, ALL_EDGES } from "../src/plan/graph-model.js";
 import { scheduleRowId } from "../src/plan/index.js";
@@ -103,18 +103,18 @@ describe("the graph", () => {
 
     for (const dependency of DEPENDENCIES) {
       const path = edge(dependency.id)!;
-      expect(path.getAttribute("class")).toContain(`orca-dep-edge--${dependency.type}`);
-      expect(path.getAttribute("class")).toContain("orca-dep-edge--open");
-      expect(path.getAttribute("class")).not.toContain("orca-dep-edge--cycle");
+      expect(path.getAttribute("class")).toContain(`orrery-dep-edge--${dependency.type}`);
+      expect(path.getAttribute("class")).toContain("orrery-dep-edge--open");
+      expect(path.getAttribute("class")).not.toContain("orrery-dep-edge--cycle");
     }
   });
 
   it("highlights the blocks cycle the schedule reports, and nothing else", async () => {
     const graph = await openGraph({ cycle: true });
     await waitFor(() => expect(edge("dep-ui-docs")).not.toBeNull());
-    expect(edge("dep-ui-docs")!.getAttribute("class")).toContain("orca-dep-edge--cycle");
-    expect(edge("dep-docs-ui")!.getAttribute("class")).toContain("orca-dep-edge--cycle");
-    expect(edge("dep-ui-api")!.getAttribute("class")).not.toContain("orca-dep-edge--cycle");
+    expect(edge("dep-ui-docs")!.getAttribute("class")).toContain("orrery-dep-edge--cycle");
+    expect(edge("dep-docs-ui")!.getAttribute("class")).toContain("orrery-dep-edge--cycle");
+    expect(edge("dep-ui-api")!.getAttribute("class")).not.toContain("orrery-dep-edge--cycle");
     // The two nodes on it say so, in words.
     const onCycle = within(graph)
       .getAllByRole("option")
@@ -164,7 +164,7 @@ describe("the relationship inspector", () => {
     await waitFor(() => expect(document.getElementById(depNodeDomId("wi-api"))).not.toBeNull());
     fireEvent.click(document.getElementById(depNodeDomId("wi-api"))!);
     const inspector = await screen.findByLabelText("Relationships of auth-api");
-    expect(document.querySelector(".orca-panel .orca-pane__head")!.textContent).toContain("Relationships");
+    expect(document.querySelector(".orrery-panel .orrery-pane__head")!.textContent).toContain("Relationships");
     expect(within(inspector).getByLabelText("Blocked by").textContent).toContain("It waits for nothing.");
     const blocks = within(inspector).getByLabelText("Blocks").textContent ?? "";
     expect(blocks).toContain("auth-ui");
@@ -201,7 +201,7 @@ describe("the relationship inspector", () => {
     await waitFor(() =>
       expect(callsTo("dependencies.waive")).toEqual([{ planId: "plan-sso", dependencyId: "dep-ui-api" }]),
     );
-    await waitFor(() => expect(edge("dep-ui-api")!.getAttribute("class")).toContain("orca-dep-edge--waived"));
+    await waitFor(() => expect(edge("dep-ui-api")!.getAttribute("class")).toContain("orrery-dep-edge--waived"));
     expect((await screen.findByLabelText("Relationships of auth-ui")).textContent).toContain("blocks, waived");
     // Folded in from the waive's own answer: the graph read once, and only once.
     expect(
@@ -229,13 +229,13 @@ describe("keys and links", () => {
   it("has the workflow canvas's view controls and minimap, with a direction of its own", async () => {
     const graph = await openGraph();
     const controls = screen.getByRole("group", { name: "Dependency graph view" });
-    const scene = graph.querySelector<HTMLElement>(".orca-wfcanvas__scene")!;
+    const scene = graph.querySelector<HTMLElement>(".orrery-wfcanvas__scene")!;
     // The same zoom as the keys: a click, then a press back.
     fireEvent.click(within(controls).getByRole("button", { name: "Zoom in" }));
     await waitFor(() => expect(scene.style.transform).toContain("scale(1.5)"));
     press(graph, "-", "Minus");
     await waitFor(() => expect(scene.style.transform).toContain("scale(1)"));
-    expect(document.querySelector(".orca-plan__canvas .orca-graphmap")?.getAttribute("aria-hidden")).toBe("true");
+    expect(document.querySelector(".orrery-plan__canvas .orrery-graphmap")?.getAttribute("aria-hidden")).toBe("true");
 
     // Turned top to bottom here, and only here: the plan is read apart from the workflows.
     fireEvent.click(within(controls).getByRole("button", { name: "Lay out top to bottom" }));
@@ -245,7 +245,7 @@ describe("keys and links", () => {
     expect(down.label).toBe("Next layer");
   });
 
-  it("lands on orca://plan?mode=deps&focus=<slug> with that item focused", async () => {
+  it("lands on orrery://plan?mode=deps&focus=<slug> with that item focused", async () => {
     mount({ deepLink: planUrl("deps", "auth-docs") });
     const graph = await screen.findByRole("listbox", { name: "Dependency graph" });
     await waitFor(() => expect(graph.getAttribute("aria-activedescendant")).toBe(depNodeDomId("wi-docs")));
@@ -258,17 +258,17 @@ describe("keys and links", () => {
   });
 
   it("resolves, describes and builds the link, and the item's dependencies counterpart follows it", () => {
-    const url = "orca://plan?mode=deps&focus=auth-ui";
+    const url = "orrery://plan?mode=deps&focus=auth-ui";
     expect(resolveRoute(url)).toEqual({ kind: "plan", surface: "plan", mode: "deps", focus: "auth-ui" });
     expect(planUrl("deps", "auth-ui")).toBe(url);
     expect(describeRoute({ kind: "plan", surface: "plan", mode: "deps", focus: "auth-ui" })).toEqual({
       type: "dependencies of",
       id: "auth-ui",
     });
-    expect(resolveRoute("orca://plan/extra")).toBeUndefined();
+    expect(resolveRoute("orrery://plan/extra")).toBeUndefined();
     expect(
       counterpartUrl([], { type: "item", id: "wi-ui", label: "Wire the login button" }, { id: "dependencies" }),
-    ).toBe("orca://plan?mode=deps&focus=wi-ui");
+    ).toBe("orrery://plan?mode=deps&focus=wi-ui");
   });
 });
 
@@ -396,7 +396,7 @@ describe("the canvas's keys", () => {
 
   it("zooms with + and -, pans with a shifted arrow, and 0 puts both back", async () => {
     const graph = await openGraph();
-    const scene = graph.querySelector<HTMLElement>(".orca-wfcanvas__scene")!;
+    const scene = graph.querySelector<HTMLElement>(".orrery-wfcanvas__scene")!;
     const rest = scene.style.transform;
     expect(rest).toContain("scale(1)");
 
@@ -430,7 +430,7 @@ describe("the canvas's keys", () => {
   it("pans on a drag of the empty canvas, and never on a press that started on a node", async () => {
     const graph = await openGraph();
     await waitFor(() => expect(document.getElementById(depNodeDomId("wi-api"))).not.toBeNull());
-    const scene = graph.querySelector<HTMLElement>(".orca-wfcanvas__scene")!;
+    const scene = graph.querySelector<HTMLElement>(".orrery-wfcanvas__scene")!;
     const rest = scene.style.transform;
 
     // A move with no press before it is nothing.
@@ -501,7 +501,7 @@ describe("the mode's states", () => {
        snapshot with none would read as a daemon that serves no plan at all. */
     fake.connect({ ...fake.connection, state: "disconnected", since: AS_OF });
     await screen.findByText("No daemon to read the dependencies from");
-    expect(screen.getByText("Start one with orca serve, then try again.")).toBeTruthy();
+    expect(screen.getByText("Start one with orrery serve, then try again.")).toBeTruthy();
   });
 
   it("says there is nothing to draw when the filter leaves no item", async () => {
@@ -525,7 +525,7 @@ describe("the mode's states", () => {
     expect(strip.textContent).toContain("Spike the provider SDK");
     // Done: the strip says the status, and there is no score to print.
     expect(strip.textContent).toContain("done");
-    expect(strip.querySelector(".orca-plan__score")).toBeNull();
+    expect(strip.querySelector(".orrery-plan__score")).toBeNull();
     expect(focused(graph)).toBe(depNodeDomId("wi-spike"));
   });
 });

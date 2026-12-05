@@ -1,8 +1,8 @@
 /** Inactive #701 ReviewJudge adapter. Scheduling advice never evaluates policy or grants authority. */
-import type { ApprovedJudgePayloadV1, JudgeRequestV1, JudgeResultV1, ReviewJudgeV1 } from "@orca/core";
+import type { ApprovedJudgePayloadV1, JudgeRequestV1, JudgeResultV1, ReviewJudgeV1 } from "@orrery/core";
 
-export const LOCAL_EVIDENCE_SCHEMA = "orca-701-synthetic-evidence/v0";
-export const LOCAL_ADVICE_SCHEMA = "orca-701-synthetic-advice/v0";
+export const LOCAL_EVIDENCE_SCHEMA = "orrery-701-synthetic-evidence/v0";
+export const LOCAL_ADVICE_SCHEMA = "orrery-701-synthetic-advice/v0";
 
 /** Owner-registered immutable identity; ref must change with any execution/disclosure configuration. */
 export interface LocalJudgeManifest {

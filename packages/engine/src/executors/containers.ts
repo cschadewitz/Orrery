@@ -20,15 +20,15 @@ import {
   type RunState,
   type SubworkflowNode,
   type SubworkflowRef,
-} from "@orca/core";
-import { ownsClaim } from "@orca/store";
+} from "@orrery/core";
+import { ownsClaim } from "@orrery/store";
 import { completed, failed, paused, type NodeExecutor, type StepContext, type StepOutcome } from "./types.js";
 
 function target(
   ctx: StepContext,
   ref: SubworkflowRef,
   suffix: string[],
-): { workflow: string } | { graph: import("@orca/core").WorkflowGraph; inlineId: string } {
+): { workflow: string } | { graph: import("@orrery/core").WorkflowGraph; inlineId: string } {
   if ("workflow" in ref) return { workflow: ref.workflow };
   return { graph: ref.graph, inlineId: [ctx.definition.id, ctx.nodeId, ...suffix].join(INLINE_SEP) };
 }
@@ -183,7 +183,7 @@ export class FanOut {
 
   /** Re-throw the first error a child threw, once the fan-out has drained. */
   throwIfFailed(): void {
-    // eslint-disable-next-line @typescript-eslint/only-throw-error -- whatever a child threw, unchanged; the caller's describeError turns it into an OrcaError.
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- whatever a child threw, unchanged; the caller's describeError turns it into an OrreryError.
     if (this.firstFailure !== undefined) throw this.firstFailure;
   }
 }

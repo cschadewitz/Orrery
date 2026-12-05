@@ -7,7 +7,7 @@
  * Everything is on a `FakeClock`, so `asOf`, durations and waiting times are exact values in
  * the assertions rather than ranges.
  */
-import { AgentRegistry } from "@orca/agents";
+import { AgentRegistry } from "@orrery/agents";
 import {
   FakeClock,
   TemplateRegistry,
@@ -15,11 +15,11 @@ import {
   sha256,
   silentLogger,
   type Artifact,
-  type OrcaEventInput,
+  type OrreryEventInput,
   type Workspace,
-} from "@orca/core";
-import { Orchestrator, runLeaseResource } from "@orca/engine";
-import { memoryStores, type Stores } from "@orca/store";
+} from "@orrery/core";
+import { Orchestrator, runLeaseResource } from "@orrery/engine";
+import { memoryStores, type Stores } from "@orrery/store";
 
 export const START = Date.UTC(2026, 2, 1, 9, 0, 0);
 /** Every appended event is a second after the one before it: durations are then exact. */
@@ -32,7 +32,7 @@ export const STEP_MS = 1000;
  */
 export const PNG_BODY = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00, 0x01, 0x7f]);
 
-const workspace: Workspace = { hostId: "local", cwd: "/work/orca", repo: "orca", branch: "main" };
+const workspace: Workspace = { hostId: "local", cwd: "/work/orrery", repo: "orrery", branch: "main" };
 
 export interface Fixture {
   clock: FakeClock;
@@ -47,7 +47,7 @@ function artifact(id: string, kind: string, runId: string, stepRunId: string, cr
     id,
     kind,
     name: kind,
-    path: `/work/orca/.orca/artifacts/${id}.md`,
+    path: `/work/orrery/.orrery/artifacts/${id}.md`,
     mediaType: "text/markdown",
     contentHash: `sha256:${id}`,
     size: 128,
@@ -69,7 +69,7 @@ export async function artifactFixture(): Promise<Fixture> {
   const clock = new FakeClock(START);
   const stores = memoryStores(clock);
   const orc = orchestrator(stores, clock);
-  const append = async (e: OrcaEventInput) => {
+  const append = async (e: OrreryEventInput) => {
     clock.advance(STEP_MS);
     await stores.events.append(e);
   };
@@ -103,7 +103,7 @@ export async function artifactFixture(): Promise<Fixture> {
     ...artifact("art-shot", "generic", "run-art", "s-spec-3", clock.isoNow()),
     name: "screenshot",
     mediaType: "image/png",
-    path: "/work/orca/.orca/artifacts/art-shot.png",
+    path: "/work/orrery/.orrery/artifacts/art-shot.png",
     contentHash: sha256(PNG_BODY),
     size: PNG_BODY.length,
   };
@@ -145,7 +145,7 @@ export async function fixture(): Promise<Fixture> {
   const clock = new FakeClock(START);
   const stores = memoryStores(clock);
   const orc = orchestrator(stores, clock);
-  const append = async (e: OrcaEventInput) => {
+  const append = async (e: OrreryEventInput) => {
     clock.advance(STEP_MS);
     await stores.events.append(e);
   };

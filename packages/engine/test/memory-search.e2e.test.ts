@@ -1,10 +1,10 @@
 /**
- * ORCA's `memory_search` tool (#1398): offered to a step's session only while a search source is
+ * Orrery's `memory_search` tool (#1398): offered to a step's session only while a search source is
  * set (project memory on), never to a delegated worker, scoped to the run like its brief, and
  * bounded. The relay that serves it is tested in the agents package (mcp-relay-local-1398).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentRegistry, LocalHost, type AgentSession, type OpenSessionOptions } from "@orca/agents";
+import { AgentRegistry, LocalHost, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
 import {
   AgentSpecSchema,
   memorySessionPlace,
@@ -12,8 +12,8 @@ import {
   silentLogger,
   TemplateRegistry,
   WorkflowRegistry,
-} from "@orca/core";
-import { memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { memoryStores } from "@orrery/store";
 import {
   daemonOwnerPeople,
   LocalWorkspaceProvider,
@@ -30,7 +30,7 @@ const OWNER = "local-owner";
 const owner = { principalId: OWNER };
 
 const services: MemoryService[] = [];
-beforeEach(() => vi.stubEnv("ORCA_INCUBATING", "project-memory"));
+beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "project-memory"));
 afterEach(() => {
   for (const service of services.splice(0)) service.close();
   vi.unstubAllEnvs();
@@ -42,7 +42,7 @@ function fixture() {
   registry.addAgent(
     AgentSpecSchema.parse({
       id: "remote-a",
-      type: "orca-daemon",
+      type: "orrery-daemon",
       profile: "box-a",
       workflow: "remote-task",
       command: "unused",

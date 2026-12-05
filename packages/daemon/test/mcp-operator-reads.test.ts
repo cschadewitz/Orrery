@@ -1,7 +1,7 @@
 /** Operator read bounds, current authority, safe projections and preflight invariants. */
 import { describe, expect, it, vi } from "vitest";
-import { InMemoryEventStore } from "@orca/store";
-import { WorkflowDefinitionSchema } from "@orca/core";
+import { InMemoryEventStore } from "@orrery/store";
+import { WorkflowDefinitionSchema } from "@orrery/core";
 import {
   OperatorReadModel,
   eventSnapshot,
@@ -9,7 +9,7 @@ import {
   type OperatorReadOptions,
 } from "../src/operator-read-model.js";
 import type { Principal } from "../src/auth/principal.js";
-import type { OperatorPageParams, OperatorRow } from "@orca/protocol";
+import type { OperatorPageParams, OperatorRow } from "@orrery/protocol";
 
 const target = {
   workspaceId: "a05d4634-3cb0-451c-b0ba-6255ac03bf89",
@@ -41,7 +41,7 @@ function fixture(rows: OperatorRow[] = [], overrides: Partial<OperatorReadOption
   }));
   const model = new OperatorReadModel({
     target,
-    orcaVersion: "test",
+    orreryVersion: "test",
     protocol: { major: 1, minor: 10 },
     current: async () => principal,
     allowsRun: async (_p, id) => id !== "hidden",
@@ -266,9 +266,9 @@ it("checks grant changes during the collection scan before releasing rows", asyn
 });
 
 it("preflights invalid and valid vars against one captured generation without admitting work", async () => {
-  const { parseOrcaConfig } = await import("@orca/core");
-  const { ConfigurationGenerations } = await import("@orca/engine");
-  const { InMemoryWorkflowVersionStore, InMemoryExecutionStore } = await import("@orca/store");
+  const { parseOrreryConfig } = await import("@orrery/core");
+  const { ConfigurationGenerations } = await import("@orrery/engine");
+  const { InMemoryWorkflowVersionStore, InMemoryExecutionStore } = await import("@orrery/store");
   const definition = WorkflowDefinitionSchema.parse({
     id: "wf",
     name: "Workflow",
@@ -290,7 +290,7 @@ it("preflights invalid and valid vars against one captured generation without ad
     loadAssets: async () => ({ workflows: [definition], templates: [] }),
     admission: { validateStartRun: async () => {}, startRun },
   });
-  await generations.initialize(parseOrcaConfig({}), "saved");
+  await generations.initialize(parseOrreryConfig({}), "saved");
   const f = fixture([], { generations });
   const bad = await f.model.preflight({ target, purpose: "workflow", workflowId: "wf", vars: { count: "no" } });
   const good = await f.model.preflight({ target, purpose: "workflow", workflowId: "wf", vars: { count: 2 } });
@@ -303,9 +303,9 @@ it("preflights invalid and valid vars against one captured generation without ad
 });
 
 it.each(["1", "2"])("refuses preflight when captured stored v1 differs from active v%s", async (activeVersion) => {
-  const { parseOrcaConfig } = await import("@orca/core");
-  const { ConfigurationGenerations, workflowRevision } = await import("@orca/engine");
-  const { InMemoryWorkflowVersionStore, InMemoryExecutionStore } = await import("@orca/store");
+  const { parseOrreryConfig } = await import("@orrery/core");
+  const { ConfigurationGenerations, workflowRevision } = await import("@orrery/engine");
+  const { InMemoryWorkflowVersionStore, InMemoryExecutionStore } = await import("@orrery/store");
   const stored = WorkflowDefinitionSchema.parse({
     id: "wf",
     name: "Stored workflow",
@@ -330,7 +330,7 @@ it.each(["1", "2"])("refuses preflight when captured stored v1 differs from acti
     loadAssets: async () => ({ workflows: [active], templates: [] }),
     admission: { validateStartRun, startRun },
   });
-  await generations.initialize(parseOrcaConfig({}), "saved");
+  await generations.initialize(parseOrreryConfig({}), "saved");
   // Both are valid explicit captures, but the protected active snapshot cannot validate them.
   const captured = await generations.captureLaunch({ purpose: "workflow", workflowId: "wf", workflowVersion: "1" });
   expect(captured.workflow.revision).toBe(workflowRevision(stored));
@@ -443,7 +443,7 @@ it("shows a live agent question's form, and never a question with no live turn (
 
 it("marks a live question too large for an operator row as one to answer in the app (#1133)", async () => {
   const { operatorEventCollections } = await import("../src/operator-read-model.js");
-  const { OPERATOR_QUESTION_IN_APP, OPERATOR_ROW_BYTES } = await import("@orca/protocol");
+  const { OPERATOR_QUESTION_IN_APP, OPERATOR_ROW_BYTES } = await import("@orrery/protocol");
   const events = new InMemoryEventStore();
   await events.append({
     type: "run.created",

@@ -1,5 +1,5 @@
 /**
- * `KeyValueList` — names and the values ORCA holds under them, as a detail pane lists them.
+ * `KeyValueList` — names and the values Orrery holds under them, as a detail pane lists them.
  * The one display for that wherever it appears: the variables a run was started with (step
  * detail's run summary), a node's configuration (the Workflows inspector) and the variables
  * a launch will send (the guided launch's review card). Editing a value is not this — that
@@ -7,7 +7,7 @@
  *
  * A name and its value, as a description list, so a screen reader hears each value as the
  * value *of* that name rather than as the next string down the pane. Both halves are mono,
- * because both are things ORCA produced (rule 8): the value is what it holds, and the name
+ * because both are things Orrery produced (rule 8): the value is what it holds, and the name
  * is an identifier — `maxBuildAttempts`, `workItem`, `autoApproveWhen` — that a workflow
  * file, a plugin or the runtime declared, not a label a person wrote for this screen. The
  * name is `mono-id`, the mono style at the size and line height the label had as `caption`,
@@ -69,7 +69,7 @@ export function KeyValueList({ values, withheld = [], className }: KeyValueListP
   const names = Object.keys(values);
   if (names.length === 0) return null;
   return (
-    <dl className={["orca-kv", className].filter(Boolean).join(" ")}>
+    <dl className={["orrery-kv", className].filter(Boolean).join(" ")}>
       {names.map((name) =>
         withheld.includes(name) ? (
           <Withheld key={name} name={name} />
@@ -82,7 +82,7 @@ export function KeyValueList({ values, withheld = [], className }: KeyValueListP
 }
 
 function Name({ name }: { name: string }): JSX.Element {
-  return <dt className={`orca-kv__name ${textClass("mono-id")}`}>{breakable(name)}</dt>;
+  return <dt className={`orrery-kv__name ${textClass("mono-id")}`}>{breakable(name)}</dt>;
 }
 
 /**
@@ -102,9 +102,9 @@ function breakable(name: string): ReactNode {
 
 function Withheld({ name }: { name: string }): JSX.Element {
   return (
-    <div className="orca-kv__item">
+    <div className="orrery-kv__item">
       <Name name={name} />
-      <dd className={`orca-kv__value orca-kv__value--withheld ${textClass("caption")}`}>Withheld</dd>
+      <dd className={`orrery-kv__value orrery-kv__value--withheld ${textClass("caption")}`}>Withheld</dd>
     </div>
   );
 }
@@ -112,14 +112,14 @@ function Withheld({ name }: { name: string }): JSX.Element {
 function Entry({ name, value }: { name: string; value: unknown }): JSX.Element {
   const shown = useMemo(() => valueText(value), [value]);
   return (
-    <div className={`orca-kv__item${shown.block ? " orca-kv__item--block" : ""}`}>
+    <div className={`orrery-kv__item${shown.block ? " orrery-kv__item--block" : ""}`}>
       <Name name={name} />
       {shown.block ? (
-        <dd className="orca-kv__value">
+        <dd className="orrery-kv__value">
           <BlockValue name={name} text={shown.text} />
         </dd>
       ) : (
-        <dd className={`orca-kv__value orca-kv__value--line ${textClass("mono-body")}`}>{shown.text}</dd>
+        <dd className={`orrery-kv__value orrery-kv__value--line ${textClass("mono-body")}`}>{shown.text}</dd>
       )}
     </div>
   );
@@ -136,7 +136,7 @@ function BlockValue({ name, text }: { name: string; text: string }): JSX.Element
       <Well
         ref={well}
         id={id}
-        className={["orca-kv__well", open ? "" : "orca-kv__well--clamped"].filter(Boolean).join(" ")}
+        className={["orrery-kv__well", open ? "" : "orrery-kv__well--clamped"].filter(Boolean).join(" ")}
       >
         {text}
       </Well>
@@ -146,13 +146,13 @@ function BlockValue({ name, text }: { name: string; text: string }): JSX.Element
         <Button
           tone="ghost"
           size="sm"
-          className="orca-kv__more"
+          className="orrery-kv__more"
           aria-expanded={open}
           aria-controls={id}
           onClick={() => setOpen((was) => !was)}
         >
           {open ? "Show less" : "Show all"}
-          <span className="orca-visually-hidden">{` of ${name}`}</span>
+          <span className="orrery-visually-hidden">{` of ${name}`}</span>
         </Button>
       )}
     </>

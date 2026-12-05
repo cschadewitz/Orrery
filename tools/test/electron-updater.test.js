@@ -31,7 +31,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 async function directory() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-updater-library-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-updater-library-"));
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -99,7 +99,7 @@ describe("installed updater cache", () => {
   });
 });
 
-function multipart(parts, eol = "\r\n", boundary = "orca-boundary") {
+function multipart(parts, eol = "\r\n", boundary = "orrery-boundary") {
   return Buffer.from(
     parts
       .map(
@@ -136,7 +136,7 @@ describe("installed multipart parser and watchdog", () => {
           [0, 0],
           [1, 1],
         ]),
-        "orca-boundary",
+        "orrery-boundary",
         [3, 4],
         completed,
         7,
@@ -184,14 +184,14 @@ describe("installed multipart parser and watchdog", () => {
         .map((range) => range.trim().split("-").map(Number));
       batches++;
       const send = () => {
-        res.writeHead(206, { "Content-Type": "multipart/byteranges; boundary=orca-boundary" });
+        res.writeHead(206, { "Content-Type": "multipart/byteranges; boundary=orrery-boundary" });
         // Binary payload, with the real multipart parser handling all 502 ranges.
         for (const [start, end] of ranges) {
-          res.write(`--orca-boundary\r\nContent-Range: bytes ${start}-${end}/${next.length}\r\n\r\n`);
+          res.write(`--orrery-boundary\r\nContent-Range: bytes ${start}-${end}/${next.length}\r\n\r\n`);
           res.write(next.subarray(start, end + 1));
           res.write("\r\n");
         }
-        res.end("--orca-boundary--\r\n");
+        res.end("--orrery-boundary--\r\n");
       };
       if (batches === 1) send();
       else {
@@ -247,10 +247,10 @@ describe("installed multipart parser and watchdog", () => {
     )(0);
     const response = new PassThrough();
     response.statusCode = 206;
-    response.headers = { "content-type": "multipart/byteranges; boundary=orca-boundary" };
+    response.headers = { "content-type": "multipart/byteranges; boundary=orrery-boundary" };
     respond(response);
     const ended = once(response, "end");
-    response.end("--orca-boundary\r\nContent-Type: x\r\n\r\nA");
+    response.end("--orrery-boundary\r\nContent-Type: x\r\n\r\nA");
     await ended;
     await vi.advanceTimersByTimeAsync(9999);
     expect(reject).not.toHaveBeenCalled();
@@ -300,7 +300,7 @@ async function feedFixture({
       res.end(
         JSON.stringify({
           version: "0.6.1",
-          files: [{ url: "orca-0.6.1.exe", size: payload.length, sha512: digest(payload) }],
+          files: [{ url: "orrery-0.6.1.exe", size: payload.length, sha512: digest(payload) }],
         }),
       );
     } else if (path.endsWith(".blockmap")) {
@@ -318,7 +318,7 @@ async function feedFixture({
         res.writeHead(206, { "Content-Range": `bytes ${start}-${end}/${payload.length}` });
         res.end(payload.subarray(start, end + 1));
       } else {
-        res.writeHead(206, { "Content-Type": "multipart/byteranges; boundary=orca-boundary" });
+        res.writeHead(206, { "Content-Type": "multipart/byteranges; boundary=orrery-boundary" });
         res.end(
           multipart(
             ranges.map(([start, end]) => payload.subarray(start, end + 1).toString()),
@@ -403,7 +403,7 @@ describe("installed NSIS updater with owned HTTP feed and inert bytes", () => {
       expect(downloaded).toHaveBeenCalledOnce();
       expect(f.updater.verifyUpdateCodeSignature).toHaveBeenCalledWith(
         ["Owned Fixture Publisher"],
-        expect.stringContaining("temp-orca-0.6.1.exe"),
+        expect.stringContaining("temp-orrery-0.6.1.exe"),
       );
       expect(f.requests.filter((r) => r.path.endsWith(".exe") && !r.range)).toHaveLength(
         kind === "differential" ? 0 : 1,

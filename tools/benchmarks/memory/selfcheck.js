@@ -50,7 +50,7 @@ async function write(workspace, files = {}) {
 export async function selfCheck(task, { scratch = tmpdir() } = {}) {
   const problems = [];
   const places = { task: task.dir };
-  const root = await mkdtemp(join(scratch, "orca-memory-selfcheck-"));
+  const root = await mkdtemp(join(scratch, "orrery-memory-selfcheck-"));
   /** A new copy of every repository of the task. */
   const fresh = async (name) => {
     const dirs = {};

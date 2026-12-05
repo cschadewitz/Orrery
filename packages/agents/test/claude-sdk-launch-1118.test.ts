@@ -1,6 +1,6 @@
 /**
  * The Claude Agent SDK driver's launch boundary (#1118): the person's own `claude`, their own
- * login, and no credential ORCA did not get from the agent's config.
+ * login, and no credential Orrery did not get from the agent's config.
  *
  * Every `claude` here is a small shell script standing in for the CLI, so no account is needed.
  */
@@ -10,7 +10,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema, OrcaError, type AgentSpec } from "@orca/core";
+import { AgentSpecSchema, OrreryError, type AgentSpec } from "@orrery/core";
 import {
   claudeSdkEnvironment,
   claudeSdkPreflight,
@@ -30,7 +30,7 @@ function agent(extra: Record<string, unknown> = {}): AgentSpec {
 
 let dir: string;
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-")));
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
@@ -76,14 +76,14 @@ describe("config (#1118)", () => {
     expect(AgentSpecSchema.safeParse({ id: "x" }).success).toBe(false);
   });
 
-  it("refuses args, the Codex gate and orca-daemon with the SDK driver, and takes nativeToolHook (#1123)", () => {
+  it("refuses args, the Codex gate and orrery-daemon with the SDK driver, and takes nativeToolHook (#1123)", () => {
     const issues = (extra: Record<string, unknown>) => {
       const r = AgentSpecSchema.safeParse({ id: "c", driver: "claude-agent-sdk", ...extra });
       return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
     };
     expect(issues({ args: ["--dangerously-skip-permissions"] })).toContain("args");
     expect(issues({ codexExecGate: "experimental" })).toContain("codexExecGate");
-    expect(issues({ type: "orca-daemon", profile: "p", workflow: "w" })).toContain("driver");
+    expect(issues({ type: "orrery-daemon", profile: "p", workflow: "w" })).toContain("driver");
     expect(issues({ nativeToolHook: "off" })).toEqual([]);
     expect(issues({ nativeToolHook: "experimental" })).toEqual([]);
     expect(issues({ nativeToolHook: "on" })).toEqual([]); // refused when the session opens
@@ -91,7 +91,7 @@ describe("config (#1118)", () => {
 });
 
 describe("environment (#1118)", () => {
-  it("takes no Claude or Anthropic variable from the daemon or from ORCA, only from the agent's env", () => {
+  it("takes no Claude or Anthropic variable from the daemon or from Orrery, only from the agent's env", () => {
     const env = claudeSdkEnvironment(
       agent({ env: { ANTHROPIC_API_KEY: "from-agent-config", FOO: "bar" } }),
       {
@@ -111,13 +111,13 @@ describe("environment (#1118)", () => {
         CLAUDE_EFFORT: "max",
         claude_after_last_compact: "1",
       },
-      { CLAUDE_CODE_OAUTH_TOKEN: "orca-must-not", ORCA_X: "1" },
+      { CLAUDE_CODE_OAUTH_TOKEN: "orrery-must-not", ORRERY_X: "1" },
     );
     expect(env).toEqual({
       PATH: "/usr/bin",
       HOME: "/home/x",
       CLAUDE_CONFIG_DIR: "/home/x/.claude-work",
-      ORCA_X: "1",
+      ORRERY_X: "1",
       ANTHROPIC_API_KEY: "from-agent-config",
       FOO: "bar",
     });
@@ -142,21 +142,26 @@ describe("environment (#1118)", () => {
     expect(() => claudeSdkEnvironment(withSecret, {})).toThrow(/not delivered to this session/);
     const env = claudeSdkEnvironment(
       withSecret,
-      { PATH: "/usr/bin", ORCA_KEY_SOURCE: "the-value", ANTHROPIC_API_KEY: "daemon-key" },
-      { FOO: "from-orca" },
-      { env: { ANTHROPIC_API_KEY: "the-value" }, withheld: ["ORCA_KEY_SOURCE"] },
+      { PATH: "/usr/bin", ORRERY_KEY_SOURCE: "the-value", ANTHROPIC_API_KEY: "daemon-key" },
+      { FOO: "from-orrery" },
+      { env: { ANTHROPIC_API_KEY: "the-value" }, withheld: ["ORRERY_KEY_SOURCE"] },
     );
     expect(env).toEqual({ PATH: "/usr/bin", FOO: "bar", ANTHROPIC_API_KEY: "the-value" });
   });
 
-  it("withholds a secret's source from what ORCA adds as well, and keeps what the agent sets (#1308 review)", () => {
+  it("withholds a secret's source from what Orrery adds as well, and keeps what the agent sets (#1308 review)", () => {
     const env = claudeSdkEnvironment(
       agent({ env: { TOKEN: { secret: "t" }, EXPLICIT_SOURCE: "agent-set" } }),
       { PATH: "/usr/bin" },
-      { ORCA_SOURCE: "orca-added", orca_source_lower: "orca-added", EXPLICIT_SOURCE: "orca-added", ORCA_OK: "1" },
-      { env: { TOKEN: "delivered" }, withheld: ["ORCA_SOURCE", "ORCA_SOURCE_LOWER", "EXPLICIT_SOURCE"] },
+      {
+        ORRERY_SOURCE: "orrery-added",
+        orrery_source_lower: "orrery-added",
+        EXPLICIT_SOURCE: "orrery-added",
+        ORRERY_OK: "1",
+      },
+      { env: { TOKEN: "delivered" }, withheld: ["ORRERY_SOURCE", "ORRERY_SOURCE_LOWER", "EXPLICIT_SOURCE"] },
     );
-    expect(env).toEqual({ PATH: "/usr/bin", ORCA_OK: "1", EXPLICIT_SOURCE: "agent-set", TOKEN: "delivered" });
+    expect(env).toEqual({ PATH: "/usr/bin", ORRERY_OK: "1", EXPLICIT_SOURCE: "agent-set", TOKEN: "delivered" });
   });
 });
 
@@ -201,7 +206,7 @@ describe.runIf(posix)("login (#1118)", () => {
       agent: agent({ command: bin }),
       cwd: dir,
       baseEnv: { PATH: "/usr/bin:/bin", CLAUDE_CONFIG_DIR: config, ANTHROPIC_API_KEY: "daemon-key" },
-      orcaEnv: { ANTHROPIC_AUTH_TOKEN: "orca-token" },
+      orreryEnv: { ANTHROPIC_AUTH_TOKEN: "orrery-token" },
     });
     expect(result).toMatchObject({
       executable: bin,
@@ -220,9 +225,9 @@ describe.runIf(posix)("login (#1118)", () => {
     const error = await claudeSdkPreflight({ agent: agent({ command: bin }), cwd: dir, baseEnv: {} }).catch(
       (e: unknown) => e,
     );
-    expect(error).toBeInstanceOf(OrcaError);
-    expect((error as OrcaError).message).toMatch(/not signed in.*Run `claude auth login`/);
-    expect((error as OrcaError).details).toMatchObject({ reason: "claude-not-logged-in" });
+    expect(error).toBeInstanceOf(OrreryError);
+    expect((error as OrreryError).message).toMatch(/not signed in.*Run `claude auth login`/);
+    expect((error as OrreryError).details).toMatchObject({ reason: "claude-not-logged-in" });
   });
 
   it("fails, never passes, a claude that hangs or answers something else", async () => {
@@ -234,7 +239,7 @@ describe.runIf(posix)("login (#1118)", () => {
     expect(Date.now() - started).toBeLessThan(10_000);
     const prose = await fakeClaude(join(dir, "prose"), `echo "Logged in"; exit 0`);
     await expect(claudeSdkPreflight({ agent: agent({ command: prose }), cwd: dir, baseEnv: {} })).rejects.toThrow(
-      /gave no answer ORCA can read/,
+      /gave no answer Orrery can read/,
     );
   });
 
@@ -244,7 +249,7 @@ describe.runIf(posix)("login (#1118)", () => {
       ["nonzero", `${SIGNED_IN}; exit 3`, /said signed in but exited with 3/],
       ["hang", `${SIGNED_IN}; exec sleep 30`, /did not answer in time/],
       ["signal", `${SIGNED_IN}; kill -9 $$`, /was ended by SIGKILL/],
-      ["flood", `${SIGNED_IN}; yes x | head -c 200000`, /printed more than ORCA reads/],
+      ["flood", `${SIGNED_IN}; yes x | head -c 200000`, /printed more than Orrery reads/],
     ];
     for (const [name, body, message] of cases) {
       const bin = await fakeClaude(join(dir, name), body);
@@ -254,9 +259,9 @@ describe.runIf(posix)("login (#1118)", () => {
         baseEnv: {},
         timeoutMs: 1_000,
       }).catch((e: unknown) => e);
-      expect(error, name).toBeInstanceOf(OrcaError);
-      expect((error as OrcaError).message, name).toMatch(message);
-      expect((error as OrcaError).details, name).not.toHaveProperty("reason");
+      expect(error, name).toBeInstanceOf(OrreryError);
+      expect((error as OrreryError).message, name).toMatch(message);
+      expect((error as OrreryError).details, name).not.toHaveProperty("reason");
     }
     const cancelled = await fakeClaude(join(dir, "cancelled"), `${SIGNED_IN}; exec sleep 30`);
     const controller = new AbortController();
@@ -327,8 +332,8 @@ describe.runIf(posix)("login (#1118)", () => {
     const error = await claudeSdkPreflight({ agent: agent({ command: noisy }), cwd: dir, baseEnv: {} }).catch(
       (e: unknown) => e,
     );
-    expect(error).toBeInstanceOf(OrcaError);
-    const e = error as OrcaError;
+    expect(error).toBeInstanceOf(OrreryError);
+    const e = error as OrreryError;
     expect(e.message + JSON.stringify(e.details)).not.toContain(SENTINEL);
     expect(e.details).toMatchObject({ exitCode: 2 });
 
@@ -353,7 +358,7 @@ describe.runIf(posix)("login (#1118)", () => {
     }).then(
       () => undefined,
       (x: unknown) => x,
-    )) as OrcaError;
+    )) as OrreryError;
     expect(versionError.message).toMatch(/printed no Claude Code version/);
     expect(versionError.message + JSON.stringify(versionError.details)).not.toContain(SENTINEL);
   });

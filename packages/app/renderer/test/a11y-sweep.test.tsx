@@ -24,8 +24,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { AGENT_HEALTH_PRESENTATION } from "@orca/design";
-import type { NotificationMessage } from "@orca/protocol";
+import { AGENT_HEALTH_PRESENTATION } from "@orrery/design";
+import type { NotificationMessage } from "@orrery/protocol";
 import { ANNOUNCER_ATTRIBUTE } from "../src/a11y/announcer.js";
 import { cardName } from "../src/attention/answer-card.js";
 import { AGENTS } from "./fixtures-agents.js";
@@ -105,16 +105,16 @@ describe("the one polite announcer", () => {
        announcer hidden the other ways — `display: none`, `visibility: hidden`, a zero box —
        is a region some screen reader has quietly switched off.
 
-       The clip is `.orca-visually-hidden` in `packages/design/css/components.css` rather
+       The clip is `.orrery-visually-hidden` in `packages/design/css/components.css` rather
        than three literals in `app.css`, so this reads the real stylesheet to check it. */
     installDesignSystem();
-    document.body.classList.add("orca");
+    document.body.classList.add("orrery");
     serveWaits();
     renderChrome(h);
     await screen.findByRole("region", { name: cardName("gate", "Ship release 1?") });
     const announcer = announcers()[0]!;
 
-    expect(announcer.classList.contains("orca-visually-hidden")).toBe(true);
+    expect(announcer.classList.contains("orrery-visually-hidden")).toBe(true);
     expect(resolved(announcer, "clip-path")).toBe("inset(50%)");
     expect(resolved(announcer, "position")).toBe("absolute");
 
@@ -125,7 +125,7 @@ describe("the one polite announcer", () => {
     expect(announcer.hasAttribute("aria-hidden")).toBe(false);
     expect(screen.getAllByRole("status")).toContain(announcer);
 
-    document.body.classList.remove("orca");
+    document.body.classList.remove("orrery");
   });
 
   it("announces a step transition and a run's terminal state, and never the output", async () => {
@@ -211,7 +211,7 @@ describe("the one polite announcer", () => {
     const polite = politeRegions();
     expect(polite).toHaveLength(2);
     expect(polite).toContain(announcers()[0]);
-    expect(polite.some((el) => el.classList.contains("orca-conn"))).toBe(true);
+    expect(polite.some((el) => el.classList.contains("orrery-conn"))).toBe(true);
 
     // And every declared live region is one of the three behaviours the spec allows.
     for (const region of liveRegions()) {
@@ -348,7 +348,7 @@ describe("Runs: the tree, and the output that does not speak", () => {
     fake.script({});
     cleanup();
     while (teardown.length) teardown.pop()?.();
-    fake = installBridge({ deepLink: "orca://run/run-parent/step/build.2" });
+    fake = installBridge({ deepLink: "orrery://run/run-parent/step/build.2" });
     teardown.push(fake.install());
     h = harness();
     teardown.push(h.dispose);
@@ -386,7 +386,7 @@ describe("Agents: health in the name, before the id", () => {
     // The claims are their own named region, not a fourth column on a card.
     expect(screen.getByRole("region", { name: "Claimed work" })).toBeTruthy();
     // Nothing on this surface announces: an agent going quiet is not an interruption.
-    expect(document.querySelectorAll(".orca-agents [aria-live]")).toHaveLength(0);
+    expect(document.querySelectorAll(".orrery-agents [aria-live]")).toHaveLength(0);
   });
 
   it("names both of the surface's writes by the object they act on (#176)", async () => {
@@ -432,7 +432,7 @@ describe("Agents: health in the name, before the id", () => {
        no second one for it (AGENTS.md, "`renderer/src/a11y/` is not a surface"). */
     // The work by the name a person knows it by, not its id.
     await waitFor(() => expect(announcer.textContent).toContain("Document the rollout is released"));
-    expect(document.querySelectorAll(".orca-agents [aria-live]")).toHaveLength(0);
+    expect(document.querySelectorAll(".orrery-agents [aria-live]")).toHaveLength(0);
     expect(announcers()).toHaveLength(1);
   });
 
@@ -482,7 +482,7 @@ describe("Workflow: a graph read as a list, with the status first", () => {
   }
 
   it("is one tab stop with aria-activedescendant, never a node per tab", async () => {
-    const canvas = await openWorkflow("orca://workflow/ai-sdlc");
+    const canvas = await openWorkflow("orrery://workflow/ai-sdlc");
     expect(canvas.getAttribute("tabindex")).toBe("0");
     const options = within(canvas).getAllByRole("option");
     expect(options).toHaveLength(16);
@@ -492,7 +492,7 @@ describe("Workflow: a graph read as a list, with the status first", () => {
   });
 
   it("puts the status word first in an overlaid node's name, and says which were not taken", async () => {
-    const canvas = await openWorkflow("orca://workflow/sdlc?run=run-parent");
+    const canvas = await openWorkflow("orrery://workflow/sdlc?run=run-parent");
     await waitFor(() =>
       expect(
         within(canvas)
@@ -520,7 +520,7 @@ describe("Workflow: a graph read as a list, with the status first", () => {
 
        The second half is the group boxes: an expanded container's nodes are drawn *outside*
        the viewport, so they are options of a listbox of their own or of nothing at all. */
-    const canvas = await openWorkflow("orca://workflow/sdlc");
+    const canvas = await openWorkflow("orrery://workflow/sdlc");
     const fanout = within(canvas)
       .getAllByRole("option")
       .find((option) => (option.getAttribute("aria-label") ?? "").includes("Fan out"))!;
@@ -543,11 +543,11 @@ describe("Workflow: a graph read as a list, with the status first", () => {
   });
 
   it("adds no live region of its own, and keeps the chrome's one announcer", async () => {
-    await openWorkflow("orca://workflow/sdlc?run=run-parent");
+    await openWorkflow("orrery://workflow/sdlc?run=run-parent");
     expect(announcers()).toHaveLength(1);
     // A graph that redrew on every push would be the streaming-output mistake in another
     // place (rule 11): nothing on this surface speaks.
-    expect(document.querySelectorAll(".orca-wf [aria-live]")).toHaveLength(0);
+    expect(document.querySelectorAll(".orrery-wf [aria-live]")).toHaveLength(0);
     expect(politeRegions().length).toBeLessThanOrEqual(2);
   });
 });
@@ -576,7 +576,9 @@ describe("Config: a form of named fields, and one region that speaks", () => {
        things a person is not already looking at. The one sentence that is announced is the
        result of a Validate or a Save, and it goes to the app's one announcer (#175). */
     expect(
-      document.querySelectorAll(".orca-config [role=alert], .orca-config [role=status], .orca-config [aria-live]"),
+      document.querySelectorAll(
+        ".orrery-config [role=alert], .orrery-config [role=status], .orrery-config [aria-live]",
+      ),
     ).toHaveLength(0);
     expect(announcers()).toHaveLength(1);
   });
@@ -661,7 +663,7 @@ describe("Plan: two lists, one tab stop each, and nothing that speaks", () => {
     // The chrome's one announcer, still one; nothing on Plan speaks — a schedule that
     // repainted out loud would be the streaming-output mistake in another place (rule 11).
     expect(announcers()).toHaveLength(1);
-    expect(document.querySelectorAll(".orca-plan [aria-live]")).toHaveLength(0);
+    expect(document.querySelectorAll(".orrery-plan [aria-live]")).toHaveLength(0);
     expect(politeRegions().length).toBeLessThanOrEqual(2);
   });
 
@@ -672,7 +674,7 @@ describe("Plan: two lists, one tab stop each, and nothing that speaks", () => {
    * `aria-live` (rule 11).
    *
    * **One exception, and it is the app's rather than Plan's: the stale banner.** It is the
-   * same element on every surface that has one — `.orca-banner.orca-banner--stale` with
+   * same element on every surface that has one — `.orrery-banner.orrery-banner--stale` with
    * `role="status"`, saying that what is on screen is the last the daemon said — on Runs
    * (`runs-surface.tsx`), Attention (`attention-surface.tsx`), Config
    * (`config-surface.tsx`), Plan (`plan-surface.tsx`) and in the chrome itself
@@ -708,8 +710,10 @@ describe("Plan: two lists, one tab stop each, and nothing that speaks", () => {
       expect(rows.some((row) => row.hasAttribute("tabindex"))).toBe(false);
       expect(
         [
-          ...document.querySelectorAll(".orca-plan [role=status], .orca-plan [role=alert], .orca-plan [aria-live]"),
-        ].filter((element) => element.closest(".orca-banner--stale") === null),
+          ...document.querySelectorAll(
+            ".orrery-plan [role=status], .orrery-plan [role=alert], .orrery-plan [aria-live]",
+          ),
+        ].filter((element) => element.closest(".orrery-banner--stale") === null),
       ).toHaveLength(0);
       expect(announcers()).toHaveLength(1);
     }
@@ -718,10 +722,10 @@ describe("Plan: two lists, one tab stop each, and nothing that speaks", () => {
   it("mounts no live region of its own, in either mode — only the app's stale banner", async () => {
     const speaking = (): Element[] =>
       [
-        ...document.querySelectorAll(".orca-plan [role=status], .orca-plan [role=alert], .orca-plan [aria-live]"),
+        ...document.querySelectorAll(".orrery-plan [role=status], .orrery-plan [role=alert], .orrery-plan [aria-live]"),
       ].filter(
         // The app's shared banner, used identically on every surface that has one.
-        (element) => element.closest(".orca-banner--stale") === null,
+        (element) => element.closest(".orrery-banner--stale") === null,
       );
 
     await goToPlan();

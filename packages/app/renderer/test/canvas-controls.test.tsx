@@ -13,8 +13,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState, type JSX } from "react";
-import { GRAPH_GEOMETRY } from "@orca/design";
-import type { WorkflowView } from "@orca/protocol";
+import { GRAPH_GEOMETRY } from "@orrery/design";
+import type { WorkflowView } from "@orrery/protocol";
 import {
   REST,
   centreOn,
@@ -112,7 +112,7 @@ async function mount({ atRest = true, size = VIEWPORT } = {}): Promise<{
   if (atRest) press(viewport, "0", "Digit0");
   return {
     viewport,
-    scene: viewport.querySelector<HTMLElement>(".orca-wfcanvas__scene")!,
+    scene: viewport.querySelector<HTMLElement>(".orrery-wfcanvas__scene")!,
     controls: screen.getByRole("group", { name: `${AI_SDLC.name} graph view` }),
   };
 }
@@ -294,7 +294,7 @@ describe("the layout direction", () => {
     // Re-laid: the node is where the turned lattice puts it.
     const turned = toDirection(plan, "vertical", METRICS);
     expect([box("plan").style.left, box("plan").style.top]).toEqual([`${turned.x + PAD}px`, `${turned.y + PAD}px`]);
-    expect(document.querySelector(".orca-wfcanvas")!.getAttribute("data-direction")).toBe("vertical");
+    expect(document.querySelector(".orrery-wfcanvas")!.getAttribute("data-direction")).toBe("vertical");
     // The toggle now says what it will do from here.
     expect(button(controls, "Lay out left to right")).toBeTruthy();
     // The arrows point the way the layers now run: down is the next layer.
@@ -310,13 +310,13 @@ describe("the layout direction", () => {
     // Remembered: a canvas mounted later starts the way it was left.
     cleanup();
     await mount();
-    expect(document.querySelector(".orca-wfcanvas")!.getAttribute("data-direction")).toBe("vertical");
+    expect(document.querySelector(".orrery-wfcanvas")!.getAttribute("data-direction")).toBe("vertical");
 
     // And the palette's command is the same toggle, named for what it will do.
     const command = h.keyboard.list().find((s) => s.scope === "workflow" && s.label === "Lay out left to right")!;
     act(() => command.action());
     expect(h.appearance.preferences().canvases?.workflow?.direction).toBe("horizontal");
-    expect(document.querySelector(".orca-wfcanvas")!.getAttribute("data-direction")).toBe("horizontal");
+    expect(document.querySelector(".orrery-wfcanvas")!.getAttribute("data-direction")).toBe("horizontal");
   });
 
   it("puts the view back at rest when the graph turns, rather than somewhere in the old drawing", async () => {
@@ -330,19 +330,19 @@ describe("the layout direction", () => {
 });
 
 describe("the minimap", () => {
-  const svgOf = () => document.querySelector<SVGSVGElement>(".orca-graphmap__svg")!;
+  const svgOf = () => document.querySelector<SVGSVGElement>(".orrery-graphmap__svg")!;
   const frameOf = () => {
-    const rect = document.querySelector(".orca-graphmap__view")!;
+    const rect = document.querySelector(".orrery-graphmap__view")!;
     return ["x", "y", "width", "height"].map((a) => Number(rect.getAttribute(a)));
   };
 
   it("shows every node as a box and the viewport as a rectangle, and is hidden from assistive technology", async () => {
     const { viewport } = await mount();
-    const map = document.querySelector(".orca-graphmap")!;
+    const map = document.querySelector(".orrery-graphmap")!;
     // A pointer convenience over what the keys already do, and a copy of the listbox beside it.
     expect(map.getAttribute("aria-hidden")).toBe("true");
     expect(map.querySelector("[tabindex]")).toBeNull();
-    expect(map.querySelectorAll(".orca-graphmap__node")).toHaveLength(AI_SDLC.nodes.length);
+    expect(map.querySelectorAll(".orrery-graphmap__node")).toHaveLength(AI_SDLC.nodes.length);
     // Not inside the listbox: an `option`-free drawing beside it.
     expect(viewport.contains(map)).toBe(false);
 
@@ -352,7 +352,7 @@ describe("the minimap", () => {
 
     // The selection is marked, in accent (rule 5).
     press(viewport, "ArrowRight", "ArrowRight");
-    expect(document.querySelector(`.orca-graphmap__node--selected`)!.getAttribute("data-node")).toBe("start");
+    expect(document.querySelector(`.orrery-graphmap__node--selected`)!.getAttribute("data-node")).toBe("start");
   });
 
   it("follows the view as it is panned and zoomed", async () => {
@@ -395,14 +395,14 @@ describe("the minimap", () => {
   it("hides and shows from its toggle, and the choice is remembered for the person", async () => {
     const { controls } = await mount();
     fireEvent.click(button(controls, "Hide the minimap"));
-    expect(document.querySelector(".orca-graphmap")).toBeNull();
+    expect(document.querySelector(".orrery-graphmap")).toBeNull();
     expect(h.appearance.preferences().canvases?.workflow).toEqual({ minimap: false });
     expect(button(controls, "Show the minimap")).toBeTruthy();
 
     cleanup();
     const again = await mount();
-    expect(document.querySelector(".orca-graphmap")).toBeNull();
+    expect(document.querySelector(".orrery-graphmap")).toBeNull();
     fireEvent.click(button(again.controls, "Show the minimap"));
-    expect(document.querySelector(".orca-graphmap")).not.toBeNull();
+    expect(document.querySelector(".orrery-graphmap")).not.toBeNull();
   });
 });

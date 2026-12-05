@@ -380,11 +380,11 @@ export function graph(snapshot, manifest) {
     specifier = specifier.replace(/\?(?:raw|url)$/, "");
     let target;
     if (specifier.startsWith(".")) target = posix.normalize(posix.join(posix.dirname(consumer), specifier));
-    else if (specifier.startsWith("@orca/")) {
-      const [name, ...rest] = specifier.slice(6).split("/");
+    else if (specifier.startsWith("@orrery/")) {
+      const [name, ...rest] = specifier.slice("@orrery/".length).split("/");
       const packagePath = [...files.values()].find(
         (entry) =>
-          entry.path.endsWith("/package.json") && entry.text && JSON.parse(entry.text).name === `@orca/${name}`,
+          entry.path.endsWith("/package.json") && entry.text && JSON.parse(entry.text).name === `@orrery/${name}`,
       )?.path;
       if (!packagePath) {
         gaps.push({ path: consumer, reason: "unknown_workspace_package", specifier });
@@ -398,7 +398,7 @@ export function graph(snapshot, manifest) {
       let exported =
         typeof pkg.exports === "string" ? pkg.exports : (pkg.exports?.[exportKey] ?? pkg.exports?.[wildcard]);
       if (wildcard && typeof exported === "string")
-        exported = exported.replace("*", exportKey.slice(wildcard.length - 1));
+        exported = exported.replaceAll("*", exportKey.slice(wildcard.length - 1));
       const exportedPath = typeof exported === "string" ? exported : (exported?.import ?? exported?.default);
       target =
         exportedPath && typeof exportedPath === "string"
@@ -444,7 +444,8 @@ export function graph(snapshot, manifest) {
     if (/^packages\/[^/]+\/package\.json$/.test(entry.path)) {
       const pkgManifest = JSON.parse(entry.text);
       for (const name of Object.keys({ ...pkgManifest.dependencies, ...pkgManifest.devDependencies }))
-        if (name.startsWith("@orca/")) add(packageNode(name.slice(6)), packageNode(pkg), "workspace-dependency");
+        if (name.startsWith("@orrery/"))
+          add(packageNode(name.slice("@orrery/".length)), packageNode(pkg), "workspace-dependency");
     }
     if (/^packages\/[^/]+\/tsconfig\.json$/.test(entry.path)) {
       const config = ts.parseConfigFileTextToJson(entry.path, entry.text);

@@ -21,7 +21,7 @@ const roles = (items: MenuTemplateItem[]): (string | undefined)[] => items.map((
 describe("appMenuTemplate", () => {
   it("puts opening a store and reconnecting in the File menu", () => {
     const opened: string[] = [];
-    const template = appMenuTemplate("linux", "ORCA", {
+    const template = appMenuTemplate("linux", "Orrery", {
       openStore: () => opened.push("open"),
       connectLive: () => opened.push("live"),
     });
@@ -37,25 +37,25 @@ describe("appMenuTemplate", () => {
   });
 
   it("keeps the clipboard roles, which is where ⌘C lives once a menu is set", () => {
-    expect(roles(menu(appMenuTemplate("darwin", "ORCA", NOTHING), "Edit"))).toEqual(
+    expect(roles(menu(appMenuTemplate("darwin", "Orrery", NOTHING), "Edit"))).toEqual(
       expect.arrayContaining(["cut", "copy", "paste", "selectAll"]),
     );
   });
 
   it("gives macOS an app menu with Quit in it, and everyone else Quit in File", () => {
-    const mac = appMenuTemplate("darwin", "ORCA", NOTHING);
-    expect(mac[0]?.label).toBe("ORCA");
-    expect(roles(menu(mac, "ORCA"))).toContain("quit");
+    const mac = appMenuTemplate("darwin", "Orrery", NOTHING);
+    expect(mac[0]?.label).toBe("Orrery");
+    expect(roles(menu(mac, "Orrery"))).toContain("quit");
     expect(roles(menu(mac, "File"))).toContain("close");
 
-    const linux = appMenuTemplate("linux", "ORCA", NOTHING);
+    const linux = appMenuTemplate("linux", "Orrery", NOTHING);
     expect(linux[0]?.label).toBe("File");
     expect(roles(menu(linux, "File"))).toContain("quit");
   });
 
   it("binds Ctrl+Q to Quit on every platform, Windows included (#1209)", () => {
     for (const platform of ["win32", "linux", "darwin"]) {
-      const template = appMenuTemplate(platform, "ORCA", NOTHING);
+      const template = appMenuTemplate(platform, "Orrery", NOTHING);
       const quits = template
         .flatMap((item) => (Array.isArray(item.submenu) ? item.submenu : []))
         .filter((item) => item.role === "quit");
@@ -65,7 +65,7 @@ describe("appMenuTemplate", () => {
   });
 
   it("offers the inspector only where a developer is already running a dev server", () => {
-    expect(roles(menu(appMenuTemplate("linux", "ORCA", NOTHING, true), "View"))).toContain("toggleDevTools");
-    expect(roles(menu(appMenuTemplate("linux", "ORCA", NOTHING, false), "View"))).not.toContain("toggleDevTools");
+    expect(roles(menu(appMenuTemplate("linux", "Orrery", NOTHING, true), "View"))).toContain("toggleDevTools");
+    expect(roles(menu(appMenuTemplate("linux", "Orrery", NOTHING, false), "View"))).not.toContain("toggleDevTools");
   });
 });

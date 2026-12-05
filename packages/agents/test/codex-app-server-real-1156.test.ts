@@ -1,9 +1,9 @@
 /**
- * ORCA's client against the real pinned `codex app-server` (#1156), when ORCA_CODEX_BIN names
+ * Orrery's client against the real pinned `codex app-server` (#1156), when ORRERY_CODEX_BIN names
  * it (the Codex app-server protocol workflow sets it; skipped otherwise). In an empty
  * CODEX_HOME: the handshake reports the pinned version and that home, `account/read` reports
- * no login and ORCA's check refuses with `codex login`, a method removed upstream is refused by
- * the pinned protocol, and nothing ORCA does creates Codex credentials there.
+ * no login and Orrery's check refuses with `codex login`, a method removed upstream is refused by
+ * the pinned protocol, and nothing Orrery does creates Codex credentials there.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -19,7 +19,7 @@ import {
   stdioLineTransport,
 } from "../src/index.js";
 
-const codex = process.env.ORCA_CODEX_BIN;
+const codex = process.env.ORRERY_CODEX_BIN;
 const children: ChildProcess[] = [];
 const homes: string[] = [];
 afterEach(() => {
@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 function start(): { client: CodexAppServerClient; home: string } {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "orca-1156-home-")));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "orrery-1156-home-")));
   homes.push(home);
   const child = spawn(codex!, ["app-server"], {
     env: { PATH: process.env.PATH ?? "", HOME: home, CODEX_HOME: home },
@@ -42,14 +42,14 @@ function start(): { client: CodexAppServerClient; home: string } {
 }
 
 describe.skipIf(!codex)("the real pinned codex app-server", () => {
-  it("handshakes, reports no login, and ORCA refuses with codex login", async () => {
+  it("handshakes, reports no login, and Orrery refuses with codex login", async () => {
     const { client, home } = start();
-    const handshake = await initializeCodexAppServer(client, { agentId: "codex", orcaVersion: "0.0.0-test" });
+    const handshake = await initializeCodexAppServer(client, { agentId: "codex", orreryVersion: "0.0.0-test" });
     expect(handshake).toMatchObject({ version: "0.171.0", codexHome: home });
     const account = await client.request("account/read", CODEX_ACCOUNT_READ_PARAMS);
     expect(account).toMatchObject({ account: null, requiresOpenaiAuth: true });
     expect(codexLoginRefused("codex", account)?.details).toMatchObject({ reason: "codex-login-required" });
-    // ORCA asked for nothing that writes a login.
+    // Orrery asked for nothing that writes a login.
     expect(existsSync(join(home, "auth.json"))).toBe(false);
     client.close();
   }, 60_000);
@@ -59,12 +59,12 @@ describe.skipIf(!codex)("the real pinned codex app-server", () => {
     await expect(
       initializeCodexAppServer(client, {
         agentId: "codex",
-        orcaVersion: "0.0.0-test",
+        orreryVersion: "0.0.0-test",
         requiredMethods: ["thread/rollback"],
       }),
     ).rejects.toMatchObject({ code: "NOT_SUPPORTED", details: { missing: ["thread/rollback"] } });
     const { client: raw } = start();
-    await initializeCodexAppServer(raw, { agentId: "codex", orcaVersion: "0.0.0-test" });
+    await initializeCodexAppServer(raw, { agentId: "codex", orreryVersion: "0.0.0-test" });
     const error = (await raw.request("thread/rollback", {}).catch((e: unknown) => e)) as CodexRpcError;
     expect(error).toBeInstanceOf(CodexRpcError);
     expect(error.message).toContain("unknown variant `thread/rollback`");

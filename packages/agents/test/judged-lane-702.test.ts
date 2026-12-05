@@ -10,11 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
 import {
   AgentSpecSchema,
-  OrcaEventSchema,
+  OrreryEventSchema,
   PermissionPolicySchema,
   type PermissionPolicy,
   type PermissionRule,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   decidePermission,
   judgedLane,
@@ -22,7 +22,7 @@ import {
   resolvePermission,
   type JudgedLane,
   type PermissionEvalContext,
-} from "@orca/agents";
+} from "@orrery/agents";
 import type { JudgePermission, PlainRuleJudgeOutcome } from "../src/review-judge/plain-rule.js";
 
 /** No session secrets: every text is sent as it is. */
@@ -31,11 +31,11 @@ const same = (text: string): string => text;
 let ws: string;
 let ctx: PermissionEvalContext;
 beforeEach(async () => {
-  ws = await realpath(await mkdtemp(join(tmpdir(), "orca-judged-")));
+  ws = await realpath(await mkdtemp(join(tmpdir(), "orrery-judged-")));
   await mkdir(join(ws, "src"));
   await writeFile(join(ws, "src", "a.ts"), "export {};\n");
-  await writeFile(join(ws, "orca.config.yaml"), "agents: []\n");
-  ctx = { workspaceCwd: ws, protectedPaths: { readOnly: [join(ws, "orca.config.yaml")], noAccess: [] } };
+  await writeFile(join(ws, "orrery.config.yaml"), "agents: []\n");
+  ctx = { workspaceCwd: ws, protectedPaths: { readOnly: [join(ws, "orrery.config.yaml")], noAccess: [] } };
 });
 afterEach(async () => {
   await rm(ws, { recursive: true, force: true });
@@ -145,7 +145,7 @@ describe("the judged lane", () => {
       },
     });
     expect(reload).toHaveBeenCalledOnce();
-    // The judge saw ORCA's verified, workspace-relative location, and no restriction.
+    // The judge saw Orrery's verified, workspace-relative location, and no restriction.
     expect(judge.mock.calls[0]![0]).toMatchObject({
       rules: [{ ruleId: "config:0", criterion: "Reading source." }],
       restrictions: { deny: false, ask: false },
@@ -153,17 +153,17 @@ describe("the judged lane", () => {
     });
   });
 
-  it("does not ask the judge when a typed rule already allows, or for ORCA's own files", async () => {
+  it("does not ask the judge when a typed rule already allows, or for Orrery's own files", async () => {
     const judge = fakeJudge();
     const allowing = await policyOf([{ match: { kind: "read" }, decision: "allow" }, READ_RULE]);
     expect((await lane(judge, async () => allowing)(allowing, call("read", file()), ctx, signal())).basis).toBe("rule");
     const policy = await policyOf([{ match: { kind: "read" }, judge: { criterion: "anything" } }]);
     const own = await lane(judge, async () => policy)(
       policy,
-      call("read", join(ws, "orca.config.yaml")),
+      call("read", join(ws, "orrery.config.yaml")),
       {
         ...ctx,
-        protectedPaths: { readOnly: [], noAccess: [join(ws, "orca.config.yaml")] },
+        protectedPaths: { readOnly: [], noAccess: [join(ws, "orrery.config.yaml")] },
       },
       signal(),
     );
@@ -197,7 +197,7 @@ describe("the judged lane", () => {
     expect((await run(call("read", join(ws, "src", "missing.ts")))).judged).toEqual({ verdict: "outside-envelope" });
     expect((await run(call("read", join(ws, "src")))).judged).toEqual({ verdict: "outside-envelope" });
     expect((await run(call("read"))).judged).toEqual({ verdict: "outside-envelope" });
-    // A call claiming an MCP tool ORCA cannot verify is never allowed (#1021).
+    // A call claiming an MCP tool Orrery cannot verify is never allowed (#1021).
     const claimed = call("read", file());
     claimed.toolCall._meta = { "gemini-cli": { mcp: { server_name: "fs", tool_name: "read" } } };
     expect((await run(claimed)).judged).toEqual({ verdict: "outside-envelope" });
@@ -345,7 +345,7 @@ describe("answering with the judged lane", () => {
   });
 
   it("keeps the rule's revision out of the public event", () => {
-    const e = OrcaEventSchema.parse({
+    const e = OrreryEventSchema.parse({
       id: "evt_0",
       seq: 0,
       runId: "run_1",

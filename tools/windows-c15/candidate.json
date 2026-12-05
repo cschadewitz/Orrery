@@ -298,7 +298,7 @@
     "packages/engine/dist/workspace/provider.js": "868d8032d3e62a0f3074059f2939abe4356fff65ac6e0b5228a851c133771864",
     "packages/integrations/dist/acp-facade/config-options.js": "acf5eb06df0c9c0a66df504a3b9da02c58b953e0bc8c9e37044951eb33ae4366",
     "packages/integrations/dist/acp-facade/index.js": "e3c81cb58130abb3dba2ec0338d74822488746e7cf0ffcd833ed2b31442536e0",
-    "packages/integrations/dist/acp-facade/orca-acp-agent.js": "cd8f2cba82b5c54ff396aead50f414c513950067ef6019a5e297e1cedc9e4c9c",
+    "packages/integrations/dist/acp-facade/orrery-acp-agent.js": "cd8f2cba82b5c54ff396aead50f414c513950067ef6019a5e297e1cedc9e4c9c",
     "packages/integrations/dist/acp-facade/upstream-human-input.js": "001aa1857acd81320fe63ff70ca68be164c1dc54a8351d3bcddc3045dea28b1b",
     "packages/integrations/dist/index.js": "c114c54f47033f6ca9884e212bd58383c86d13563fdde5af4e40e9853969af78",
     "packages/integrations/dist/jev/executor.js": "cd6fc0dab555d77246213d9732c058ecc17443504807dcafee814f7f405b3aa4",

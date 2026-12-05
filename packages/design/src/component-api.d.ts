@@ -1,5 +1,5 @@
 /**
- * ORCA design system — the React surface the app should expose over css/components.css.
+ * Orrery design system — the React surface the app should expose over css/components.css.
  *
  * This file is documentation, not a shipped package. The CSS layer is the
  * implementation; these signatures say what each primitive needs from the
@@ -32,11 +32,11 @@ export interface StatusChipProps {
   /** Glyph-only form for a dense tree row; the word moves to the accessible name. */
   glyphOnly?: boolean;
   /**
-   * `orca-chip--aligned`: the longest status word's width, so a list's statuses form one
-   * column (the run tree, the claims list). A floor, not a clamp — `.orca-chip` is never
+   * `orrery-chip--aligned`: the longest status word's width, so a list's statuses form one
+   * column (the run tree, the claims list). A floor, not a clamp — `.orrery-chip` is never
    * narrower than its own glyph and word. There is no `className`: the chip's box is the
    * component layer's, and a surface lays out around it rather than sizing it.
-   * `"schedule"` (`orca-chip--aligned-schedule`) is the one column that mixes chips with
+   * `"schedule"` (`orrery-chip--aligned-schedule`) is the one column that mixes chips with
    * schedule badges — the plan's schedule column, where a settled item's outcome is a chip —
    * and takes the aligned badge's width (`--badge-aligned-width`) instead.
    */
@@ -55,9 +55,9 @@ export interface StatusDotProps {
 }
 
 /**
- * A chip that is not a status (built): a count, a filter, a role. Always `orca-chip--plain`.
+ * A chip that is not a status (built): a count, a filter, a role. Always `orrery-chip--plain`.
  *
- * Several of them in a card or a panel go in `.orca-chips`, the one class for a run of chips,
+ * Several of them in a card or a panel go in `.orrery-chips`, the one class for a run of chips,
  * which wraps rather than running past its box. A row never wraps (RULES.md rule 9), so a row
  * gives a chip a column of its own instead.
  *
@@ -65,7 +65,7 @@ export interface StatusDotProps {
  * it never wraps out of its outline and is never cut. A count in it is one unit
  * (`counted(3, "attempt")`, a no-break space between the two). A label that can be longer than
  * the box it sits in is not a chip's: it is a sentence (a caption) or a reference that cuts its
- * name inside its outline (`.orca-ref`).
+ * name inside its outline (`.orrery-ref`).
  */
 export interface ChipProps {
   children: unknown;
@@ -110,7 +110,7 @@ export interface CardProps {
 }
 
 /**
- * A sunken block for text ORCA produced (built): a command, a payload, a stack trace.
+ * A sunken block for text Orrery produced (built): a command, a payload, a stack trace.
  * `surface-sunken` is what says "machine output"; it is a `<pre>`, so whitespace the
  * machine emitted is whitespace the reader sees.
  */
@@ -127,12 +127,12 @@ export interface WellProps {
 }
 
 /**
- * Names and the values ORCA holds under them, as a detail pane reads them (built:
- * `KeyValueList`, over `.orca-kv`). The one display for that: a run's variables in step
+ * Names and the values Orrery holds under them, as a detail pane reads them (built:
+ * `KeyValueList`, over `.orrery-kv`). The one display for that: a run's variables in step
  * detail, a node's configuration in the Workflows inspector, the variables a launch will
  * send in its review card. Editing a value is `ConfigField` around a control, not this.
  *
- * A `<dl>`. The name is `mono-id`, because a variable or a config key is an identifier ORCA
+ * A `<dl>`. The name is `mono-id`, because a variable or a config key is an identifier Orrery
  * produced (rule 8). A string, number, boolean or `null` is set on the line beside it in
  * `mono-body`; an object or an array is its two-space JSON in a `Well` under it, clamped to
  * eight lines with a **Show all** / **Show less** button (`aria-expanded`, `aria-controls`)
@@ -148,7 +148,7 @@ export interface KeyValueListProps {
   className?: string;
 }
 
-/** The generated union of `orca-text-*` class names; see `TextStyle` in src/tokens.ts. */
+/** The generated union of `orrery-text-*` class names; see `TextStyle` in src/tokens.ts. */
 export type TextStyleName = string;
 
 /**
@@ -163,20 +163,20 @@ export interface TextProps {
 }
 
 /**
- * `.orca-truncate` (built, in the CSS layer only): the text in a bar or a row that gives way
+ * `.orrery-truncate` (built, in the CSS layer only): the text in a bar or a row that gives way
  * when there is no room — cut at its end, never in the middle, with the caller putting the
  * whole text in `title`. The draft bars' notes and status, the status bar's read-only reason.
- * A class rather than a component for `.orca-visually-hidden`'s reason below.
+ * A class rather than a component for `.orrery-visually-hidden`'s reason below.
  *
  * Its counterpart for counts is a function, not a class: `counted(n, "change")`,
  * `countedOf(shown, total, "run")` and `unit(n, "waiting")` in `renderer/src/ui/count.ts` give
  * the noun that agrees with the number and join the two with a no-break space, so "4 changes"
  * never breaks across a line (RULES.md rule 15).
  */
-export type TruncateClass = "orca-truncate";
+export type TruncateClass = "orrery-truncate";
 
 /**
- * `.orca-visually-hidden` (built, in the CSS layer only — #262): in the accessibility tree
+ * `.orrery-visually-hidden` (built, in the CSS layer only — #262): in the accessibility tree
  * and nowhere on screen. The app's polite announcer is what it was written for; a word a
  * glyph already carries, or a heading the layout gives a sighted reader, is the same shape.
  *
@@ -190,7 +190,7 @@ export type TruncateClass = "orca-truncate";
  * Nothing composes with it that would fight it — it sets position, box and clipping, so a
  * caller adding its own layout to the same element is the one mistake to look for.
  */
-export type VisuallyHiddenClass = "orca-visually-hidden";
+export type VisuallyHiddenClass = "orrery-visually-hidden";
 
 /**
  * An elapsed span (built), to two units at most. Exactly one of `ms` (finished) or
@@ -252,7 +252,7 @@ export interface RunTreeRowProps {
  * An event timeline row (built: `app/renderer/src/runs/timeline/`).
  *
  * It was **not** promoted to a shared `ui/` component for the plan journal (#170), which
- * is drawn on the same `.orca-timeline-entry` class. The two rows are about different
+ * is drawn on the same `.orrery-timeline-entry` class. The two rows are about different
  * things: an event row carries a run status, an event kind, a sequence range and a copy
  * menu for an event id, and a plan journal entry has none of those — it has an origin (who
  * did it) where an event has a status (what happened). Sharing the component would have
@@ -270,7 +270,7 @@ export interface TimelineEntryProps {
    */
   eventId?: string;
   at: Date;
-  /** The ORCA event kind, verbatim: 'step.started', 'agent.update', … */
+  /** The Orrery event kind, verbatim: 'step.started', 'agent.update', … */
   kind: string;
   /** One line. Subject first so a truncated row still means something. */
   summary: string;
@@ -298,7 +298,7 @@ export interface TimelineEntryProps {
  *   `── reconnected hh:mm:ss ──` where it came back — and they are rows because *where*
  *   the gap falls in the output is the whole of what they say.
  * - A row's number is its event's `seq`, not an ordinal `n`. An absolute line number is a
- *   thing ORCA cannot supply once the buffer has trimmed or a page has been loaded in
+ *   thing Orrery cannot supply once the buffer has trimmed or a page has been loaded in
  *   front of it — "a line boundary is not a thing the wire can name"
  *   (docs/design/30-long-running-content.md) — and inventing one is what rule 12 forbids.
  *   `seq` repeats when one `agent.update` rendered several lines, which is honest.
@@ -366,7 +366,7 @@ export interface ToolCallRowProps {
  * `{ runId, name, version, compareWith? }` and reads the rest, for two reasons:
  *
  * - The panel is opened from four places — a step's artifact chip, a gate card, the
- *   version menu and `orca://artifact/spec.md@v3` (#165) — and the last of those has
+ *   version menu and `orrery://artifact/spec.md@v3` (#165) — and the last of those has
  *   nothing but a name and a version. A prop shape only a caller holding `ArtifactView`s
  *   could satisfy would have locked the deep link out.
  * - `versions`, the body and the consumed-by links are three different reads
@@ -378,7 +378,7 @@ export interface ToolCallRowProps {
  * (`renderer/src/artifacts/panel-context.tsx`), not a callback a parent has to hold.
  *
  * There is **no rendered/raw toggle**, and that is decided (#245, v0.5.0), not pending:
- * an artifact body is machine output (rule 8, mono means ORCA produced it) written by an
+ * an artifact body is machine output (rule 8, mono means Orrery produced it) written by an
  * agent, so it is untrusted input, and rendering it would mean a sanitising markdown
  * dependency `packages/app` has chosen not to take. The body stays raw in `mono-log`; a
  * remote link or image in it is never fetched, because it is never turned into markup.
@@ -397,7 +397,7 @@ export interface ArtifactPanelProps {
 
 /**
  * One option a gate, a decision or a permission ask offers — the model's `GateOption`, which
- * is also the wire's (`@orca/core`'s `run.ts`, `OpenInputView.options`). This is a correction
+ * is also the wire's (`@orrery/core`'s `run.ts`, `OpenInputView.options`). This is a correction
  * of the draft, not a second shape: the draft required `consequence` and offered a `tone`,
  * and neither survived contact (#247).
  *
@@ -431,7 +431,7 @@ export interface InputAgent {
 }
 
 /**
- * The ask a card renders, mirroring `@orca/protocol`'s `OpenInputView` (protocol 1.6).
+ * The ask a card renders, mirroring `@orrery/protocol`'s `OpenInputView` (protocol 1.6).
  * It is restated rather than imported because this file is documentation and imports
  * nothing from the runtime - so if the wire's view gains a field, this mirror is corrected
  * here in the same PR, the way the rest of this file is.
@@ -506,13 +506,13 @@ export interface GateCardProps {
  * so this file does not import from the runtime.
  *
  * **The options are the agent's own.** The draft's `'allow-once' | 'allow-always' | 'deny'`
- * assumed ORCA composes the choice; it does not. The ask arrives with the agent's options and
+ * assumed Orrery composes the choice; it does not. The ask arrives with the agent's options and
  * they travel verbatim (`Orchestrator`'s `askPermission`), because their ids are the agent's
- * contract and an ORCA that renamed them would be answering a different question.
+ * contract and an Orrery that renamed them would be answering a different question.
  *
  * **"Always" is a separate modifier, not a fourth option.** `inputs.answer` takes `optionId`
  * *plus* an optional `always: { decision }`, and the client is what states the decision —
- * ORCA will not read an agent's option ids and guess which way a standing grant goes
+ * Orrery will not read an agent's option ids and guess which way a standing grant goes
  * (`packages/protocol/src/control.ts`). So the card renders one row of the agent's options
  * and one affordance beside them, and `onAnswer` carries the two separately.
  */
@@ -535,8 +535,8 @@ export interface PermissionCardProps {
   outcome?: string;
   /**
    * `always` says which way the standing rule goes, and is the client's statement rather
-   * than a reading of `optionId` - ORCA will not read an agent's own option ids and guess.
-   * Absent means answer this one call. A card that promises "ORCA will not ask again" must
+   * than a reading of `optionId` - Orrery will not read an agent's own option ids and guess.
+   * Absent means answer this one call. A card that promises "Orrery will not ask again" must
    * read the result's `added`, `alreadyPresent` and `refused` before saying so; a daemon
    * with nowhere to write a rule answers `refused` and the card says that instead.
    */
@@ -561,24 +561,24 @@ export interface PermissionCardProps {
  *   each classification already borrows — ◐ running, ▣ waiting on deps, ⏸ held, ⊘
  *   unschedulable — with ▸ for `ready`, which means "next" rather than a state.
  * - **The wire has seven classifications and this draws five.** `ItemClassification`
- *   (`@orca/protocol`) adds `done` and `failed`, which are item *outcomes* rather than
+ *   (`@orrery/protocol`) adds `done` and `failed`, which are item *outcomes* rather than
  *   places in the schedule — a settled item is not in the ordering at all. A surface draws
  *   those two with `StatusChip`'s `succeeded` and `failed`, and never invents a sixth
  *   badge (`renderer/src/plan/plan-model.ts` holds the mapping).
  * - **`onExplain` is no longer the only disclosure.** The explanation is the app's one
  *   `Menu`, and a `Menu` owns its own trigger — so a caller that owns the disclosure (the
  *   schedule table) omits `onExplain` and draws that trigger *beside* the badge with the
- *   same `.orca-badge__why` class. Neither draws no disclosure at all, which is the badge
+ *   same `.orrery-badge__why` class. Neither draws no disclosure at all, which is the badge
  *   as a *label* (the inspector, the dependency strip).
  * - **The why is beside the badge, never inside it.** It is a control and so `accent`,
  *   which is never a state (rule 5), and a link drawn on the classification's tint reads
  *   as part of it. Inside, the tint ended after "why" on a classified row and before it on
  *   a settled one (whose outcome chip had the why beside it), and the links did not line up.
  *   The `explanation` slot that put a caller's trigger inside the badge is gone with it.
- * - **`aligned`** (`orca-badge--aligned`): the longest schedule word's width
+ * - **`aligned`** (`orrery-badge--aligned`): the longest schedule word's width
  *   (`--badge-aligned-width`, "waiting on deps"), so a column of badges — and of
  *   `StatusChip`s drawn `aligned="schedule"` beside them — ends at one edge and every why
- *   after them starts at one. A floor: `.orca-badge` is never narrower than its word.
+ *   after them starts at one. A floor: `.orrery-badge` is never narrower than its word.
  */
 export interface ScheduleBadgeProps {
   classification: ScheduleClass;
@@ -593,7 +593,7 @@ export interface ScheduleBadgeProps {
  * what the graph met:
  *
  * - **No `kind`.** A dependency's kind is a fact about an *edge* and is drawn as the edge's
- *   stroke (`.orca-dep-edge--blocks|soft|informs`); a node can sit on edges of all three.
+ *   stroke (`.orrery-dep-edge--blocks|soft|informs`); a node can sit on edges of all three.
  * - **`name` and an optional `title`**, not `itemId`/`title`: a decision or an external target
  *   has a key and no title, and every node's name is drawn in mono.
  * - **`state` is folded from the edges around the node** (failed, else open, else waived,
@@ -619,7 +619,7 @@ export type RiskLevel = "low" | "medium" | "high" | "critical";
 
 /**
  * Risk matrix (built, #172: `renderer/src/ui/risk-matrix.tsx`). Corrected against the wire
- * (`RisksListResult` in `@orca/protocol`) in four places:
+ * (`RisksListResult` in `@orrery/protocol`) in four places:
  *
  * - **The grid is the plan's, not 5×5.** `riskMatrix.scale` runs 2..10, so `scale` is a
  *   prop and likelihood and impact are plain numbers in `1..scale`.
@@ -627,7 +627,7 @@ export type RiskLevel = "low" | "medium" | "high" | "critical";
  *   `low`. The four core levels draw on the four grounds: low → `risk-low`, medium →
  *   `risk-moderate`, high → `risk-high`, critical → `risk-severe` (hatched).
  * - **`appetite` is a level word, not a number.** It is the plan's `policy.riskAppetite`;
- *   every cell whose level is above it is outlined (`.orca-risk__appetite`).
+ *   every cell whose level is above it is outlined (`.orrery-risk__appetite`).
  * - **A risk has a `key` and a `title`,** and both are drawn on its pin — key in mono, title
  *   in sans, never a tooltip. What it holds is the detail's, not the pin's.
  */
@@ -648,14 +648,14 @@ export interface RiskMatrixProps {
 
 /**
  * Decision matrix (built, #173: `renderer/src/ui/decision-matrix.tsx`). Corrected against the
- * wire (`DecisionView` in `@orca/protocol`):
+ * wire (`DecisionView` in `@orrery/protocol`):
  *
  * - **`key` and `name`, not `id` and `label`,** and a criterion carries its `direction`
  *   (`maximize` | `minimize`) — a minimised criterion is drawn as "lower is better".
  * - **Scores run 0..`scale`,** which is the decision's own and is drawn beside each score.
  * - **The recommendation and the totals are `result`,** `core`'s `evaluateDecisionMatrix`
  *   (stored, or previewed by the daemon with `resultIsPreview`), never computed by the
- *   component. The recommended column is `.orca-matrix__win`, outlined in accent.
+ *   component. The recommended column is `.orrery-matrix__win`, outlined in accent.
  * - **Deciding is `onChoose`,** one control per option column; absent once decided, when
  *   `chosen` names the column instead. Due-by and supersedes are the surface's, not the
  *   table's: they describe the decision, and the table is its arithmetic.
@@ -684,26 +684,26 @@ export interface DecisionMatrixProps {
 }
 
 /**
- * Built, and corrected against the wire it is drawn from (`AgentView` in `@orca/protocol`).
+ * Built, and corrected against the wire it is drawn from (`AgentView` in `@orrery/protocol`).
  * Four things the draft got wrong, all of them found by building it:
  *
  * - **`state` has four values, not three.** `unknown` is the state of every agent on a
  *   freshly started daemon: health is tracked in the daemon's process and never persisted
  *   (#222), so "nothing has contacted this agent since the daemon started" is the honest
  *   answer and not a missing one. `AGENT_HEALTH_PRESENTATION` carries its word and glyph.
- * - **A host has an id, not a name.** Nothing in ORCA names a host; `hosts:` in the config
+ * - **A host has an id, not a name.** Nothing in Orrery names a host; `hosts:` in the config
  *   is a list of ids, which is also what an agent's `hostId` points at and what the cards
  *   are grouped by. `transport` is optional for the same reason the wire's `hostType` is:
  *   an agent whose host has left the config has no transport to report, and `local` would
  *   be a guess (RULES.md rule 12).
- * - **Two timestamps, not one (#227).** `lastHandshakeAt` is when ORCA last established a
+ * - **Two timestamps, not one (#227).** `lastHandshakeAt` is when Orrery last established a
  *   connection — what `state`, `roundTripMs` and `consecutiveFailures` are about — and
  *   `lastSeenAt` is when the agent last said anything. A pooled session handshakes once and
  *   then talks for an hour, so one `lastAt` would have to choose between them. Both are
  *   absent until first contact.
- * - **There is no `policy`.** Nothing in ORCA counts auto-approvals: permission decisions
+ * - **There is no `policy`.** Nothing in Orrery counts auto-approvals: permission decisions
  *   are evaluated per tool call, first-match-wins, against the agent's configured rules and
- *   then the `orca.permissions.json` sidecar layered after them (ADR 0009, `PermissionRule`)
+ *   then the `orrery.permissions.json` sidecar layered after them (ADR 0009, `PermissionRule`)
  *   — and no running total is kept anywhere, on the wire or off it. Rule 12 forbids
  *   inventing one, so the field is gone rather than approximated.
  *
@@ -727,7 +727,7 @@ export interface AgentHealthCardProps {
    * title, because the host heading above the cards already says it.
    */
   host: { id: string; transport?: "local" | "ssh" };
-  /** Every one of them, as a run of chips that wraps inside the card (`.orca-chips`). */
+  /** Every one of them, as a run of chips that wraps inside the card (`.orrery-chips`). */
   roles: ReadonlyArray<string>;
   state: "unknown" | "ok" | "degraded" | "down";
   /** The last handshake attempt, successful or not. Absent while `unknown`. */
@@ -783,7 +783,7 @@ export interface AgentHealthCardProps {
  *   which, and it is what makes **raw** open the right file; it defaults to `config`,
  *   because most of the form is about the YAML.
  * - **`onShowRaw` is optional.** One section of the Config surface is fields of a document
- *   ORCA does not own — the app's own preferences (theme, per-surface density) — which have
+ *   Orrery does not own — the app's own preferences (theme, per-surface density) — which have
  *   a key and no raw view anywhere in the app to show it in. Those fields still show their
  *   path, because it is what gets written, and draw no **raw** button rather than a button
  *   that does nothing.
@@ -804,7 +804,7 @@ export interface ConfigFieldProps {
 }
 
 /**
- * Built (#175). The config surface's save bar, over `.orca-draftbar` — and the bar the
+ * Built (#175). The config surface's save bar, over `.orrery-draftbar` — and the bar the
  * workflow editor reuses rather than redraws: "the draft bar is the config editor's save
  * bar with two more actions" (docs/design/70-workflow-editing.md), those two being
  * **Validate all** and **Publish**.
@@ -816,7 +816,7 @@ export interface ConfigFieldProps {
  * write if it were answering, and it comes from `useWritability()`.
  *
  * One line (RULES.md rule 15): the count is one unit and keeps its width with the buttons, and
- * the note, the message and the conflict give way first, each `.orca-truncate` with its whole
+ * the note, the message and the conflict give way first, each `.orrery-truncate` with its whole
  * text in `title`.
  */
 export interface DraftBarProps {
@@ -858,7 +858,7 @@ export interface DraftBarProps {
  * - **`collapsed`** — a collapsed `subworkflow` or `parallel` says how many graphs it is
  *   hiding, which is the whole of what a person gets back for the ones they cannot see.
  * - **`untaken` draws at `--opacity-untaken`, not `--opacity-stale`.** The component layer
- *   already bound `.orca-node--untaken` to the token named for it; `opacity-stale` is the
+ *   already bound `.orrery-node--untaken` to the token named for it; `opacity-stale` is the
  *   one a disconnected surface uses, and they are different states.
  *
  * `onOpen` is optional: a node drawn inside an expanded group box in a read-only viewer is
@@ -898,7 +898,7 @@ export interface WorkflowNodeProps {
 export type LayoutDirection = "horizontal" | "vertical";
 
 /**
- * Built, in `renderer/src/ui/canvas-controls.tsx`, over `.orca-canvasctl`: the group of view
+ * Built, in `renderer/src/ui/canvas-controls.tsx`, over `.orrery-canvasctl`: the group of view
  * controls in the bottom-right corner of the workflow canvas, the workflow editor and the plan
  * graph — zoom out, the zoom level (pressing it is `0`, back to rest), zoom in, zoom to fit,
  * and the direction and minimap toggles.
@@ -947,7 +947,7 @@ export interface MinimapNode {
 }
 
 /**
- * Built, in `renderer/src/ui/graph-minimap.tsx`, over `.orca-graphmap` — not `.orca-minimap`,
+ * Built, in `renderer/src/ui/graph-minimap.tsx`, over `.orrery-graphmap` — not `.orrery-minimap`,
  * which is the list's status gutter. The whole drawing, scaled to fit the `minimap-w` ×
  * `minimap-h` box with its aspect kept, plus an accent rectangle for what the canvas shows.
  * A press outside the rectangle centres the view on that point and a drag of it pans; both
@@ -973,8 +973,8 @@ export interface GraphMinimapProps {
 export type ObjectKind = "run" | "workItem" | "request" | "step" | "gate" | "event";
 
 /**
- * Object id (built: `renderer/src/ui/object-id.tsx`, over `.orca-objid`). The one way an
- * ORCA id reaches the screen in a row or a header; nothing prints or slices a raw id
+ * Object id (built: `renderer/src/ui/object-id.tsx`, over `.orrery-objid`). The one way an
+ * Orrery id reaches the screen in a row or a header; nothing prints or slices a raw id
  * (RULES.md rule 8, held by `renderer/test/object-id-guard.test.ts`).
  *
  * - **Name first, id second.** Where an object has a human name it leads, sans, and is cut at
@@ -1051,7 +1051,7 @@ export interface ObjectHeaderProps {
    * The **mode variant** (#170). `docs/design/80-dependency-graph-options.md` ships option
    * B, and its second concrete change to the rest of the system is this one: "the object
    * header gains a mode segmented control, which is a new `ObjectHeader` variant". It
-   * draws `.orca-seg` to the right of the trail, before `actions`.
+   * draws `.orrery-seg` to the right of the trail, before `actions`.
    *
    * The modes are the object's views, not destinations — Plan's Schedule, Risks, Decisions,
    * Dependencies and Journal (Risks, Decisions and Dependencies shipped in v0.6.0,
@@ -1077,19 +1077,19 @@ export interface ObjectHeaderProps {
    * **Chain elision.** A trail that does not fit folds its middle into a `…` control: the
    * crumbs after the root fold first, nearest the root first, until the root, `…`, the parent
    * and the current crumb are left; then the parent folds; then the current crumb's name is
-   * cut at its end (`.orca-objhead__crumb--current`). The root and the current crumb never
+   * cut at its end (`.orrery-objhead__crumb--current`). The root and the current crumb never
    * fold; a trail of one or two never does. The type label, the id token and the version are
    * never cut. `…` is a `Menu` of the folded crumbs (name, token, type as the hint) whose
    * accessible name lists them in order ("2 hidden levels: work item …, run …").
    *
    * The decision is `elideTrail` in `ui/crumb-elision.ts`, a pure function over natural
    * widths, re-measured on a `ResizeObserver`. This is how the header learns them: the
-   * trail (`.orca-objhead__trail`, which takes the header's room from zero, so its width is
+   * trail (`.orrery-objhead__trail`, which takes the header's room from zero, so its width is
    * the room), every crumb's item in chain order — the folded ones from the unseen, `inert`
-   * `.orca-objhead__measure` row — and an unseen `…`. The default measures the document; a
+   * `.orrery-objhead__measure` row — and an unseen `…`. The default measures the document; a
    * test injects widths, because happy-dom measures every box as zero, which folds nothing.
    *
-   * Crumbs and `…` are set in `label` (`orca-text-label`, 13/18): their `<button>` font reset
+   * Crumbs and `…` are set in `label` (`orrery-text-label`, 13/18): their `<button>` font reset
    * is a zero-specificity `:where()` rule, so the type class wins over it (RULES.md rule 14).
    */
   measure?: (
@@ -1100,8 +1100,8 @@ export interface ObjectHeaderProps {
 }
 
 /**
- * Built (#202). The app's one popover: `.orca-menu` hung off a trigger button inside
- * `.orca-menu-anchor`. Every popover uses it — the crumb's counterparts, and the schedule
+ * Built (#202). The app's one popover: `.orrery-menu` hung off a trigger button inside
+ * `.orrery-menu-anchor`. Every popover uses it — the crumb's counterparts, and the schedule
  * explanation, artifact versions and risk detail that follow — because the behaviour the
  * accessibility spec asks for is not per-surface work:
  *
@@ -1115,7 +1115,7 @@ export interface ObjectHeaderProps {
  *    options and the palette's rows keep too;
  *  - placement that flips rather than clips, above the trigger when the window has no room
  *    below and aligned to the trailing edge when it has none to the right
- *    (`.orca-menu--above`, `.orca-menu--end`).
+ *    (`.orrery-menu--above`, `.orrery-menu--end`).
  *
  * It stands on `surface-raised` with `shadow-popover`, never on `surface-overlay`, the scrim
  * behind a modal that carries no text (RULES.md rule 16). An item is one line in `label`.
@@ -1127,14 +1127,14 @@ export interface MenuItem {
   id: string;
   label: string;
   /**
-   * A one-word meta in `.orca-menu__type` — the type a counterpart leads to, a version date.
+   * A one-word meta in `.orrery-menu__type` — the type a counterpart leads to, a version date.
    * Eyebrow style, so uppercase and unwrapped: never a sentence (that is the menu's `note`)
    * and never an id, which uppercase would re-capitalise.
    */
   hint?: string;
   /**
    * The same trailing meta when it is machine text — an intent id, a workflow's
-   * `id · vN · N nodes`, `orca://` — in `.orca-menu__machine`: mono, never re-cased. An id
+   * `id · vN · N nodes`, `orrery://` — in `.orrery-menu__machine`: mono, never re-cased. An id
    * token from `idText` is drawn as one (glyph decorative, kind as a word). Instead of `hint`.
    */
   hintMachine?: string;
@@ -1155,7 +1155,7 @@ export interface MenuItem {
   /** Shown, named and skipped by the arrow keys rather than hidden. */
   disabled?: boolean;
   /**
-   * A destructive choice: `.orca-menu__item--danger`, led by `✕` so the colour is not the
+   * A destructive choice: `.orrery-menu__item--danger`, led by `✕` so the colour is not the
    * only channel, and never focused when the menu opens. List it after the safe choices.
    */
   danger?: boolean;
@@ -1168,7 +1168,7 @@ export interface MenuProps {
   onChoose(item: MenuItem): void;
   /** The trigger's content. */
   children: unknown;
-  /** The trigger's own class, so a surface keeps its disclosure styling (`orca-crumb__more`). */
+  /** The trigger's own class, so a surface keeps its disclosure styling (`orrery-crumb__more`). */
   triggerClassName?: string;
   /** Injected measurement for placement; the default measures the document. */
   measure?: (
@@ -1181,7 +1181,7 @@ export interface MenuProps {
   };
   /**
    * Controlled disclosure (#170). Pass both or neither. It exists for the one case a
-   * surface cannot press the trigger itself: `orca://item/<slug>` lands on Plan **with the
+   * surface cannot press the trigger itself: `orrery://item/<slug>` lands on Plan **with the
    * explanation open**, and a link that arrives is not a click. Everything else stays the
    * primitive's, so a controlled menu is the same menu with its open state one level up.
    */
@@ -1207,7 +1207,7 @@ export interface MenuProps {
  * confirmed as a second state of the row it was asked on, never in a `Menu` or a dialog over
  * the list (RULES.md rule 17). The palette's armed row (`Shortcut.confirm`, `tone: "danger"`)
  * and the Agents claims list's armed row (`ClaimRow` in `renderer/src/agents/agents-surface.tsx`,
- * over `.orca-agents__claim--armed`) are the two instances:
+ * over `.orrery-agents__claim--armed`) are the two instances:
  *
  *  - At rest the control is the default tone, named for the object ("Release Database schema").
  *  - Pressed, the row arms: its edge takes the danger tone; the control becomes **Keep** — first,
@@ -1258,7 +1258,7 @@ export type StateViewProps =
 
 /**
  * The status minimap's kinds (built, as part of `VirtualList`). Three statuses, not eight:
- * `.orca-minimap__tick--failed`, `--waiting` and `--blocked` are the only tick colours
+ * `.orrery-minimap__tick--failed`, `--waiting` and `--blocked` are the only tick colours
  * components.css declares, and that is the design decision rather than an omission — a
  * gutter that marked every row would mark nothing. These are the three a person scrolls a
  * long list looking for.
@@ -1275,7 +1275,7 @@ export type MinimapKind = "failed" | "waiting" | "blocked" | "current";
  * list has rendered, which is the whole purpose of the gutter: a failure four thousand rows
  * below the fold is a mark on the right-hand edge. A tick is a control, not a decoration —
  * clicking it scrolls to its row — so `label` is required and names the row it goes to. The
- * button takes `.orca-bare` for its reset and is `hit-min` tall with the mark drawn inside
+ * button takes `.orrery-bare` for its reset and is `hit-min` tall with the mark drawn inside
  * it: a 3px mark is a mark, not a target.
  */
 export interface MinimapTickProps {
@@ -1295,7 +1295,7 @@ export interface MinimapTickProps {
  * still the length of the whole list. Fifty thousand rows are a few dozen elements.
  *
  * **Height is read, never written.** A row is `--row-h` tall because its row class says so
- * (`.orca-tree-row` and its kin), and the substrate reads that value back off the cascade
+ * (`.orrery-tree-row` and its kin), and the substrate reads that value back off the cascade
  * to do its arithmetic — so `data-density="compact"` rebinding the token is not a special
  * case, it is the same read taken again. Nothing in the substrate states a height, and
  * `rowClassName` therefore has to name a row class that does.
@@ -1330,13 +1330,13 @@ export interface VirtualListProps<T> {
   /**
    * Two lines is a *declared variant*, never a row that grew (rule 9): the row is exactly
    * two `--row-h` tall and the window arithmetic counts it that way.
-   * `.orca-list--two-line .orca-list__row` is the declaration.
+   * `.orrery-list--two-line .orrery-list__row` is the declaration.
    */
   variant?: "single" | "two-line";
   /** Ticks for the whole list. An empty array keeps the gutter and draws no marks. */
   ticks?: ReadonlyArray<MinimapTickProps>;
   /**
-   * The sticky context header's content, in `.orca-pane__head--sticky`. The lift is its own
+   * The sticky context header's content, in `.orrery-pane__head--sticky`. The lift is its own
    * modifier, `--lifted`, and appears only once content is actually beneath it: a shadow
    * over an unscrolled list says "there is more above" when there is not.
    */
@@ -1376,7 +1376,7 @@ export interface VirtualListProps<T> {
   rowProps?(item: T, index: number, selected: boolean): Record<string, string | number | boolean | undefined>;
   /**
    * Per-row custom properties the row's class reads — `--level` on a tree row, which
-   * `.orca-tree-row` indents by. Custom properties only: how a row looks stays its class's.
+   * `.orrery-tree-row` indents by. Custom properties only: how a row looks stays its class's.
    */
   rowStyle?(item: T, index: number, selected: boolean): Record<`--${string}`, string | number>;
   /**

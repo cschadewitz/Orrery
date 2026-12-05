@@ -16,7 +16,7 @@ import { z } from "zod";
 import { checkInputValue } from "../workflow/inputs.js";
 
 /**
- * `secret` (#363): the value is the id of an entry in `orca.config.yaml`'s `secrets`, never the
+ * `secret` (#363): the value is the id of an entry in `orrery.config.yaml`'s `secrets`, never the
  * credential. A step hands it to its agent only as an environment variable (`secretEnv`), read
  * on the agent's host at session open under the run owner's grant; it never reaches a prompt.
  */

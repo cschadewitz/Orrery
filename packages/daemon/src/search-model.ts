@@ -1,7 +1,7 @@
 /**
  * The daemon's half of `search` (#255): a bounded, newest-first substring scan over event
  * text and text artifact contents. The wire contract and the decisions behind it are in
- * `@orca/protocol`'s `search.ts`; this file is how the scan stays inside them.
+ * `@orrery/protocol`'s `search.ts`; this file is how the scan stays inside them.
  *
  * - **One pass per run.** Each run's log is read once, front to back, through the store's own
  *   `readRange` with a `match` test. The test collects hits as a side effect and records the
@@ -22,10 +22,10 @@
  *   artifact. A storage read already in flight is not interrupted, so a slow read can carry a
  *   search past the deadline by that one read.
  */
-import { isTextMediaType, SEARCH_ARTIFACT_MAX_BYTES, SEARCH_DEADLINE_MS } from "@orca/protocol";
-import type { SearchHit, SearchParams, SearchResult } from "@orca/protocol";
-import { OrcaError, isOrcaError, type Artifact, type OrcaEvent } from "@orca/core";
-import type { Orchestrator } from "@orca/engine";
+import { isTextMediaType, SEARCH_ARTIFACT_MAX_BYTES, SEARCH_DEADLINE_MS } from "@orrery/protocol";
+import type { SearchHit, SearchParams, SearchResult } from "@orrery/protocol";
+import { OrreryError, isOrreryError, type Artifact, type OrreryEvent } from "@orrery/core";
+import type { Orchestrator } from "@orrery/engine";
 import { artifactEvent } from "./auth/artifact-projection.js";
 
 /**
@@ -83,7 +83,7 @@ export async function searchStore(
   };
 
   if (scope.runs === "named" && params.runId === undefined)
-    throw new OrcaError("RUN_STATE", "A caller limited to some runs searches one named run");
+    throw new OrreryError("RUN_STATE", "A caller limited to some runs searches one named run");
   // `listRuns` is oldest first and ids are time-ordered; the newest run is the likeliest answer.
   const runs = params.runId !== undefined ? [params.runId] : [...(await deps.orc.listRuns())].reverse();
   try {
@@ -111,7 +111,7 @@ async function searchEvents(
 ): Promise<void> {
   const steps = new Map<string, { nodeId: string; attempt: number }>();
   await deps.orc.eventsRange(runId, {
-    match: (event: OrcaEvent) => {
+    match: (event: OrreryEvent) => {
       check();
       if (event.type === "step.scheduled")
         steps.set(event.payload.stepRunId, { nodeId: event.payload.nodeId, attempt: event.payload.attempt });
@@ -154,7 +154,7 @@ async function searchArtifacts(
     } catch (error) {
       // Withheld (RUN_STATE) or a body that has gone (ARTIFACT_MISSING): nothing to match,
       // as `artifacts.get` would show nothing. Anything else is a real failure.
-      if (isOrcaError(error) && (error.code === "RUN_STATE" || error.code === "ARTIFACT_MISSING")) continue;
+      if (isOrreryError(error) && (error.code === "RUN_STATE" || error.code === "ARTIFACT_MISSING")) continue;
       throw error;
     }
     const at = text.toLowerCase().indexOf(needle);
@@ -196,7 +196,7 @@ export function excerpt(text: string, at: number, length: number): string {
   return `${start > 0 ? "…" : ""}${body}${end < text.length ? "…" : ""}`;
 }
 
-function stepRunIdOf(event: OrcaEvent): string | undefined {
+function stepRunIdOf(event: OrreryEvent): string | undefined {
   const payload: unknown = event.payload;
   if (!payload || typeof payload !== "object") return undefined;
   const id = (payload as { stepRunId?: unknown }).stepRunId;

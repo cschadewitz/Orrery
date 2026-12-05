@@ -1,5 +1,5 @@
 /**
- * The Claude Agent SDK comes without the `claude` it bundles (#1120): ORCA runs only the person's
+ * The Claude Agent SDK comes without the `claude` it bundles (#1120): Orrery runs only the person's
  * own installed `claude` (#1118), so every per-platform package the SDK would pull in, each of
  * which carries a CLI binary, is removed by an override and never reaches the lockfile.
  */

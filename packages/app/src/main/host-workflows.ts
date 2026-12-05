@@ -20,8 +20,8 @@ import {
   type WorkflowCatalog,
   type WorkflowCopyResult,
   type WorkflowFileCopy,
-} from "@orca/protocol/server-workflows";
-import { workflowServerRefusal } from "@orca/protocol";
+} from "@orrery/protocol/server-workflows";
+import { workflowServerRefusal } from "@orrery/protocol";
 import type { HostWorkflowsView } from "../daemon-connection.js";
 import { ConnectionRefusal } from "./connection-target.js";
 

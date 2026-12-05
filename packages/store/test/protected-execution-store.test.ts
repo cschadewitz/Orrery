@@ -3,7 +3,7 @@ import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeF
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseWorkflow } from "@orca/core";
+import { parseWorkflow } from "@orrery/core";
 import {
   FileExecutionStore,
   FileWorkflowVersionStore,
@@ -11,7 +11,7 @@ import {
   InMemoryExecutionStore,
   executionEvents,
   type ExecutionInputs,
-} from "@orca/store";
+} from "@orrery/store";
 
 const SECRET = "synthetic-only-private-value-7187";
 const dirs: string[] = [];
@@ -19,7 +19,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 async function dir() {
-  const value = await mkdtemp(join(tmpdir(), "orca-private-store-"));
+  const value = await mkdtemp(join(tmpdir(), "orrery-private-store-"));
   dirs.push(value);
   return value;
 }

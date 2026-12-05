@@ -1,5 +1,5 @@
 /** Human-readable plan journal entries; JSON command output retains the original event. */
-import { planEventSummary, type PlanEvent } from "@orca/core";
+import { planEventSummary, type PlanEvent } from "@orrery/core";
 
 type DisplayPlanEvent = Pick<PlanEvent, "at" | "seq" | "origin"> & { type: string; payload: unknown };
 

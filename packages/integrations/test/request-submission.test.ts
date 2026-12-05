@@ -1,8 +1,8 @@
 import * as acp from "@agentclientprotocol/sdk";
 import { expect, it, vi } from "vitest";
-import { ProgramService } from "@orca/engine";
-import { OrcaAcpAgent } from "@orca/integrations";
-import { executionEvents } from "@orca/store";
+import { ProgramService } from "@orrery/engine";
+import { OrreryAcpAgent } from "@orrery/integrations";
+import { executionEvents } from "@orrery/store";
 import { submissionFixture } from "../../engine/test/request-submission-fixture.js";
 
 it("ACP Request prompts use shared admission, publish IDs and retain the streaming completion contract", async () => {
@@ -11,8 +11,8 @@ it("ACP Request prompts use shared admission, publish IDs and retain the streami
     admissions: f.admissions,
     captureLaunch: f.capture,
   });
-  const agent = new OrcaAcpAgent({ orchestrator: f.orc, program, submissionAuthority: f.authority }).register(
-    acp.agent({ name: "orca-test" }),
+  const agent = new OrreryAcpAgent({ orchestrator: f.orc, program, submissionAuthority: f.authority }).register(
+    acp.agent({ name: "orrery-test" }),
   );
   const messages: string[] = [];
   await acp
@@ -63,8 +63,8 @@ it("ACP does not execute when authority is revoked during the accepted-record wr
       vi.mocked(f.authority.authorize).mockRejectedValue(new Error("revoked after acceptance"));
   });
   const run = vi.spyOn(f.orc, "run");
-  const agent = new OrcaAcpAgent({ orchestrator: f.orc, program, submissionAuthority: f.authority }).register(
-    acp.agent({ name: "orca-test" }),
+  const agent = new OrreryAcpAgent({ orchestrator: f.orc, program, submissionAuthority: f.authority }).register(
+    acp.agent({ name: "orrery-test" }),
   );
   await acp.client({ name: "test" }).connectWith(agent, async (ctx) => {
     await ctx.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} });
@@ -86,8 +86,8 @@ it("ACP recovery discovers and reconciles the original admission without startin
     captureLaunch: f.capture,
   });
   const refresh = vi.fn(async () => f.authority);
-  const agent = new OrcaAcpAgent({ orchestrator: f.orc, program, authorityForNewIntent: refresh }).register(
-    acp.agent({ name: "orca-test" }),
+  const agent = new OrreryAcpAgent({ orchestrator: f.orc, program, authorityForNewIntent: refresh }).register(
+    acp.agent({ name: "orrery-test" }),
   );
   vi.spyOn(f.orc, "startRun").mockRejectedValueOnce(new Error("interrupted"));
   const messages: string[] = [];
@@ -120,7 +120,7 @@ it("ACP recovery discovers and reconciles the original admission without startin
       expect((await f.orc.getState(accepted.runId)).run.status).toBe("created");
       await prompt(`/admissions reconcile ${record!.id}`);
       expect(await f.orc.listRuns()).toEqual([accepted.runId]);
-      expect(messages.join("")).toContain(`orca resume ${accepted.runId}`);
+      expect(messages.join("")).toContain(`orrery resume ${accepted.runId}`);
     });
 });
 
@@ -143,8 +143,8 @@ it("ACP refreshes a submission authority once per new prompt and retains it thro
     },
   };
   const refresh = vi.fn(async () => current);
-  const agent = new OrcaAcpAgent({ orchestrator: f.orc, program, authorityForNewIntent: refresh }).register(
-    acp.agent({ name: "orca-test" }),
+  const agent = new OrreryAcpAgent({ orchestrator: f.orc, program, authorityForNewIntent: refresh }).register(
+    acp.agent({ name: "orrery-test" }),
   );
   await acp.client({ name: "test" }).connectWith(agent, async (ctx) => {
     await ctx.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} });

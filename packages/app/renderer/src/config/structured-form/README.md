@@ -1,6 +1,6 @@
 # Structured configuration form
 
-The Config surface's settings form. It is the only way the app edits `orca.config.yaml`
+The Config surface's settings form. It is the only way the app edits `orrery.config.yaml`
 outside Edit YAML: `ConfigurationStudioSurface` mounts it for every connected daemon, and
 the older flat form it replaced was removed in #1367.
 

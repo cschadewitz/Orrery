@@ -3,7 +3,7 @@
  * servers and skills to turn on, turn off, or use exclusively. Plain data; the daemon checks
  * ids against the catalog and the agent's permitted set when it validates the draft.
  */
-import type { DraftCapabilityScope } from "@orca/protocol";
+import type { DraftCapabilityScope } from "@orrery/protocol";
 
 export const SCOPE_KINDS = ["mcpServers", "skills"] as const;
 export const SCOPE_OPS = ["enable", "disable", "replace"] as const;

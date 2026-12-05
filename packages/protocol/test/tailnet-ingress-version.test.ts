@@ -111,17 +111,17 @@ describe("checkIngressTailscale", () => {
 
 describe("tailscaleServeArgs", () => {
   it("serves one HTTPS mount in the background to the socket", () => {
-    expect(tailscaleServeArgs("/srv/orca/run/ingress.sock")).toEqual([
+    expect(tailscaleServeArgs("/srv/orrery/run/ingress.sock")).toEqual([
       "serve",
       "--bg",
       "--https=443",
-      "unix:/srv/orca/run/ingress.sock",
+      "unix:/srv/orrery/run/ingress.sock",
     ]);
-    expect(tailscaleServeArgs("/s.sock", "example.com/cap/orca")).toEqual([
+    expect(tailscaleServeArgs("/s.sock", "example.com/cap/orrery")).toEqual([
       "serve",
       "--bg",
       "--https=443",
-      "--accept-app-caps=example.com/cap/orca",
+      "--accept-app-caps=example.com/cap/orrery",
       "unix:/s.sock",
     ]);
   });

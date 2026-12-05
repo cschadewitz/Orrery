@@ -18,7 +18,7 @@ import sys
 import tempfile
 
 
-spec = importlib.util.spec_from_file_location("orca_zip_containment", Path(__file__).with_name("archive-containment.py"))
+spec = importlib.util.spec_from_file_location("orrery_zip_containment", Path(__file__).with_name("archive-containment.py"))
 archive = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = archive
 spec.loader.exec_module(archive)
@@ -183,7 +183,7 @@ def contained_apps(dmg, zip_path, manifest, parent, runner, limits=Limits()):
     expected_zip = inspect_candidate_zip(zip_path, manifest, limits)
     regular(dmg, limits.archive_bytes)
     check_image_info(runner.run("/usr/bin/hdiutil", ["imageinfo", "-plist", str(dmg)])[0], limits)
-    scratch = Path(tempfile.mkdtemp(prefix="orca-contained-", dir=parent))
+    scratch = Path(tempfile.mkdtemp(prefix="orrery-contained-", dir=parent))
     mount = scratch / "mount"
     mount.mkdir()
     attachment_possible = False

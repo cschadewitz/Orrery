@@ -1,6 +1,6 @@
 /**
  * Account status and usage limits on the Codex app-server route (#1164), read from Codex itself
- * on the user's own `codex login`. ORCA never reads Codex's credential files and never calls a
+ * on the user's own `codex login`. Orrery never reads Codex's credential files and never calls a
  * login, logout or token method; it only asks `account/read` and `account/rateLimits/read` and
  * listens for `account/updated` and `account/rateLimits/updated`.
  *
@@ -8,20 +8,20 @@
  *   user id Codex reports is compared to notice a switched account, never logged; the email
  *   and workspace name are never read. Codex reports a user id only for ChatGPT logins, so for
  *   other logins of the same kind the account's continuity cannot be verified
- *   (`codexAccountContinuity`), and ORCA does not claim it.
+ *   (`codexAccountContinuity`), and Orrery does not claim it.
  * - **Usage limits:** the snapshots Codex reports per limit bucket (each window's used percent,
  *   length and reset time), each merged only with Codex's sparse updates to the same bucket. A
  *   turn Codex fails with `usageLimitExceeded` or `rateLimitExceeded` names the window and its
  *   reset time when what Codex reported during that turn names exactly one window at its limit.
  */
 import type { AgentUsageLimits, AgentUsageWindow } from "./hosts/registry.js";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const nullableString = (v: unknown) => v === undefined || v === null || typeof v === "string";
 const nullableNumber = (v: unknown) => v === undefined || v === null || (typeof v === "number" && Number.isFinite(v));
 
-/** What ORCA keeps of the account Codex runs on: never its email, workspace name or user id. */
+/** What Orrery keeps of the account Codex runs on: never its email, workspace name or user id. */
 export interface CodexAccountStatus {
   kind: "none" | "apiKey" | "chatgpt" | "amazonBedrock" | "gcp";
   /** The ChatGPT plan, when Codex reports one. */
@@ -37,7 +37,7 @@ export interface CodexAccountIdentity {
 
 const KINDS = ["apiKey", "chatgpt", "amazonBedrock", "gcp"] as const;
 
-/** An `account/read` answer as the account it names; `undefined` for a shape ORCA does not know. */
+/** An `account/read` answer as the account it names; `undefined` for a shape Orrery does not know. */
 export function codexAccountIdentity(answer: unknown): CodexAccountIdentity | undefined {
   if (!isObject(answer) || typeof answer.requiresOpenaiAuth !== "boolean" || !nullableString(answer.userId))
     return undefined;
@@ -60,7 +60,7 @@ export function codexAccountIdentity(answer: unknown): CodexAccountIdentity | un
  * Whether `now` is the account a session started on (`then`): `different` when the kind of login
  * or a reported user id differs, `same` only when both carry the same user id, and
  * `unverifiable` otherwise. Codex 0.171.0 reports a user id only for ChatGPT logins, so two API-key
- * (or other) logins of the same kind cannot be told apart: ORCA does not claim they are the same.
+ * (or other) logins of the same kind cannot be told apart: Orrery does not claim they are the same.
  */
 export function codexAccountContinuity(
   now: CodexAccountIdentity,
@@ -89,7 +89,7 @@ export interface CodexRateLimitWindow {
   resetsAt: number | null;
 }
 
-/** What ORCA keeps of a usage-limit snapshot. */
+/** What Orrery keeps of a usage-limit snapshot. */
 export interface CodexRateLimits {
   limitId: string | null;
   limitName: string | null;
@@ -110,7 +110,7 @@ const windowProblem = (w: unknown, name: string) =>
       ? `a ${name} usage-limit window without its used percent, length and reset time`
       : undefined;
 
-/** What is wrong with a `RateLimitSnapshot` Codex sent, for the fields ORCA reads; undefined when nothing is. */
+/** What is wrong with a `RateLimitSnapshot` Codex sent, for the fields Orrery reads; undefined when nothing is. */
 export function codexRateLimitsProblem(snapshot: unknown): string | undefined {
   if (!isObject(snapshot)) return "a usage-limit snapshot that is not an object";
   for (const field of ["limitId", "limitName", "planType", "rateLimitReachedType"])
@@ -197,7 +197,7 @@ export function codexUsageLimitFailure(
   agentId: string,
   codexErrorInfo: unknown,
   reported: readonly CodexRateLimits[],
-): OrcaError | undefined {
+): OrreryError | undefined {
   const kind =
     codexErrorInfo === "usageLimitExceeded" ? "usage" : codexErrorInfo === "rateLimitExceeded" ? "rate" : undefined;
   if (!kind) return undefined;
@@ -208,7 +208,7 @@ export function codexUsageLimitFailure(
       ? `Codex reported no single window at its limit for this turn`
       : `the ${windowName(w.windowDurationMins)} is ${Math.round(w.usedPercent)}% used` +
         (resets ? ` and resets at ${resets}` : ", and Codex reported no reset time");
-  return new OrcaError(
+  return new OrreryError(
     "AGENT_PROTOCOL",
     `agent ${agentId}: Codex stopped the turn because the ${kind === "usage" ? "usage" : "rate"} limit of its login is reached: ${what}.`,
     {
@@ -221,18 +221,18 @@ export function codexUsageLimitFailure(
 
 /** The refusal of a new turn once Codex reports the user signed out. */
 export const codexSignedOut = (agentId: string) =>
-  new OrcaError(
+  new OrreryError(
     "NOT_SUPPORTED",
-    `agent ${agentId}: Codex is no longer signed in. Run \`codex login\` as the account ORCA runs Codex as ` +
-      `(with the same CODEX_HOME); ORCA does not sign in to Codex itself.`,
+    `agent ${agentId}: Codex is no longer signed in. Run \`codex login\` as the account Orrery runs Codex as ` +
+      `(with the same CODEX_HOME); Orrery does not sign in to Codex itself.`,
     { agentId, reason: "codex-login-required" },
   );
 
 /** The refusal of a new turn once Codex reports another account than the session started on. */
 export const codexAccountSwitched = (agentId: string) =>
-  new OrcaError(
+  new OrreryError(
     "NOT_SUPPORTED",
-    `agent ${agentId}: Codex is now signed in to another account than this session started on. ORCA ` +
+    `agent ${agentId}: Codex is now signed in to another account than this session started on. Orrery ` +
       `starts no new turn on it; start a new session to run on the new account.`,
     { agentId, reason: "codex-account-switched" },
   );

@@ -6,8 +6,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { expect, it } from "vitest";
-import * as agents from "@orca/agents";
-import * as engine from "@orca/engine";
+import * as agents from "@orrery/agents";
+import * as engine from "@orrery/engine";
 import * as daemon from "../src/index.js";
 
 const repo = resolve(import.meta.dirname, "../../..");

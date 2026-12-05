@@ -30,7 +30,7 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const program = join(here, "../benchmarks/memory/qualify.js");
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-qualify-question-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-qualify-question-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 describe("memory benchmark: the qualified report of a job that is not the scheduled one", () => {

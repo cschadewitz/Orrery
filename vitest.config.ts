@@ -1,4 +1,4 @@
-/** Vitest setup: `@orca/*` resolves to package sources, so tests never depend on a build. */
+/** Vitest setup: `@orrery/*` resolves to package sources, so tests never depend on a build. */
 import { defineConfig } from "vitest/config";
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -9,36 +9,36 @@ const pkg = (name: string) => src(name, "index");
 
 export default defineConfig({
   resolve: {
-    // A string alias is a prefix match, so the `@orca/core/schemas` subpath has to come
-    // before `@orca/core` or it would be rewritten to `…/src/index.ts/schemas`.
+    // A string alias is a prefix match, so the `@orrery/core/schemas` subpath has to come
+    // before `@orrery/core` or it would be rewritten to `…/src/index.ts/schemas`.
     alias: {
-      "@orca/core/schemas": src("core", "schemas"),
-      "@orca/core": pkg("core"),
-      "@orca/store": pkg("store"),
-      "@orca/agents/review-judge": src("agents", "review-judge/index"),
-      "@orca/agents/judge-budget": src("agents", "review-judge/judge-budget"),
-      "@orca/agents": pkg("agents"),
-      "@orca/engine": pkg("engine"),
-      "@orca/testing/child-bundle": src("testing", "child-bundle"),
-      "@orca/testing/two-daemons": src("testing", "two-daemons"),
-      "@orca/testing/two-machines": src("testing", "two-machines"),
-      "@orca/testing": pkg("testing"),
-      "@orca/integrations/mcp": src("integrations", "mcp/index"),
-      "@orca/integrations": pkg("integrations"),
-      "@orca/protocol/update-window": src("protocol", "update-window"),
-      "@orca/protocol/first-run-fence": src("protocol", "first-run-fence"),
-      "@orca/protocol/update-handoff": src("protocol", "update-handoff"),
-      "@orca/protocol/remote-access": src("protocol", "remote-access"),
-      "@orca/protocol/server-setup": src("protocol", "server-setup"),
-      "@orca/protocol/host-setup": src("protocol", "host-setup"),
-      "@orca/protocol/tailnet": src("protocol", "tailnet"),
-      "@orca/protocol/server-courier": src("protocol", "server-courier"),
-      "@orca/protocol/server-repository": src("protocol", "server-repository"),
-      "@orca/protocol/server-agents": src("protocol", "server-agents"),
-      "@orca/protocol/server-workflows": src("protocol", "server-workflows"),
-      "@orca/protocol": pkg("protocol"),
-      "@orca/daemon": pkg("daemon"),
-      "@orca/design": pkg("design"),
+      "@orrery/core/schemas": src("core", "schemas"),
+      "@orrery/core": pkg("core"),
+      "@orrery/store": pkg("store"),
+      "@orrery/agents/review-judge": src("agents", "review-judge/index"),
+      "@orrery/agents/judge-budget": src("agents", "review-judge/judge-budget"),
+      "@orrery/agents": pkg("agents"),
+      "@orrery/engine": pkg("engine"),
+      "@orrery/testing/child-bundle": src("testing", "child-bundle"),
+      "@orrery/testing/two-daemons": src("testing", "two-daemons"),
+      "@orrery/testing/two-machines": src("testing", "two-machines"),
+      "@orrery/testing": pkg("testing"),
+      "@orrery/integrations/mcp": src("integrations", "mcp/index"),
+      "@orrery/integrations": pkg("integrations"),
+      "@orrery/protocol/update-window": src("protocol", "update-window"),
+      "@orrery/protocol/first-run-fence": src("protocol", "first-run-fence"),
+      "@orrery/protocol/update-handoff": src("protocol", "update-handoff"),
+      "@orrery/protocol/remote-access": src("protocol", "remote-access"),
+      "@orrery/protocol/server-setup": src("protocol", "server-setup"),
+      "@orrery/protocol/host-setup": src("protocol", "host-setup"),
+      "@orrery/protocol/tailnet": src("protocol", "tailnet"),
+      "@orrery/protocol/server-courier": src("protocol", "server-courier"),
+      "@orrery/protocol/server-repository": src("protocol", "server-repository"),
+      "@orrery/protocol/server-agents": src("protocol", "server-agents"),
+      "@orrery/protocol/server-workflows": src("protocol", "server-workflows"),
+      "@orrery/protocol": pkg("protocol"),
+      "@orrery/daemon": pkg("daemon"),
+      "@orrery/design": pkg("design"),
     },
   },
   test: {

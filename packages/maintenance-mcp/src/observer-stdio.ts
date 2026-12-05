@@ -1,4 +1,4 @@
-/** Explicit opt-in launcher interface, with fixed sources and no ORCA/tunnel/credential dependency. */
+/** Explicit opt-in launcher interface, with fixed sources and no Orrery/tunnel/credential dependency. */
 import { StdioServerTransport, serveStdio } from "@modelcontextprotocol/server/stdio";
 import type { Readable, Writable } from "node:stream";
 import { MaintenanceBackend } from "./backend.js";

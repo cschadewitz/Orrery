@@ -1,7 +1,7 @@
 /** Fold a run's events into a RunState. Pure and deterministic. */
-import { OrcaError } from "../errors.js";
+import { OrreryError } from "../errors.js";
 import type { HumanInputRequest, RunState, RunSummary, StepRun } from "../model/run.js";
-import { publicActor, type OrcaEvent } from "./events.js";
+import { publicActor, type OrreryEvent } from "./events.js";
 
 // Event-indexed dictionaries (steps, artifacts, human inputs, vars) are plain objects keyed by
 // ids and names that arrive in events. Read them by own key only and write them by defining an
@@ -17,10 +17,10 @@ function putAll<T>(dict: Record<string, T>, from: Record<string, T>): void {
   for (const [key, value] of Object.entries(from)) put(dict, key, value);
 }
 
-export function reduceRun(events: readonly OrcaEvent[]): RunState {
+export function reduceRun(events: readonly OrreryEvent[]): RunState {
   const first = events[0];
   if (!first || first.type !== "run.created") {
-    throw new OrcaError("RUN_STATE", "cannot reduce: first event must be run.created", { first: first?.type });
+    throw new OrreryError("RUN_STATE", "cannot reduce: first event must be run.created", { first: first?.type });
   }
   const state: RunState = {
     run: {
@@ -84,11 +84,11 @@ export function reduceRun(events: readonly OrcaEvent[]): RunState {
 }
 
 /** Apply one event in place. Exported so live projections can stay incremental. */
-export function applyEvent(state: RunState, e: OrcaEvent): RunState {
+export function applyEvent(state: RunState, e: OrreryEvent): RunState {
   state.lastSeq = e.seq;
   const step = (id: string): StepRun => {
     const s = own(state.steps, id);
-    if (!s) throw new OrcaError("RUN_STATE", `event ${e.type} refers to unknown step ${id}`, { seq: e.seq });
+    if (!s) throw new OrreryError("RUN_STATE", `event ${e.type} refers to unknown step ${id}`, { seq: e.seq });
     return s;
   };
   switch (e.type) {
@@ -331,7 +331,7 @@ export function applyEvent(state: RunState, e: OrcaEvent): RunState {
       if (decision) {
         const input = own(state.humanInputs, decision.requestId);
         if (!input || input.stepRunId !== decision.stepRunId || input.answer !== undefined)
-          throw new OrcaError("RUN_STATE", "journal gate decision does not match its boundary");
+          throw new OrreryError("RUN_STATE", "journal gate decision does not match its boundary");
         input.answer = decision.answer;
         input.answeredAt = e.at;
       }
@@ -348,7 +348,7 @@ export function applyEvent(state: RunState, e: OrcaEvent): RunState {
     }
     default: {
       const never: never = e;
-      throw new OrcaError("INTERNAL", `unhandled event ${(never as OrcaEvent).type}`);
+      throw new OrreryError("INTERNAL", `unhandled event ${(never as OrreryEvent).type}`);
     }
   }
   return state;
@@ -404,7 +404,7 @@ export const RUN_SUMMARY_EVENT_TYPES = [
   "step.waiting",
   "step.completed",
   "step.failed",
-] as const satisfies readonly OrcaEvent["type"][];
+] as const satisfies readonly OrreryEvent["type"][];
 
 /** Narrow a full run projection to its summary. */
 export function runSummary(state: RunState): RunSummary {
@@ -435,10 +435,10 @@ export function runSummary(state: RunState): RunSummary {
  * `runSummary(reduceRun(allEvents))` but needs only the filtered events; events
  * of other types are ignored, so a full log works too.
  */
-export function reduceRunSummary(events: readonly OrcaEvent[]): RunSummary {
+export function reduceRunSummary(events: readonly OrreryEvent[]): RunSummary {
   const first = events[0];
   if (!first || first.type !== "run.created") {
-    throw new OrcaError("RUN_STATE", "cannot reduce: first event must be run.created", { first: first?.type });
+    throw new OrreryError("RUN_STATE", "cannot reduce: first event must be run.created", { first: first?.type });
   }
   const s: RunSummary = {
     id: first.runId,

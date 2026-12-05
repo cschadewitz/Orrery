@@ -8,7 +8,7 @@
  *
  * **Who did it is recorded.** Every mutation takes a `PlanOrigin`, and the origin these use
  * is `{ kind: "human", actor }` with `actor` defaulting to `"daemon"` - the same shape
- * `orca plan` uses with `actor: "cli"`. The journal is the audit trail, and "a human, through
+ * `orrery plan` uses with `actor: "cli"`. The journal is the audit trail, and "a human, through
  * the daemon" is the honest entry: these methods only ever run because a person pressed
  * something. The wire carries no per-connection identity today (`hello.client` is a string
  * for logs and is not retained per connection), so `actor` is settable by the embedder rather
@@ -22,8 +22,8 @@
  * `Orchestrator.releaseClaim` and the run projection's `ClaimView`, both of which
  * `ControlModel` already has, and nothing from `PlanService` at all (#169, #88).
  */
-import { OrcaError, type Clock, type PlanOrigin } from "@orca/core";
-import type { Orchestrator, PlanService } from "@orca/engine";
+import { OrreryError, type Clock, type PlanOrigin } from "@orrery/core";
+import type { Orchestrator, PlanService } from "@orrery/engine";
 import type {
   DecisionsDecideParams,
   DecisionsDecideResult,
@@ -33,7 +33,7 @@ import type {
   DependenciesWaiveResult,
   RisksUpdateParams,
   RisksUpdateResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { PlanModel } from "./plan-model.js";
 import type { ReadModel } from "./read-model.js";
 
@@ -80,7 +80,7 @@ export class PlanControlModel {
     const plan = await this.svc.requirePlan(params.planId);
     const current = await this.orc.stores.plan.dependencies.get(params.dependencyId);
     if (!current || current.planId !== plan.id)
-      throw new OrcaError("PLAN_INVALID", `dependency '${params.dependencyId}' is not in plan ${plan.key}`, {
+      throw new OrreryError("PLAN_INVALID", `dependency '${params.dependencyId}' is not in plan ${plan.key}`, {
         planId: plan.id,
         dependencyId: params.dependencyId,
       });
@@ -117,7 +117,7 @@ export class PlanControlModel {
     const decision = await this.requireDecision(plan.id, params.key);
     const keys = decision.options.map((o) => o.key);
     if (keys.length && !keys.includes(params.option))
-      throw new OrcaError(
+      throw new OrreryError(
         "PLAN_INVALID",
         `'${params.option}' is not an option of decision '${decision.key}': ${keys.join(", ")}`,
         { planId: plan.id, decisionId: decision.id, options: keys },
@@ -150,7 +150,7 @@ export class PlanControlModel {
       (await this.orc.stores.plan.decisions.get(keyOrId)) ??
       (await this.orc.stores.plan.decisions.list((d) => d.planId === planId && d.key === keyOrId))[0];
     if (!found || found.planId !== planId)
-      throw new OrcaError("PLAN_INVALID", `decision '${keyOrId}' not found in plan ${planId}`, { planId });
+      throw new OrreryError("PLAN_INVALID", `decision '${keyOrId}' not found in plan ${planId}`, { planId });
     return found;
   }
 

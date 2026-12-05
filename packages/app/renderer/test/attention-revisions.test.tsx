@@ -8,8 +8,8 @@ import type {
   PendingRevisionView,
   RevisionBoundaryView,
   RevisionResult,
-} from "@orca/protocol";
-import type { OrcaBridge } from "../../src/bridge.js";
+} from "@orrery/protocol";
+import type { OrreryBridge } from "../../src/bridge.js";
 import { AttentionSurface } from "../src/attention/attention-surface.js";
 import { InlineAsksProvider, StepAsks } from "../src/attention/inline-asks.js";
 import { useAttention, type AttentionFeed } from "../src/attention/use-attention.js";
@@ -73,9 +73,9 @@ let feed: AttentionFeed;
 let controls: Controls;
 let open: OpenInputView[];
 let summaries: PendingRevisionSummary[];
-let pendingRead: ReturnType<typeof vi.fn<NonNullable<OrcaBridge["inputs"]["revisionPending"]>>>;
-let revise: ReturnType<typeof vi.fn<NonNullable<OrcaBridge["inputs"]["revise"]>>>;
-let replace: ReturnType<typeof vi.fn<NonNullable<OrcaBridge["inputs"]["replaceRevision"]>>>;
+let pendingRead: ReturnType<typeof vi.fn<NonNullable<OrreryBridge["inputs"]["revisionPending"]>>>;
+let revise: ReturnType<typeof vi.fn<NonNullable<OrreryBridge["inputs"]["revise"]>>>;
+let replace: ReturnType<typeof vi.fn<NonNullable<OrreryBridge["inputs"]["replaceRevision"]>>>;
 function App({ inline = false, stepRunId = "step-review" }: { inline?: boolean; stepRunId?: string }) {
   feed = useAttention();
   controls = useControls({ onAnswered: feed.answered });
@@ -163,9 +163,9 @@ beforeEach(() => {
     return { ok: true as const, result: receipt };
   });
   replace = vi.fn(async () => ({ ok: true as const, result: receipt }));
-  window.orca.inputs.revisionPending = pendingRead;
-  window.orca.inputs.revise = revise;
-  window.orca.inputs.replaceRevision = replace;
+  window.orrery.inputs.revisionPending = pendingRead;
+  window.orrery.inputs.revise = revise;
+  window.orrery.inputs.replaceRevision = replace;
 });
 afterEach(() => {
   cleanup();
@@ -212,14 +212,14 @@ it.each(["receipt", "notification"])(
     mount();
     await screen.findByLabelText("Correction");
     await act(async () => {});
-    const result = deferred<Awaited<ReturnType<NonNullable<OrcaBridge["inputs"]["revise"]>>>>();
+    const result = deferred<Awaited<ReturnType<NonNullable<OrreryBridge["inputs"]["revise"]>>>>();
     const heldRead = deferred<void>();
     let holdNext = true;
     let leased = false;
     const started: string[] = [];
     const collisions: string[] = [];
-    const list = window.orca.inputs.list;
-    window.orca.inputs.list = async (params) => {
+    const list = window.orrery.inputs.list;
+    window.orrery.inputs.list = async (params) => {
       if (!params?.revisionRunIds?.length) return list(params);
       started.push("discovery");
       if (leased) {
@@ -783,7 +783,7 @@ it("removes protected content after denial and ignores a late pending response a
   push();
   await screen.findByText(/current correction could not be confirmed/);
   expect(screen.queryByText("Recorded correction text", { selector: "pre" })).toBeNull();
-  let finish!: (value: Awaited<ReturnType<NonNullable<OrcaBridge["inputs"]["revisionPending"]>>>) => void;
+  let finish!: (value: Awaited<ReturnType<NonNullable<OrreryBridge["inputs"]["revisionPending"]>>>) => void;
   pendingRead.mockImplementation(
     () =>
       new Promise((resolve) => {
@@ -820,8 +820,8 @@ it.each([false, true])(
     fireEvent.change(screen.getByLabelText("Correction"), {
       target: { value: "Keep my draft across queued refreshes" },
     });
-    const stale = deferred<Awaited<ReturnType<NonNullable<OrcaBridge["inputs"]["revisionPending"]>>>>();
-    const fresh = deferred<Awaited<ReturnType<NonNullable<OrcaBridge["inputs"]["revisionPending"]>>>>();
+    const stale = deferred<Awaited<ReturnType<NonNullable<OrreryBridge["inputs"]["revisionPending"]>>>>();
+    const fresh = deferred<Awaited<ReturnType<NonNullable<OrreryBridge["inputs"]["revisionPending"]>>>>();
     pendingRead.mockImplementationOnce(() => stale.promise).mockImplementationOnce(() => fresh.promise);
     push();
     await waitFor(() => expect(pendingRead).toHaveBeenCalledTimes(2));
@@ -867,8 +867,8 @@ it("drains the old protected read across reconnect and rejects its content befor
   mount();
   await screen.findByRole("button", { name: "Replace pending correction" });
   fireEvent.change(screen.getByLabelText("Correction"), { target: { value: "Old authority draft" } });
-  const stale = deferred<Awaited<ReturnType<NonNullable<OrcaBridge["inputs"]["revisionPending"]>>>>();
-  const fresh = deferred<Awaited<ReturnType<NonNullable<OrcaBridge["inputs"]["revisionPending"]>>>>();
+  const stale = deferred<Awaited<ReturnType<NonNullable<OrreryBridge["inputs"]["revisionPending"]>>>>();
+  const fresh = deferred<Awaited<ReturnType<NonNullable<OrreryBridge["inputs"]["revisionPending"]>>>>();
   pendingRead.mockImplementationOnce(() => stale.promise).mockImplementationOnce(() => fresh.promise);
   push();
   await waitFor(() => expect(pendingRead).toHaveBeenCalledTimes(2));
@@ -912,7 +912,7 @@ it("keeps queued correction reads out of a newly selected inline step", async ()
   summaries = [summary];
   const view = mount(true);
   await screen.findByText("Recorded correction text", { selector: "pre" });
-  const stale = deferred<Awaited<ReturnType<NonNullable<OrcaBridge["inputs"]["revisionPending"]>>>>();
+  const stale = deferred<Awaited<ReturnType<NonNullable<OrreryBridge["inputs"]["revisionPending"]>>>>();
   pendingRead.mockImplementationOnce(() => stale.promise);
   push();
   await waitFor(() => expect(pendingRead).toHaveBeenCalledTimes(2));
@@ -1005,7 +1005,7 @@ it.each([false, true])("retains and disables a draft through a failed refresh (i
 });
 
 it("ignores a late successful mutation after a connection switch and clears the old draft", async () => {
-  let finish!: (value: Awaited<ReturnType<NonNullable<OrcaBridge["inputs"]["revise"]>>>) => void;
+  let finish!: (value: Awaited<ReturnType<NonNullable<OrreryBridge["inputs"]["revise"]>>>) => void;
   revise.mockImplementation(
     () =>
       new Promise((resolve) => {
@@ -1459,7 +1459,7 @@ it.each(["run.completed", "run.failed", "run.cancelled"] as const)(
 
 it("does not borrow a late successful history read across a later authority generation", async () => {
   const call = await directAnswerHandoff();
-  const oldHistory = deferred<Awaited<ReturnType<OrcaBridge["runs"]["events"]>>>();
+  const oldHistory = deferred<Awaited<ReturnType<OrreryBridge["runs"]["events"]>>>();
   let checks = 0;
   fake.script({
     "runs.events": async () => {

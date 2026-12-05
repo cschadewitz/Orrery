@@ -1,11 +1,11 @@
 /**
- * One neutral call shape for the policy (#1119): a call that reaches ORCA as an ACP
+ * One neutral call shape for the policy (#1119): a call that reaches Orrery as an ACP
  * `session/request_permission` and the same call as the Claude Agent SDK hands it over (tool
  * name and input, mapped by `claudeToolPolicyCall`) are decided by the same code.
  *
  * The ACP asks here are what Claude's ACP adapter (`@agentclientprotocol/claude-agent-acp`
  * 0.109.1, `tool-calls/reporters`) sends for each call: its titles, kinds and locations, with
- * paths inside the session's cwd shown relative to it. Where ORCA reproduces the adapter's title
+ * paths inside the session's cwd shown relative to it. Where Orrery reproduces the adapter's title
  * the two routes decide alike, title rules included. Where it cannot, the SDK call is decided at
  * least as strictly: switching routes never loosens a rule (#1119 review).
  */
@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DEFAULT_PERMISSION_POLICY, type PermissionDecision, type PermissionPolicy } from "@orca/core";
+import { DEFAULT_PERMISSION_POLICY, type PermissionDecision, type PermissionPolicy } from "@orrery/core";
 import {
   asPolicyCall,
   callFacts,
@@ -34,15 +34,15 @@ let ws: string;
 let scope: PermissionEvalContext;
 
 beforeAll(async () => {
-  root = realpathSync(await mkdtemp(join(tmpdir(), "orca-policy-call-1119-")));
+  root = realpathSync(await mkdtemp(join(tmpdir(), "orrery-policy-call-1119-")));
   ws = join(root, "ws");
   await mkdir(join(ws, "src"), { recursive: true });
-  await mkdir(join(ws, ".orca"), { recursive: true });
+  await mkdir(join(ws, ".orrery"), { recursive: true });
   await writeFile(join(ws, "src", "a.ts"), "x\n");
-  await writeFile(join(ws, "orca.permissions.json"), "{}\n");
+  await writeFile(join(ws, "orrery.permissions.json"), "{}\n");
   scope = {
     workspaceCwd: ws,
-    protectedPaths: { readOnly: [join(ws, "orca.permissions.json")], noAccess: [join(ws, ".orca")] },
+    protectedPaths: { readOnly: [join(ws, "orrery.permissions.json")], noAccess: [join(ws, ".orrery")] },
   };
 });
 afterAll(async () => {
@@ -67,7 +67,7 @@ const sdk = (toolName: string, toolInput: Record<string, unknown>): PolicyCall =
 const fileAsk = (verb: string, kind: acp.ToolKind, rel: string, input: Record<string, unknown>, suffix = "") =>
   ask({ title: `${verb} ${rel}${suffix}`, kind, locations: [{ path: join(ws, rel) }], rawInput: input });
 
-/** `exact`: ORCA reproduces the adapter's title, so both routes must decide identically. */
+/** `exact`: Orrery reproduces the adapter's title, so both routes must decide identically. */
 type Case = { name: string; exact: boolean; acp: () => acp.RequestPermissionRequest; sdk: () => PolicyCall };
 const cases: Case[] = [
   {
@@ -109,20 +109,20 @@ const cases: Case[] = [
     sdk: () => sdk("Edit", { file_path: join(ws, "src/a.ts"), old_string: "x", new_string: "y" }),
   },
   {
-    name: "a write to ORCA's permission sidecar",
+    name: "a write to Orrery's permission sidecar",
     exact: true,
     acp: () =>
-      fileAsk("Write", "edit", "orca.permissions.json", {
-        file_path: join(ws, "orca.permissions.json"),
+      fileAsk("Write", "edit", "orrery.permissions.json", {
+        file_path: join(ws, "orrery.permissions.json"),
         content: "{}",
       }),
-    sdk: () => sdk("Write", { file_path: join(ws, "orca.permissions.json"), content: "{}" }),
+    sdk: () => sdk("Write", { file_path: join(ws, "orrery.permissions.json"), content: "{}" }),
   },
   {
-    name: "a read of ORCA's store",
+    name: "a read of Orrery's store",
     exact: true,
-    acp: () => fileAsk("Read", "read", ".orca/key", { file_path: join(ws, ".orca/key") }),
-    sdk: () => sdk("Read", { file_path: join(ws, ".orca/key") }),
+    acp: () => fileAsk("Read", "read", ".orrery/key", { file_path: join(ws, ".orrery/key") }),
+    sdk: () => sdk("Read", { file_path: join(ws, ".orrery/key") }),
   },
   {
     name: "a command",
@@ -170,7 +170,7 @@ const cases: Case[] = [
     sdk: () => sdk("mcp__github__create_issue", { title: "x" }),
   },
   {
-    name: "a grep, whose title ORCA does not reproduce",
+    name: "a grep, whose title Orrery does not reproduce",
     exact: false,
     acp: () =>
       ask({
@@ -182,7 +182,7 @@ const cases: Case[] = [
     sdk: () => sdk("Grep", { pattern: "password", "-i": true }),
   },
   {
-    name: "a glob, whose title ORCA does not reproduce",
+    name: "a glob, whose title Orrery does not reproduce",
     exact: false,
     acp: () =>
       ask({
@@ -266,8 +266,8 @@ describe("one decision for a call on either route (#1119)", () => {
     expect(both("a read inside the workspace")).toEqual(["allow", "allow"]);
     expect(both("a command")).toEqual(["ask", "ask"]);
     expect(both("a compound command")).toEqual(["deny", "deny"]);
-    expect(both("a write to ORCA's permission sidecar")).toEqual(["deny", "deny"]);
-    expect(explainPermission(typed, by("a read of ORCA's store").sdk(), scope).basis).toBe("protected");
+    expect(both("a write to Orrery's permission sidecar")).toEqual(["deny", "deny"]);
+    expect(explainPermission(typed, by("a read of Orrery's store").sdk(), scope).basis).toBe("protected");
   });
 
   it("holds a title rule written against the hook's form of the title too", () => {
@@ -432,7 +432,7 @@ describe("one decision for a call on either route (#1119)", () => {
     expect(sdk("Bash", { command: "ls" }).approximate).toBeUndefined();
   });
 
-  it("records no standing allow for a call whose ask ORCA could not reproduce", async () => {
+  it("records no standing allow for a call whose ask Orrery could not reproduce", async () => {
     const file = join(root, "always.json");
     const recorded = await recordAlwaysDecision({
       file,

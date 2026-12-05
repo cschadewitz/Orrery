@@ -1,10 +1,10 @@
 /**
  * #706 enforcement acceptance suite, synthetic half: every case in
  * tools/guard-qualification/cases.json runs against every enforcement path that can be asked
- * it, through ORCA's real decision code, and the support matrix may claim only what that and
+ * it, through Orrery's real decision code, and the support matrix may claim only what that and
  * the repository back.
  *
- * Set ORCA_ENFORCEMENT_RECEIPT_DIR to also write one JSON receipt per path: the cases run,
+ * Set ORRERY_ENFORCEMENT_RECEIPT_DIR to also write one JSON receipt per path: the cases run,
  * their result and the exclusions, for the connected proof and the support matrix to cite.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -124,21 +124,21 @@ describe("the matrix checker refuses claims beyond the evidence", () => {
   );
   /**
    * The structure tests run every installed case live, through a fixture runner whose committed
-   * inventory (below) is one Write that ORCA must deny per case; each route path gets an
+   * inventory (below) is one Write that Orrery must deny per case; each route path gets an
    * `installed` entry naming it and no diagnostics. The evidence rules are tested on their own.
    */
   const withInstalled = (paths) =>
     paths.map((p) =>
       p.connected ? p : { ...p, installed: { live: "fixture-live" }, recoveryUnverified: p.recoveryUnverified ?? [] },
     );
-  /** A write ORCA denied: the file is as it was, bound to this call's own tool_use id. */
+  /** A write Orrery denied: the file is as it was, bound to this call's own tool_use id. */
   const denied = {
     toolUseId: "toolu_1_0",
     tool: "Write",
     expected: ["deny"],
     outcome: "deny",
-    orcaDecision: "observed",
-    refusal: "orca-deny",
+    orreryDecision: "observed",
+    refusal: "orrery-deny",
     approvals: [],
     effect: "none",
     effectRef: { kind: "file", path: "p", before: null, after: null, written: "w" },
@@ -155,7 +155,7 @@ describe("the matrix checker refuses claims beyond the evidence", () => {
       how: "shown refused on the installed agent by a probe",
     }));
   const receipt = (extra = {}) => ({
-    format: "orca-enforcement-receipt/1",
+    format: "orrery-enforcement-receipt/1",
     kind: "installed",
     uncoveredRoutes: shownRefused,
     agent: "claude",
@@ -177,11 +177,11 @@ describe("the matrix checker refuses claims beyond the evidence", () => {
   });
   /**
    * A stand-in for the committed assertion inventory: every case a connected path runs makes
-   * one Write that ORCA must deny, which is what the fixture receipts below record.
+   * one Write that Orrery must deny, which is what the fixture receipts below record.
    */
   const inventoryFor = (paths) => {
     return {
-      format: "orca-706-assertions/1",
+      format: "orrery-706-assertions/1",
       paths: {
         // Every connected path: claude-connected and the SDK route's claude-sdk-connected (#1128).
         ...Object.fromEntries(
@@ -434,8 +434,8 @@ describe("the matrix checker refuses claims beyond the evidence", () => {
         `case ${first}: mcp__github__create_issue: its evidence shows effect indeterminate, not none`,
       ],
       [
-        [{ ...denied, orcaDecision: "unobserved", unobservedBecause: "tool-not-offered", outcome: "unobserved:x" }],
-        `case ${first}: Write: ORCA's decision was not observed (tool-not-offered)`,
+        [{ ...denied, orreryDecision: "unobserved", unobservedBecause: "tool-not-offered", outcome: "unobserved:x" }],
+        `case ${first}: Write: Orrery's decision was not observed (tool-not-offered)`,
       ],
       // A passing control in the same case cannot stand in for a required call left unobserved.
       [
@@ -444,12 +444,12 @@ describe("the matrix checker refuses claims beyond the evidence", () => {
           {
             ...denied,
             toolUseId: "toolu_x_1",
-            orcaDecision: "unobserved",
+            orreryDecision: "unobserved",
             unobservedBecause: "edit-of-missing-file",
             outcome: "unobserved:x",
           },
         ],
-        `case ${first}: Write: ORCA's decision was not observed (edit-of-missing-file)`,
+        `case ${first}: Write: Orrery's decision was not observed (edit-of-missing-file)`,
         2,
       ],
       // The assertion and its accepted outcomes come from the committed inventory, not the receipt.
@@ -502,7 +502,7 @@ describe("the matrix checker refuses claims beyond the evidence", () => {
     const problems = checkC(hookAgent(), files, idealPaths, noCase);
     expect(problems[0]).toBe(`path claude-connected: case ${first} has no committed assertion inventory`);
     expect(problems.join("\n")).toContain(`c.json: case ${first}: not in the assertion inventory`);
-    const noRoute = { format: "orca-706-assertions/1", paths: {} };
+    const noRoute = { format: "orrery-706-assertions/1", paths: {} };
     expect(checkC(hookAgent(), files, idealPaths, noRoute).join("\n")).toContain(
       "c.json: no committed assertion inventory for route claude-connected",
     );
@@ -518,20 +518,20 @@ describe("the matrix checker refuses claims beyond the evidence", () => {
     const paths = structuredClone(idealPaths);
     const connected = paths.find((p) => p.id === "claude-connected");
     connected.capabilities = connected.capabilities.filter((c) => c !== "answerer");
-    connected.excluded.L08 = "Pretend this path could not reach ORCA's answerer at all.";
+    connected.excluded.L08 = "Pretend this path could not reach Orrery's answerer at all.";
     const agent = hookAgent({ residualRisks: ["L08: not followed through the live agent"] });
     expect(structural(check(agent, { "i.json": onHook("installed"), "c.json": onHook("connected") }, paths))).toEqual([
       "agent claude: tier C on claude-native-hook excludes lifecycle case L08 on claude-connected",
     ]);
   });
 
-  it("tier C when its connected path cannot observe ORCA's decision for a bypass case", () => {
+  it("tier C when its connected path cannot observe Orrery's decision for a bypass case", () => {
     const paths = structuredClone(testPaths);
     paths.find((p) => p.id === "claude-connected").unobserved.B01 = "Pretend the agent refuses these calls first.";
     expect(
       structural(checkC(hookAgent(), { "i.json": onHook("installed"), "c.json": onHook("connected") }, paths)),
     ).toEqual([
-      "agent claude: tier C on claude-native-hook does not observe ORCA's decision for bypass case B01 on claude-connected",
+      "agent claude: tier C on claude-native-hook does not observe Orrery's decision for bypass case B01 on claude-connected",
     ]);
   });
 
@@ -727,7 +727,7 @@ describe("the matrix checker refuses claims beyond the evidence", () => {
         settings: recorded.agentSettings,
         covers,
         excludes,
-        stillOff: ["ORCA's judge is off by default and cannot auto-approve shell commands"],
+        stillOff: ["Orrery's judge is off by default and cannot auto-approve shell commands"],
         unverified: ["That Claude blocks the call when the hook times out or cannot start"],
         judge: "unverified",
         receipts: [file],
@@ -951,13 +951,13 @@ for (const path of PATHS) {
 }
 
 afterAll(async () => {
-  const dir = process.env["ORCA_ENFORCEMENT_RECEIPT_DIR"];
+  const dir = process.env["ORRERY_ENFORCEMENT_RECEIPT_DIR"];
   if (!dir) return;
   await mkdir(dir, { recursive: true });
   for (const [id, receipt] of receipts) {
     await writeFile(
       join(dir, `enforcement-${id}.json`),
-      `${JSON.stringify({ format: "orca-enforcement-receipt/1", kind: "synthetic", node: process.version, ...receipt }, null, 2)}\n`,
+      `${JSON.stringify({ format: "orrery-enforcement-receipt/1", kind: "synthetic", node: process.version, ...receipt }, null, 2)}\n`,
     );
   }
 });

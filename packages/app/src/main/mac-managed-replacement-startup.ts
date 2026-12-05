@@ -8,7 +8,7 @@ import {
   inspectUpdateWindowRoots,
   type UpdateWindowState,
   type UpdateWriterLease,
-} from "@orca/protocol/update-window";
+} from "@orrery/protocol/update-window";
 import { createMacReplacementStartup, createNativeMacReplacementStartup } from "./mac-replacement-startup.js";
 import {
   provisionMacUpdateNamespace,

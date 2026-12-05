@@ -4,7 +4,7 @@ import {
   EMPTY_MEMORY_STATE,
   MemoryEntrySchema,
   MemoryEventSchema,
-  OrcaError,
+  OrreryError,
   applyMemoryEvent,
   memoryEntries,
   redactMemoryEvent,
@@ -60,8 +60,8 @@ const refusal = (fn: () => unknown): string => {
   try {
     fn();
   } catch (error) {
-    expect(error).toBeInstanceOf(OrcaError);
-    expect((error as OrcaError).code).toBe("MEMORY_INVALID");
+    expect(error).toBeInstanceOf(OrreryError);
+    expect((error as OrreryError).code).toBe("MEMORY_INVALID");
     return (error as Error).message;
   }
   throw new Error("expected MEMORY_INVALID");

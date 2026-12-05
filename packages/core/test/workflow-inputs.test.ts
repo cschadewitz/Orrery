@@ -9,8 +9,8 @@ import {
   sensitiveInputNames,
   validateWorkflowInputs,
   type WorkflowDefinition,
-} from "@orca/core";
-import * as schemas from "@orca/core/schemas";
+} from "@orrery/core";
+import * as schemas from "@orrery/core/schemas";
 
 const GRAPH = `
 start: s

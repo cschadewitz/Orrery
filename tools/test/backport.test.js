@@ -67,7 +67,7 @@ describe("tools/backport.sh", () => {
   let clone;
   let log;
   beforeEach(() => {
-    work = mkdtempSync(join(tmpdir(), "orca-backport-"));
+    work = mkdtempSync(join(tmpdir(), "orrery-backport-"));
     origin = join(work, "origin");
     mkdirSync(origin);
     git(origin, "init", "-q", "-b", "main");

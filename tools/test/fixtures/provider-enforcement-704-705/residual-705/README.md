@@ -8,7 +8,7 @@ Nothing here is a provider distribution, an executable launcher or a capability 
   [`manifest.json`](manifest.json), which records line range, Git blob of the whole upstream file,
   SHA-256 and byte length of each excerpt. Gemini excerpts named in the test run with labelled
   synthetic stubs; Codex (Rust) and codex-acp excerpts are only read as text.
-- `pi/pi-bash-cwd-addendum.diff`: an ORCA-authored proposal that applies after the merged
+- `pi/pi-bash-cwd-addendum.diff`: an Orrery-authored proposal that applies after the merged
   [`pi-proposal/proposed/pi-bash.diff`](../pi-proposal/proposed/pi-bash.diff). It is not upstream code.
 - The merged `gemini-proposal/` and `pi-proposal/` fixtures and `source-pins.json` are used
   read-only and checked against their own manifests; none is modified.

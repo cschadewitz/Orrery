@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { WORKFLOW_DRAFT_METHOD_CONTRACTS } from "@orca/protocol";
+import { WORKFLOW_DRAFT_METHOD_CONTRACTS } from "@orrery/protocol";
 import { callWorkflowDraft } from "../src/client/workflow-draft-client.js";
 
 describe("workflow draft client bindings (#180)", () => {

@@ -1,5 +1,5 @@
 /** Display classification of audited core fields; this grants no read/write authority. */
-import type { ConfigFieldMetadata } from "@orca/protocol";
+import type { ConfigFieldMetadata } from "@orrery/protocol";
 
 // Arbitrary execution/transport strings may contain credentials. Preserve them in source,
 // but do not echo values, enum literals or descriptions into new semantic summaries.

@@ -2,7 +2,7 @@
 import { afterEach, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { CredentialStore, OwnershipStore, ReadModel, orchestratorResolver, startDaemon } from "@orca/daemon";
+import { CredentialStore, OwnershipStore, ReadModel, orchestratorResolver, startDaemon } from "@orrery/daemon";
 import { artifactFixture } from "../../daemon/test/fixture.js";
 import { DaemonOperatorBackend } from "../src/mcp/backend.js";
 import { createOperatorServer } from "../src/mcp/server.js";
@@ -19,7 +19,7 @@ it("inspects a pre-existing run, pages public history, reads final artifacts and
   const reads = new ReadModel({ orchestrator: f.orchestrator });
   const daemon = await startDaemon({
     workspaceId: crypto.randomUUID(),
-    orcaVersion: "integration-test",
+    orreryVersion: "integration-test",
     capabilities: ["runs.read"],
     reads,
     operatorSources: {
@@ -78,7 +78,7 @@ it("inspects a pre-existing run, pages public history, reads final artifacts and
   const artifactId = artifacts.items.find((r) => r.mediaType?.startsWith("text/"))!.artifactId!;
   const content = await backend.call("artifact", { target, runId: "run-art", artifactId });
   expect(content.text).toBeTruthy();
-  expect(JSON.stringify(content)).not.toContain("/work/orca");
+  expect(JSON.stringify(content)).not.toContain("/work/orrery");
   const denied = await connect(restricted.token);
   expect((await denied.backend.call("page", { target, collection: "runs" })).items).toEqual([]);
   expect(

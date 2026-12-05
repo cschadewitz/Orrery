@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState, type JSX } from "react";
-import { ConfigFormSchemaSchema } from "@orca/protocol";
+import { ConfigFormSchemaSchema } from "@orrery/protocol";
 import { parse as parseYaml } from "yaml";
 import { describeConfigFormSchema } from "../../../daemon/src/config-form-schema.js";
 import { lowerConfigEdits } from "../../../daemon/src/config-collection-edits.js";

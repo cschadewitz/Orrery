@@ -29,7 +29,7 @@ afterEach(() => {
   for (const path of scratch.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 function fixture(arch = "arm64", platform = "darwin") {
-  const root = mkdtempSync(join(tmpdir(), "orca-native-package-"));
+  const root = mkdtempSync(join(tmpdir(), "orrery-native-package-"));
   scratch.push(root);
   mkdirSync(join(root, "native/diagnostics"), { recursive: true });
   for (const name of [
@@ -60,7 +60,7 @@ function fixture(arch = "arm64", platform = "darwin") {
     join(directory, "manifest.json"),
     JSON.stringify(nativePackageManifest(directory, arch, root, platform)) + "\n",
   );
-  const resources = join(root, "image/ORCA.app/Contents/Resources");
+  const resources = join(root, "image/Orrery.app/Contents/Resources");
   const context = {
     arch: Arch[arch],
     electronPlatformName: platform,
@@ -91,7 +91,7 @@ it("the actual builder validates the hooks/config and keeps native output out of
 });
 
 it("the actual Mac builder copies the existing native validator with its relative imports intact", async () => {
-  const resources = mkdtempSync(join(tmpdir(), "orca-native-validator-package-"));
+  const resources = mkdtempSync(join(tmpdir(), "orrery-native-validator-package-"));
   scratch.push(resources);
   const matchers = getFileMatchers(config, "extraResources", resources, {
     defaultSrc: appRoot,

@@ -1,6 +1,6 @@
 /**
  * Enroll a delegation remote with the host keys this computer's tailnet advertises (#1229), for
- * Config › Remote daemons: the app's side of `orca-cli remote enroll <id> --tailnet`.
+ * Config › Remote daemons: the app's side of `orrery remote enroll <id> --tailnet`.
  *
  * The request carries the binding of the remote the person reviewed (`remotes.binding`'s, as
  * `expect`). Main reads the remote again on the connection the request was made on, and refuses
@@ -16,8 +16,8 @@
  * Electron-free, so each refusal is a plain test.
  */
 import { z } from "zod";
-import type { RemotesBindingResult, RemotesEnrollParams, RemotesEnrollResult } from "@orca/protocol";
-import { advertisedEnrollmentKeys, type TailnetRead } from "@orca/protocol/tailnet";
+import type { RemotesBindingResult, RemotesEnrollParams, RemotesEnrollResult } from "@orrery/protocol";
+import { advertisedEnrollmentKeys, type TailnetRead } from "@orrery/protocol/tailnet";
 import { DaemonClientError } from "../client/daemon-client.js";
 
 /** What the renderer sends: everything `remotes.enroll` takes except the host keys, and the binding. */

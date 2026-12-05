@@ -10,17 +10,17 @@ import {
   commandTextOf,
   derivePermissionRules,
   isWildcardPermissionRule,
-  OrcaConfigSchema,
+  OrreryConfigSchema,
   parseCommand,
   parseCommandPattern,
   permissionPolicyFileVersion,
   PermissionPolicyFileSchema,
-} from "@orca/core";
-import type { PermissionPolicy, PermissionRule } from "@orca/core";
+} from "@orrery/core";
+import type { PermissionPolicy, PermissionRule } from "@orrery/core";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decidePermission, loadEffectivePermissionPolicy } from "@orca/agents";
+import { decidePermission, loadEffectivePermissionPolicy } from "@orrery/agents";
 
 const run = (title: string, rawInput?: unknown): acp.RequestPermissionRequest => ({
   sessionId: "s",
@@ -218,9 +218,9 @@ describe("a policy that restricts commands allows none (#702 review)", () => {
   });
 
   it("allows no command when a sidecar that might hold a restriction cannot be read", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-cmd-unreadable-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-cmd-unreadable-"));
     try {
-      const file = join(dir, "orca.permissions.json");
+      const file = join(dir, "orrery.permissions.json");
       await writeFile(file, "{ not json", "utf8");
       const agent = { id: "a", permissions: { default: "allow" as const, rules: [legacyAllow] } };
       const unreadable: string[] = [];
@@ -242,7 +242,7 @@ describe("a policy that restricts commands allows none (#702 review)", () => {
 
   it("refuses a config that pairs command rules with an allow for commands, and says what to change", () => {
     const withRules = (rules: unknown[], extra: Record<string, unknown> = {}) =>
-      OrcaConfigSchema.safeParse({
+      OrreryConfigSchema.safeParse({
         version: 2,
         agents: [{ id: "a", type: "acp", command: "agent", permissions: { rules, ...extra } }],
       });
@@ -289,13 +289,13 @@ describe("where command rules may be written", () => {
       command: "agent",
       permissions: { rules: [{ match: { kind: "execute", command: "git push" }, decision: "deny" }] },
     };
-    const v1 = OrcaConfigSchema.safeParse({ agents: [agent] });
+    const v1 = OrreryConfigSchema.safeParse({ agents: [agent] });
     expect(v1.success).toBe(false);
     expect(JSON.stringify(v1.error?.issues)).toContain("version: 2");
-    expect(OrcaConfigSchema.safeParse({ version: 2, agents: [agent] }).success).toBe(true);
-    expect(OrcaConfigSchema.safeParse({ version: 2, agents: [{ ...agent, permissions: { rules: [] } }] }).success).toBe(
-      true,
-    );
+    expect(OrreryConfigSchema.safeParse({ version: 2, agents: [agent] }).success).toBe(true);
+    expect(
+      OrreryConfigSchema.safeParse({ version: 2, agents: [{ ...agent, permissions: { rules: [] } }] }).success,
+    ).toBe(true);
   });
 
   it("refuses a command allow in the config, at any version", () => {
@@ -305,7 +305,7 @@ describe("where command rules may be written", () => {
       command: "agent",
       permissions: { rules: [{ match: { kind: "execute", command: "npm *" }, decision: "allow" }] },
     };
-    const parsed = OrcaConfigSchema.safeParse({ version: 2, agents: [agent] });
+    const parsed = OrreryConfigSchema.safeParse({ version: 2, agents: [agent] });
     expect(parsed.success).toBe(false);
     expect(JSON.stringify(parsed.error?.issues)).toContain("can deny or ask, not allow");
   });
@@ -318,8 +318,8 @@ describe("where command rules may be written", () => {
       permissions: { rules: [{ match: { command: "a && b" }, decision: "deny" }] },
     };
     const ok = { ...bad, permissions: { rules: [{ match: { command: "git push" }, decision: "deny" }] } };
-    expect(OrcaConfigSchema.safeParse({ version: 2, agents: [bad] }).success).toBe(false);
-    expect(OrcaConfigSchema.safeParse({ version: 2, agents: [ok] }).success).toBe(true);
+    expect(OrreryConfigSchema.safeParse({ version: 2, agents: [bad] }).success).toBe(false);
+    expect(OrreryConfigSchema.safeParse({ version: 2, agents: [ok] }).success).toBe(true);
   });
 });
 

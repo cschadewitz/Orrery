@@ -9,7 +9,7 @@
  * opaque token bound to it and to the exact daemon; the confirmation sends back only that token.
  */
 import { useEffect, useState, type JSX } from "react";
-import type { ConfigGenerationStatus } from "@orca/protocol";
+import type { ConfigGenerationStatus } from "@orrery/protocol";
 import type { DaemonRestartState, DaemonRestartWork } from "../../../src/daemon-restart-contract.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { Button, Text } from "../ui/index.js";
@@ -39,7 +39,7 @@ export function DaemonRestartOffer({
   /** The configuration generation the connected daemon reports; drives when the offer appears. */
   generation: ConfigGenerationStatus | undefined;
 }): JSX.Element | null {
-  const bridge = window.orca.daemonRestart;
+  const bridge = window.orrery.daemonRestart;
   const [state, setState] = useState<DaemonRestartState | undefined>(() => bridge?.read());
   const announce = useAnnounce();
   useEffect(() => bridge?.subscribe(setState), [bridge]);
@@ -68,7 +68,7 @@ export function DaemonRestartOffer({
   };
   const changed = generation?.restartRequired.length ? ` (${generation.restartRequired.join(", ")})` : "";
   return (
-    <section className="orca-config__section" aria-label="Daemon restart" data-daemon-restart={state.phase}>
+    <section className="orrery-config__section" aria-label="Daemon restart" data-daemon-restart={state.phase}>
       <Text style="heading" as="h2">
         Daemon restart
       </Text>

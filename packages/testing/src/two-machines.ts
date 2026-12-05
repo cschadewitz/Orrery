@@ -1,24 +1,24 @@
 /**
- * Two (or more) ORCA machines in separate containers, for the cross-machine acceptance test
+ * Two (or more) Orrery machines in separate containers, for the cross-machine acceptance test
  * (#885 phase 2).
  *
  * Where the two-daemon fixture (`./two-daemons.ts`) runs two daemons as the current user on
  * one host, this one gives each daemon a machine of its own: a container from
  * `packages/testing/machine/Dockerfile` (Ubuntu 24.04, sshd, and the headless server bundle
  * this checkout builds (#876), unpacked as a release ships it, with nothing else of the
- * repository), its own host keys, its own `orca` account and its own name on a private Docker
+ * repository), its own host keys, its own `orrery` account and its own name on a private Docker
  * network. Each daemon listens only on its machine's loopback, as a server's does. A parent
  * daemon reaches a worker the way it reaches any host: over the network, through the worker's
- * sshd, logged in as `orca`, with the host key it was told to trust.
+ * sshd, logged in as `orrery`, with the host key it was told to trust.
  *
- * The test drives each daemon from inside its machine (`docker exec`, as `orca`, with the
+ * The test drives each daemon from inside its machine (`docker exec`, as `orrery`, with the
  * small `machine/rpc.mjs`), never through a published port, so no daemon is bound beyond
  * loopback for the test's sake.
  *
- * It runs only where `ORCA_TWO_MACHINES=1` (the dedicated CI job sets it): building the bundle
+ * It runs only where `ORRERY_TWO_MACHINES=1` (the dedicated CI job sets it): building the bundle
  * and the image takes minutes, and Docker is not on every runner. With it set, a missing
- * Docker fails rather than skips. `ORCA_SERVER_BUNDLE` names an already built
- * `orca-server-*.tar.xz` to use instead of building one; `ORCA_MACHINE_BASE` names a base image
+ * Docker fails rather than skips. `ORRERY_SERVER_BUNDLE` names an already built
+ * `orrery-server-*.tar.xz` to use instead of building one; `ORRERY_MACHINE_BASE` names a base image
  * that already has the packages, for a build host with no route to the Ubuntu archive.
  */
 import { spawn } from "node:child_process";
@@ -31,19 +31,19 @@ import { repoRoot } from "./child-bundle.js";
 import type { RpcAnswer } from "./two-daemons.js";
 
 /** Set to `1` to run the machines; without it `startMachines` answers `undefined`. */
-export const TWO_MACHINES_ENV = "ORCA_TWO_MACHINES";
+export const TWO_MACHINES_ENV = "ORRERY_TWO_MACHINES";
 /** The account the daemon runs as and a parent logs in as, on every machine. */
-export const MACHINE_USER = "orca";
-/** Each machine's workspace: `orca.config.yaml`, `.orca/` and `auth/` live here. */
-export const MACHINE_WORKSPACE = "/home/orca/ws";
+export const MACHINE_USER = "orrery";
+/** Each machine's workspace: `orrery.config.yaml`, `.orrery/` and `auth/` live here. */
+export const MACHINE_WORKSPACE = "/home/orrery/ws";
 /** The port each daemon listens on, on its own loopback (the default an enrollment assumes). */
 export const MACHINE_DAEMON_PORT = 6722;
 /** The bundle's Node and scripted agent, for an agent spec on a machine. */
-export const MACHINE_NODE = "/opt/orca-server/runtime/bin/node";
-export const MACHINE_SCRIPTED_AGENT = "/opt/orca-server/scripted-agent/main.js";
+export const MACHINE_NODE = "/opt/orrery-server/runtime/bin/node";
+export const MACHINE_SCRIPTED_AGENT = "/opt/orrery-server/scripted-agent/main.js";
 
 const MACHINE_DIR = join(repoRoot, "packages", "testing", "machine");
-const RPC = "/opt/orca-test/rpc.mjs";
+const RPC = "/opt/orrery-test/rpc.mjs";
 const READY_MS = 30_000;
 
 export interface ExecResult {
@@ -53,22 +53,22 @@ export interface ExecResult {
 }
 
 export interface Machine {
-  /** The machine's name on the network, which is also its hostname (`ssh orca@<name>`). */
+  /** The machine's name on the network, which is also its hostname (`ssh orrery@<name>`). */
   readonly name: string;
-  /** Run a command in the machine, as `orca` unless `user` says otherwise. */
+  /** Run a command in the machine, as `orrery` unless `user` says otherwise. */
   exec(argv: readonly string[], options?: { user?: string; input?: string; timeoutMs?: number }): Promise<ExecResult>;
-  /** Write a file as `orca`, creating its directory. */
+  /** Write a file as `orrery`, creating its directory. */
   writeFile(path: string, text: string, mode?: number): Promise<void>;
   /**
-   * Write the workspace's `orca.config.yaml` (and `files`, relative to the workspace) and start
-   * `orca serve` there, waiting until it answers. Starting again stops the running one first.
+   * Write the workspace's `orrery.config.yaml` (and `files`, relative to the workspace) and start
+   * `orrery serve` there, waiting until it answers. Starting again stops the running one first.
    */
   serve(config: string, files?: Readonly<Record<string, string>>): Promise<void>;
   /** One JSON-RPC call to this machine's daemon, with its local token. */
   call(method: string, params: unknown): Promise<RpcAnswer>;
-  /** The machine's ed25519 host key fingerprint (`SHA256:…`), for `orca remote enroll --host-key`. */
+  /** The machine's ed25519 host key fingerprint (`SHA256:…`), for `orrery remote enroll --host-key`. */
   readonly hostKeyFingerprint: string;
-  /** `orca`'s public key on this machine, for another machine's `authorized_keys`. */
+  /** `orrery`'s public key on this machine, for another machine's `authorized_keys`. */
   readonly publicKey: string;
   /** The daemon's output so far, for a failure message. */
   log(): Promise<string>;
@@ -76,7 +76,7 @@ export interface Machine {
 
 export interface Machines {
   readonly machines: Readonly<Record<string, Machine>>;
-  /** Let `from`'s `orca` log in to `to` as `orca` with its key, as an operator would set up. */
+  /** Let `from`'s `orrery` log in to `to` as `orrery` with its key, as an operator would set up. */
   authorize(from: string, to: string): Promise<void>;
   /** Take a machine off the network (its connections stall), and put it back. */
   disconnect(name: string): Promise<void>;
@@ -87,7 +87,7 @@ export interface Machines {
 
 /**
  * Start one container per name on a private network, each with sshd running and its own keys.
- * Answers `undefined` unless `ORCA_TWO_MACHINES=1`.
+ * Answers `undefined` unless `ORRERY_TWO_MACHINES=1`.
  */
 export async function startMachines(names: readonly string[]): Promise<Machines | undefined> {
   if (process.env[TWO_MACHINES_ENV] !== "1") return undefined;
@@ -95,7 +95,7 @@ export async function startMachines(names: readonly string[]): Promise<Machines 
   if (docker.status !== 0) throw new Error(`${TWO_MACHINES_ENV}=1 but Docker is not usable: ${docker.stderr}`);
   const image = await machineImage();
   const id = randomBytes(4).toString("hex");
-  const network = `orca-machines-${id}`;
+  const network = `orrery-machines-${id}`;
   const containers: string[] = [];
   let closing: Promise<void> | undefined;
   const close = () =>
@@ -107,7 +107,7 @@ export async function startMachines(names: readonly string[]): Promise<Machines 
     await must("docker", ["network", "create", "--internal", network]);
     const machines: Record<string, Machine> = {};
     for (const name of names) {
-      const container = `orca-${name}-${id}`;
+      const container = `orrery-${name}-${id}`;
       await must("docker", [
         "run",
         "-d",
@@ -135,10 +135,10 @@ export async function startMachines(names: readonly string[]): Promise<Machines 
         );
       },
       disconnect: async (name) => {
-        await must("docker", ["network", "disconnect", network, `orca-${name}-${id}`]);
+        await must("docker", ["network", "disconnect", network, `orrery-${name}-${id}`]);
       },
       reconnect: async (name) => {
-        await must("docker", ["network", "connect", "--alias", name, network, `orca-${name}-${id}`]);
+        await must("docker", ["network", "connect", "--alias", name, network, `orrery-${name}-${id}`]);
       },
       close,
     };
@@ -169,9 +169,9 @@ async function machine(name: string, container: string): Promise<Machine> {
   await check([
     "sh",
     "-c",
-    `mkdir -p -m 700 ~/.ssh && ssh-keygen -q -t ed25519 -N '' -C orca@${name} -f ~/.ssh/id_ed25519 && mkdir -p ${MACHINE_WORKSPACE}`,
+    `mkdir -p -m 700 ~/.ssh && ssh-keygen -q -t ed25519 -N '' -C orrery@${name} -f ~/.ssh/id_ed25519 && mkdir -p ${MACHINE_WORKSPACE}`,
   ]);
-  const publicKey = (await check(["cat", "/home/orca/.ssh/id_ed25519.pub"])).trim();
+  const publicKey = (await check(["cat", "/home/orrery/.ssh/id_ed25519.pub"])).trim();
 
   const writeFile = async (path: string, text: string, mode = 0o644) => {
     await check(
@@ -188,19 +188,19 @@ async function machine(name: string, container: string): Promise<Machine> {
     } catch {
       body = undefined;
     }
-    if (!body || typeof body.ok !== "boolean") throw new Error(`${name}: ${method}: no ORCA answer: ${out.stdout}`);
+    if (!body || typeof body.ok !== "boolean") throw new Error(`${name}: ${method}: no Orrery answer: ${out.stdout}`);
     return body;
   };
   const log = async () => (await exec(["sh", "-c", "cat ~/serve.log 2>/dev/null"])).stdout;
   const serve = async (config: string, files: Readonly<Record<string, string>> = {}) => {
-    await exec(["sh", "-c", "pkill -u orca -f 'orca-daemon.mjs serve' && sleep 1; true"]);
-    await writeFile(`${MACHINE_WORKSPACE}/orca.config.yaml`, config);
+    await exec(["sh", "-c", "pkill -u orrery -f 'orrery-daemon.mjs serve' && sleep 1; true"]);
+    await writeFile(`${MACHINE_WORKSPACE}/orrery.config.yaml`, config);
     for (const [path, text] of Object.entries(files)) await writeFile(`${MACHINE_WORKSPACE}/${path}`, text);
     // Detached from this exec, as a service would be; its output goes to ~/serve.log.
     await check([
       "sh",
       "-c",
-      `cd ${MACHINE_WORKSPACE} && rm -f ~/serve.log && (nohup orca serve --port ${MACHINE_DAEMON_PORT} > ~/serve.log 2>&1 &)`,
+      `cd ${MACHINE_WORKSPACE} && rm -f ~/serve.log && (nohup orrery serve --port ${MACHINE_DAEMON_PORT} > ~/serve.log 2>&1 &)`,
     ]);
     const end = Date.now() + READY_MS;
     for (;;) {
@@ -218,9 +218,9 @@ let image: Promise<string> | undefined;
 /** The machine image for this checkout's server bundle, built once per test process. */
 function machineImage(): Promise<string> {
   return (image ??= (async () => {
-    const work = await mkdtemp(join(tmpdir(), "orca-machine-"));
+    const work = await mkdtemp(join(tmpdir(), "orrery-machine-"));
     try {
-      const bundle = process.env.ORCA_SERVER_BUNDLE ?? (await buildBundle(join(work, "build")));
+      const bundle = process.env.ORRERY_SERVER_BUNDLE ?? (await buildBundle(join(work, "build")));
       const context = join(work, "context");
       await mkdir(context);
       for (const file of ["Dockerfile", "rpc.mjs"]) await copyFile(join(MACHINE_DIR, file), join(context, file));
@@ -231,8 +231,8 @@ function machineImage(): Promise<string> {
         .update(await readFile(join(MACHINE_DIR, "rpc.mjs")))
         .digest("hex")
         .slice(0, 16);
-      const tag = `orca-machine-test:${digest}`;
-      const base = process.env.ORCA_MACHINE_BASE;
+      const tag = `orrery-machine-test:${digest}`;
+      const base = process.env.ORRERY_MACHINE_BASE;
       await must(
         "docker",
         [
@@ -264,7 +264,7 @@ async function buildBundle(dir: string): Promise<string> {
     [
       join(repoRoot, "packages", "app", "scripts", "build-daemon.js"),
       "--outfile",
-      join(daemon, "orca-daemon.mjs"),
+      join(daemon, "orrery-daemon.mjs"),
       "--server",
     ],
     { cwd: repoRoot, timeoutMs: 300_000 },

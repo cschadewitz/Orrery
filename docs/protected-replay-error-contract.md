@@ -20,7 +20,7 @@ available; there is no new public error code or configurable diagnostic.
 
 The boundary reconstructs this fixed error. It never forwards the original
 message, stack, properties, details or cause, even if a marked error was mutated.
-Matching OrcaError codes/messages, arbitrary exceptions, raw schema/parser exceptions,
+Matching OrreryError codes/messages, arbitrary exceptions, raw schema/parser exceptions,
 malformed envelopes, failed authentication and missing payload files instead use
 `RUN_STATE: protected execution record or key is missing, invalid or unreadable`.
 The fixed observation-limit diagnostic retains its separate internal identity.

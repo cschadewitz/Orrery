@@ -1,7 +1,7 @@
 /** The shipped SDLC must consume the deploy report's status, independently of interpreter completion. */
 import { rm } from "node:fs/promises";
 import { afterEach, expect, it } from "vitest";
-import { parseDeliverablesBlock, serializeFrontMatter, succeeded } from "@orca/core";
+import { parseDeliverablesBlock, serializeFrontMatter, succeeded } from "@orrery/core";
 import { harness } from "./helpers.js";
 
 const dirs: string[] = [];

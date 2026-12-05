@@ -8,18 +8,18 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentRegistry, LocalHost } from "@orca/agents";
-import { AgentSpecSchema } from "@orca/core";
-import { FakeClock, OrcaError, TemplateRegistry, WorkflowRegistry, parseWorkflow, silentLogger } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput, runLeaseResource, startDryRun } from "@orca/engine";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
+import { AgentSpecSchema } from "@orrery/core";
+import { FakeClock, OrreryError, TemplateRegistry, WorkflowRegistry, parseWorkflow, silentLogger } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput, runLeaseResource, startDryRun } from "@orrery/engine";
 import {
   RunsDryRunReportResultSchema,
   RunsGetResultSchema,
   RunsListResultSchema,
   WorkflowDraftDryRunResultSchema,
-} from "@orca/protocol";
-import { memoryStores } from "@orca/store";
-import { ConfigModel, ControlModel, ReadModel, dispatch, methodsFor, type MethodContext } from "@orca/daemon";
+} from "@orrery/protocol";
+import { memoryStores } from "@orrery/store";
+import { ConfigModel, ControlModel, ReadModel, dispatch, methodsFor, type MethodContext } from "@orrery/daemon";
 import { WorkflowDraftService } from "../src/workflow-drafts.js";
 
 const dirs: string[] = [];
@@ -89,10 +89,10 @@ function orchestratorOver(stores = memoryStores(new FakeClock())) {
 }
 
 async function harness() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-dry-run-methods-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-dry-run-methods-"));
   dirs.push(dir);
   await mkdir(join(dir, "workflows"));
-  await writeFile(join(dir, "orca.config.yaml"), "workflows: ['workflows/*.yaml']\ntemplates: []\n");
+  await writeFile(join(dir, "orrery.config.yaml"), "workflows: ['workflows/*.yaml']\ntemplates: []\n");
   await writeFile(join(dir, "workflows", "gated.yaml"), GATED);
   await writeFile(join(dir, "workflows", "agented.yaml"), AGENTED);
   const config = new ConfigModel({ configDir: dir });
@@ -122,7 +122,7 @@ async function harness() {
   const reads = new ReadModel({ orchestrator: o.orchestrator });
   const control = new ControlModel({ orchestrator: o.orchestrator, reads });
   const ctx: MethodContext = {
-    orcaVersion: "0.8.0-test",
+    orreryVersion: "0.8.0-test",
     capabilities: ["runs.read", "runs.subscribe", "runs.control"],
     identity: { workspaceId: "w", instanceId: "i" },
     reads,
@@ -243,7 +243,7 @@ describe("ControlModel.dryRun's bound authority", () => {
     const definition = parseWorkflow(GATED);
     await expect(
       h.control.dryRun(definition, 0, {}, undefined, {
-        authorize: () => Promise.reject(new OrcaError("WORKFLOW_NOT_FOUND", "no")),
+        authorize: () => Promise.reject(new OrreryError("WORKFLOW_NOT_FOUND", "no")),
       }),
     ).rejects.toMatchObject({ code: "WORKFLOW_NOT_FOUND" });
     expect(await h.orchestrator.listRuns()).toEqual([]);
@@ -262,7 +262,7 @@ describe("ControlModel.dryRun's bound authority", () => {
     const h = await harness();
     await expect(
       h.control.dryRun(parseWorkflow(GATED), 0, {}, undefined, {
-        attributeStartedRun: () => Promise.reject(new OrcaError("INTERNAL", "ownership could not be persisted")),
+        attributeStartedRun: () => Promise.reject(new OrreryError("INTERNAL", "ownership could not be persisted")),
       }),
     ).rejects.toMatchObject({ code: "INTERNAL" });
     const [runId] = await h.orchestrator.listRuns();

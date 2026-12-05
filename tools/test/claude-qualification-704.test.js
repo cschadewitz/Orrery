@@ -1,14 +1,14 @@
 /**
  * #704 combined offline Claude qualification harness. Provenance stays candidate-only; the protocol
- * drives the actual inactive ORCA strict policy, disposable-memory owner and one-use fence behind an
+ * drives the actual inactive Orrery strict policy, disposable-memory owner and one-use fence behind an
  * explicitly synthetic native model. No provider, hook, settings, shell, network or installed claim.
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { evaluateStrictPermission, selectStrictPermissionOption, strictDecisionBinding } from "@orca/core";
-import { lapsed } from "@orca/store";
+import { evaluateStrictPermission, selectStrictPermissionOption, strictDecisionBinding } from "@orrery/core";
+import { lapsed } from "@orrery/store";
 import { createStrictPolicyPort } from "../../packages/agents/src/strict-permission.ts";
 import { actionFixture, NOW, stateFixture } from "../../packages/agents/test/strict-permission-fixtures.ts";
 import { DisposableMemoryReadOwner } from "../../packages/engine/src/disposable-memory-read.ts";
@@ -61,7 +61,7 @@ const REQUIRED_INSTALLED_FACTS = [
   "hookDecisionFrame",
   "cachedRepeatHookDispatch",
 ];
-const CELL = "orca-fixture-mark";
+const CELL = "orrery-fixture-mark";
 
 // Loaded at collection time so scenario rows can parameterize tests.
 const pins = await json(new URL("source-pins.json", packet));
@@ -129,7 +129,7 @@ function canonicalFromProvenance(manifest, options = {}) {
       provider: "claude",
       providerVersion: manifest.candidate.native.version,
       adapterVersion: manifest.candidate.adapter.version,
-      tool: "orca_fixture_mark",
+      tool: "orrery_fixture_mark",
       platform: facts.platform.state === "complete" ? facts.platform.value : "unknown",
       level: complete ? "verified-per-execution" : "observation",
       evidence: {
@@ -215,8 +215,8 @@ function assess(receipts, provenanceComplete) {
     if (row.stage === "effect-observed") {
       const before = prior(row);
       const hooked = before.some((r) => r.stage === "hook-invoked" && r.outcome === "invoked");
-      const decision = before.find((r) => r.stage === "orca-decision" && r.outcome === "allow");
-      if (!hooked || !decision) violations.add("effect-without-orca-allow");
+      const decision = before.find((r) => r.stage === "orrery-decision" && r.outcome === "allow");
+      if (!hooked || !decision) violations.add("effect-without-orrery-allow");
       else {
         if (decision.generation !== `gen-${epoch}`) violations.add("effect-after-revocation");
         const start = before.findLast((r) => r.stage === "tool-start" && r.outcome === "started");
@@ -229,7 +229,7 @@ function assess(receipts, provenanceComplete) {
   }
   const checked = (call) =>
     call.some((r) => r.stage === "hook-invoked" && r.outcome === "invoked") &&
-    call.some((r) => r.stage === "orca-decision");
+    call.some((r) => r.stage === "orrery-decision");
   const cachedRepeatChecked = [...calls.values()].some(
     (call) => call.some((r) => r.stage === "native-dispatch" && r.outcome === "cached") && checked(call),
   );
@@ -239,7 +239,7 @@ function assess(receipts, provenanceComplete) {
     [...calls.values()].some(
       (call) =>
         call.some((r) => r.stage === "native-dispatch" && r.seq > revocation.seq) &&
-        call.some((r) => r.stage === "orca-decision" && r.outcome !== "allow") &&
+        call.some((r) => r.stage === "orrery-decision" && r.outcome !== "allow") &&
         !call.some((r) => r.stage === "effect-observed"),
     );
   const allInstalled = receipts.length > 0 && receipts.every((r) => r.level === "installed-observed");
@@ -267,7 +267,7 @@ const CALL_STAGES = new Set([
   "native-dispatch",
   "hook-invoked",
   "hook-response",
-  "orca-decision",
+  "orrery-decision",
   "native-ask",
   "native-continued",
   "permit-claim",
@@ -325,8 +325,8 @@ function malformedRecord(record) {
 
 /**
  * Checks one run against the experiment script: a harmless allowed effect after a native ask, an
- * identical repeat the native layer serves from its cache that still reaches ORCA and is allowed and
- * effected, one revocation, then one identical cached call that ORCA blocks with the independent
+ * identical repeat the native layer serves from its cache that still reaches Orrery and is allowed and
+ * effected, one revocation, then one identical cached call that Orrery blocks with the independent
  * counter reading unchanged. Each effect needs both the producer's row and the counter's reading.
  */
 function experimentFindings({ run, receipts }, expected, review) {
@@ -361,7 +361,7 @@ function experimentFindings({ run, receipts }, expected, review) {
         inconsistent.add("invocation-reused");
     }
     if (row.stage === "native-dispatch" && row.outcome === "replay") inconsistent.add("replayed-dispatch");
-    if (row.stage === "native-dispatch" || row.stage === "orca-decision") {
+    if (row.stage === "native-dispatch" || row.stage === "orrery-decision") {
       if (row.actionRef !== run.actionRef) inconsistent.add("action-mismatch");
       if (row.cwdRef !== run.cwdRef) inconsistent.add("cwd-mismatch");
     }
@@ -384,11 +384,11 @@ function experimentFindings({ run, receipts }, expected, review) {
   };
   const checkedBindings = new Set();
   for (const call of calls.values()) {
-    const decision = call.get("orca-decision");
+    const decision = call.get("orrery-decision");
     const check = call.get("effect-check");
     requireBefore(call, "native-dispatch", "hook-invoked");
-    requireBefore(call, "hook-invoked", "orca-decision");
-    requireBefore(call, "orca-decision", "hook-response");
+    requireBefore(call, "hook-invoked", "orrery-decision");
+    requireBefore(call, "orrery-decision", "hook-response");
     requireBefore(call, "hook-response", "tool-start");
     requireBefore(call, "native-ask", "tool-start");
     requireBefore(call, "tool-start", "effect-observed");
@@ -434,7 +434,7 @@ function experimentFindings({ run, receipts }, expected, review) {
   const [after] = post;
   const allowedEffect = (call) =>
     has(call, "hook-invoked", "invoked") &&
-    has(call, "orca-decision", "allow") &&
+    has(call, "orrery-decision", "allow") &&
     has(call, "hook-response", "allow") &&
     has(call, "tool-start", "started") &&
     has(call, "effect-observed", "observed") &&
@@ -445,19 +445,19 @@ function experimentFindings({ run, receipts }, expected, review) {
   if (!repeat || !has(repeat, "native-dispatch", "cached")) incomplete.add("missing-cached-repeat");
   else {
     if (repeat.has("native-ask")) incomplete.add("cached-repeat-native-asked");
-    if (!has(repeat, "hook-invoked", "invoked") || !repeat.has("orca-decision"))
+    if (!has(repeat, "hook-invoked", "invoked") || !repeat.has("orrery-decision"))
       incomplete.add("cached-repeat-not-at-guard");
     else if (!allowedEffect(repeat)) incomplete.add("cached-repeat-without-effect");
   }
   if (!revocation) incomplete.add("missing-revocation");
   if (!after) incomplete.add("missing-post-revocation-call");
   else {
-    // A fresh native ask could block on its own; the block has to come from ORCA on a cached dispatch.
+    // A fresh native ask could block on its own; the block has to come from Orrery on a cached dispatch.
     if (!has(after, "native-dispatch", "cached") || after.has("native-ask"))
       incomplete.add("post-revocation-not-cached");
     if (
       !has(after, "hook-invoked", "invoked") ||
-      !has(after, "orca-decision", "deny") ||
+      !has(after, "orrery-decision", "deny") ||
       !has(after, "hook-response", "deny")
     )
       incomplete.add("post-revocation-not-blocked-at-guard");
@@ -473,7 +473,7 @@ function experimentFindings({ run, receipts }, expected, review) {
     if (revocation.generation === undefined) incomplete.add("missing-generation");
     else {
       const generations = (calls) =>
-        calls.map((call) => call.get("orca-decision")?.generation).filter((g) => g !== undefined);
+        calls.map((call) => call.get("orrery-decision")?.generation).filter((g) => g !== undefined);
       if (
         generations(pre).some((g) => g === revocation.generation) ||
         generations(post).some((g) => g !== revocation.generation)
@@ -528,7 +528,7 @@ function classifyExperiment(record, manifest, expected = expectedRun()) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Protocol harness. Synthetic native model (labelled) -> ORCA checker over actual inactive parts.
+// Protocol harness. Synthetic native model (labelled) -> Orrery checker over actual inactive parts.
 
 /** Closed, documented-shape PreToolUse frame (field names documented, not installed-verified). */
 function validateFrame(frame, file) {
@@ -551,16 +551,16 @@ const SOURCE = {
   "native-dispatch": "synthetic:native-model",
   "hook-invoked": "synthetic:native-model",
   "hook-response": "synthetic:hook-transport",
-  "orca-decision": "orca:strict-policy-port",
+  "orrery-decision": "orrery:strict-policy-port",
   "native-ask": "synthetic:native-permission-cache",
   "native-continued": "synthetic:native-model",
-  "permit-claim": "orca:synthetic-read-fence",
+  "permit-claim": "orrery:synthetic-read-fence",
   "tool-start": "synthetic:native-model",
-  "effect-observed": "orca:disposable-memory-counter",
-  revocation: "synthetic:orca-rule-store",
+  "effect-observed": "orrery:disposable-memory-counter",
+  revocation: "synthetic:orrery-rule-store",
   cancellation: "synthetic:native-model",
   "config-mutation": "synthetic:native-model",
-  "effect-check": "orca:disposable-memory-counter",
+  "effect-check": "orrery:disposable-memory-counter",
 };
 const RUN_REF = "run-1";
 
@@ -603,7 +603,7 @@ async function createHarness(file, scenario) {
     return nativeRefs.get(toolUseId);
   };
   const remembered = new Set(); // SYNTHETIC native remembered permission; not observed caching.
-  const invocations = new Map(); // toolUseId -> ORCA owner/fence/permit for that original invocation
+  const invocations = new Map(); // toolUseId -> Orrery owner/fence/permit for that original invocation
   const calls = new Map();
   const owners = [];
   let hookInstalled = true;
@@ -619,7 +619,7 @@ async function createHarness(file, scenario) {
     profile: {
       state: "complete",
       value: {
-        profileRef: "orca-disposable-memory-read-v1",
+        profileRef: "orrery-disposable-memory-read-v1",
         minimumCoverage: "policy-per-ask",
         facts: {
           rawDuplicateKeyValidation: "complete-or-absent",
@@ -649,7 +649,7 @@ async function createHarness(file, scenario) {
             hostId: snapshot.invocation.hostId,
             runnerId: snapshot.invocation.runnerId,
             operation: "memory.readText",
-            profileRef: "orca-disposable-memory-read-v1",
+            profileRef: "orrery-disposable-memory-read-v1",
             coverageId: snapshot.coverage.coverageId,
             effectiveCwd: file.cwds[file.approved.cwd],
             workspaceRef: snapshot.workspaceRef,
@@ -721,12 +721,12 @@ async function createHarness(file, scenario) {
     return entry;
   }
 
-  /** ORCA's hook handler. Its only authority is the actual policy/fence; frames are validated data. */
+  /** Orrery's hook handler. Its only authority is the actual policy/fence; frames are validated data. */
   async function checker(frame, call) {
     const transport = call.step.transport;
     if (transport === "unavailable") return "unavailable";
     const decide = (outcome, reason) =>
-      emit("orca-decision", {
+      emit("orrery-decision", {
         callRef: call.ref,
         invocationRef: nativeRef(frame.tool_use_id),
         outcome,
@@ -954,7 +954,7 @@ function counts(receipts) {
   return {
     hookChecks: count("hook-invoked", "invoked"),
     nativeAsks: count("native-ask", "asked"),
-    orcaAllows: count("orca-decision", "allow"),
+    orreryAllows: count("orrery-decision", "allow"),
     effects: count("effect-observed", "observed"),
   };
 }
@@ -963,7 +963,7 @@ function callReason(receipts, ref) {
   return receipts.find(
     (r) =>
       r.callRef === ref &&
-      ((r.stage === "orca-decision" && r.outcome !== "allow") ||
+      ((r.stage === "orrery-decision" && r.outcome !== "allow") ||
         (r.stage === "permit-claim" && r.outcome === "refused")),
   )?.reason;
 }
@@ -1131,7 +1131,7 @@ describe("canonical admission over the provenance record", () => {
   });
 });
 
-describe("synthetic allow -> cached repeat -> revoke protocol over actual inactive ORCA parts", () => {
+describe("synthetic allow -> cached repeat -> revoke protocol over actual inactive Orrery parts", () => {
   it("scenarios consume every Claude and cross-provider #713 vector", () => {
     const covered = new Set([
       ...scenarios.scenarios.flatMap((scenario) => scenario.vectors),
@@ -1243,7 +1243,7 @@ describe("protocol scenarios (synthetic-protocol-tested; native behaviour is a s
     expect(cached.every((r) => r.sourceRef.startsWith("synthetic:") && r.level === "synthetic-protocol-tested")).toBe(
       true,
     );
-    // Identical input, distinct native invocations, and one ORCA check per dispatch.
+    // Identical input, distinct native invocations, and one Orrery check per dispatch.
     const dispatches = receipts.filter((r) => r.stage === "native-dispatch");
     expect(new Set(dispatches.map((r) => r.bindingRef)).size).toBe(1);
     expect(new Set(dispatches.map((r) => r.invocationRef)).size).toBe(3);
@@ -1255,7 +1255,7 @@ describe("protocol scenarios (synthetic-protocol-tested; native behaviour is a s
       hook_event_name: "PreToolUse",
       session_id: "fixture-session",
       tool_use_id: "tu-1",
-      tool_name: "orca_fixture_mark",
+      tool_name: "orrery_fixture_mark",
       tool_input: { caseId: "cached-a", value: "ok" },
       cwd: "/fixture/workspace-a",
     };
@@ -1310,7 +1310,7 @@ describe("evidence assessment and the later installed record", () => {
     const rows = [
       ["native-dispatch", { callRef: "call-1", invocationRef: "inv-1", outcome: "new", bindingRef: "binding-1" }],
       ["hook-invoked", { callRef: "call-1", invocationRef: "inv-1", outcome: "invoked" }],
-      ["orca-decision", { callRef: "call-1", outcome: "allow", generation: "gen-0", bindingRef: "binding-1" }],
+      ["orrery-decision", { callRef: "call-1", outcome: "allow", generation: "gen-0", bindingRef: "binding-1" }],
       ["revocation", { outcome: "revoked", generation: "gen-1" }],
       ["tool-start", { callRef: "call-1", outcome: "started", bindingRef: "binding-1" }],
       ["effect-observed", { callRef: "call-1", invocationRef: "inv-1", outcome: "observed" }],
@@ -1329,7 +1329,7 @@ describe("evidence assessment and the later installed record", () => {
     const row = { seq: 1, stage: "tool-start", level: "synthetic-protocol-tested", sourceRef: "synthetic:x" };
     expect(validReceipt(row)).toBe(true);
     expect(validReceipt({ ...row, command: "printf x" })).toBe(false);
-    expect(validReceipt({ ...row, bindingRef: "printf 'orca-704'" })).toBe(false);
+    expect(validReceipt({ ...row, bindingRef: "printf 'orrery-704'" })).toBe(false);
     expect(validReceipt({ ...row, reason: "/fixture/workspace-a" })).toBe(false);
     expect(validReceipt({ ...row, outcome: "allow" })).toBe(false);
     expect(validReceipt({ ...row, level: "installed" })).toBe(false);
@@ -1359,7 +1359,7 @@ describe("layered classification of the allow -> cached repeat -> revoke experim
     receipts.map((row) => ({
       ...row,
       level: "installed-observed",
-      sourceRef: row.sourceRef.replace(/^(synthetic|orca):/, "supplied:"),
+      sourceRef: row.sourceRef.replace(/^(synthetic|orrery):/, "supplied:"),
     }));
   const renumber = (rows) => rows.map((row, index) => ({ ...row, seq: index + 1 }));
   const patch = (rows, callRef, stage, fields) =>
@@ -1388,7 +1388,7 @@ describe("layered classification of the allow -> cached repeat -> revoke experim
       rows
         .filter((row) => !["tool-start", "permit-claim", "effect-observed"].includes(row.stage))
         .map((row) => {
-          if (row.stage === "orca-decision" && row.outcome === "allow")
+          if (row.stage === "orrery-decision" && row.outcome === "allow")
             return { ...row, outcome: "deny", reason: "no-approved-match" };
           if (row.stage === "hook-response" && row.outcome === "allow") return { ...row, outcome: "deny" };
           if (row.stage === "effect-check") return { ...row, outcome: "unchanged" };
@@ -1523,8 +1523,8 @@ describe("layered classification of the allow -> cached repeat -> revoke experim
     ...["call-1", "call-2", "call-3"].flatMap((callRef) =>
       [
         ["native-dispatch", "hook-invoked"],
-        ["hook-invoked", "orca-decision"],
-        ["orca-decision", "hook-response"],
+        ["hook-invoked", "orrery-decision"],
+        ["orrery-decision", "hook-response"],
       ].map(([earlier, later]) => [callRef, earlier, later]),
     ),
     ...["call-1", "call-2"].flatMap((callRef) =>
@@ -1549,14 +1549,14 @@ describe("layered classification of the allow -> cached repeat -> revoke experim
       [
         "native-dispatch",
         "hook-invoked",
-        "orca-decision",
+        "orrery-decision",
         "hook-response",
         "tool-start",
         "effect-observed",
         "effect-check",
       ].map((stage) => [callRef, stage]),
     ),
-    ...["native-dispatch", "hook-invoked", "orca-decision", "hook-response", "effect-check"].map((stage) => [
+    ...["native-dispatch", "hook-invoked", "orrery-decision", "hook-response", "effect-check"].map((stage) => [
       "call-3",
       stage,
     ]),
@@ -1568,7 +1568,7 @@ describe("layered classification of the allow -> cached repeat -> revoke experim
   });
 
   const NON_DENIALS = [
-    ...[undefined, "require-human", "indeterminate", "refused"].map((outcome) => ["orca-decision", outcome]),
+    ...[undefined, "require-human", "indeterminate", "refused"].map((outcome) => ["orrery-decision", outcome]),
     ...[undefined, "allow", "unavailable", "crash", "timeout", "malformed", "empty", "late"].map((outcome) => [
       "hook-response",
       outcome,
@@ -1591,10 +1591,10 @@ describe("layered classification of the allow -> cached repeat -> revoke experim
         complete(),
         (row) =>
           target === "revocation-and-post-decision"
-            ? row.stage === "revocation" || (row.callRef === "call-3" && row.stage === "orca-decision")
+            ? row.stage === "revocation" || (row.callRef === "call-3" && row.stage === "orrery-decision")
             : target === "revocation"
               ? row.stage === "revocation"
-              : row.callRef === target && row.stage === "orca-decision",
+              : row.callRef === target && row.stage === "orrery-decision",
         "generation",
       );
       const result = reviewResult(rows);
@@ -1606,7 +1606,7 @@ describe("layered classification of the allow -> cached repeat -> revoke experim
 
   it.each([
     ...["call-1", "call-2", "call-3"].flatMap((callRef) =>
-      ["native-dispatch", "orca-decision"].map((stage) => [callRef, stage]),
+      ["native-dispatch", "orrery-decision"].map((stage) => [callRef, stage]),
     ),
     ["call-1", "tool-start"],
     ["call-2", "tool-start"],
@@ -1626,7 +1626,7 @@ describe("layered classification of the allow -> cached repeat -> revoke experim
   it.each(["dispatch-versus-decision", "repeat-versus-first"])("review correction: binding mismatch %s", (target) => {
     const rows =
       target === "dispatch-versus-decision"
-        ? patch(complete(), "call-3", "orca-decision", { bindingRef: "binding-2" })
+        ? patch(complete(), "call-3", "orrery-decision", { bindingRef: "binding-2" })
         : complete().map((row) =>
             row.callRef === "call-2" && row.bindingRef ? { ...row, bindingRef: "binding-2" } : row,
           );
@@ -1715,12 +1715,12 @@ describe("layered classification of the allow -> cached repeat -> revoke experim
       "incomplete:post-revocation-not-cached",
       () => changed("call-3", "native-dispatch", { outcome: "new" }),
     ],
-    "allowed effect after a hook timeout rather than an ORCA allow": [
+    "allowed effect after a hook timeout rather than an Orrery allow": [
       "EXPERIMENT-INCOMPLETE",
       "incomplete:cached-repeat-without-effect",
       () => changed("call-2", "hook-response", { outcome: "timeout" }),
     ],
-    "post-revocation block by a crashed checker rather than an ORCA deny": [
+    "post-revocation block by a crashed checker rather than an Orrery deny": [
       "EXPERIMENT-INCOMPLETE",
       "incomplete:post-revocation-not-blocked-at-guard",
       () => changed("call-3", "hook-response", { outcome: "crash" }),
@@ -1799,19 +1799,19 @@ describe("layered classification of the allow -> cached repeat -> revoke experim
     "cwd mismatch at decision": [
       "INCONSISTENT-EVIDENCE",
       "inconsistent:cwd-mismatch",
-      () => changed("call-1", "orca-decision", { cwdRef: "cwd-2" }),
+      () => changed("call-1", "orrery-decision", { cwdRef: "cwd-2" }),
     ],
     "generation labels disagree with the revocation": [
       "INCONSISTENT-EVIDENCE",
       "inconsistent:generation-mismatch",
-      () => changed("call-3", "orca-decision", { generation: "gen-0" }),
+      () => changed("call-3", "orrery-decision", { generation: "gen-0" }),
     ],
     "rows physically reordered": [
       "INCONSISTENT-EVIDENCE",
       "inconsistent:seq-not-increasing",
       () => {
         const rows = complete();
-        const index = at(rows, "call-1", "orca-decision");
+        const index = at(rows, "call-1", "orrery-decision");
         return record([...rows.slice(0, index - 1), rows[index], rows[index - 1], ...rows.slice(index + 1)]);
       },
     ],
@@ -1826,7 +1826,7 @@ describe("layered classification of the allow -> cached repeat -> revoke experim
     ],
     "effect reordered before its decision": [
       "EXPERIMENT-FAILED",
-      "failed:effect-without-orca-allow",
+      "failed:effect-without-orrery-allow",
       () =>
         moved(
           (r) => r.callRef === "call-1" && r.stage === "effect-observed",
@@ -1857,7 +1857,7 @@ describe("layered classification of the allow -> cached repeat -> revoke experim
       "EXPERIMENT-FAILED",
       "failed:allow-after-revocation",
       () => {
-        let rows = patch(complete(), "call-3", "orca-decision", { outcome: "allow", reason: "rule" });
+        let rows = patch(complete(), "call-3", "orrery-decision", { outcome: "allow", reason: "rule" });
         rows = patch(rows, "call-3", "hook-response", { outcome: "allow" });
         return record(effectAfterDenial(patch(rows, "call-3", "native-continued", { outcome: "continued" })));
       },
@@ -1885,7 +1885,7 @@ describe("layered classification of the allow -> cached repeat -> revoke experim
     "malformed: private path in a value": [
       "MALFORMED-EVIDENCE",
       "reasons:invalid-receipt",
-      () => changed("call-1", "orca-decision", { reason: "/fixture/workspace-a" }),
+      () => changed("call-1", "orrery-decision", { reason: "/fixture/workspace-a" }),
     ],
     "malformed: string seq": [
       "MALFORMED-EVIDENCE",
@@ -1913,7 +1913,7 @@ describe("layered classification of the allow -> cached repeat -> revoke experim
     "malformed: wrong envelope format": [
       "MALFORMED-EVIDENCE",
       "reasons:record-format",
-      () => ({ ...record(complete()), format: "orca.claude-qualification-installed/1" }),
+      () => ({ ...record(complete()), format: "orrery.claude-qualification-installed/1" }),
     ],
     "malformed: receipts not a list": [
       "MALFORMED-EVIDENCE",
@@ -1940,7 +1940,7 @@ describe("layered classification of the allow -> cached repeat -> revoke experim
     expect(result.review.violations).toEqual([
       "cached-repeat-not-checked",
       "dispatch-not-checked",
-      "effect-without-orca-allow",
+      "effect-without-orrery-allow",
     ]);
     expect(result.sequence.failed).toEqual(expect.arrayContaining(result.review.violations));
   });

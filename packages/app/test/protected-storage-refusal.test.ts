@@ -24,7 +24,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 function fixture(storage: { available: boolean; backend?: string }) {
-  const dir = mkdtempSync(join(tmpdir(), "orca-storage-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-storage-"));
   dirs.push(dir);
   const path = join(dir, "intent.enc"),
     key = randomBytes(32);
@@ -54,7 +54,7 @@ function fixture(storage: { available: boolean; backend?: string }) {
   };
   const scope = { target: "bundled:/workspace", workspaceId: target.workspaceId, principalId: "local" };
   const params = {
-    workflowId: "orca-beta-local-check",
+    workflowId: "orca-beta-local-check", // rename-keep: the first-run sample's id, kept so existing workspaces still match
     workflowVersion: "1",
     expectedWorkflowRevision: "revision",
     expectedConfigGeneration: "generation",
@@ -65,7 +65,7 @@ function fixture(storage: { available: boolean; backend?: string }) {
     draftSequence: 1,
     reviewId: "00000000-0000-4000-8000-0000000000aa",
     reviewedAt: Date.now(),
-    workflowId: "orca-beta-local-check",
+    workflowId: "orca-beta-local-check", // rename-keep: the first-run sample's id, kept so existing workspaces still match
     workflowVersion: "1",
     expectedWorkflowRevision: "revision",
     expectedConfigGeneration: "generation",
@@ -111,7 +111,9 @@ describe("protected-storage refusal (#857)", () => {
     expect(error.message).toMatch(/^Secure run-intent storage is unavailable\. No run was submitted\./);
     expect(error.message).toContain("not set up yet, or its prompt was cancelled");
     expect(error.message).toContain("only once each time it starts");
-    expect(error.message).toContain("quit and reopen ORCA, follow the system prompt to create or unlock your keyring");
+    expect(error.message).toContain(
+      "quit and reopen Orrery, follow the system prompt to create or unlock your keyring",
+    );
     expect(error.message).toContain("then launch again");
     expect(f.send).not.toHaveBeenCalled();
     expect(f.encryptString).not.toHaveBeenCalled();

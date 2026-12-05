@@ -2,7 +2,7 @@
 /** Real shell routing, persistent drafts, permission review and exact protected recovery wiring. */
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
-import type { OrcaBridge } from "../../src/bridge.js";
+import type { OrreryBridge } from "../../src/bridge.js";
 import type { GuidedLaunchSnapshot } from "../../src/guided-launch-bridge.js";
 import type { LaunchReview, RetainedLaunch } from "../../src/configuration-launch-contract.js";
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
@@ -42,7 +42,7 @@ function setup({
 } = {}) {
   const workflowId = sample ? FIRST_RUN_SAMPLE.id : "safe-fixture";
   const workflowRevision = sample ? FIRST_RUN_SAMPLE.revision : "digest-1";
-  const fake = fakeBridge({ deepLink: "orca://config" });
+  const fake = fakeBridge({ deepLink: "orrery://config" });
   const bridge = fake.bridge;
   let target: DaemonTargetSnapshot = {
     epoch: 1,
@@ -156,7 +156,7 @@ function setup({
   });
   const guided = {
     snapshot: vi.fn(async () => ({ ok: true as const, result: snapshot() })),
-    preflight: vi.fn<NonNullable<OrcaBridge["guidedLaunch"]>["preflight"]>(async (params) => ({
+    preflight: vi.fn<NonNullable<OrreryBridge["guidedLaunch"]>["preflight"]>(async (params) => ({
       ok: true,
       result: {
         checkout: snapshot().checkout,
@@ -193,23 +193,26 @@ function setup({
         },
       },
     })),
-    submit: vi.fn<NonNullable<OrcaBridge["guidedLaunch"]>["submit"]>(async (review) => {
+    submit: vi.fn<NonNullable<OrreryBridge["guidedLaunch"]>["submit"]>(async (review) => {
       retainedReview = structuredClone(review);
       if (lose) return { ok: false, error: { code: "AGENT_TRANSPORT", message: "private transport needle" } };
       return { ok: true, result: { intent: intent(), response: response() } };
     }),
     retained: vi.fn(async () => ({ ok: true as const, result: retainedReview ? [intent()] : [] })),
-    resolve: vi.fn<NonNullable<OrcaBridge["guidedLaunch"]>["resolve"]>(async (review) => ({
+    resolve: vi.fn<NonNullable<OrreryBridge["guidedLaunch"]>["resolve"]>(async (review) => ({
       ok: true,
       result: JSON.stringify(review) === JSON.stringify(retainedReview) ? intent() : undefined,
     })),
-    load: vi.fn<NonNullable<OrcaBridge["guidedLaunch"]>["load"]>(async () => ({
+    load: vi.fn<NonNullable<OrreryBridge["guidedLaunch"]>["load"]>(async () => ({
       ok: true,
       result: { intent: intent(), review: retainedReview! },
     })),
-    recover: vi.fn<NonNullable<OrcaBridge["guidedLaunch"]>["recover"]>(async () => ({ ok: true, result: response() })),
+    recover: vi.fn<NonNullable<OrreryBridge["guidedLaunch"]>["recover"]>(async () => ({
+      ok: true,
+      result: response(),
+    })),
     abandon: vi.fn(async () => ({ ok: true as const, result: { abandoned: false } })),
-  } satisfies NonNullable<OrcaBridge["guidedLaunch"]>;
+  } satisfies NonNullable<OrreryBridge["guidedLaunch"]>;
   bridge.guidedLaunch = guided;
   const status: DiagnosticsStatus = {
     enabled: false,
@@ -316,7 +319,7 @@ describe("mounted guided launch route", () => {
     await openLaunch();
     await screen.findByRole("heading", { name: "Launch work" });
     const route = screen.getByLabelText("Launch work workspace");
-    const pane = document.querySelector<HTMLElement>(".orca-main")!;
+    const pane = document.querySelector<HTMLElement>(".orrery-main")!;
     const scrolls = (el: Element) => ["auto", "scroll"].includes(resolved(el, "overflow-y"));
     // The route is the scroller, and it takes the pane's height rather than growing past it.
     expect(scrolls(route)).toBe(true);
@@ -672,7 +675,7 @@ describe("mounted guided launch route", () => {
     expect(f.bridge.daemonConnection?.show).toHaveBeenCalled();
     expect(f.diagnostics.setEnabled).not.toHaveBeenCalled();
     expect(resolveRoute(launchUrl())).toEqual({ kind: "launch", surface: "runs" });
-    expect(resolveRoute("orca://launch/arbitrary")).toBeUndefined();
+    expect(resolveRoute("orrery://launch/arbitrary")).toBeUndefined();
   });
 });
 
@@ -686,8 +689,8 @@ describe("mounted guided launch route", () => {
  */
 describe("a refused keyring across overlapping reads (#1177)", () => {
   const GUIDANCE =
-    "Secure run-intent storage is unavailable, so ORCA cannot read its retained launches. An earlier launch may still exist; do not start new work.";
-  type Bridge = NonNullable<OrcaBridge["guidedLaunch"]>;
+    "Secure run-intent storage is unavailable, so Orrery cannot read its retained launches. An earlier launch may still exist; do not start new work.";
+  type Bridge = NonNullable<OrreryBridge["guidedLaunch"]>;
   /** `read` starts another read; the others answer the nth snapshot or retained call, in the order asked. */
   type Step = "read" | `snapshot ${1 | 2}` | `retained ${1 | 2}`;
   /** One read, alone. */

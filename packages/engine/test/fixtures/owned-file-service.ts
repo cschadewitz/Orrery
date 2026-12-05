@@ -3,8 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import type { ActionEvidenceV1, OneUsePermitV1, StrictPermissionRule, StrictPermissionState } from "@orca/core";
-import { lapsed } from "@orca/store";
+import type { ActionEvidenceV1, OneUsePermitV1, StrictPermissionRule, StrictPermissionState } from "@orrery/core";
+import { lapsed } from "@orrery/store";
 import {
   bindInactiveTypedSidecarOwner,
   createInactiveTypedSidecarStore,
@@ -13,7 +13,7 @@ import {
   strictPermissionRuleRevision,
   type TypedCompatibilityMarker,
   type TypedSidecarSnapshot,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   createLocalReviewJudge,
   LOCAL_EVIDENCE_SCHEMA,
@@ -29,19 +29,19 @@ import { syntheticReadFixture } from "./synthetic-read-fence.js";
 const complete = <T>(value: T) => ({ state: "complete" as const, value });
 export async function ownedServiceFixture(maximumInvocations = 8) {
   const base = await syntheticReadFixture();
-  const root = mkdtempSync(join(tmpdir(), "orca-service-policy-"));
+  const root = mkdtempSync(join(tmpdir(), "orrery-service-policy-"));
   let marker: TypedCompatibilityMarker = {
     version: 1,
     workspaceRef: "test:workspace",
     sidecarRef: "test:sidecar",
-    format: "orca-permissions-v2",
-    minimumWriterContract: "orca-typed-sidecar-v1",
+    format: "orrery-permissions-v2",
+    minimumWriterContract: "orrery-typed-sidecar-v1",
     rootBindingRef: "test:root",
     enrollmentRef: "test:enrollment",
     state: "enrollment-pending",
   };
   const ports = {
-    file: join(root, "orca.permissions.json"),
+    file: join(root, "orrery.permissions.json"),
     marker,
     checkCompatibility: async () => marker,
     assertCompatibilityCurrent: (expected: TypedCompatibilityMarker) => {
@@ -154,7 +154,7 @@ export async function ownedServiceFixture(maximumInvocations = 8) {
           coverageAndState: complete(isDeepStrictEqual(action.coverage, service.coverage)),
           mandatoryHuman: complete(false),
           profile: complete({
-            profileRef: "orca-owned-file-read-v1",
+            profileRef: "orrery-owned-file-read-v1",
             minimumCoverage: "policy-per-ask",
             facts: {
               rawDuplicateKeyValidation: "complete-or-absent",

@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import {
   openClaudeSdkSession,
   claudeSdkDirsOverlap,
@@ -35,7 +35,7 @@ let log: string;
 let workspaces: { source: string; a: string; b: string };
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-fork-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-fork-")));
   claude = join(dir, "claude");
   transcripts = join(dir, "transcripts");
   log = join(dir, "stand-in.log");
@@ -74,7 +74,7 @@ const failure = (p: Promise<unknown>) =>
     () => {
       throw new Error("expected the open to fail");
     },
-    (e: unknown) => e as OrcaError,
+    (e: unknown) => e as OrreryError,
   );
 
 async function history(session: AgentSession): Promise<string[]> {
@@ -137,7 +137,7 @@ describe("forking a Claude Agent SDK session (#1140)", () => {
     // The source's own transcript is untouched by its forks.
     expect(await history(source.session)).toEqual(["shared step", "source only", "history"]);
 
-    // Claude Code was asked for a fork of the source, under ORCA's id, in the fork's workspace.
+    // Claude Code was asked for a fork of the source, under Orrery's id, in the fork's workspace.
     const forks = (await launches()).filter((l) => l.argv.includes("--fork-session"));
     expect(forks.map((l) => l.cwd).sort()).toEqual([workspaces.a, workspaces.b].sort());
     for (const { argv } of forks) {
@@ -175,7 +175,7 @@ describe("forking a Claude Agent SDK session (#1140)", () => {
       const error = await failure(
         open({ ...extra, fork: { sessionId, sourceCwd: workspaces.source, sourceAdditionalDirectories: [] } }),
       );
-      expect(error).toBeInstanceOf(OrcaError);
+      expect(error).toBeInstanceOf(OrreryError);
       expect(error.code).toBe("CONFIG_INVALID");
       expect(error.details).toMatchObject({ forkRefusal: "shared-workspace" });
     }

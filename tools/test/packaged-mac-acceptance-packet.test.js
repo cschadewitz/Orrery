@@ -21,11 +21,11 @@ const source = {
 };
 const ordinary = { identity: null, notarize: false };
 const selections = () => ({
-  stapledApp: "/private/stapled/ORCA.app",
-  dmg: "/private/delivery/ORCA.dmg",
-  zip: "/private/delivery/ORCA.zip",
-  dmgApp: "/private/dmg-copy/ORCA.app",
-  zipApp: "/private/zip-copy/ORCA.app",
+  stapledApp: "/private/stapled/Orrery.app",
+  dmg: "/private/delivery/Orrery.dmg",
+  zip: "/private/delivery/Orrery.zip",
+  dmgApp: "/private/dmg-copy/Orrery.app",
+  zipApp: "/private/zip-copy/Orrery.app",
   accountHome: "/Users/disposable",
   temporaryDirectory: "/private/scratch",
 });
@@ -82,7 +82,7 @@ it("keeps container/signing, candidate validation and actual launches gated, wit
     expect(copy.launch.state).toBe("blocked");
     expect(copy.launch.args).toEqual([]);
     expect(Object.keys(copy.launch.env)).toEqual(["HOME", "TMPDIR", "PATH", "LANG", "LC_CTYPE"]);
-    expect(copy.launch.command).toBe(`${selections()[`${copy.format}App`]}/Contents/MacOS/ORCA`);
+    expect(copy.launch.command).toBe(`${selections()[`${copy.format}App`]}/Contents/MacOS/Orrery`);
   }
   expect(JSON.stringify(result)).not.toContain("--sign");
   expect(JSON.stringify(result)).not.toContain("--no-sandbox");
@@ -94,8 +94,8 @@ it("does not inherit developer daemon, signing, renderer or Node injection canar
       ${JSON.stringify(ordinary)}, ${JSON.stringify(selections())})));`;
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
     env: {
-      ORCA_DAEMON_URL: "synthetic-private-canary",
-      ORCA_RENDERER_URL: "synthetic-private-canary",
+      ORRERY_DAEMON_URL: "synthetic-private-canary",
+      ORRERY_RENDERER_URL: "synthetic-private-canary",
       CSC_KEY_PASSWORD: "synthetic-private-canary",
       NODE_OPTIONS: "--no-warnings",
     },
@@ -120,7 +120,7 @@ it.each([
   ["dmg", "relative.dmg"],
   ["zip", "/private/../delivery.zip"],
   ["dmgApp", "/private/wrong.app"],
-  ["stapledApp", "/private/ORCA.app\n"],
+  ["stapledApp", "/private/Orrery.app\n"],
   ["zipApp", undefined],
   ["dmg", 1],
 ])("refuses malformed or missing target %s without exposing it", (key, value) => {
@@ -129,13 +129,13 @@ it.each([
 
 it("refuses reuse or nesting of final contained app targets", () => {
   expect(() => packet({ ...selections(), zipApp: selections().dmgApp })).toThrow("[DISTINCT_TARGETS]");
-  expect(() => packet({ ...selections(), zipApp: `${selections().dmgApp}/nested/ORCA.app` })).toThrow(
+  expect(() => packet({ ...selections(), zipApp: `${selections().dmgApp}/nested/Orrery.app` })).toThrow(
     "[DISTINCT_TARGETS]",
   );
 });
 
 it("preserves spaces, Unicode and shell metacharacters in a single argument without a shell", () => {
-  const app = "/private/Préparé $(not-a-command); `canary`/ORCA.app";
+  const app = "/private/Préparé $(not-a-command); `canary`/Orrery.app";
   const result = packet({ ...selections(), stapledApp: app });
   const args = result.containerPreparation.args;
   expect(args[args.indexOf("--prepackaged") + 1]).toBe(app);

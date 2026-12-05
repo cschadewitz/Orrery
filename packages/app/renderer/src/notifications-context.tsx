@@ -1,6 +1,6 @@
 /**
  * The React side of the daemon's push channel. `notifications.ts` is deliberately
- * React-free — it imports `@orca/protocol` and nothing else — so the sharing lives here,
+ * React-free — it imports `@orrery/protocol` and nothing else — so the sharing lives here,
  * next to `keyboard-context.tsx`, which does the same job for the keyboard map.
  *
  * One stream per window, created in `main.tsx` before React mounts and handed down: the

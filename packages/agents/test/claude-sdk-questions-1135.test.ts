@@ -2,7 +2,7 @@
  * Claude's `AskUserQuestion` on a Claude Agent SDK session (#1135): the hook sends it to Claude's
  * ask without reading the policy, `canUseTool` puts the same form the ACP route shows (#1133) to
  * a person, and their answer runs the tool with it filled in, for this call only. No answer, no
- * answerer, a form ORCA cannot show or a cancelled turn denies it.
+ * answerer, a form Orrery cannot show or a cancelled turn denies it.
  *
  * `claude` is the stand-in (fixtures/claude-sdk-stand-in.mjs): its `call` script makes the tool
  * use as Claude Code does (hook, then its ask) and reports the answer. No account or model.
@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type * as acp from "@agentclientprotocol/sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ElicitationAnswer, ElicitationForm } from "@orca/core";
+import type { ElicitationAnswer, ElicitationForm } from "@orrery/core";
 import {
   CLAUDE_PLAN_REVIEW_LIMIT,
   CLAUDE_SDK_DENIALS,
@@ -34,7 +34,7 @@ let ws: string;
 let claude: string;
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-question-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-question-")));
   ws = join(dir, "ws");
   await mkdir(ws, { recursive: true });
   claude = join(dir, "claude");
@@ -214,7 +214,7 @@ describe("Claude's questions on the SDK route (#1135)", () => {
     expect(plain.updatedInput).toEqual({ questions: [database], answers: { [database.question]: "Postgres" } });
   });
 
-  it("denies a question nobody answered, one nobody can answer, and one ORCA cannot show", async () => {
+  it("denies a question nobody answered, one nobody can answer, and one Orrery cannot show", async () => {
     const unanswered = await open(person(() => undefined));
     expect(await ask(unanswered, { questions: [database] })).toMatchObject({
       behavior: "deny",
@@ -350,7 +350,7 @@ describe("askUserQuestionForm", () => {
     expect(askUserQuestionForm({ questions: [database, { question: "x", options: [{ nolabel: 1 }] }] })).toHaveProperty(
       "refused",
     );
-    // Over ORCA's limits (a label longer than ELICITATION_LIMITS.label) is declined, not cut.
+    // Over Orrery's limits (a label longer than ELICITATION_LIMITS.label) is declined, not cut.
     expect(
       askUserQuestionForm({ questions: [{ ...database, options: [{ label: "x".repeat(5000), description: "" }] }] }),
     ).toHaveProperty("refused");

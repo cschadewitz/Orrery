@@ -12,10 +12,10 @@
 ## Context
 
 #339 added a SQLite metadata backend beside the file backend (`docs/storage/sqlite-metadata.md`).
-Two further ideas were proposed for ORCA's storage: a **graph database** for workflow,
+Two further ideas were proposed for Orrery's storage: a **graph database** for workflow,
 dependency and causal-history traversals, and a **key-value store** for disposable caches,
 indexes and ephemeral coordination. #341 asks for each to be decided separately, from measured
-ORCA workloads, against budgets written down before any comparison, and forbids a new
+Orrery workloads, against budgets written down before any comparison, and forbids a new
 production dependency on the strength of a favourable microbenchmark alone.
 
 The measurements come from the store workload benchmark (`tools/benchmarks/store-workloads/`,
@@ -27,9 +27,9 @@ run. It runs on every push to `main` that touches the store, and on benchmark pu
 
 These budgets were written **after** the SQLite and file baselines below were measured, so they
 are not budgets recorded before a comparison in the sense #341 asks for. They are derived from
-ORCA's needs, not from what a backend achieved, and are the line future runs are judged against.
+Orrery's needs, not from what a backend achieved, and are the line future runs are judged against.
 
-ORCA's metadata is read by people through the desktop app and CLI, and written by the daemon
+Orrery's metadata is read by people through the desktop app and CLI, and written by the daemon
 on behalf of agents. The budgets follow from that, not from what any backend happens to achieve:
 
 - **Interactive reads** (a timeline page, "what blocks this item") must feel immediate in the
@@ -41,7 +41,7 @@ on behalf of agents. The budgets follow from that, not from what any backend hap
 - **Rebuilds** happen on daemon start after a lost cache, while someone waits for the app.
 - **Durability and recovery** are not traded for speed: the authority is the store, and any
   cache must be rebuildable from it.
-- **Operating complexity** matters as much as speed: ORCA is installed on people's machines and
+- **Operating complexity** matters as much as speed: Orrery is installed on people's machines and
   on one control-plane host serving remote workers (#339); every extra service is something a
   person must install, upgrade, back up and debug.
 
@@ -71,12 +71,12 @@ backends in one run carry more weight than any single figure.
 ## Measurements
 
 Store workload benchmark, Actions run
-[45084792624](https://github.com/cschadewitz/Project_Orca/actions/runs/45084792624)
+[45084792624](https://github.com/cschadewitz/Orrery/actions/runs/45084792624)
 (three repeats per sample), and the checkpoint-under-load workload from the final reviewed head
-of #989, run [45139685534](https://github.com/cschadewitz/Project_Orca/actions/runs/45139685534).
-The `memory` backend is not a deployment option. It runs ORCA's existing projections and queries
+of #989, run [45139685534](https://github.com/cschadewitz/Orrery/actions/runs/45139685534).
+The `memory` backend is not a deployment option. It runs Orrery's existing projections and queries
 over storage held in RAM: it shows how much of a workload's time is storage I/O and how much is
-ORCA's own computation. It is **not** an upper bound for a graph or key-value design, which could
+Orrery's own computation. It is **not** an upper bound for a graph or key-value design, which could
 use a different traversal or indexing strategy altogether.
 
 | Workload (large scale) | file | SQLite | memory (RAM storage) | Budget |
@@ -110,7 +110,7 @@ budget but close enough to watch. Only a reader that holds a
 snapshot open essentially all the time keeps the log from ever starting over; once it stops, the
 idle checkpoint copies everything back and the next write cuts the file back to `walLimitBytes`
 (the size SQLite keeps after the log starts over; it does not limit the peak). The daemon's own
-reads are synchronous and never overlap a commit. A supported `orca store sqlite backup` does hold
+reads are synchronous and never overlap a commit. A supported `orrery store sqlite backup` does hold
 one snapshot for as long as its `VACUUM INTO` runs, so a long backup during heavy writes grows the
 log for that long ([SQLite guide, Engine and settings: Checkpoints](../storage/sqlite-metadata.md#engine-and-settings)); that
 case is not benchmarked here.
@@ -148,7 +148,7 @@ is added.
 ### Graph database: deferred, not adopted
 
 - **Measured rationale.** SQLite meets the traversal budget (160 ms p95 at large against 250 ms,
-  11.5 ms at medium against 50 ms). With ORCA's current projection, traversal costs about the same
+  11.5 ms at medium against 50 ms). With Orrery's current projection, traversal costs about the same
   whatever the storage (146 ms file, 166 ms RAM), so the time is in the projection, not the store.
   That headroom is the reason to defer; it is not evidence that a graph design would be no
   faster, since a graph engine could traverse differently. Multi-hop questions over plans and
@@ -188,13 +188,13 @@ a snapshot open, the log cannot start over and grows for as long as writes conti
 synthetic `pinnedSnapshot` phase (a reader on another connection holding 100 ms snapshots with no
 pause) shows the scale of it: 1.1 GB in 20 s at the large scale's append rate. That figure is an
 illustration of the mechanism, **not a disk budget for backups**: a supported
-`orca store sqlite backup` pins the log for the length of its `VACUUM INTO`, and how far the log
+`orrery store sqlite backup` pins the log for the length of its `VACUUM INTO`, and how far the log
 grows then depends on the backup's length and the write rate at the time, which no workload here
 measures (see the [SQLite guide, Engine and settings: Checkpoints](../storage/sqlite-metadata.md#engine-and-settings)).
 This is SQLite's documented behaviour, not a defect, and is recorded as an operating limit.
 
 **Reconsider when** a backup-during-writes workload is added and shows the log growing past what
-a host can spare, or an ORCA component or supported tool starts reading the store from another
+a host can spare, or an Orrery component or supported tool starts reading the store from another
 process for longer than the idle window at a time. The remedy then is a restart checkpoint once
 the log passes `walLimitBytes` (waiting for readers, never on the write path), or bounding a
 backup's snapshot, scoped as its own change.
@@ -220,7 +220,7 @@ backup's snapshot, scoped as its own change.
 
 ## What this does not show
 
-- **No equivalent graph or key-value prototype was compared.** The `memory` backend runs ORCA's
+- **No equivalent graph or key-value prototype was compared.** The `memory` backend runs Orrery's
   existing projection over RAM storage; it is not a graph or key-value design and not an upper
   bound on one.
 - **The budgets postdate the baseline.** They were written after the SQLite and file numbers were

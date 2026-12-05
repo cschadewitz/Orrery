@@ -13,12 +13,12 @@
  * - `auth-ui` — waiting for `auth-api` to be done, and second on the critical path;
  * - `auth-docs` — waiting for a *stage*: `auth-api` producing a `spec`;
  * - `auth-store` — waiting for an open decision;
- * - `auth-legal` — waiting for something outside ORCA;
+ * - `auth-legal` — waiting for something outside Orrery;
  * - `auth-crypto` — held: a critical risk above the plan's appetite;
  * - `auth-metrics` — running, with a claim held by a run whose log is gone;
  * - `auth-spike` — done; `auth-legacy` — failed.
  *
- * There is no date estimate anywhere, because ORCA cannot compute one (#174).
+ * There is no date estimate anywhere, because Orrery cannot compute one (#174).
  * `criticalPathLength` is in the plan's estimate units and is not a duration.
  */
 import type {
@@ -29,7 +29,7 @@ import type {
   PlanView,
   RiskView,
   ScheduleView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { AS_OF } from "./fixtures.js";
 
 /** Everything in this plan was written in one tick of the fixture's `FakeClock`. */
@@ -224,7 +224,7 @@ export const SCHEDULE: ScheduleView = {
 };
 
 /**
- * `schedule.explain`'s answer per item, which is `orca plan explain`'s output word for word.
+ * `schedule.explain`'s answer per item, which is `orrery plan explain`'s output word for word.
  * A popover renders these lines; it does not re-phrase them.
  */
 export const EXPLANATIONS: Readonly<Record<string, readonly string[]>> = {

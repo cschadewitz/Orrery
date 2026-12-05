@@ -17,14 +17,14 @@
  *   forty steps would otherwise announce forty times to say nothing went wrong, and the
  *   run's own terminal state is the sentence that matters. Failure, waiting, blocked and
  *   held are the transitions a person is waiting to hear.
- * - **Never a name ORCA does not have.** `step.changed` carries `nodeId` on
+ * - **Never a name Orrery does not have.** `step.changed` carries `nodeId` on
  *   `step.scheduled` and on nothing after it, so the node's name is remembered from the
  *   frame that introduced the step; a step this window never saw scheduled is announced by
  *   its id rather than by a name invented for it (rule 12). The same goes for a run: the
  *   wire carries a `runId` and no name, so the id is what is said.
  */
-import { STATUS_PRESENTATION, type RunStatus } from "@orca/design";
-import type { RunChangedParams, StepChangedParams } from "@orca/protocol";
+import { STATUS_PRESENTATION, type RunStatus } from "@orrery/design";
+import type { RunChangedParams, StepChangedParams } from "@orrery/protocol";
 import { isTerminal } from "../runs/run-rows.js";
 import { parseId } from "../ui/object-id-model.js";
 

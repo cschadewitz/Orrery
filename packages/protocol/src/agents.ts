@@ -8,7 +8,7 @@
  * `agents.ping` touches it.
  *
  * **Two timestamps, because they answer different questions (#227).** `lastHandshakeAt` is
- * when ORCA last *established* a connection to this agent, which is what `state`,
+ * when Orrery last *established* a connection to this agent, which is what `state`,
  * `roundTripMs` and `consecutiveFailures` are all about. `lastSeenAt` is when it last said
  * anything - it moves with the agent's output. A per-run pooled session handshakes once and
  * then talks for an hour, so one timestamp would have to choose between "the connection is
@@ -26,7 +26,7 @@ export const AGENTS_LIST_METHOD = "agents.list";
 export const AGENTS_PING_METHOD = "agents.ping";
 
 /**
- * How an agent answered the last time ORCA tried to talk to it. `degraded` means the
+ * How an agent answered the last time Orrery tried to talk to it. `degraded` means the
  * handshake worked, but only after one failed; there is deliberately no latency rule, so
  * nothing here goes amber for being slow (`AgentHealthTracker` says why).
  */
@@ -35,7 +35,7 @@ export const AgentHealthStateSchema = z.enum(AGENT_HEALTH_STATES);
 export type AgentHealthState = z.infer<typeof AgentHealthStateSchema>;
 
 /**
- * How ORCA reaches a host: the two `HostSpec` kinds, restated on the wire so a client can
+ * How Orrery reaches a host: the two `HostSpec` kinds, restated on the wire so a client can
  * tell "this agent runs here" from "this agent runs over ssh" without reading the config
  * it is not allowed to read (ADR 0008). Every host id groups a card, but only the transport
  * says what a slow handshake or a dead one is likely to mean.
@@ -46,8 +46,8 @@ export type AgentHostType = z.infer<typeof AgentHostTypeSchema>;
 
 /**
  * What kind of agent a card is (#1369): the product its command starts, read from the
- * command's file name, or `orca-daemon` for an agent that delegates to another daemon, or
- * `custom` for a command ORCA does not recognise. The daemon derives it (`agentKindOf`) so a
+ * command's file name, or `orrery-daemon` for an agent that delegates to another daemon, or
+ * `custom` for a command Orrery does not recognise. The daemon derives it (`agentKindOf`) so a
  * client never needs the command's arguments to tell. A plain string on the wire, so a newer
  * daemon's kind still parses; a client that does not know one shows it as `custom`.
  */
@@ -59,7 +59,7 @@ export const AGENT_KINDS = [
   "cline",
   "opencode",
   "pi",
-  "orca-daemon",
+  "orrery-daemon",
   "custom",
 ] as const;
 export type AgentKind = (typeof AGENT_KINDS)[number];
@@ -73,7 +73,7 @@ export const AGENT_KIND_LABELS: Record<AgentKind, string> = {
   cline: "Cline",
   opencode: "OpenCode",
   pi: "pi",
-  "orca-daemon": "Another ORCA daemon",
+  "orrery-daemon": "Another Orrery daemon",
   custom: "Custom command",
 };
 
@@ -112,7 +112,7 @@ const ADAPTER_ENTRY =
  * the arguments, and never the environment, is read.
  */
 export function agentKindOf(type: string, command: string, args: readonly string[] = []): AgentKind {
-  if (type === "orca-daemon") return "orca-daemon";
+  if (type === "orrery-daemon") return "orrery-daemon";
   const name = fileName(command);
   // Own properties only: a file name such as `constructor` or `__proto__` must not reach the
   // object's prototype and come back as something other than a kind.
@@ -151,7 +151,7 @@ export const AgentViewSchema = z.object({
   kind: z.string().optional(),
   /**
    * The executable `agents[].command` names, exactly as configured and without its arguments
-   * or environment, which are never on this view (#1369). Absent for an `orca-daemon` agent,
+   * or environment, which are never on this view (#1369). Absent for an `orrery-daemon` agent,
    * which has no process of its own, and from a daemon before 2.34.
    */
   command: z.string().optional(),

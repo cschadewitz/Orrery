@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
-import { AgentRegistry, LocalHost, type AgentSession } from "@orca/agents";
+import { AgentRegistry, LocalHost, type AgentSession } from "@orrery/agents";
 import {
   AgentSpecSchema,
   ELICITATION_DECLINE,
@@ -15,10 +15,10 @@ import {
   WorkflowRegistry,
   type ElicitationAnswer,
   type ElicitationForm,
-} from "@orca/core";
-import { LiveHumanInput, LocalWorkspaceProvider, Orchestrator, type SessionFactory } from "@orca/engine";
-import { memoryStores } from "@orca/store";
-import { ControlModel, ReadModel } from "@orca/daemon";
+} from "@orrery/core";
+import { LiveHumanInput, LocalWorkspaceProvider, Orchestrator, type SessionFactory } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
+import { ControlModel, ReadModel } from "@orrery/daemon";
 import { LiveExecutionAuthorities } from "../src/live-input-authority.js";
 
 const form: ElicitationForm = {

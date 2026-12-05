@@ -1,6 +1,6 @@
 /** Real scoped IPC/client validation over synthetic fetch replies; no owner, policy store or Electron is activated. */
 import { describe, expect, it, vi } from "vitest";
-import { SCOPED_PERMISSION_CONTRACTS, type ScopedPermissionMethod } from "@orca/protocol";
+import { SCOPED_PERMISSION_CONTRACTS, type ScopedPermissionMethod } from "@orrery/protocol";
 import { projectGuardDecision } from "../../protocol/src/guard-decision-projection.js";
 import { callScopedPermission } from "../src/client/scoped-permission-client.js";
 import { DaemonClient, DaemonClientError } from "../src/client/daemon-client.js";

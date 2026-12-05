@@ -1,6 +1,6 @@
 /**
- * Codex app-server asks as ORCA permission requests (#1159): what each ask maps to, which asks
- * ORCA declines without asking anybody, and that no answer is ever one Codex would remember.
+ * Codex app-server asks as Orrery permission requests (#1159): what each ask maps to, which asks
+ * Orrery declines without asking anybody, and that no answer is ever one Codex would remember.
  */
 import { describe, expect, it } from "vitest";
 import { codexAskRequest, codexAskResponse, CODEX_POLICY_ASKS, type CodexAskOutcome } from "../src/index.js";
@@ -161,7 +161,7 @@ describe("Codex asks as permission requests", () => {
         }),
       ).toMatchObject({
         target: TARGET,
-        refused: "a grant for the rest of the turn, which ORCA's one-call policy cannot decide",
+        refused: "a grant for the rest of the turn, which Orrery's one-call policy cannot decide",
       });
   });
 
@@ -192,13 +192,13 @@ describe("Codex asks as permission requests", () => {
     expect(
       refused("item/commandExecution/requestApproval", { ...COMMAND, networkApprovalContext: { host: 1 } }),
     ).toMatch(/network context/);
-    expect(refused("item/fileChange/requestApproval", { ...TARGET })).toMatch(/no change ORCA was shown/);
+    expect(refused("item/fileChange/requestApproval", { ...TARGET })).toMatch(/no change Orrery was shown/);
     expect(refused("item/fileChange/requestApproval", { ...TARGET, grantRoot: "/w" })).toMatch(/write root/);
     expect(
       codexAskRequest("thr", "item/fileChange/requestApproval", TARGET, {
         changes: [{ path: "/w/a", kind: { type: "rename" } } as never],
       }),
-    ).toMatchObject({ refused: "a file change ORCA cannot show" });
+    ).toMatchObject({ refused: "a file change Orrery cannot show" });
   });
 
   it("answers only one-time decisions, and grants a permissions ask nothing", () => {

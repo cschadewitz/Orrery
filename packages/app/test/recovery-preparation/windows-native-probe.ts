@@ -68,9 +68,9 @@ if (process.argv[2] === "child-clock") {
   setInterval(() => undefined, 1000);
 } else {
   const parent = resolve(process.argv[2]!);
-  const base = await mkdtemp(join(parent, "orca-win-task12-"));
+  const base = await mkdtemp(join(parent, "orrery-win-task12-"));
   assert.equal(dirname(base), parent);
-  assert.ok(base.startsWith(join(parent, "orca-win-task12-")));
+  assert.ok(base.startsWith(join(parent, "orrery-win-task12-")));
   const root = join(base, "private");
   const storage = createHandleRelativeStorage(root, backend);
   const other = createHandleRelativeStorage(root, backend);

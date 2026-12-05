@@ -15,11 +15,11 @@ import { useEffect, useState } from "react";
 import type { WorkspaceSnapshot } from "../../../src/bridge.js";
 
 export function useWorkspace(): WorkspaceSnapshot {
-  const [snapshot, setSnapshot] = useState<WorkspaceSnapshot>(() => window.orca.workspace.read());
+  const [snapshot, setSnapshot] = useState<WorkspaceSnapshot>(() => window.orrery.workspace.read());
 
   useEffect(() => {
-    const unsubscribe = window.orca.workspace.subscribe(setSnapshot);
-    setSnapshot(window.orca.workspace.read());
+    const unsubscribe = window.orrery.workspace.subscribe(setSnapshot);
+    setSnapshot(window.orrery.workspace.read());
     return unsubscribe;
   }, []);
 

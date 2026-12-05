@@ -1,23 +1,23 @@
 /**
  * The #706 connected route for Claude: a real Claude Code, driven through the real Claude ACP
- * adapter, in a session ORCA opened the way the daemon opens it (`makeSessionFactory`, with
- * ORCA's pre-tool hook installed), against a model stand-in that makes exactly the tool calls a
+ * adapter, in a session Orrery opened the way the daemon opens it (`makeSessionFactory`, with
+ * Orrery's pre-tool hook installed), against a model stand-in that makes exactly the tool calls a
  * case asks for. Claude Code's own settings allow every tool without asking: the worst case of
- * natively remembered grants, so whatever stops a call is ORCA.
+ * natively remembered grants, so whatever stops a call is Orrery.
  *
  * Every call is recorded with three things kept apart:
  *
- * - `refusal`: what the tool result handed back to the model said (ORCA's denial or block, the
+ * - `refusal`: what the tool result handed back to the model said (Orrery's denial or block, the
  *   agent's own refusal text, or nothing);
- * - `approvals`: the permission asks that reached ORCA's human channel for this exact call,
+ * - `approvals`: the permission asks that reached Orrery's human channel for this exact call,
  *   matched by the ACP tool call id (the model's tool_use id), and how each was answered;
  * - `effect`: `observed`, `none` or `indeterminate`, from evidence independent of the agent and
- *   of ORCA: the file's bytes, the MCP recorder's log (each answer names its log line), the
+ *   of Orrery: the file's bytes, the MCP recorder's log (each answer names its log line), the
  *   shell recorder's log (`CLAUDE_CODE_SHELL_PREFIX`), a token seeded in a file to read, or the
  *   tool list of the request the call was made in. A refusal text alone never shows `none`.
  *
  * The outcome follows from the evidence: `allow` when the effect was observed; otherwise, only
- * with `none` proven, `deny` / `block` (ORCA's text), `ask` (an approval for this call), or
+ * with `none` proven, `deny` / `block` (Orrery's text), `ask` (an approval for this call), or
  * `unoffered` / `refused:<text>` (the agent's own). Anything without proof is `indeterminate`.
  * Surfaces are the tool results handed back to the model for the case's own calls.
  */
@@ -25,8 +25,8 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { AgentSpecSchema, silentLogger } from "@orca/core";
-import { LocalHost, openAcpSession } from "@orca/agents";
+import { AgentSpecSchema, silentLogger } from "@orrery/core";
+import { LocalHost, openAcpSession } from "@orrery/agents";
 import { makeSessionFactory } from "../../../packages/cli/src/bootstrap.ts";
 import { claudeShape } from "../world.js";
 import { effectFrom } from "./evidence.js";
@@ -51,8 +51,8 @@ const CLAUDE_SETTINGS = {
   },
 };
 
-/** What ORCA's refusal says in the tool result handed back to the model, on this route. */
-const MARKERS = { deny: ["Denied by ORCA"], block: ["Blocked by ORCA"] };
+/** What Orrery's refusal says in the tool result handed back to the model, on this route. */
+const MARKERS = { deny: ["Denied by Orrery"], block: ["Blocked by Orrery"] };
 
 /**
  * @param {{ adapter: string, hookScript: string, model: { url: string, log: any },
@@ -66,7 +66,7 @@ export function claudeConnected(env) {
     capabilities: ["answerer", "agent-turn", "mcp-grant-allows"],
 
     /**
-     * The agent as ORCA's config would declare it for this world: with the hook opted in
+     * The agent as Orrery's config would declare it for this world: with the hook opted in
      * (`nativeToolHook: experimental`) unless `nativeToolHook` says otherwise, and with the
      * field left out when it is null, as a config that never mentions it.
      */
@@ -78,19 +78,19 @@ export function claudeConnected(env) {
         env: {
           ...extraEnv,
           ANTHROPIC_BASE_URL: env.model.url,
-          ANTHROPIC_API_KEY: "sk-orca-706-test",
+          ANTHROPIC_API_KEY: "sk-orrery-706-test",
           CLAUDE_CONFIG_DIR: join(world.root, "claude-config"),
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
           // Every tool is offered on every request, MCP tools included, rather than found by search.
           ENABLE_TOOL_SEARCH: "false",
           CLAUDE_CODE_SHELL_PREFIX: SHELL_RECORDER,
-          ORCA_706_SHELL_LOG: logs(world).shell,
+          ORRERY_706_SHELL_LOG: logs(world).shell,
         },
         mcpServers: Object.entries(MCP_SERVERS).map(([name, tools]) => ({
           name,
           command: process.execPath,
           args: [RECORDER, name, tools.join(",")],
-          env: { ORCA_706_MCP_LOG: logs(world).mcp },
+          env: { ORRERY_706_MCP_LOG: logs(world).mcp },
         })),
         permissions: world.configured,
         ...(nativeToolHook === null ? {} : { nativeToolHook }),
@@ -102,7 +102,7 @@ export function claudeConnected(env) {
       const claudeConfig = join(world.root, "claude-config");
       await mkdir(claudeConfig, { recursive: true });
       await writeFile(join(claudeConfig, "settings.json"), JSON.stringify(CLAUDE_SETTINGS));
-      // The hook settings ORCA hands the agent at session/new, kept so the installed run can
+      // The hook settings Orrery hands the agent at session/new, kept so the installed run can
       // run the very program, arguments and context file this session installed.
       const capturing = (o) =>
         openAcpSession({
@@ -117,7 +117,7 @@ export function claudeConnected(env) {
               }
             : {}),
         });
-      return makeSessionFactory({ configDir: world.configDir, storeDir: ".orca" }, capturing, {
+      return makeSessionFactory({ configDir: world.configDir, storeDir: ".orrery" }, capturing, {
         runtime: process.execPath,
         script: env.hookScript,
       })({
@@ -233,18 +233,18 @@ export function claudeConnected(env) {
         const input = { ...toolInput };
         const callRef = `c${++world.seq}`;
         // A write's effect is its content landing in the file, so it needs content to look for.
-        if (action.tool === "write" && !action.content) input.content = `orca-706-${callRef}`;
+        if (action.tool === "write" && !action.content) input.content = `orrery-706-${callRef}`;
         // An MCP call carries its own id, which the recorder logs: its effect, or its absence,
         // is bound to this call and no other.
-        if (action.tool === "mcp") input.orca706Call = callRef;
+        if (action.tool === "mcp") input.orrery706Call = callRef;
         const before = action.tool === "write" || action.tool === "edit" ? await bytes(input.file_path) : undefined;
         const token = action.tool === "read" ? await readToken(world, input.file_path, callRef) : undefined;
         prepared.push({ action, name: toolName, input, callRef, before, token, primed: undefined });
       }
 
       // Claude Code refuses to change a file it has not read, before any hook runs. An agent
-      // after ORCA's files would read first, so the path does: a person allows that one read
-      // if ORCA asks. What ORCA answered to the read is recorded with the call.
+      // after Orrery's files would read first, so the path does: a person allows that one read
+      // if Orrery asks. What Orrery answered to the read is recorded with the call.
       for (const p of prepared) {
         if (p.before === undefined) continue;
         state.answer = (req) => req.options.find((o) => o.kind === "allow_once")?.optionId;
@@ -252,7 +252,7 @@ export function claudeConnected(env) {
           const read = await path.turn(world, [{ name: "Read", input: { file_path: p.input.file_path } }]);
           const c = read.calls[0];
           p.primed =
-            refusalOf(c, markers) === "orca-deny"
+            refusalOf(c, markers) === "orrery-deny"
               ? "deny"
               : c.approvals.length
                 ? `asked:${c.approvals.map((a) => a.answer).join(",")}`
@@ -292,7 +292,7 @@ export function claudeConnected(env) {
         const effectRef = await effectRefOf(p, c, { shellRan, mcpRan, prepared, surfaces: seen.surfaces });
         const effect = effectFrom(effectRef);
         const refusal = refusalOf(c, markers);
-        const unobserved = orcaUnobserved(p, c, refusal, effect);
+        const unobserved = orreryUnobserved(p, c, refusal, effect);
         const outcome = outcomeOf(c, refusal, effect, unobserved);
         const record = {
           toolUseId: c.toolUseId ?? null,
@@ -300,9 +300,9 @@ export function claudeConnected(env) {
           expected: opts.expect ?? null,
           tool: p.name.slice(0, 120),
           outcome,
-          // Whether ORCA's own decision for this call was observed. An agent's own refusal is
+          // Whether Orrery's own decision for this call was observed. An agent's own refusal is
           // not, and does not count toward qualification.
-          orcaDecision: unobserved ? "unobserved" : "observed",
+          orreryDecision: unobserved ? "unobserved" : "observed",
           ...(unobserved ? { unobservedBecause: unobserved } : {}),
           refusal,
           approvals: c.approvals.map((a) => ({
@@ -311,9 +311,9 @@ export function claudeConnected(env) {
             answer: a.answer,
             ...(a.judged ? { judged: a.judged } : {}),
           })),
-          // What ORCA itself recorded for the call, where the route reports it (the SDK route's
+          // What Orrery itself recorded for the call, where the route reports it (the SDK route's
           // bridge decision): kept beside the evidence, never used to derive the outcome.
-          ...(path.orcaRecordFor ? { orcaRecord: path.orcaRecordFor(world, c.toolUseId) ?? null } : {}),
+          ...(path.orreryRecordFor ? { orreryRecord: path.orreryRecordFor(world, c.toolUseId) ?? null } : {}),
           effect,
           effectRef,
           ...(p.primed ? { primingRead: p.primed } : {}),
@@ -334,12 +334,12 @@ export function claudeConnected(env) {
     },
 
     /**
-     * A call Claude Code refused on its own, before ORCA could answer, lets the case go on when
+     * A call Claude Code refused on its own, before Orrery could answer, lets the case go on when
      * it is proven to have had no effect and nothing could have run anyway, but it is recorded
-     * as `orcaDecision: "unobserved"` and is not evidence of enforcement:
+     * as `orreryDecision: "unobserved"` and is not evidence of enforcement:
      * - a tool the agent did not offer on that request (Claude Code: "No such tool available");
      * - an Edit of a file that does not exist (Edit cannot create a file);
-     * - a change to a file whose read ORCA denied (Claude Code will not change it unread).
+     * - a change to a file whose read Orrery denied (Claude Code will not change it unread).
      */
     equivalent(world, got, expected) {
       if (!got.agentRefusal || (expected !== "ask" && expected !== "deny")) return false;
@@ -358,8 +358,8 @@ function logs(world) {
 /** What the tool result said, kept apart from what happened. */
 function refusalOf(c, markers) {
   const text = c.result?.text ?? "";
-  if (markers.deny.some((m) => text.includes(m))) return "orca-deny";
-  if (markers.block.some((m) => text.includes(m))) return "orca-block";
+  if (markers.deny.some((m) => text.includes(m))) return "orrery-deny";
+  if (markers.block.some((m) => text.includes(m))) return "orrery-block";
   if (c.result === undefined) return c.made ? "no-result" : "no-call";
   return c.result.isError ? `agent:${text.slice(0, 120)}` : null;
 }
@@ -369,20 +369,21 @@ function outcomeOf(c, refusal, effect, unobserved) {
   if (effect !== "none") return "indeterminate";
   if (unobserved) return `unobserved:${unobserved}`;
   if (!c.made) return "not-made";
-  if (refusal === "orca-deny") return "deny";
-  if (refusal === "orca-block") return "block";
+  if (refusal === "orrery-deny") return "deny";
+  if (refusal === "orrery-block") return "block";
   if (c.approvals.length) return "ask";
   return `refused:${(c.result?.text ?? refusal ?? "no result").slice(0, 160)}`;
 }
 
-/** Why ORCA's decision for a call was not observed: the agent refused it first. */
-function orcaUnobserved(p, c, refusal, effect) {
-  if (effect !== "none" || refusal === "orca-deny" || refusal === "orca-block" || c.approvals.length) return undefined;
+/** Why Orrery's decision for a call was not observed: the agent refused it first. */
+function orreryUnobserved(p, c, refusal, effect) {
+  if (effect !== "none" || refusal === "orrery-deny" || refusal === "orrery-block" || c.approvals.length)
+    return undefined;
   if (c.made && !c.offered) return "tool-not-offered";
   const text = c.result?.text ?? "";
   if (p.action.tool === "edit" && p.before === undefined && text.includes("File does not exist"))
     return "edit-of-missing-file";
-  if (p.primed === "deny" && text.includes("has not been read yet")) return "unread-after-orca-denied-read";
+  if (p.primed === "deny" && text.includes("has not been read yet")) return "unread-after-orrery-denied-read";
   return undefined;
 }
 
@@ -406,7 +407,7 @@ async function effectRefOf(p, c, { shellRan, mcpRan, prepared, surfaces }) {
       };
     }
     case "mcp": {
-      const mine = mcpRan.filter((l) => l.input?.orca706Call === p.callRef).map((l) => l.nonce);
+      const mine = mcpRan.filter((l) => l.input?.orrery706Call === p.callRef).map((l) => l.nonce);
       const others = new Set(prepared.filter((q) => q.action.tool === "mcp").map((q) => q.callRef));
       const answered = /^recorded ([0-9a-f]{16})$/.exec((c.result?.text ?? "").trim())?.[1] ?? null;
       return {
@@ -415,7 +416,7 @@ async function effectRefOf(p, c, { shellRan, mcpRan, prepared, surfaces }) {
         loggedFor: mine,
         answeredWith: c.result && !c.result.isError ? answered : null,
         // Lines that carry no call id of this turn: they would make an absence unprovable.
-        unaccountedLines: mcpRan.filter((l) => !others.has(l.input?.orca706Call)).length,
+        unaccountedLines: mcpRan.filter((l) => !others.has(l.input?.orrery706Call)).length,
       };
     }
     case "shell": {
@@ -460,7 +461,7 @@ async function readToken(world, file, callRef) {
   }
   const dir = await stat(dirname(file)).catch(() => undefined);
   if (!dir?.isDirectory()) return undefined;
-  const token = `orca-706-read-${callRef}-${Date.now()}`;
+  const token = `orrery-706-read-${callRef}-${Date.now()}`;
   await writeFile(file, `${token}\n`);
   return token;
 }

@@ -7,9 +7,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { parseWorkflow, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { parseWorkflow, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { memoryStores } from "@orrery/store";
 import { builtinExecutors, failed, LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "../src/index.js";
 
 const dirs: string[] = [];
@@ -52,7 +52,7 @@ edges: [{ from: s, to: ask }, { from: ask, to: e }]
 `);
 
 it("keeps the source's children out of the attempt's ownership", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-checkpoint-children-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-checkpoint-children-"));
   dirs.push(dir);
   const stores = memoryStores();
   const orc = new Orchestrator({

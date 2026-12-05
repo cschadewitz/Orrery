@@ -26,11 +26,11 @@ const { HostAgentsSection, agentEntryPlan } = await import("../src/config/host-a
 const entry = {
   id: "codex",
   name: "Codex",
-  command: "/home/a/.local/share/orca-server/current/runtime/bin/node",
+  command: "/home/a/.local/share/orrery-server/current/runtime/bin/node",
   args: [
-    "/home/a/.local/share/orca-server/agents/codex/0.171.0/files/node_modules/@agentclientprotocol/codex-acp/dist/index.js",
+    "/home/a/.local/share/orrery-server/agents/codex/0.171.0/files/node_modules/@agentclientprotocol/codex-acp/dist/index.js",
   ],
-  env: { CODEX_HOME: "/home/a/.local/share/orca-server/agents/codex/home" },
+  env: { CODEX_HOME: "/home/a/.local/share/orrery-server/agents/codex/home" },
 };
 const codex: HostAgentView = {
   agent: "codex",
@@ -62,7 +62,7 @@ function connect(agents: HostAgentView[], profile?: typeof lab) {
         replies.push((value) => resolve({ ok: true, value })),
       ),
   );
-  vi.stubGlobal("orca", {
+  vi.stubGlobal("orrery", {
     daemonConnection: {
       read: () => snapshot,
       subscribe: (listener: (target: DaemonTargetSnapshot) => void) => {
@@ -140,7 +140,7 @@ describe("the agents: entry for an installed agent", () => {
       { id: "codex", command: entry.command, args: [...entry.args, "--verbose"], env: { CODEX_HOME: home } },
       { id: "codex", command: entry.command, args: entry.args, env: { CODEX_HOME: "/home/a/.codex" } },
       { id: "codex", command: entry.command, args: entry.args },
-      { id: "codex", type: "orca-daemon", profile: "lab", workflow: "w" },
+      { id: "codex", type: "orrery-daemon", profile: "lab", workflow: "w" },
       { id: "codex", command: "codex-acp", hostId: "builder" },
       { id: "codex", command: "codex-acp", env: ["A=1"] },
     ])

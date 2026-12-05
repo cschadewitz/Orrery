@@ -64,7 +64,7 @@ import { ordinaryFile } from "./ordinary-file.js";
 import { PROVIDERS } from "./provider-proxy.js";
 import { code } from "./sandbox/stopped.js";
 
-/** The arms a job runs today: the two baselines. ORCA's own arms are not built (#1400). */
+/** The arms a job runs today: the two baselines. Orrery's own arms are not built (#1400). */
 export const PLANNED_ARMS = ["no-memory", "agent-memory"];
 /** The lists of a plan that `--say` prints. */
 export const SAID = ["run", "providers", "tasks", "arms", "seeds"];

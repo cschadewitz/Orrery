@@ -31,7 +31,7 @@ sha = lambda data: hashlib.sha256(data).hexdigest()
 
 class ContainmentTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix="orca-zip-β-")
+        self.temporary = tempfile.TemporaryDirectory(prefix="orrery-zip-β-")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name) / "delivery with spaces α"
         self.root.mkdir()
@@ -43,8 +43,8 @@ class ContainmentTests(unittest.TestCase):
         self.members = [
             (containment.IDENTITY, (SOURCE / containment.IDENTITY).read_bytes(), "file"),
             (containment.PLIST, (SOURCE / containment.PLIST).read_bytes(), "file"),
-            ("ORCA.app/Contents/Resources/daemon/orca-daemon.mjs",
-             (SOURCE / "ORCA.app/Contents/Resources/daemon/orca-daemon.mjs.txt").read_bytes(), "file"),
+            ("Orrery.app/Contents/Resources/daemon/orrery-daemon.mjs",
+             (SOURCE / "Orrery.app/Contents/Resources/daemon/orrery-daemon.mjs.txt").read_bytes(), "file"),
         ]
         self.extras = {}
         self.write_zip()
@@ -146,23 +146,23 @@ class ContainmentTests(unittest.TestCase):
                 with self.subTest(compression=compression, explicit=explicit):
                     self.members = [m for m in self.members if m[2] != "directory"]
                     if explicit:
-                        self.members += [("ORCA.app/", b"", "directory"),
-                                         ("ORCA.app/Contents/", b"", "directory")]
+                        self.members += [("Orrery.app/", b"", "directory"),
+                                         ("Orrery.app/Contents/", b"", "directory")]
                     self.write_zip(compression)
                     result = self.check()
                     self.assertEqual(result["archiveSha256"], self.zip_record["sha256"])
-                    self.assertEqual(result["appRoot"], "ORCA.app")
+                    self.assertEqual(result["appRoot"], "Orrery.app")
                     self.assertEqual(result["members"], len(self.members))
 
     def test_spaces_unicode_helpers_and_appledouble_metadata(self):
-        self.members += [("ORCA.app/Contents/Resources/with spaces/日本語 α.txt", b"synthetic", "file"),
-                         ("ORCA.app/Contents/Frameworks/ORCA Helper.app/Contents/fixture", b"stub", "file"),
-                         ("__MACOSX/ORCA.app/Contents/._Info.plist", b"synthetic metadata", "file")]
+        self.members += [("Orrery.app/Contents/Resources/with spaces/日本語 α.txt", b"synthetic", "file"),
+                         ("Orrery.app/Contents/Frameworks/Orrery Helper.app/Contents/fixture", b"stub", "file"),
+                         ("__MACOSX/Orrery.app/Contents/._Info.plist", b"synthetic metadata", "file")]
         self.write_zip()
         self.check()
 
     def test_legitimate_electron_framework_links_resolve_through_current(self):
-        framework = "ORCA.app/Contents/Frameworks/Electron Framework.framework/"
+        framework = "Orrery.app/Contents/Frameworks/Electron Framework.framework/"
         self.members += [(framework + "Versions/A/Electron Framework", b"synthetic", "file"),
                          (framework + "Versions/A/Resources/fixture", b"data", "file"),
                          (framework + "Versions/Current", b"A", "link"),
@@ -204,7 +204,7 @@ class ContainmentTests(unittest.TestCase):
                 setattr(self, field, "wrong")
                 self.fails("selected .* mismatch")
                 setattr(self, field, original)
-        self.zip_record["path"] = "ORCA-wrong-mac-arm64.zip"
+        self.zip_record["path"] = "Orrery-wrong-mac-arm64.zip"
         self.save_manifest()
         self.fails("filename/version mismatch")
 
@@ -226,10 +226,10 @@ class ContainmentTests(unittest.TestCase):
                 self.change_member(containment.IDENTITY, data)
                 self.manifest["identitySha256"] = sha(data)
                 self.write_zip()
-                self.fails("identity mismatch|expected integer|expected arm64|expected com.schadewitz.orca")
+                self.fails("identity mismatch|expected integer|expected arm64|expected com.schadewitz.orrery")
 
     def test_daemon_substitution_is_not_hidden_by_rebinding_zip(self):
-        self.change_member("ORCA.app/Contents/Resources/daemon/orca-daemon.mjs", b"changed")
+        self.change_member("Orrery.app/Contents/Resources/daemon/orrery-daemon.mjs", b"changed")
         self.write_zip()
         self.fails("archived daemon: digest mismatch")
 
@@ -264,21 +264,21 @@ class ContainmentTests(unittest.TestCase):
                 self.members = [m for m in original if m[0] != name]
                 self.write_zip()
                 self.fails("missing/nonregular required member")
-        for prefix in ("wrapper/ORCA.app", "Other.app", "orca.app"):
+        for prefix in ("wrapper/Orrery.app", "Other.app", "orrery.app"):
             with self.subTest(prefix=prefix):
-                self.members = [(n.replace("ORCA.app", prefix), d, k) for n, d, k in original]
+                self.members = [(n.replace("Orrery.app", prefix), d, k) for n, d, k in original]
                 self.write_zip()
                 self.fails("wrong app root")
 
     def test_duplicate_member_and_case_unicode_ambiguities(self):
         original = list(self.members)
         cases = [(original[0],),
-                 (("ORCA.app/contents/extra", b"", "file"),),
-                 (("ORCA.app/Contents/Resources/café", b"", "file"),
-                  ("ORCA.app/Contents/Resources/cafe\u0301", b"", "file")),
-                 (("ORCA.app/Contents/Resources/straße", b"", "file"),
-                  ("ORCA.app/Contents/Resources/STRASSE", b"", "file")),
-                 (("ORCA.app/Contents/Info.plist/", b"", "directory"),)]
+                 (("Orrery.app/contents/extra", b"", "file"),),
+                 (("Orrery.app/Contents/Resources/café", b"", "file"),
+                  ("Orrery.app/Contents/Resources/cafe\u0301", b"", "file")),
+                 (("Orrery.app/Contents/Resources/straße", b"", "file"),
+                  ("Orrery.app/Contents/Resources/STRASSE", b"", "file")),
+                 (("Orrery.app/Contents/Info.plist/", b"", "directory"),)]
         for extras in cases:
             with self.subTest(extras=extras):
                 self.members = original + list(extras)
@@ -287,15 +287,15 @@ class ContainmentTests(unittest.TestCase):
 
     def test_traversal_absolute_backslash_drive_empty_and_control_paths(self):
         original = list(self.members)
-        for name in ("../ORCA.app/f", "/ORCA.app/f", "ORCA.app/../f", "ORCA.app//f", "ORCA.app/./f",
-                     "C:/ORCA.app/f", "ORCA.app/Contents\\f", "ORCA.app/Contents/f\n"):
+        for name in ("../Orrery.app/f", "/Orrery.app/f", "Orrery.app/../f", "Orrery.app//f", "Orrery.app/./f",
+                     "C:/Orrery.app/f", "Orrery.app/Contents\\f", "Orrery.app/Contents/f\n"):
             with self.subTest(name=name):
                 self.members = original + [(name, b"", "file")]
                 self.write_zip()
                 self.fails("unsafe path|characters")
 
     def test_nul_name_in_central_directory_rejected(self):
-        self.members.append(("ORCA.app/Contents/Resources/nulX", b"", "file"))
+        self.members.append(("Orrery.app/Contents/Resources/nulX", b"", "file"))
         self.write_zip(zipfile.ZIP_STORED)
         self.zip_path.write_bytes(self.zip_path.read_bytes().replace(b"nulX", b"nul\x00"))
         self.bind_zip()
@@ -304,7 +304,7 @@ class ContainmentTests(unittest.TestCase):
     def test_file_or_link_ancestor_cannot_substitute_resources(self):
         for kind in ("file", "link"):
             with self.subTest(kind=kind):
-                self.members.append(("ORCA.app/Contents/Resources", b"alternate", kind))
+                self.members.append(("Orrery.app/Contents/Resources", b"alternate", kind))
                 self.write_zip()
                 self.fails("ancestor or directory collision")
                 self.members.pop()
@@ -320,10 +320,10 @@ class ContainmentTests(unittest.TestCase):
 
     def test_symlink_escape_absolute_drive_backslash_and_malformed_targets(self):
         original = list(self.members)
-        for target in (b"../../../outside", b"../../__MACOSX/fixture", b"/ORCA.app/Contents", b"C:/outside",
+        for target in (b"../../../outside", b"../../__MACOSX/fixture", b"/Orrery.app/Contents", b"C:/outside",
                        b"..\\outside", b"", b"../\x00outside", b"\xff", b"../Contents//Info.plist"):
             with self.subTest(target=target):
-                self.members = original + [("ORCA.app/Contents/alias", target, "link")]
+                self.members = original + [("Orrery.app/Contents/alias", target, "link")]
                 self.write_zip()
                 result = self.cli(*self.fixture_args())
                 self.assertEqual(result.returncode, 1, result.stdout)
@@ -335,21 +335,21 @@ class ContainmentTests(unittest.TestCase):
         for links in ([("a", b"a"), ("b", b"a")], [("a", b"b"), ("b", b"a")],
                       [("a", b"missing")], [("a", b"Info.plist/child")]):
             with self.subTest(links=links):
-                self.members = original + [("ORCA.app/Contents/" + n, d, "link") for n, d in links]
+                self.members = original + [("Orrery.app/Contents/" + n, d, "link") for n, d in links]
                 self.write_zip()
                 self.fails("cycle/hop|dangling|non-directory")
 
     def test_symlink_escape_via_linked_ancestor_is_not_lexically_normalized_away(self):
-        self.members += [("ORCA.app/Contents/alias", b"..", "link"),
-                         ("ORCA.app/Contents/escape", b"alias/../outside", "link")]
+        self.members += [("Orrery.app/Contents/alias", b"..", "link"),
+                         ("Orrery.app/Contents/escape", b"alias/../outside", "link")]
         self.write_zip()
         self.fails("symlink escapes app")
 
     def test_nonregular_members_and_directory_payloads_refused(self):
         original = list(self.members)
-        for extra in (("ORCA.app/Contents/fifo", b"", "fifo"),
-                      ("ORCA.app/Contents/payload/", b"payload", "directory"),
-                      ("__MACOSX/link", b"ORCA.app", "link")):
+        for extra in (("Orrery.app/Contents/fifo", b"", "fifo"),
+                      ("Orrery.app/Contents/payload/", b"payload", "directory"),
+                      ("__MACOSX/link", b"Orrery.app", "link")):
             with self.subTest(extra=extra):
                 self.members = original + [extra]
                 self.write_zip()
@@ -373,7 +373,7 @@ class ContainmentTests(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
 
     def test_crc_invalid_unobserved_resource_is_also_rejected(self):
-        self.members.append(("ORCA.app/Contents/Resources/extra", b"CRC synthetic sentinel", "file"))
+        self.members.append(("Orrery.app/Contents/Resources/extra", b"CRC synthetic sentinel", "file"))
         self.write_zip(zipfile.ZIP_STORED)
         data = self.zip_path.read_bytes().replace(b"CRC synthetic sentinel", b"BAD synthetic sentinel")
         self.zip_path.write_bytes(data)
@@ -383,7 +383,7 @@ class ContainmentTests(unittest.TestCase):
     def test_local_header_name_substitution_and_overlap_are_rejected(self):
         self.write_zip(zipfile.ZIP_STORED)
         original = self.zip_path.read_bytes()
-        self.zip_path.write_bytes(original.replace(b"orca-build.json", b"other-file.json", 1))
+        self.zip_path.write_bytes(original.replace(b"orrery-build.json", b"other-file.json", 1))
         self.bind_zip()
         self.fails("differ")
         self.zip_path.write_bytes(original)
@@ -508,7 +508,7 @@ class ContainmentTests(unittest.TestCase):
                 self.fails("unused/trailing|unterminated|actual payload size mismatch")
 
     def test_forged_unused_resource_size_does_not_bypass_full_crc_or_total_checks(self):
-        records = self.raw_records() + [{"name": "ORCA.app/Contents/Resources/unused",
+        records = self.raw_records() + [{"name": "Orrery.app/Contents/Resources/unused",
                                       "data": b"prefix" + b"x" * 131072, "claimed": b"prefix",
                                       "method": zipfile.ZIP_DEFLATED}]
         self.raw_zip(records)
@@ -563,9 +563,9 @@ class ContainmentTests(unittest.TestCase):
             for descriptor in (False, "signed", "unsigned"):
                 with self.subTest(method=method, descriptor=descriptor):
                     records = self.raw_records() + [
-                        {"name": "ORCA.app/Contents/Resources/chunk-boundary", "data": b"a" * 131072},
-                        {"name": "ORCA.app/Contents/Resources/empty", "data": b""},
-                        {"name": "ORCA.app/Contents/Resources/input-boundary", "data": incompressible}]
+                        {"name": "Orrery.app/Contents/Resources/chunk-boundary", "data": b"a" * 131072},
+                        {"name": "Orrery.app/Contents/Resources/empty", "data": b""},
+                        {"name": "Orrery.app/Contents/Resources/input-boundary", "data": incompressible}]
                     for record in records:
                         record.update(method=method, descriptor=descriptor)
                     self.raw_zip(records, indexed=[5, 4, 1, 3, 0, 2], comment=b"bounded synthetic comment")
@@ -595,11 +595,11 @@ class ContainmentTests(unittest.TestCase):
         self.fails("metadata byte limit", limits=replace(containment.Limits(), metadata_bytes=4000))
 
     def test_decompression_ratio_and_symlink_limits(self):
-        self.members.append(("ORCA.app/Contents/Resources/high-ratio", b"a" * 100000, "file"))
+        self.members.append(("Orrery.app/Contents/Resources/high-ratio", b"a" * 100000, "file"))
         self.write_zip()
         self.fails("compression ratio limit", limits=replace(containment.Limits(), ratio=10))
         self.members.pop()
-        self.members.append(("ORCA.app/Contents/alias", b"Info.plist", "link"))
+        self.members.append(("Orrery.app/Contents/alias", b"Info.plist", "link"))
         self.write_zip()
         for limits, message in ((replace(containment.Limits(), symlinks=0), "symlink count limit"),
                                 (replace(containment.Limits(), link_bytes=1), "symlink byte limit"),

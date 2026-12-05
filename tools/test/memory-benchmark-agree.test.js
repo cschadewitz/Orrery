@@ -17,7 +17,7 @@ import { startStandInProvider } from "../benchmarks/memory/stand-in/provider.js"
 import { STATE_BYTES, agree, agreeProblems } from "../benchmarks/memory/stand-in/agree.js";
 
 const AGREE_FILE = fileURLToPath(new URL("../benchmarks/memory/stand-in/agree.js", import.meta.url));
-const CANARY = "orca-canary-5b0e7d21c4f94a36b8d1e0f26a3c7b59";
+const CANARY = "orrery-canary-5b0e7d21c4f94a36b8d1e0f26a3c7b59";
 /** A job, as the runner names one (job.js), and another run of the same workflow. */
 const JOB = {
   repository: "someone/Some.Repo",
@@ -37,7 +37,7 @@ const SAID_CANARY = "the provider did not count as many requests with the canary
 const SAID_WITHOUT = "the provider counted a request without the canary where a key goes";
 const SAID_NO_CALL = "the provider counted a request that it did not answer as a call";
 const SAID_NOTHING = "the proxy forwarded nothing";
-const scratch = await mkdtemp(join(tmpdir(), "orca-memory-agree-test-"));
+const scratch = await mkdtemp(join(tmpdir(), "orrery-memory-agree-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 
 const open = [];

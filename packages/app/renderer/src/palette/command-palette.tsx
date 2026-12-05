@@ -24,7 +24,7 @@
  *   the focus contract are the ones every other popover has.
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from "react";
-import { CHROME_GLYPHS } from "@orca/design";
+import { CHROME_GLYPHS } from "@orrery/design";
 import { useKeyboard } from "../keyboard-context.js";
 import type { PaletteChoice, ShortcutPicker } from "../keyboard-map.js";
 import { MachineText, Menu, ObjectId, textClass } from "../ui/index.js";
@@ -34,12 +34,12 @@ import { usePaletteSources } from "./sources.js";
 import { useSourceEntries } from "./use-source-entries.js";
 import type { CommandPaletteController } from "./use-command-palette.js";
 
-const LIST_ID = "orca-palette-list";
+const LIST_ID = "orrery-palette-list";
 
 export interface CommandPaletteProps {
   controller: CommandPaletteController;
   /**
-   * Resolve an `orca://` URL — the chrome passes the route table's opener (#165). Without
+   * Resolve an `orrery://` URL — the chrome passes the route table's opener (#165). Without
    * it the jump row is still listed, so what the palette understands stays visible, but it
    * is disabled rather than silently doing nothing.
    */
@@ -88,7 +88,7 @@ export function CommandPalette({ controller, onJump }: CommandPaletteProps): JSX
   /* Selection walks the list in the order it is drawn, not the order the entries were
      gathered in: ↓ from the last row of Actions lands on the first row of Navigation.
      **A disabled row is in that order too.** It is `aria-disabled`, not removed: skipping
-     it with the arrows would put its `.orca-palette__why` — the only place the reason is
+     it with the arrows would put its `.orrery-palette__why` — the only place the reason is
      said — out of reach of the keyboard, which is exactly what `Button` refuses to do with
      `disabledReason` (docs/design/40-connection-states.md). `Enter` is where it is
      skipped, in `run`. */
@@ -182,9 +182,9 @@ export function CommandPalette({ controller, onJump }: CommandPaletteProps): JSX
   return (
     // The scrim closes on a press rather than a click: the press is what takes focus off
     // the field, so waiting for the click would blur first and close second.
-    <div className="orca-palette-layer" onMouseDown={close}>
+    <div className="orrery-palette-layer" onMouseDown={close}>
       <div
-        className="orca-palette"
+        className="orrery-palette"
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
@@ -192,7 +192,7 @@ export function CommandPalette({ controller, onJump }: CommandPaletteProps): JSX
       >
         <input
           ref={input}
-          className={`orca-palette__input ${textClass("body")}`}
+          className={`orrery-palette__input ${textClass("body")}`}
           type="text"
           role="combobox"
           // The list is gone while the picker is up, so the combobox says so rather than
@@ -202,7 +202,7 @@ export function CommandPalette({ controller, onJump }: CommandPaletteProps): JSX
             ? {}
             : { "aria-controls": LIST_ID, ...(selected ? { "aria-activedescendant": selected.id } : {}) })}
           aria-label="Command palette"
-          placeholder="Search actions, or paste a run id or an orca:// link"
+          placeholder="Search actions, or paste a run id or an orrery:// link"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -229,11 +229,11 @@ export function CommandPalette({ controller, onJump }: CommandPaletteProps): JSX
             {/* Headers and options are siblings inside the one listbox: a `listbox` may only
                 contain `option` and `group`, and a header that is its own presentational row
                 keeps every option a direct child the way `aria-activedescendant` expects. */}
-            <ul className="orca-palette__list" id={LIST_ID} role="listbox" aria-label="Results">
+            <ul className="orrery-palette__list" id={LIST_ID} role="listbox" aria-label="Results">
               {groups.map((group) => (
                 <Fragment key={group.id}>
                   {group.label ? (
-                    <li role="presentation" className={`orca-eyebrow ${textClass("eyebrow")} orca-palette__group`}>
+                    <li role="presentation" className={`orrery-eyebrow ${textClass("eyebrow")} orrery-palette__group`}>
                       {group.label}
                     </li>
                   ) : null}
@@ -257,16 +257,16 @@ export function CommandPalette({ controller, onJump }: CommandPaletteProps): JSX
               ))}
             </ul>
             {entries.length === 0 && !pending ? (
-              <p className={`orca-palette__note ${textClass("caption")}`}>No matching command.</p>
+              <p className={`orrery-palette__note ${textClass("caption")}`}>No matching command.</p>
             ) : null}
             {searchIsEmpty ? (
-              <p className={`orca-palette__note ${textClass("caption")}`}>
+              <p className={`orrery-palette__note ${textClass("caption")}`}>
                 Searching runs, steps and artifacts needs a source registered; none is.
               </p>
             ) : null}
           </>
         )}
-        <div className={`orca-palette__hint ${textClass("caption")}`}>
+        <div className={`orrery-palette__hint ${textClass("caption")}`}>
           <span>↑ ↓ to move</span>
           <span>{picking ? "Enter to choose" : "Enter to run"}</span>
           <span>{picking ? "Esc to go back" : "Esc to close"}</span>
@@ -288,10 +288,10 @@ function Row({
   selected: boolean;
   onPick: () => void;
 }): JSX.Element {
-  const row = `orca-palette__row ${textClass("label")}`;
-  const tone = entry.tone === "danger" ? ` orca-palette__row--danger` : "";
-  const className = `${row}${tone}${selected ? " orca-palette__row--active" : ""}${
-    armed ? " orca-palette__row--armed" : ""
+  const row = `orrery-palette__row ${textClass("label")}`;
+  const tone = entry.tone === "danger" ? ` orrery-palette__row--danger` : "";
+  const className = `${row}${tone}${selected ? " orrery-palette__row--active" : ""}${
+    armed ? " orrery-palette__row--armed" : ""
   }`;
   return (
     <li
@@ -314,12 +314,12 @@ function Row({
           the only channel (docs/design/RULES.md rule 4). Decorative: the row already says
           "Cancel", and the glyph would only repeat it to a screen reader. */}
       {entry.tone === "danger" ? (
-        <span className="orca-palette__glyph" aria-hidden="true">
+        <span className="orrery-palette__glyph" aria-hidden="true">
           {CHROME_GLYPHS.danger}
         </span>
       ) : null}
       {/* The armed row says what the second Enter will do, in the command's own words. */}
-      <span className="orca-palette__label">
+      <span className="orrery-palette__label">
         <LabelText
           text={armed && entry.confirm !== undefined ? entry.confirm : entry.label}
           {...(entry.labelMachine === undefined ? {} : { machine: entry.labelMachine })}
@@ -329,8 +329,8 @@ function Row({
         <span
           className={
             entry.detailIsMachine
-              ? `orca-palette__detail ${textClass("caption")} orca-mono`
-              : `orca-palette__detail ${textClass("caption")}`
+              ? `orrery-palette__detail ${textClass("caption")} orrery-mono`
+              : `orrery-palette__detail ${textClass("caption")}`
           }
         >
           {entry.detail}
@@ -338,21 +338,21 @@ function Row({
       ) : null}
       {/* An object's id beside its name — a recent run's — as its token, never whole. */}
       {entry.detailId !== undefined && !armed ? (
-        <span className={`orca-palette__detail ${textClass("caption")}`}>
+        <span className={`orrery-palette__detail ${textClass("caption")}`}>
           <ObjectId id={entry.detailId} />
         </span>
       ) : null}
       {entry.unavailable ? (
-        <span className={`orca-palette__why ${textClass("caption")}`}>{entry.unavailable}</span>
+        <span className={`orrery-palette__why ${textClass("caption")}`}>{entry.unavailable}</span>
       ) : null}
-      {entry.shortcut ? <kbd className={`orca-kbd ${textClass("mono-id")}`}>{entry.shortcut}</kbd> : null}
+      {entry.shortcut ? <kbd className={`orrery-kbd ${textClass("mono-id")}`}>{entry.shortcut}</kbd> : null}
     </li>
   );
 }
 
 /**
  * A label with machine text inside it set in mono — "Decide `auth-store-choice`" (rule 8:
- * mono means ORCA produced it, and an id in a sentence a person reads is still an id).
+ * mono means Orrery produced it, and an id in a sentence a person reads is still an id).
  *
  * An id is never in a label whole: the label names the object and follows the name with its
  * token, "Release claim on Database schema ⬡ 5M579G", and `machine` is that token — which
@@ -381,7 +381,7 @@ function LabelText({ text, machine }: { text: string; machine?: string }): JSX.E
  * The second step of a command that needs an argument: the choices as a `Menu`, opened by
  * the palette rather than by a press.
  *
- * The menu is *controlled* — the same door `orca://item/<slug>` comes through, which is the
+ * The menu is *controlled* — the same door `orrery://item/<slug>` comes through, which is the
  * one case `Menu` was already given for a disclosure nobody clicked — so everything else
  * about it stays the primitive's: focus moves into the list, `↑`/`↓` rove in the `menu`
  * scope, and `Esc` closes it through the layer stack, which is what brings the palette's own
@@ -413,11 +413,11 @@ function Picker({
   }, [picker]);
 
   return (
-    <div className="orca-palette__picker">
+    <div className="orrery-palette__picker">
       {choices === undefined ? (
-        <p className={`orca-palette__note ${textClass("caption")}`}>Reading the choices…</p>
+        <p className={`orrery-palette__note ${textClass("caption")}`}>Reading the choices…</p>
       ) : choices.length === 0 ? (
-        <p className={`orca-palette__note ${textClass("caption")}`}>{picker.empty}</p>
+        <p className={`orrery-palette__note ${textClass("caption")}`}>{picker.empty}</p>
       ) : (
         <Menu
           label={picker.label}
@@ -432,7 +432,7 @@ function Picker({
           onOpenChange={(next) => {
             if (!next) onCancel();
           }}
-          triggerClassName={`orca-bare orca-palette__picker-trigger ${textClass("label")}`}
+          triggerClassName={`orrery-bare orrery-palette__picker-trigger ${textClass("label")}`}
         >
           {picker.label}
         </Menu>

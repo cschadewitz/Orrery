@@ -149,7 +149,7 @@
     "config": {
       "word": "Settings",
       "glyph": "❋",
-      "note": "Radial, in the place a cog would sit: U+2699 is in no OFL face ORCA bundles, so a cog here would be the OS's drawing on every platform. The id stays `config` so `orca://config` links and the ⌘<n> shortcut keep working; the word is Settings (#1366)."
+      "note": "Radial, in the place a cog would sit: U+2699 is in no OFL face Orrery bundles, so a cog here would be the OS's drawing on every platform. The id stays `config` so `orrery://config` links and the ⌘<n> shortcut keep working; the word is Settings (#1366)."
     },
     "machines": {
       "word": "Machines",

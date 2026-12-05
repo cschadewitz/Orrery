@@ -3,17 +3,17 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { parseWorkflow, reduceRun, silentLogger, systemClock, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { createRevisionRuntime, Orchestrator, PausingHumanInput } from "@orca/engine";
-import { executionEvents, fileStores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { parseWorkflow, reduceRun, silentLogger, systemClock, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { createRevisionRuntime, Orchestrator, PausingHumanInput } from "@orrery/engine";
+import { executionEvents, fileStores } from "@orrery/store";
 import { askHumanInput, HumanInputPending } from "../../engine/src/human-input.js";
 import { RunContext } from "../../engine/src/run-context.js";
 import { notificationsFor } from "../src/notifications.js";
 import { ReadModel } from "../src/read-model.js";
 
 it("an input.opened read is empty until the exact declared gate emits step.waiting", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-input-readiness-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-input-readiness-"));
   const stores = fileStores(dir);
   const definition = parseWorkflow(`
 id: readiness

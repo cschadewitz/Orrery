@@ -24,7 +24,7 @@ import { atMost, ordinaryFile } from "../benchmarks/memory/ordinary-file.js";
 import { ARTIFACT_BYTES, EVIDENCE_BYTES, readArtifact, readEvidence } from "../benchmarks/memory/qualify.js";
 import { EVIDENCE_NAMES } from "../benchmarks/memory/report.js";
 
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-ordinary-file-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-ordinary-file-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const write = (name, bytes) => {

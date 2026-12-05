@@ -1,7 +1,7 @@
 /** Real closed service/strict judge plumbing; existing fixture qualification stays explicitly synthetic. */
 import fs from "node:fs";
 import { expect, it, vi } from "vitest";
-import { strictDecisionBinding, type PolicyPortV1 } from "@orca/core";
+import { strictDecisionBinding, type PolicyPortV1 } from "@orrery/core";
 import { ownedServiceFixture } from "./fixtures/owned-file-service.js";
 
 it.skipIf(process.platform !== "linux")(

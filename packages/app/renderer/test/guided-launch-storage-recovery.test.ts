@@ -41,7 +41,7 @@ async function bridged<T>(work: () => Promise<T>): Promise<BridgeResult<T>> {
 const decode = (raw: unknown): LaunchReceipt => raw as LaunchReceipt;
 
 function wire(lockOnSend: boolean) {
-  const dir = mkdtempSync(join(tmpdir(), "orca-recovery-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-recovery-"));
   dirs.push(dir);
   const key = randomBytes(32);
   const keyring = { unlocked: true };
@@ -70,7 +70,7 @@ function wire(lockOnSend: boolean) {
     draftSequence: 1,
     reviewId: "00000000-0000-4000-8000-0000000000aa",
     reviewedAt: Date.now(),
-    workflowId: "orca-beta-local-check",
+    workflowId: "orca-beta-local-check", // rename-keep: the first-run sample's id, kept so existing workspaces still match
     workflowVersion: "1",
     expectedWorkflowRevision: "revision",
     expectedConfigGeneration: "generation",
@@ -78,7 +78,7 @@ function wire(lockOnSend: boolean) {
     command: {
       mode: "direct",
       params: {
-        workflowId: "orca-beta-local-check",
+        workflowId: "orca-beta-local-check", // rename-keep: the first-run sample's id, kept so existing workspaces still match
         workflowVersion: "1",
         expectedWorkflowRevision: "revision",
         expectedConfigGeneration: "generation",

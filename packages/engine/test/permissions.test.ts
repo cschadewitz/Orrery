@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import * as acp from "@agentclientprotocol/sdk";
-import { AgentRegistry, LocalHost, type AgentSession, type OpenSessionOptions } from "@orca/agents";
+import { AgentRegistry, LocalHost, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
 import {
   AgentSpecSchema,
   FakeClock,
@@ -13,7 +13,7 @@ import {
   TemplateRegistry,
   WorkflowRegistry,
   type JudgedDecision,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   autoHumanInput,
   humanInputCancelled,
@@ -22,8 +22,8 @@ import {
   type HumanInputPort,
   type HumanInputQuery,
   type SessionFactory,
-} from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 /**
  * In-process port that parks questions until the test answers them. `ask`

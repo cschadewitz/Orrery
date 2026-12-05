@@ -13,15 +13,15 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { RemoteDaemonSpecSchema, workflowsDelegatedTo } from "@orca/core";
-import { enrollRemote, remoteFiles, remoteProfile } from "@orca/daemon";
+import { RemoteDaemonSpecSchema, workflowsDelegatedTo } from "@orrery/core";
+import { enrollRemote, remoteFiles, remoteProfile } from "@orrery/daemon";
 import {
   CLI_ENTRY,
   loopbackSshd,
   startTestDaemon,
   type LoopbackSshd,
   type TestDaemon,
-} from "@orca/testing/two-daemons";
+} from "@orrery/testing/two-daemons";
 
 const dirs: string[] = [];
 let sshd: LoopbackSshd | undefined;
@@ -79,7 +79,7 @@ function credentialCount(): number {
 describe("enrolling a pool member (#1233, #1237)", () => {
   it("refuses a saved credential that may not start the pool's workflow, changing nothing", async (ctx) => {
     if (!sshd || !worker) return ctx.skip();
-    const parent = await mkdtemp(join(tmpdir(), "orca-pool-enroll-"));
+    const parent = await mkdtemp(join(tmpdir(), "orrery-pool-enroll-"));
     dirs.push(parent);
     const remote = RemoteDaemonSpecSchema.parse({
       id: "build-1",
@@ -91,8 +91,8 @@ describe("enrolling a pool member (#1233, #1237)", () => {
     // One agent names the machine; another reaches it only through the pool.
     const config = {
       agents: [
-        { type: "orca-daemon", profile: "build-1", workflow: "direct" },
-        { type: "orca-daemon", pool: "builders", workflow: "pooled" },
+        { type: "orrery-daemon", profile: "build-1", workflow: "direct" },
+        { type: "orrery-daemon", pool: "builders", workflow: "pooled" },
       ],
       pools: [{ id: "builders", remotes: ["build-1"] }],
     };
@@ -108,7 +108,7 @@ describe("enrolling a pool member (#1233, #1237)", () => {
         knownHostsFile: files.knownHostsFile,
         file: files.enrollmentFile,
         workflows,
-        receiptsDir: join(parent, ".orca", "delegations"),
+        receiptsDir: join(parent, ".orrery", "delegations"),
         token,
         hostKeys: [sshd.hostKeyFingerprint],
       }),
@@ -124,7 +124,7 @@ describe("enrolling a pool member (#1233, #1237)", () => {
       knownHostsFile: files.knownHostsFile,
       file: files.enrollmentFile,
       workflows,
-      receiptsDir: join(parent, ".orca", "delegations"),
+      receiptsDir: join(parent, ".orrery", "delegations"),
       token: issue(["direct", "pooled"]),
       hostKeys: [sshd.hostKeyFingerprint],
     });

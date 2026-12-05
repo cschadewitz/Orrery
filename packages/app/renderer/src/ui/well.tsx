@@ -1,5 +1,5 @@
 /**
- * `Well` — a sunken block for text ORCA produced: a command, a payload, a handshake
+ * `Well` — a sunken block for text Orrery produced: a command, a payload, a handshake
  * result, a stack trace.
  *
  * `surface-sunken` is what tells a reader "this is machine output, not prose", and rule 8
@@ -8,7 +8,7 @@
  * that changed it.
  */
 import type { JSX, ReactNode, Ref } from "react";
-import type { TextStyle } from "@orca/design";
+import type { TextStyle } from "@orrery/design";
 import { textClass } from "./text.js";
 
 export interface WellProps {
@@ -29,7 +29,7 @@ export function Well({ children, style = "mono-log", label, className, id, ref }
     <pre
       ref={ref}
       {...(id === undefined ? {} : { id })}
-      className={["orca-well", textClass(style), className].filter(Boolean).join(" ")}
+      className={["orrery-well", textClass(style), className].filter(Boolean).join(" ")}
       {...(label === undefined ? {} : { role: "region", "aria-label": label })}
     >
       {children}

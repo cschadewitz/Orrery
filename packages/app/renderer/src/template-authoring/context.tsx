@@ -33,9 +33,9 @@ export function TemplateStudioProvider({ feed, children }: { feed: ConfigFeed; c
   useEffect(() => {
     let alive = true;
     const refresh = async () => {
-      const target = currentEditorTarget(window.orca);
-      const transport = window.orca.templates;
-      const connection = window.orca.connection.read();
+      const target = currentEditorTarget(window.orrery);
+      const transport = window.orrery.templates;
+      const connection = window.orrery.connection.read();
       const old = owned.current;
       if (old) old.refresh = refresh;
       if (old && (!sameEditorTarget(target, old.adapter.target) || !connection.methods?.includes("templates.get"))) {
@@ -53,7 +53,7 @@ export function TemplateStudioProvider({ feed, children }: { feed: ConfigFeed; c
         return;
       const operation = ++ticket.current;
       try {
-        const adapter = old?.adapter ?? new TemplateAdapter(target, window.orca, transport);
+        const adapter = old?.adapter ?? new TemplateAdapter(target, window.orrery, transport);
         adapter.onAuthorityRefusal = () => {
           const held = owned.current;
           if (!alive || !held) return;
@@ -123,10 +123,10 @@ export function TemplateStudioProvider({ feed, children }: { feed: ConfigFeed; c
       }
     };
     void refresh();
-    const connectionOff = window.orca.connection.subscribe(() => {
+    const connectionOff = window.orrery.connection.subscribe(() => {
       void refresh();
     });
-    const targetOff = window.orca.daemonConnection?.subscribe(() => {
+    const targetOff = window.orrery.daemonConnection?.subscribe(() => {
       void refresh();
     });
     const sourceOff = stream.on("config.changed", (params) => {

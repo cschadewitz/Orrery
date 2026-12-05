@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { documentVersion, JsonFileDocumentStore, withFileLock, type ConditionalWriteResult } from "@orca/store";
+import { documentVersion, JsonFileDocumentStore, withFileLock, type ConditionalWriteResult } from "@orrery/store";
 
 const DocSchema = z.object({ id: z.string(), n: z.number() });
 type Doc = z.infer<typeof DocSchema>;
@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 async function store(): Promise<{ store: JsonFileDocumentStore<Doc>; file: string }> {
-  const dir = await mkdtemp(join(tmpdir(), "orca-cas-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-cas-"));
   dirs.push(dir);
   const file = join(dir, "docs.json");
   return { store: new JsonFileDocumentStore<Doc>(file, DocSchema), file };

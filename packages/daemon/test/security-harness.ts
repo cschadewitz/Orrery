@@ -9,7 +9,7 @@
  */
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
-import { AgentRegistry } from "@orca/agents";
+import { AgentRegistry } from "@orrery/agents";
 import {
   FakeClock,
   TemplateRegistry,
@@ -18,11 +18,11 @@ import {
   sha256,
   silentLogger,
   type Artifact,
-  type OrcaEventInput,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orca/engine";
-import { memoryStores, type Stores } from "@orca/store";
-import { ConfigModel, ControlModel, ReadModel, startDaemon, type DaemonHandle } from "@orca/daemon";
+  type OrreryEventInput,
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
+import { memoryStores, type Stores } from "@orrery/store";
+import { ConfigModel, ControlModel, ReadModel, startDaemon, type DaemonHandle } from "@orrery/daemon";
 import {
   CredentialStore,
   MemoryAuditSink,
@@ -73,7 +73,7 @@ export interface Harness {
   /** The open gate in each run. */
   gates: { alice: string; bob: string; legacy: string };
   rpc(token: string | undefined, method: string, params?: unknown, headers?: Record<string, string>): Promise<Rpc>;
-  append(input: OrcaEventInput): Promise<number>;
+  append(input: OrreryEventInput): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -119,13 +119,13 @@ export async function harness(extra: Partial<TokenAuthOptions> = {}, backingStor
   });
 
   const daemon = await startDaemon({
-    orcaVersion: "0.0.0-security",
+    orreryVersion: "0.0.0-security",
     capabilities: ["runs.read", "runs.subscribe", "runs.control"],
     storeDir: "/srv/store",
     deployment: {
       kind: "managed",
-      adapter: "/opt/orca/orca-release.py",
-      manifest: "/etc/orca/deployment.json",
+      adapter: "/opt/orrery/orrery-release.py",
+      manifest: "/etc/orrery/deployment.json",
       ring: "preview",
     },
     reads,

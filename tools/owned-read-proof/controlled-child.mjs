@@ -88,14 +88,14 @@ const report = await runControlledOwnedReadTest(base, lane, {
   phase: async (name, work) => {
     const original = plan.phases[next];
     assert.equal(original.name, name);
-    const command = Buffer.from(`orca-phase:${name}:${original.token}\n`);
+    const command = Buffer.from(`orrery-phase:${name}:${original.token}\n`);
     const buffer = Buffer.alloc(command.length);
     assert.equal(fs.readSync(commandFd, buffer, 0, buffer.length, null), command.length);
     assert.deepEqual(buffer, command);
     check();
     await work();
     check();
-    const ack = Buffer.from(`orca-done:${name}:${original.token}\n`);
+    const ack = Buffer.from(`orrery-done:${name}:${original.token}\n`);
     assert.equal(fs.writeSync(ackFd, ack), ack.length);
     next++;
   },

@@ -11,10 +11,10 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { RemoteResult } from "@orca/protocol/remote-access";
-import type { CourierTransport } from "@orca/protocol/server-courier";
-import { copyWorkflowFiles, serverRoot, workflowCatalog, workflowOffers } from "@orca/protocol/server-workflows";
-import { CLI_ENTRY, startTestDaemon, type TestDaemon } from "@orca/testing/two-daemons";
+import type { RemoteResult } from "@orrery/protocol/remote-access";
+import type { CourierTransport } from "@orrery/protocol/server-courier";
+import { copyWorkflowFiles, serverRoot, workflowCatalog, workflowOffers } from "@orrery/protocol/server-workflows";
+import { CLI_ENTRY, startTestDaemon, type TestDaemon } from "@orrery/testing/two-daemons";
 import type { CommandContext } from "../src/commands/index.js";
 import { remoteCommand } from "../src/commands/remote.js";
 import {
@@ -70,7 +70,7 @@ const ASK = "---\nid: copied/ask\n---\nAsk the question.\n";
 
 const dirs: string[] = [];
 const tmp = () => {
-  const dir = mkdtempSync(join(tmpdir(), "orca-copy-workflows-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-copy-workflows-test-"));
   dirs.push(dir);
   return dir;
 };
@@ -83,7 +83,7 @@ function workspace() {
   writeFileSync(join(dir, "workflows/parent.yaml"), PARENT);
   writeFileSync(join(dir, "workflows/child.yaml"), CHILD);
   writeFileSync(join(dir, "templates/ask.md"), ASK);
-  return join(dir, "orca.config.yaml");
+  return join(dir, "orrery.config.yaml");
 }
 
 let server: TestDaemon;
@@ -91,7 +91,7 @@ let home: string;
 beforeAll(async () => {
   server = await startTestDaemon({ name: "copy-workflows", config: CONFIG });
   home = join(server.dir, "..", "home");
-  mkdirSync(join(home, ".local/share/orca-server"), { recursive: true });
+  mkdirSync(join(home, ".local/share/orrery-server"), { recursive: true });
 }, 90_000);
 afterAll(async () => {
   await server?.close();
@@ -102,7 +102,7 @@ afterAll(async () => {
 const commands: string[][] = [];
 async function exec(command: readonly string[]): Promise<RemoteResult> {
   commands.push([...command]);
-  const cli = command[0] === "orca";
+  const cli = command[0] === "orrery";
   const out = spawnSync(
     cli ? process.execPath : command[0]!,
     cli ? [CLI_ENTRY, ...command.slice(1)] : command.slice(1),
@@ -136,7 +136,7 @@ async function wants(ids: string[], copy?: ServerWorkflowWants["copy"]): Promise
   };
 }
 
-const configText = () => readFileSync(join(server.dir, "orca.config.yaml"), "utf8");
+const configText = () => readFileSync(join(server.dir, "orrery.config.yaml"), "utf8");
 
 describe("copying workflows to the server from the command line (#1235)", () => {
   it("leaves everything as it is when not every file arrived", async () => {
@@ -147,7 +147,7 @@ describe("copying workflows to the server from the command line (#1235)", () => 
     const outcome = await applyServerConfig({
       exec,
       url: server.url,
-      serverCommand: "orca",
+      serverCommand: "orrery",
       wants: { agents: [], workflows: asked },
     });
     expect(outcome.kind).toBe("current");
@@ -163,7 +163,7 @@ describe("copying workflows to the server from the command line (#1235)", () => 
     const outcome = await applyServerConfig({
       exec,
       url: server.url,
-      serverCommand: "orca",
+      serverCommand: "orrery",
       wants: { agents: [], workflows: asked },
     });
     expect(outcome).toMatchObject({ kind: "applied", left: [], credential: { revoked: true } });
@@ -196,7 +196,7 @@ describe("copying workflows to the server from the command line (#1235)", () => 
     const again = await applyServerConfig({
       exec,
       url: server.url,
-      serverCommand: "orca",
+      serverCommand: "orrery",
       wants: { agents: [], workflows: await wants(["parent"]) },
     });
     expect(again).toEqual({ kind: "current", left: [], credential: { revoked: true } });
@@ -211,18 +211,18 @@ describe("copying workflows to the server from the command line (#1235)", () => 
       asked.catalog.workflows.find((w) => w.id === "child")!.file,
       CHILD.replace("name: Child", "name: Other"),
     );
-    asked.catalog = await workflowCatalog(join(asked.catalog.workflows[0]!.file, "..", "..", "orca.config.yaml"), {});
+    asked.catalog = await workflowCatalog(join(asked.catalog.workflows[0]!.file, "..", "..", "orrery.config.yaml"), {});
     const outcome = await applyServerConfig({
       exec,
       url: server.url,
-      serverCommand: "orca",
+      serverCommand: "orrery",
       wants: { agents: [], workflows: asked },
     });
     expect(outcome.kind).toBe("current");
     expect(outcome.left).toEqual([
       "missing: this computer's workspace has no workflow called missing.",
       // `parent` is unchanged and listed already: current. The other `child` is never copied over the server's.
-      "child: The server already has a workflow called child. ORCA does not copy over it, whatever it holds.",
+      "child: The server already has a workflow called child. Orrery does not copy over it, whatever it holds.",
     ]);
     expect(configText()).toBe(before);
   }, 60_000);
@@ -231,15 +231,15 @@ describe("copying workflows to the server from the command line (#1235)", () => 
 describe("workflowCopyOrder", () => {
   it("puts each workflow after the ones it runs that the server lacks, once each", async () => {
     const config = workspace();
-    const view = workflowOffers(await workflowCatalog(config, {}), new Set(), new Map(), "/srv/orca");
+    const view = workflowOffers(await workflowCatalog(config, {}), new Set(), new Map(), "/srv/orrery");
     expect(workflowCopyOrder(view, ["parent", "child", "parent"])).toEqual({ order: ["child", "parent"], left: [] });
     // The server has `child`: only `parent` goes.
-    const served = workflowOffers(await workflowCatalog(config, {}), new Set(["child"]), new Map(), "/srv/orca");
+    const served = workflowOffers(await workflowCatalog(config, {}), new Set(["child"]), new Map(), "/srv/orrery");
     expect(workflowCopyOrder(served, ["parent"])).toEqual({ order: ["parent"], left: [] });
   });
 });
 
-describe("orca remote copy-workflows", () => {
+describe("orrery remote copy-workflows", () => {
   const ctx = (flags: CommandContext["flags"] = {}): CommandContext => ({
     cwd: tmp(),
     flags,
@@ -247,7 +247,7 @@ describe("orca remote copy-workflows", () => {
     out: () => {},
     err: () => {},
   });
-  const ON = { features: { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } } };
+  const ON = { features: { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } } };
   const tunnel = () => {
     throw new Error("no connection should be opened");
   };
@@ -256,9 +256,9 @@ describe("orca remote copy-workflows", () => {
     await expect(remoteCommand(ctx({ workflow: "parent" }), { tunnel })).rejects.toThrow(
       /needs? the tailnet-hosts feature/,
     );
-    await expect(remoteCommand(ctx(), { tunnel, tailnet: ON })).rejects.toThrow(/usage: orca remote copy-workflows/);
+    await expect(remoteCommand(ctx(), { tunnel, tailnet: ON })).rejects.toThrow(/usage: orrery remote copy-workflows/);
     await expect(remoteCommand(ctx({ workflow: ["parent"] }), { tunnel, tailnet: ON })).rejects.toThrow(
-      /no orca.config.yaml here to copy workflows from/,
+      /no orrery.config.yaml here to copy workflows from/,
     );
   });
 });

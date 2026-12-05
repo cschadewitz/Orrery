@@ -1,7 +1,7 @@
 /**
  * Assembling a plain-language rule judge from configuration (#701): the configured provider, the HTTPS sender for
  * its pinned destination, and the person's own key through the #336 secret lease, composed into one
- * `JudgePermission`. Inactive: nothing here reads ORCA's config, registers the judge or calls it. The evaluation
+ * `JudgePermission`. Inactive: nothing here reads Orrery's config, registers the judge or calls it. The evaluation
  * slot and its activation are separate, reviewed steps.
  *
  *   review.plainRules.judge:
@@ -56,7 +56,7 @@ import {
 import { judgeBudgetKey, type JudgeBudget } from "./judge-budget.js";
 import { judgeSecretRef } from "./secret-credentials.js";
 
-export const PLAIN_RULE_CONNECTION_SCHEMA = "orca-701-plain-rule-connection/v1";
+export const PLAIN_RULE_CONNECTION_SCHEMA = "orrery-701-plain-rule-connection/v1";
 
 /** `review.plainRules.judge`, as the person writes it. */
 export interface PlainRuleJudgeConfig {

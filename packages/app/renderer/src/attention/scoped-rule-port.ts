@@ -1,12 +1,12 @@
 /** Authenticated scoped permission adapter; private command authority stays in the daemon. */
 import type { GuardDecisionView } from "../../../../protocol/src/guard-decision-projection.js";
 /** UI adapter carries opaque handles only; server retains all command authority. */
-import type { LiveDecisionTarget } from "@orca/protocol";
-import type { OrcaBridge } from "../../../src/bridge.js";
+import type { LiveDecisionTarget } from "@orrery/protocol";
+import type { OrreryBridge } from "../../../src/bridge.js";
 import type { ScopedRuleReviewPort, ScopedChoiceResult } from "./scoped-rule-review.js";
 /** The main process resolves a reply lost after dispatch as one of these; the owner may have acted. */
 const lostReply = new Set(["AGENT_TRANSPORT", "PROTOCOL_MESSAGE"]);
-export function scopedRulePort(bridge: OrcaBridge, input: LiveDecisionTarget): ScopedRuleReviewPort | undefined {
+export function scopedRulePort(bridge: OrreryBridge, input: LiveDecisionTarget): ScopedRuleReviewPort | undefined {
   const snapshot = bridge.connection.read();
   const rpc = bridge.scopedPermissions;
   if (!rpc || snapshot.state !== "live" || !snapshot.methods?.includes("scopedPermissions.review")) return undefined;

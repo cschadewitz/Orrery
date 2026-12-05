@@ -8,10 +8,10 @@ save/apply/restoration boundaries below remain relevant; see the
 [capability ledger](ROADMAP.md) for the combined runtime and acceptance limits.
 
 The integrated runtime provides generation capture, restoration, config apply and
-launch provenance. [332-runtime-integration.patch](patches/332-runtime-integration.patch)
+launch provenance. [332-runtime-integration.patch](archive/patches/332-runtime-integration.patch)
 is a historical handoff against preparation commit
 `7abc2342aa672ee9d2f10d565ca4f8eb546184df`; its wiring is already reconciled here.
-Do not reapply it. The post-review corrections are described here; [combined validation](runtime-next-integration.md#review-status-and-final-reconciliation)
+Do not reapply it. The post-review corrections are described here; [combined validation](archive/runtime-next-integration.md#review-status-and-final-reconciliation)
 remains a separate release gate.
 
 ## Saving and activation
@@ -84,7 +84,7 @@ to reject a noncurrent `expectedConfigGeneration`, including after restart.
 | `agents`, including models, commands, environment, session options and permissions | Restart required. Per-run selection overrides remain supported. |
 | `hosts`, `workspace`, `storeDir`, `planning`, `humanInput`, `plugins`, `version` | Restart required. |
 | Unclassified settings, including new or unknown nested fields | Restart required. |
-| `orca.permissions.json` | Live, independent of generation apply; reread at the next permission check. |
+| `orrery.permissions.json` | Live, independent of generation apply; reread at the next permission check. |
 
 In the desktop app, a restart-required apply on the app's own workspace offers **Restart
 daemon now** in Config (#1368). It names any running runs and open asks and waits for a
@@ -101,7 +101,7 @@ for that bootstrap lifetime. Later registry edits cannot replace those registrat
 A later bootstrap restores declarative plugin agent specifications and role mappings
 from the protected generation after verifying unchanged resolved entry modules,
 plugin list and configured host definitions. No-op and declarative-only plugins retain
-restart compatibility. Entry digests do not cover transitive imports; ORCA does not
+restart compatibility. Entry digests do not cover transitive imports; Orrery does not
 claim reproducible plugin execution.
 
 Arbitrary custom executors, plan signal extractors, workspace-provider and changed host objects may close over
@@ -129,9 +129,9 @@ The shipped JEV example registers custom executors and is therefore bootstrap-bo
 finish its admitted work before restarting. Do not delete protected records or start a
 replacement run under new callbacks to bypass a refusal. Cross-bootstrap recovery for
 such plugins needs an explicit restoration contract; this release does not provide one.
-Track that work in [#394](https://github.com/cschadewitz/Project_Orca/issues/394),
-the JEV adapter in [#395](https://github.com/cschadewitz/Project_Orca/issues/395), and
-real restart/operator acceptance in [#396](https://github.com/cschadewitz/Project_Orca/issues/396).
+Track that work in [#394](https://github.com/cschadewitz/Orrery/issues/394),
+the JEV adapter in [#395](https://github.com/cschadewitz/Orrery/issues/395), and
+real restart/operator acceptance in [#396](https://github.com/cschadewitz/Orrery/issues/396).
 
 Built-in providers record their resolved bootstrap directory and Kepler task directory
 inside the protected generation. Historical launch restoration does not reread the current
@@ -167,7 +167,7 @@ template selection with the precedence source. All input values are withheld,
 including artifact references, even when not declared sensitive. Nested workflows
 record their own selections when their child run is admitted. Agent-selected
 models remain in the existing session-open/update records; an absent launch model
-does not claim ORCA chose an external agent's default.
+does not claim Orrery chose an external agent's default.
 
 The protected generation record contains parsed configuration, templates, full validated
 workflow definitions and effective plugin agent/role data. Legacy generation snapshots

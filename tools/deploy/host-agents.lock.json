@@ -1,5 +1,5 @@
 {
-  "schema": "orca-host-agents-lock/1",
+  "schema": "orrery-host-agents-lock/1",
   "platform": "linux-x64",
   "agents": {
     "codex": {

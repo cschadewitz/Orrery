@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { fileStores } from "@orca/store";
-import * as engine from "@orca/engine";
-import { parseWorkflow } from "@orca/core";
+import { fileStores } from "@orrery/store";
+import * as engine from "@orrery/engine";
+import { parseWorkflow } from "@orrery/core";
 import { protectedDigests } from "./harness.js";
 import { canaries, configure, prepareJevFixture, pluginKinds, type Receipt } from "./fixture.js";
 import {
@@ -95,7 +95,7 @@ describe("#396 implemented baseline: genuinely fresh engine processes", () => {
         e.payload.stepRunId === scheduled.payload.stepRunId,
     );
     expect(start).toHaveLength(1);
-    await expect(readFile(join(f.root, "orca.permissions.json"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(join(f.root, "orrery.permissions.json"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it.each(pluginKinds.filter((kind) => !["builtin", "noop", "declarative"].includes(kind)))(
@@ -125,8 +125,8 @@ describe("#396 implemented baseline: genuinely fresh engine processes", () => {
     if (mode === "changed") await appendFile(join(f.root, "plugin.mjs"), "// changed implementation\n");
     else
       await writeFile(
-        join(f.root, "orca.config.json"),
-        (await readFile(join(f.root, "orca.config.json"), "utf8")).replace('"./plugin.mjs"', '"./unavailable.mjs"'),
+        join(f.root, "orrery.config.json"),
+        (await readFile(join(f.root, "orrery.config.json"), "utf8")).replace('"./plugin.mjs"', '"./unavailable.mjs"'),
       );
     const result = await harness.invoke(f, "restore");
     differentProcess(first, result);
@@ -299,7 +299,7 @@ describe("#396 implemented baseline: genuinely fresh engine processes", () => {
     differentProcess(first, next);
     refused(next);
     expect(await fileStores(join(f.root, "store")).events.listRuns()).toEqual([]);
-    await expect(readFile(join(f.root, "orca.permissions.json"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(join(f.root, "orrery.permissions.json"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 });
 
@@ -336,8 +336,8 @@ describe("#396 provisional contract bindings: acceptance remains INCOMPLETE", ()
     });
     expect(exercisedAcceptance).toHaveLength(14);
     expect(unverifiedExternalClaims).toHaveLength(2);
-    if (process.env.ORCA_RESTORATION_CANDIDATE) {
-      expect(process.env.ORCA_RESTORATION_CANDIDATE).toBe(candidatePins.substrate394);
+    if (process.env.ORRERY_RESTORATION_CANDIDATE) {
+      expect(process.env.ORRERY_RESTORATION_CANDIDATE).toBe(candidatePins.substrate394);
       expect(Reflect.has(engine, "readPluginRestorationData")).toBe(true);
     }
   });

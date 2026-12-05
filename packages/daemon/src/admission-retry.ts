@@ -1,7 +1,7 @@
 /** Authenticated direct admission and fixed-kind receipt dispatch. No execution is awaited by admit. */
 import type { RuntimeActivity } from "./runtime-activity.js";
-import { OrcaError, type SubmissionAuthority } from "@orca/core";
-import { ProtocolFault } from "@orca/protocol";
+import { OrreryError, type SubmissionAuthority } from "@orrery/core";
+import { ProtocolFault } from "@orrery/protocol";
 import {
   readAdmissionExecutionStatus,
   type CheckpointAdmissionAuthority,
@@ -10,7 +10,7 @@ import {
   type CheckpointAdmissionService,
   type Orchestrator,
   type ExecutionResumeAuthority,
-} from "@orca/engine";
+} from "@orrery/engine";
 import type {
   DirectAdmissionAuthority,
   DirectAdmissionCommand,
@@ -60,7 +60,7 @@ export function directAdmissionAuthority(options: {
       options.authorizer.attributeRun(runId, principal);
       await ownership.flush(runId);
       if (ownership.owner(runId) !== principal.id)
-        throw new OrcaError("STORE_WRITE", "Run ownership could not be persisted");
+        throw new OrreryError("STORE_WRITE", "Run ownership could not be persisted");
     },
   };
 }
@@ -130,7 +130,7 @@ export class AdmissionRetryModel {
   ): Promise<DirectAdmissionResult & { operationId: string }> {
     const response = await this.admitRetry(command, retry, authority);
     if (response.state !== "resolved")
-      throw new OrcaError("RUN_STATE", "Run admission is in progress", { ...response });
+      throw new OrreryError("RUN_STATE", "Run admission is in progress", { ...response });
     return { ...response.result, operationId: response.operationId };
   }
   async admitRetry(
@@ -163,7 +163,7 @@ export class AdmissionRetryModel {
     authorities: AdmissionAuthorities,
   ): Promise<RetryResult<CheckpointAdmissionResult>> {
     const checkpoints = this.options.checkpoints;
-    if (!checkpoints) throw new OrcaError("NOT_SUPPORTED", "Checkpoint attempts are not configured");
+    if (!checkpoints) throw new OrreryError("NOT_SUPPORTED", "Checkpoint attempts are not configured");
     const release = this.options.runtimeActivity?.enter("dispatch", true);
     try {
       const authority = checkpointAdmissionAuthority(await authorities.direct(), this.options.orchestrator);
@@ -222,7 +222,7 @@ export class AdmissionRetryModel {
   async refuseCheckpointReceipt(operationId: string, authorities: AdmissionAuthorities): Promise<void> {
     await authorities.check();
     if ((await this.options.claims.operationKind(operationId, authorities)) === "run.recover")
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
         "A checkpoint attempt's receipt is read and reconciled through admissions.get and admissions.reconcile",
         { operationId },
@@ -257,7 +257,7 @@ export class AdmissionRetryModel {
     // A caller that named the kind it means (#357) is refused before any dispatch below can
     // reconcile, create or drive another kind of admission.
     if (expectedKind !== undefined && kind !== expectedKind)
-      throw new OrcaError("NOT_SUPPORTED", `This admission is not a ${expectedKind} receipt`, { operationId });
+      throw new OrreryError("NOT_SUPPORTED", `This admission is not a ${expectedKind} receipt`, { operationId });
     if (kind === "request.submit") {
       const authority = await authorities.request();
       return this.options.requests.withRetryAuthority(authority, () => {
@@ -310,7 +310,7 @@ export class AdmissionRetryModel {
       return result;
     }
     // Revision/continuation owners provide their authenticated inspection dispatcher at integration.
-    throw new OrcaError("NOT_SUPPORTED", "This operation's receipt dispatcher is not installed");
+    throw new OrreryError("NOT_SUPPORTED", "This operation's receipt dispatcher is not installed");
   }
   private dispatch(
     operationId: string,

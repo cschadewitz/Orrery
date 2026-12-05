@@ -22,7 +22,7 @@ const rpcStages = {
   "operator.page": "rpc.read",
 } as const;
 const toolStages = {
-  discover_orca: "mcp.discovery",
+  discover_orrery: "mcp.discovery",
   start_workflow: "mcp.admission",
   submit_request: "mcp.admission",
   get_admission: "mcp.admission",

@@ -1,8 +1,8 @@
 /**
- * Error hierarchy. Every ORCA error carries a stable `code` so callers (CLI,
+ * Error hierarchy. Every Orrery error carries a stable `code` so callers (CLI,
  * integrations, UIs) can branch on it without parsing messages.
  */
-export type OrcaErrorCode =
+export type OrreryErrorCode =
   | "RETRY_CONFLICT"
   | "RETRY_LIMIT"
   | "WORKFLOW_INVALID"
@@ -41,7 +41,7 @@ export type OrcaErrorCode =
   | "REVISION_STALE"
   | "CONTINUATION_STALE"
   /**
-   * A step that may have acted outside ORCA was interrupted, and nobody has reviewed it (#357).
+   * A step that may have acted outside Orrery was interrupted, and nobody has reviewed it (#357).
    * Nothing runs it again until an operator marks it to run again or abandons the run.
    * `details` has `runId`, `stepRunId` and `nodeId`.
    */
@@ -94,7 +94,7 @@ export type OrcaErrorCode =
   /** An append the step depended on failed: a torn log, a full disk, a store directory that went away. */
   | "STORE_WRITE"
   /**
-   * The store's recorded format cannot be opened by this build (#566): written by a newer ORCA,
+   * The store's recorded format cannot be opened by this build (#566): written by a newer Orrery,
    * older than the supported window, or a damaged marker. `details.reason` says which; the store
    * is left unchanged.
    */
@@ -121,10 +121,10 @@ export type OrcaErrorCode =
   | "GIT_REF_MOVED"
   | "INTERNAL";
 
-export class OrcaError extends Error {
-  override readonly name: string = "OrcaError";
+export class OrreryError extends Error {
+  override readonly name: string = "OrreryError";
   constructor(
-    readonly code: OrcaErrorCode,
+    readonly code: OrreryErrorCode,
     message: string,
     readonly details?: Record<string, unknown>,
     options?: { cause?: unknown },
@@ -132,26 +132,30 @@ export class OrcaError extends Error {
     super(message, options);
   }
 
-  toJSON(): { code: OrcaErrorCode; message: string; details?: Record<string, unknown> } {
+  toJSON(): { code: OrreryErrorCode; message: string; details?: Record<string, unknown> } {
     return this.details
       ? { code: this.code, message: this.message, details: this.details }
       : { code: this.code, message: this.message };
   }
 }
 
-export function isOrcaError(e: unknown, code?: OrcaErrorCode): e is OrcaError {
-  return e instanceof OrcaError && (code === undefined || e.code === code);
+export function isOrreryError(e: unknown, code?: OrreryErrorCode): e is OrreryError {
+  return e instanceof OrreryError && (code === undefined || e.code === code);
 }
 
 /** Convert anything thrown into a serialisable shape for events/logs. */
-export function describeError(e: unknown): { code: OrcaErrorCode; message: string; details?: Record<string, unknown> } {
-  if (e instanceof OrcaError) return e.toJSON();
+export function describeError(e: unknown): {
+  code: OrreryErrorCode;
+  message: string;
+  details?: Record<string, unknown>;
+} {
+  if (e instanceof OrreryError) return e.toJSON();
   if (e instanceof Error) return { code: "INTERNAL", message: e.message };
   return { code: "INTERNAL", message: String(e) };
 }
 
 /** Shared retry refusals contain no key or command material. */
 export const admissionRetryFaults = {
-  conflict: () => new OrcaError("RETRY_CONFLICT", "Retry key is already bound to a different command"),
-  limit: () => new OrcaError("RETRY_LIMIT", "Admission retry quota reached; existing receipts remain recoverable"),
+  conflict: () => new OrreryError("RETRY_CONFLICT", "Retry key is already bound to a different command"),
+  limit: () => new OrreryError("RETRY_LIMIT", "Admission retry quota reached; existing receipts remain recoverable"),
 };

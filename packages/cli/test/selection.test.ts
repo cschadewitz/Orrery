@@ -1,14 +1,14 @@
 /**
- * #190: the selection flags on `orca run` / `orca submit` - `--agent`, `--model`,
+ * #190: the selection flags on `orrery run` / `orrery submit` - `--agent`, `--model`,
  * `--item-workflow`, `--template-pack` - each one, repeated, recorded in the run's overrides,
- * and the three refusals (unknown role, agent, model) that list the known set. `orca agents`
+ * and the three refusals (unknown role, agent, model) that list the known set. `orrery agents`
  * lists declared models and says "not probed" without a daemon.
  */
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { silentLogger, type RunOverrides } from "@orca/core";
+import { silentLogger, type RunOverrides } from "@orrery/core";
 import { bootstrap } from "../src/bootstrap.js";
 import { commands, type CommandContext } from "../src/commands/index.js";
 import { main } from "../src/main.js";
@@ -70,7 +70,7 @@ edges:
 let dir: string;
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), "orca-selection-"));
+  dir = await mkdtemp(join(tmpdir(), "orrery-selection-"));
   dirs.push(dir);
   await writeFile(join(dir, "two.yaml"), TWO, "utf8");
   await writeFile(join(dir, "one.yaml"), ONE, "utf8");
@@ -80,7 +80,7 @@ beforeAll(async () => {
   await writeFile(join(dir, "tpl", "review.md"), "---\nid: review\n---\nReview it.", "utf8");
   await writeFile(join(dir, "tpl", "terse-build.md"), "---\nid: terse/build\n---\nBuild.", "utf8");
   await writeFile(
-    join(dir, "orca.config.yaml"),
+    join(dir, "orrery.config.yaml"),
     [
       "version: 1",
       "workflows: [two.yaml, one.yaml, program.yaml]",
@@ -110,7 +110,7 @@ async function lastOverrides(): Promise<RunOverrides | undefined> {
   return states.at(-1)!.run.overrides;
 }
 
-describe("orca run selection flags", () => {
+describe("orrery run selection flags", () => {
   it("--agent role=agentId, repeated, records each role", async () => {
     expect(await commands.run!.run(ctx(dir, ["two"], { agent: ["builder=codex", "reviewer=claude"] }))).toBe(0);
     expect(await lastOverrides()).toEqual({ roles: { builder: "codex", reviewer: "claude" } });
@@ -193,7 +193,7 @@ describe("orca run selection flags", () => {
   });
 });
 
-describe("orca submit --item-workflow", () => {
+describe("orrery submit --item-workflow", () => {
   it("records the item workflow in the program run's overrides", async () => {
     expect(await commands.submit!.run(ctx(dir, ["A request"], { "item-workflow": "two" }))).toBe(0);
     expect(await lastOverrides()).toEqual({ itemWorkflow: "two" });
@@ -207,7 +207,7 @@ describe("orca submit --item-workflow", () => {
   });
 });
 
-describe("orca validate --template-pack (#191)", () => {
+describe("orrery validate --template-pack (#191)", () => {
   it("reports what a pack overrides and what it inherits", async () => {
     const c = ctx(dir, [], { "template-pack": "terse" });
     expect(await commands.validate!.run(c)).toBe(0);
@@ -223,7 +223,7 @@ describe("orca validate --template-pack (#191)", () => {
   });
 });
 
-describe("orca agents", () => {
+describe("orrery agents", () => {
   it("lists declared models with the default marked, and says discovered models were not probed", async () => {
     // A port nothing listens on, so a daemon on the default one cannot change the answer.
     const c = ctx(dir, [], { port: "1" });

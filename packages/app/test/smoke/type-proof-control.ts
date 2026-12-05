@@ -13,11 +13,11 @@ interface ControlFace {
 }
 const directory = new URL("./control-fonts/", import.meta.url);
 const faces = JSON.parse(readFileSync(new URL("manifest.json", directory), "utf8")) as ControlFace[];
-const prefix = "/__orca-type-control/";
+const prefix = "/__orrery-type-control/";
 
 /** configureServer runs before Vite's HTML fallback/404 handlers. */
 export function controlFontPlugin(): Plugin {
-  return { name: "orca-type-proof-control", configureServer: mountControlFonts };
+  return { name: "orrery-type-proof-control", configureServer: mountControlFonts };
 }
 
 /** Serve only manifest entries through the test's existing loopback origin (CSP: self). */
@@ -45,14 +45,14 @@ export function controlStyle(): string {
   });
   return `${rules.join("\n")}
     .type-proof[data-faces="fallback"][data-control-fonts] {
-      --font-sans: "Orca Proof Supplement", "Orca Proof Sans" !important;
-      --font-mono: "Orca Proof Supplement", "Orca Proof Mono", "Orca Proof Sans" !important;
+      --font-sans: "Orrery Proof Supplement", "Orrery Proof Sans" !important;
+      --font-mono: "Orrery Proof Supplement", "Orrery Proof Mono", "Orrery Proof Sans" !important;
     }
     /* The spec hides these clocks at zero width. Their hidden text can still wrap
        into extra lines (6m versus 6m 1s), changing a connection row's height.
        Remove that remaining geometry in the separately owned control only. */
-    .type-proof[data-control-fonts] .orca-conn--reconnecting > span:last-child,
-    .type-proof[data-control-fonts] .orca-conn--disconnected > span:last-child {
+    .type-proof[data-control-fonts] .orrery-conn--reconnecting > span:last-child,
+    .type-proof[data-control-fonts] .orrery-conn--disconnected > span:last-child {
       height: 0;
     }`;
 }

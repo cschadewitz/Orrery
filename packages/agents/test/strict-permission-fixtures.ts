@@ -7,7 +7,7 @@ import type {
   PolicyPortV1,
   StrictPermissionRule,
   StrictPermissionState,
-} from "@orca/core";
+} from "@orrery/core";
 
 export const NOW = Date.parse("2026-10-26T03:00:00Z");
 export const complete = <T>(value: T): FactV1<T> => ({ state: "complete", value });

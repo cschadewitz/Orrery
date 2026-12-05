@@ -40,7 +40,7 @@ import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 
-/** The daemon's default port (`orca serve`). */
+/** The daemon's default port (`orrery serve`). */
 export const DEFAULT_REMOTE_DAEMON_PORT = 6722;
 
 /**
@@ -48,27 +48,27 @@ export const DEFAULT_REMOTE_DAEMON_PORT = 6722;
  * installs put on PATH, which the CLI package also installs. Saved explicitly, so the profile
  * means the same thing to every version that reads it, an older one included.
  */
-export const DEFAULT_SERVER_COMMAND = "orca-cli";
+export const DEFAULT_SERVER_COMMAND = "orrery";
 
 /**
  * What an omitted server command has always meant, and still means wherever one is omitted: a
  * profile or credential saved before 0.8.1, or a workspace config's `remotes[]` entry. Those
- * were set up against a server whose CLI answers to `orca`, and that server need not have been
+ * were set up against a server whose CLI answers to `orca`, and that server need not have been rename-keep: the legacy command
  * upgraded with the desktop. Nothing ever falls back from one name to the other: on Ubuntu
- * Desktop, `orca` is the GNOME screen reader (/usr/bin/orca).
+ * Desktop, `orca` is the GNOME screen reader (/usr/bin/orca). rename-keep: the screen reader
  */
-export const LEGACY_SERVER_COMMAND = "orca";
+export const LEGACY_SERVER_COMMAND = "orca"; // rename-keep: what an omitted server command meant before the rename, and still means
 
 const PROFILE_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const USER = "[A-Za-z0-9._][A-Za-z0-9._-]{0,63}";
 const HOST = "(?:[A-Za-z0-9][A-Za-z0-9._-]{0,252}|\\[[0-9A-Fa-f:.]+\\])";
 /** `[user@]host`: no option-looking leading dash, no whitespace, nothing a shell would read. */
 const DESTINATION = new RegExp(`^(?:${USER}@)?${HOST}$`);
-/** An absolute key path, as ssh's `-i` takes it. No `~` (ORCA does not expand it), no quotes or newlines. */
+/** An absolute key path, as ssh's `-i` takes it. No `~` (Orrery does not expand it), no quotes or newlines. */
 const KEY_PATH = /^(?:\/|[A-Za-z]:[\\/])[^"\r\n\0]{1,1023}$/;
 
 /**
- * One word of a command ORCA runs on the server. OpenSSH joins the words with spaces into one
+ * One word of a command Orrery runs on the server. OpenSSH joins the words with spaces into one
  * command text for the remote shell, so each is restricted to characters that mean the same
  * literal text to sh, cmd and PowerShell alike: no quoting, escaping or expansion applies, and
  * nothing can be injected. No backslash (an escape to sh): Windows paths use `/`.
@@ -76,7 +76,7 @@ const KEY_PATH = /^(?:\/|[A-Za-z]:[\\/])[^"\r\n\0]{1,1023}$/;
 const REMOTE_WORD = /^[A-Za-z0-9._:/-]{1,1024}$/;
 /** An absolute path on the server, as one remote word (`C:/…` on Windows). */
 const SERVER_PATH = /^(?:\/|[A-Za-z]:\/)[A-Za-z0-9._/-]{0,1023}$/;
-/** The server's ORCA CLI: a command name on its PATH, or an absolute path such as a managed wrapper. */
+/** The server's Orrery CLI: a command name on its PATH, or an absolute path such as a managed wrapper. */
 const SERVER_COMMAND = /^(?:[A-Za-z0-9._-]{1,64}|(?:\/|[A-Za-z]:\/)[A-Za-z0-9._/-]{0,1023})$/;
 
 const Port = z.number().int().min(1).max(65535);
@@ -85,7 +85,7 @@ const Port = z.number().int().min(1).max(65535);
  * A profile picked from the user's own tailnet (#1226): the peer's stable node ID, which is what
  * the person picked and what the tunnel dials (its current address, looked up at connect time),
  * and the MagicDNS name it had then, kept to explain a refusal. Only written while the experimental
- * `tailnet-hosts` flag is on (`@orca/protocol/tailnet`).
+ * `tailnet-hosts` flag is on (`@orrery/protocol/tailnet`).
  */
 export const TailnetBindingSchema = z
   .object({
@@ -96,7 +96,7 @@ export const TailnetBindingSchema = z
 export type TailnetBinding = z.infer<typeof TailnetBindingSchema>;
 /**
  * One SSH hop, as typed fields only. There is no free-form ssh argument and no ssh config
- * file: everything else about the connection is ORCA's (see `hopArgs`).
+ * file: everything else about the connection is Orrery's (see `hopArgs`).
  */
 const HopShape = {
   /** `user@host` or `host` (the OS user name is the default user). */
@@ -111,15 +111,15 @@ export const ConnectionProfileSchema = z
     id: z.string().regex(PROFILE_ID),
     name: z.string().trim().min(1).max(80),
     ...HopShape,
-    /** One jump host. The tunnel to it is ORCA's own, with its own pinned host key. */
+    /** One jump host. The tunnel to it is Orrery's own, with its own pinned host key. */
     jump: z.object(HopShape).strict().optional(),
     /** The daemon's port on the remote loopback. */
     remotePort: Port.default(DEFAULT_REMOTE_DAEMON_PORT),
     /**
-     * The server's ORCA CLI, which issues and renews this profile's credential (#875): a
+     * The server's Orrery CLI, which issues and renews this profile's credential (#875): a
      * command on the server's PATH or an absolute path, such as a managed install's wrapper.
-     * A profile the app creates gets {@link DEFAULT_SERVER_COMMAND} (`orca-cli`) when none is
-     * entered; an omitted one, saved before 0.8.1, means {@link LEGACY_SERVER_COMMAND} (`orca`).
+     * A profile the app creates gets {@link DEFAULT_SERVER_COMMAND} (`orrery`) when none is
+     * entered; an omitted one, saved before 0.8.1, means {@link LEGACY_SERVER_COMMAND} (`orrery`).
      */
     serverCommand: z.string().regex(SERVER_COMMAND, "Enter a command name or a full path without spaces").optional(),
     /** The daemon's workspace config on the server, passed as `--config`. Absent: the CLI's own default. */
@@ -143,7 +143,8 @@ export function profileIdFor(name: string, taken: ReadonlySet<string>): string {
     name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
+      // Dash runs are already one long, so trimming one dash at each end is enough.
+      .replace(/^-|-$/g, "")
       .slice(0, 48) || "daemon";
   let id = /^[a-z0-9]/.test(base) ? base : `p-${base}`;
   for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
@@ -180,11 +181,11 @@ const REFUSAL_MESSAGES: Record<TunnelRefusalCode, string> = {
   "host-key-changed":
     "The server's SSH host key does not match the key pinned for this profile. If the server was reinstalled or its key rotated on purpose, forget the pinned key and connect again; otherwise do not connect.",
   "host-key-missing":
-    "The SSH host key pinned for this profile is missing, empty or unreadable. ORCA will not trust whatever key the server presents now: if you expect this, forget the pinned key and connect again; otherwise do not connect.",
+    "The SSH host key pinned for this profile is missing, empty or unreadable. Orrery will not trust whatever key the server presents now: if you expect this, forget the pinned key and connect again; otherwise do not connect.",
   "pin-write-failed":
-    "ORCA could not record this server's pinned host key on this computer, so it did not use the connection. Check that the app's data folder is writable and has free space, then connect again.",
+    "Orrery could not record this server's pinned host key on this computer, so it did not use the connection. Check that the app's data folder is writable and has free space, then connect again.",
   "auth-failed":
-    "SSH authentication failed. ORCA uses your existing SSH keys and agent without prompting: check that `ssh <destination>` works without a password prompt.",
+    "SSH authentication failed. Orrery uses your existing SSH keys and agent without prompting: check that `ssh <destination>` works without a password prompt.",
   unreachable: "The SSH server could not be reached. Check the host name, port and network.",
   "forward-failed":
     "SSH connected but could not open the local tunnel port. Another program may be using it; try again.",
@@ -194,7 +195,7 @@ const REFUSAL_MESSAGES: Record<TunnelRefusalCode, string> = {
   "tailnet-unavailable":
     "This profile connects through your tailnet, and Tailscale is not running or not signed in on this computer. Start Tailscale and connect again.",
   "tailnet-moved":
-    "The machine this profile was set up for is no longer on your tailnet, or its name now belongs to a different machine. ORCA will not connect to another machine in its place: pick the machine from your tailnet again.",
+    "The machine this profile was set up for is no longer on your tailnet, or its name now belongs to a different machine. Orrery will not connect to another machine in its place: pick the machine from your tailnet again.",
   "tailnet-offline": "The machine this profile connects to is offline on your tailnet.",
   "approval-timeout": "The login was not approved in time. Connect again and approve it in your browser when asked.",
 };
@@ -330,7 +331,7 @@ const APPROVAL_TIMEOUT_MS = 10 * 60_000;
  * prints banners on stderr, and any server can print one, so the banner proves nothing: only an
  * https URL with no credentials whose origin is one of `origins` (the tailnet's control plane,
  * an explicit policy) is taken. It is offered to the person to open, never opened or fetched by
- * ORCA on its own.
+ * Orrery on its own.
  */
 export function loginApprovalUrl(
   line: string,
@@ -347,7 +348,7 @@ export function loginApprovalUrl(
   }
 }
 const STDERR_TAIL = 16 * 1024;
-/** The most a remote command may print: ORCA's CLI prints one small JSON record. */
+/** The most a remote command may print: Orrery's CLI prints one small JSON record. */
 const REMOTE_OUTPUT_LIMIT = 64 * 1024;
 /** How long a command's output may keep flowing after ssh exited. */
 const REMOTE_DRAIN_MS = 2_000;
@@ -358,6 +359,40 @@ export interface RemoteResult {
   stdout: string;
   /** The command's own error lines, without ssh's: to classify, never to show or log. */
   serverLines: string[];
+  /**
+   * The CLI that actually ran, when {@link withLegacyServerCommand} ran another than the one
+   * asked for: what a credential it issued must be revoked through.
+   */
+  ranAs?: string;
+}
+
+/**
+ * The name {@link DEFAULT_SERVER_COMMAND} had before the rename to Orrery: a profile the app
+ * creates now names the new CLI, and a server installed before the rename has only this one.
+ * Tried until 0.10. Never the bare {@link LEGACY_SERVER_COMMAND}: nothing falls back to that.
+ */
+export const RENAMED_SERVER_COMMAND = "orca-cli"; // rename-keep: the CLI's name on a server installed before the rename
+
+/** The shell found no such command: 127 (sh), 9009 or "is not recognized as" (cmd). */
+export function commandNotFound(result: RemoteResult): boolean {
+  return result.code === 127 || result.code === 9009 || /is not recognized as/i.test(result.serverLines.join("\n"));
+}
+
+/**
+ * `run`, which runs a server CLI command, but a command for the default CLI that the server
+ * does not have is run once more under the name from before the rename: a server set up
+ * before it has only that one. Nothing ran the first time, so nothing runs twice.
+ */
+export function withLegacyServerCommand(
+  run: (command: string[]) => Promise<RemoteResult>,
+  names: { current: string; legacy: string } = { current: DEFAULT_SERVER_COMMAND, legacy: RENAMED_SERVER_COMMAND },
+): (command: string[]) => Promise<RemoteResult> {
+  return async (command) => {
+    const result = await run(command);
+    if (command[0] !== names.current || names.current === names.legacy) return result;
+    if (!commandNotFound(result)) return result;
+    return { ...(await run([names.legacy, ...command.slice(1)])), ranAs: names.legacy };
+  };
 }
 
 /**
@@ -511,7 +546,7 @@ export function hopArgs(hop: HopSpec): string[] {
     "none",
     ...(hop.stdio ? [] : ["-N"]),
     "-T",
-    // `-v` is what tells ORCA the forward is bound ("Entering interactive session") and which
+    // `-v` is what tells Orrery the forward is bound ("Entering interactive session") and which
     // host key the server presented. Its output is parsed, never shown or logged.
     "-v",
     ...options.flatMap((option) => ["-o", option]),
@@ -542,7 +577,7 @@ export function tunnelHops(profile: ConnectionProfile, knownHostsFile: string, j
   const server = {
     identityFile: profile.identityFile,
     knownHostsFile,
-    hostKeyAlias: `orca-${profile.id}`,
+    hostKeyAlias: `orca-${profile.id}`, // rename-keep: the alias existing known_hosts entries are pinned under
     stdio: `127.0.0.1:${profile.remotePort}`,
   };
   if (!profile.jump) return { daemon: { ...server, target: profile.destination, port: profile.sshPort } };
@@ -554,7 +589,7 @@ export function tunnelHops(profile: ConnectionProfile, knownHostsFile: string, j
       port: profile.jump.sshPort,
       identityFile: profile.jump.identityFile,
       knownHostsFile: `${knownHostsFile}.jump`,
-      hostKeyAlias: `orca-${profile.id}-jump`,
+      hostKeyAlias: `orca-${profile.id}-jump`, // rename-keep: the alias existing known_hosts entries are pinned under
       forward: `127.0.0.1:${jumpPort}:${hostOf(profile.destination)}:${profile.sshPort ?? 22}`,
     },
     daemon: { ...server, target: user ? `${user}@127.0.0.1` : "127.0.0.1", port: jumpPort },
@@ -721,7 +756,7 @@ export class SshTunnel {
 
   /**
    * Run one command on the profile's server (behind its jump host, if any) and collect its
-   * output: ORCA's own CLI there, for credential setup (#875). Opens nothing that outlives
+   * output: Orrery's own CLI there, for credential setup (#875). Opens nothing that outlives
    * the call. A command never trusts a key on first use: the server (and its jump host) must
    * already be pinned, from an earlier connect, or it refuses `host-key-missing` before ssh
    * starts. The command's words must pass `REMOTE_WORD`. ssh's own failures reject with a
@@ -1487,7 +1522,7 @@ async function stop(child: ChildProcess): Promise<void> {
 
 /**
  * What ssh's standard input is. A `-W` stream carries the connection on it, and a command
- * (`exec`, `follow`) reads its input from it, so both get a pipe that ORCA writes and closes:
+ * (`exec`, `follow`) reads its input from it, so both get a pipe that Orrery writes and closes:
  * a command must never inherit "nothing" instead, which on Windows is an input that never
  * ends, and `python3 -` then waits for its program forever (#881). A forwarding ssh (`-N`)
  * reads nothing.
@@ -1522,7 +1557,7 @@ export class CredentialStorageUnavailable extends Error {
   override readonly name = "CredentialStorageUnavailable";
   constructor() {
     super(
-      "The system keychain is not available, so ORCA cannot store this profile's credential. Unlock or set up your keychain, restart ORCA and try again.",
+      "The system keychain is not available, so Orrery cannot store this profile's credential. Unlock or set up your keychain, restart Orrery and try again.",
     );
   }
 }
@@ -1623,14 +1658,14 @@ export class CredentialSlots {
     if (!this.asynchronous) return this.readSync(id);
     const sealed = this.sealed(id);
     if (sealed === undefined) return undefined;
-    // ORCA only ever writes a credential with a keyring key, so anything else is not its own.
+    // Orrery only ever writes a credential with a keyring key, so anything else is not its own.
     if (!keyringCiphertext(sealed)) throw new Error("Invalid stored profile credential");
     await this.assertAvailableAsync();
     let plain: string;
     try {
       plain = (await this.cipher.decryptStringAsync!(sealed)).result;
     } catch {
-      // The keyring did not hand over ORCA's key (a cancelled prompt, a locked keyring).
+      // The keyring did not hand over Orrery's key (a cancelled prompt, a locked keyring).
       throw new CredentialStorageUnavailable();
     }
     return this.token(plain);
@@ -1650,7 +1685,7 @@ export class CredentialSlots {
 
   async write(id: string, token: string): Promise<void> {
     const value = token.trim();
-    if (!TOKEN.test(value)) throw new Error("That is not an ORCA daemon credential.");
+    if (!TOKEN.test(value)) throw new Error("That is not an Orrery daemon credential.");
     let sealed: Buffer;
     if (this.asynchronous) {
       await this.assertAvailableAsync();

@@ -1,4 +1,4 @@
-/** Fail-closed, reusable checks for a reviewed ORCA MCP service profile. */
+/** Fail-closed, reusable checks for a reviewed Orrery MCP service profile. */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { closeSync, fstatSync, lstatSync, openSync, readSync, constants } from "node:fs";
 import { dirname, isAbsolute, parse, resolve } from "node:path";
@@ -133,12 +133,12 @@ export function validateProfile(profile, now = Date.now()) {
   localEndpoint(profile.endpoint);
   keys(profile.target, ["workspaceId", "instanceId"]);
   if (!UUID.test(profile.target.workspaceId) || !UUID.test(profile.target.instanceId)) fail("target");
-  keys(profile.runtime, ["node", "cliEntry", "workspaceDir", "orcaVersion", "commit"]);
+  keys(profile.runtime, ["node", "cliEntry", "workspaceDir", "orreryVersion", "commit"]);
   if (
     [profile.runtime.node, profile.runtime.cliEntry, profile.runtime.workspaceDir].some(
       (x) => typeof x !== "string" || !isAbsolute(x),
     ) ||
-    profile.runtime.orcaVersion !== "0.6.0" ||
+    profile.runtime.orreryVersion !== "0.6.0" ||
     profile.runtime.commit !== "3702da5b38dc449280c2837366615de741e9c45c"
   )
     fail("runtime");
@@ -240,7 +240,7 @@ export function validateDiscovery(profile, discovery) {
     !object(discovery) ||
     discovery.authentication !== "credential" ||
     discovery.principalId !== profile.principal ||
-    discovery.orcaVersion !== profile.runtime.orcaVersion ||
+    discovery.orreryVersion !== profile.runtime.orreryVersion ||
     !object(discovery.target) ||
     discovery.target.workspaceId !== profile.target.workspaceId ||
     discovery.target.instanceId !== profile.target.instanceId ||

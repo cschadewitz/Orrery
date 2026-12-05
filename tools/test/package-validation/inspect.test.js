@@ -44,7 +44,7 @@ afterAll(() => {
 });
 
 function scratch() {
-  const dir = mkdtempSync(join(tmpdir(), "orca-package-validation-artifacts-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-package-validation-artifacts-"));
   cleanup.push(dir);
   return dir;
 }
@@ -52,16 +52,16 @@ function scratch() {
 function fullSet(overrides = {}) {
   const installer = makePe("x86");
   return {
-    [`ORCA-${VERSION}-linux-x64.tar.gz`]: linuxArchive(VERSION, "x64"),
-    [`ORCA-${VERSION}-linux-arm64.tar.gz`]: linuxArchive(VERSION, "arm64"),
-    [`ORCA-${VERSION}-linux-x86_64.AppImage`]: appImage(),
-    [`ORCA-${VERSION}-linux-amd64.deb`]: debPackage(),
-    [`ORCA-${VERSION}-linux-arm64.deb`]: debPackage(),
-    [`ORCA-${VERSION}-win-x64.zip`]: windowsArchive(VERSION, "x64", source),
-    [`ORCA-${VERSION}-win-x64.exe`]: installer,
-    [`ORCA-${VERSION}-win-x64.exe.blockmap`]: blockmap(installer.length),
+    [`Orrery-${VERSION}-linux-x64.tar.gz`]: linuxArchive(VERSION, "x64"),
+    [`Orrery-${VERSION}-linux-arm64.tar.gz`]: linuxArchive(VERSION, "arm64"),
+    [`Orrery-${VERSION}-linux-x86_64.AppImage`]: appImage(),
+    [`Orrery-${VERSION}-linux-amd64.deb`]: debPackage(),
+    [`Orrery-${VERSION}-linux-arm64.deb`]: debPackage(),
+    [`Orrery-${VERSION}-win-x64.zip`]: windowsArchive(VERSION, "x64", source),
+    [`Orrery-${VERSION}-win-x64.exe`]: installer,
+    [`Orrery-${VERSION}-win-x64.exe.blockmap`]: blockmap(installer.length),
     "latest-x64.yml": updateMetadata(VERSION, "x64", installer),
-    [`orca-daemon-${VERSION}.mjs`]: daemon(VERSION),
+    [`orrery-daemon-${VERSION}.mjs`]: daemon(VERSION),
     ...overrides,
   };
 }
@@ -107,7 +107,7 @@ describe("a consistent synthetic candidate", () => {
     expect(report.crossChecks.checks).toEqual(
       expect.arrayContaining([
         "latest-x64.yml:sha512",
-        `ORCA-${VERSION}-win-x64.exe:blockmap-covers-installer`,
+        `Orrery-${VERSION}-win-x64.exe:blockmap-covers-installer`,
         "daemon-identical:linux-archive+daemon",
       ]),
     );
@@ -119,8 +119,8 @@ describe("a consistent synthetic candidate", () => {
     const installer = makePe("x86", { certificate: true });
     const report = run(
       fullSet({
-        [`ORCA-${VERSION}-win-x64.exe`]: installer,
-        [`ORCA-${VERSION}-win-x64.exe.blockmap`]: blockmap(installer.length),
+        [`Orrery-${VERSION}-win-x64.exe`]: installer,
+        [`Orrery-${VERSION}-win-x64.exe.blockmap`]: blockmap(installer.length),
         "latest-x64.yml": updateMetadata(VERSION, "x64", installer),
       }),
     );
@@ -145,7 +145,7 @@ describe("identity refusals", () => {
   it("refuses an artifact the manifest does not name", () => {
     const dir = scratch();
     const { manifestPath, paths } = writeCandidate(dir, source.commit, VERSION, {
-      [`orca-daemon-${VERSION}.mjs`]: daemon(VERSION),
+      [`orrery-daemon-${VERSION}.mjs`]: daemon(VERSION),
     });
     const stray = join(dir, "stray.bin");
     writeFileSync(stray, "x");
@@ -155,7 +155,7 @@ describe("identity refusals", () => {
   });
 
   it("refuses absent artifacts unless partial inspection is explicit, and then reports it", () => {
-    const only = [`orca-daemon-${VERSION}.mjs`];
+    const only = [`orrery-daemon-${VERSION}.mjs`];
     expect(() => run(fullSet(), { only })).toThrow(/candidate_artifacts_absent/);
     const partial = run(fullSet(), { only, allowPartial: true });
     expect(partial.complete).toBe(false);
@@ -176,27 +176,27 @@ describe("identity refusals", () => {
   it("refuses malformed manifests and out-of-scope names", () => {
     expect(() => run(fullSet(), { manifestOverride: { commit: "ABC" } })).toThrow(/candidate_manifest_invalid/);
     expect(() => run(fullSet(), { manifestOverride: { extra: true } })).toThrow(/candidate_manifest_invalid/);
-    expect(() => classify(`ORCA-${VERSION}-mac-arm64.dmg`, VERSION)).toThrow(/artifact_out_of_scope/);
-    expect(() => classify(`ORCA-1.0.0-win-x64.exe`, VERSION)).toThrow(/artifact_unrecognized/);
+    expect(() => classify(`Orrery-${VERSION}-mac-arm64.dmg`, VERSION)).toThrow(/artifact_out_of_scope/);
+    expect(() => classify(`Orrery-1.0.0-win-x64.exe`, VERSION)).toThrow(/artifact_unrecognized/);
   });
 
   // #853: the .deb is the supported Ubuntu 24.04 install, so a release set carries it.
   it("classifies Debian packages by their Debian architecture names", () => {
-    expect(classify(`ORCA-${VERSION}-linux-amd64.deb`, VERSION)).toEqual({
+    expect(classify(`Orrery-${VERSION}-linux-amd64.deb`, VERSION)).toEqual({
       kind: "deb",
       platform: "linux",
       arch: "x64",
     });
-    expect(classify(`ORCA-${VERSION}-linux-arm64.deb`, VERSION)).toEqual({
+    expect(classify(`Orrery-${VERSION}-linux-arm64.deb`, VERSION)).toEqual({
       kind: "deb",
       platform: "linux",
       arch: "arm64",
     });
-    expect(() => classify(`ORCA-${VERSION}-linux-x64.deb`, VERSION)).toThrow(/artifact_unrecognized/);
+    expect(() => classify(`Orrery-${VERSION}-linux-x64.deb`, VERSION)).toThrow(/artifact_unrecognized/);
   });
 
   it("refuses a .deb that is not a Debian package", () => {
-    const name = `ORCA-${VERSION}-linux-amd64.deb`;
+    const name = `Orrery-${VERSION}-linux-amd64.deb`;
     const refused = (bytes) => {
       const report = run({ [name]: bytes }, { allowPartial: true });
       expect(report.status).toBe("refused");
@@ -224,8 +224,8 @@ describe("identity refusals", () => {
 });
 
 describe("content refusals", () => {
-  const linux = `ORCA-${VERSION}-linux-x64.tar.gz`;
-  const windows = `ORCA-${VERSION}-win-x64.zip`;
+  const linux = `Orrery-${VERSION}-linux-x64.tar.gz`;
+  const windows = `Orrery-${VERSION}-win-x64.zip`;
   const archive = (platform, extra) =>
     platform === "linux"
       ? { [linux]: linuxArchive(VERSION, "x64", { extra }) }
@@ -240,7 +240,7 @@ describe("content refusals", () => {
     expect(refusal(run({ [windows]: bytes }), windows)).toMatch(/zip_directory_invalid/);
   });
 
-  it.each(["../unicode-escape", "ORCA.exe"])("refuses a Unicode-path override to %j", (effectiveName) => {
+  it.each(["../unicode-escape", "Orrery.exe"])("refuses a Unicode-path override to %j", (effectiveName) => {
     const extra = unicodePathExtra("safe/name", effectiveName);
     for (const fields of [{ localExtra: extra }, { centralExtra: extra }, { localExtra: extra, centralExtra: extra }]) {
       const report = run(archive("win", [{ name: "safe/name", body: "x", ...fields }]));
@@ -269,7 +269,7 @@ describe("content refusals", () => {
   });
 
   describe("tar/PAX contract in a packaged Linux archive", () => {
-    const top = `ORCA-${VERSION}`;
+    const top = `Orrery-${VERSION}`;
     const deep = `${top}/resources/${"long-directory-name/".repeat(8)}payload.txt`;
 
     it("accepts safe long PAX paths and link targets inside the archive root", () => {
@@ -405,14 +405,20 @@ describe("content refusals", () => {
     expect(refusal(report, linux)).toMatch(/asar_link_escapes/);
   });
 
-  it.each(["orca.EXE", "ORCA.exe.", "ORCA.exe ", "file:stream", "NUL", "dir/CON.txt", "SAFEFO~1/file", "extra/é"])(
-    "refuses Windows duplicate or ambiguous destination %j",
-    (name) => {
-      const report = run(archive("win", [{ name, body: "x" }]));
-      expect(report.status).toBe("refused");
-      expect(refusal(report, windows)).toMatch(/archive_(?:duplicate_entry|windows_path_invalid)/);
-    },
-  );
+  it.each([
+    "orrery.EXE",
+    "Orrery.exe.",
+    "Orrery.exe ",
+    "file:stream",
+    "NUL",
+    "dir/CON.txt",
+    "SAFEFO~1/file",
+    "extra/é",
+  ])("refuses Windows duplicate or ambiguous destination %j", (name) => {
+    const report = run(archive("win", [{ name, body: "x" }]));
+    expect(report.status).toBe("refused");
+    expect(refusal(report, windows)).toMatch(/archive_(?:duplicate_entry|windows_path_invalid)/);
+  });
 
   it("indexes Windows case aliases in member and raw link-target ancestors, in either order", () => {
     const cases = [
@@ -508,7 +514,7 @@ describe("content refusals", () => {
     if (platform === "linux") {
       cases.push(
         [
-          { name: "a", kind: "hardlink", linkName: `ORCA-${VERSION}/resources.pak` },
+          { name: "a", kind: "hardlink", linkName: `Orrery-${VERSION}/resources.pak` },
           { name: "a/payload", body: "x" },
         ],
         [
@@ -602,7 +608,7 @@ describe("content refusals", () => {
       "escaping symlink",
       linux,
       linuxArchive(VERSION, "x64", {
-        extra: [{ name: `ORCA-${VERSION}/evil`, kind: "symlink", linkName: "../../etc/passwd" }],
+        extra: [{ name: `Orrery-${VERSION}/evil`, kind: "symlink", linkName: "../../etc/passwd" }],
       }),
       /archive_link_escapes/,
     ],
@@ -610,13 +616,13 @@ describe("content refusals", () => {
       "native resources on Linux",
       linux,
       linuxArchive(VERSION, "x64", {
-        extra: [{ name: `ORCA-${VERSION}/resources/native/diagnostics/x.node`, body: "x" }],
+        extra: [{ name: `Orrery-${VERSION}/resources/native/diagnostics/x.node`, body: "x" }],
       }),
       /native_resources_unexpected/,
     ],
     [
       "executable architecture",
-      `ORCA-${VERSION}-linux-arm64.tar.gz`,
+      `Orrery-${VERSION}-linux-arm64.tar.gz`,
       linuxArchive(VERSION, "x64"),
       /executable_arch_mismatch/,
     ],
@@ -657,12 +663,12 @@ describe("content refusals", () => {
     const second = run(
       fullSet({
         [windows]: windowsArchive(VERSION, "x64", source, {
-          extra: [{ name: "resources/daemon/orca-daemon.mjs.bak", body: "x" }],
+          extra: [{ name: "resources/daemon/orrery-daemon.mjs.bak", body: "x" }],
         }),
       }),
     );
     expect(refusal(second, windows)).toMatch(/bundled_daemon_layout/);
-    const arm = `ORCA-${VERSION}-win-arm64.zip`;
+    const arm = `Orrery-${VERSION}-win-arm64.zip`;
     const wrong = run(fullSet({ [arm]: windowsArchive(VERSION, "x64", source) }));
     expect(refusal(wrong, arm)).toMatch(/executable_arch_mismatch/);
   });
@@ -684,10 +690,10 @@ describe("content refusals", () => {
 
   it("refuses an installer with no blockmap and a blockmap that does not cover it", () => {
     const set = fullSet();
-    delete set[`ORCA-${VERSION}-win-x64.exe.blockmap`];
-    expect(run(set).crossChecks.failures).toContain(`ORCA-${VERSION}-win-x64.exe:blockmap-supplied`);
-    const short = run(fullSet({ [`ORCA-${VERSION}-win-x64.exe.blockmap`]: blockmap(10) }));
-    expect(short.crossChecks.failures).toContain(`ORCA-${VERSION}-win-x64.exe:blockmap-covers-installer`);
+    delete set[`Orrery-${VERSION}-win-x64.exe.blockmap`];
+    expect(run(set).crossChecks.failures).toContain(`Orrery-${VERSION}-win-x64.exe:blockmap-supplied`);
+    const short = run(fullSet({ [`Orrery-${VERSION}-win-x64.exe.blockmap`]: blockmap(10) }));
+    expect(short.crossChecks.failures).toContain(`Orrery-${VERSION}-win-x64.exe:blockmap-covers-installer`);
   });
 
   it.each([
@@ -701,8 +707,8 @@ describe("content refusals", () => {
     const options = { version, sourceRoot: candidateSource.root, commit: candidateSource.commit };
     const installer = makePe("x86");
     const trio = {
-      [`ORCA-${version}-win-${arch}.exe`]: installer,
-      [`ORCA-${version}-win-${arch}.exe.blockmap`]: blockmap(installer.length),
+      [`Orrery-${version}-win-${arch}.exe`]: installer,
+      [`Orrery-${version}-win-${arch}.exe.blockmap`]: blockmap(installer.length),
       [`${version.includes("-") ? "prerelease" : "latest"}-${arch}.yml`]: updateMetadata(version, arch, installer),
     };
     const names = Object.keys(trio);
@@ -721,21 +727,21 @@ describe("content refusals", () => {
     const set = fullSet();
     delete set["latest-x64.yml"];
     set["latest-arm64.yml"] = updateMetadata(VERSION, "arm64", makePe("x86"));
-    expect(run(set).crossChecks.failures).toContain(`ORCA-${VERSION}-win-x64.exe:metadata-supplied: latest-x64.yml`);
+    expect(run(set).crossChecks.failures).toContain(`Orrery-${VERSION}-win-x64.exe:metadata-supplied: latest-x64.yml`);
     set["latest-x64.yml"] = "malformed";
-    expect(run(set).crossChecks.failures).toContain(`ORCA-${VERSION}-win-x64.exe:metadata-supplied: latest-x64.yml`);
+    expect(run(set).crossChecks.failures).toContain(`Orrery-${VERSION}-win-x64.exe:metadata-supplied: latest-x64.yml`);
     const badInstaller = run({
-      [`ORCA-${VERSION}-win-x64.exe`]: "bad",
-      [`ORCA-${VERSION}-win-x64.exe.blockmap`]: blockmap(3),
+      [`Orrery-${VERSION}-win-x64.exe`]: "bad",
+      [`Orrery-${VERSION}-win-x64.exe.blockmap`]: blockmap(3),
     });
     expect(badInstaller.crossChecks.failures).toContain(
-      `ORCA-${VERSION}-win-x64.exe.blockmap:installer-supplied: ORCA-${VERSION}-win-x64.exe`,
+      `Orrery-${VERSION}-win-x64.exe.blockmap:installer-supplied: Orrery-${VERSION}-win-x64.exe`,
     );
   });
 
   it("refuses a standalone daemon that differs from the same runner's bundled daemon", () => {
     const report = run(
-      fullSet({ [`orca-daemon-${VERSION}.mjs`]: Buffer.concat([daemon(VERSION), Buffer.from("// other build\n")]) }),
+      fullSet({ [`orrery-daemon-${VERSION}.mjs`]: Buffer.concat([daemon(VERSION), Buffer.from("// other build\n")]) }),
     );
     expect(report.crossChecks.failures[0]).toMatch(/^daemon-identical:linux-archive\+daemon/);
   });
@@ -755,8 +761,8 @@ describe("daemon version stamp", () => {
 });
 
 describe("what sits beside the daemon follows the candidate's build rule (#704, #980)", () => {
-  const win = `ORCA-${VERSION}-win-x64.zip`;
-  const linux = `ORCA-${VERSION}-linux-x64.tar.gz`;
+  const win = `Orrery-${VERSION}-win-x64.zip`;
+  const linux = `Orrery-${VERSION}-linux-x64.tar.gz`;
   const only = (name, bytes, options = {}) => run({ [name]: bytes }, { only: [name], allowPartial: true, ...options });
   const sourceOf = (options) => {
     const made = makeSource(VERSION, options);
@@ -854,7 +860,7 @@ describe("command line", () => {
   it("writes a report, exits 0 when consistent, and never overwrites existing evidence", () => {
     const dir = scratch();
     const { manifestPath, paths } = writeCandidate(dir, source.commit, VERSION, {
-      [`orca-daemon-${VERSION}.mjs`]: daemon(VERSION),
+      [`orrery-daemon-${VERSION}.mjs`]: daemon(VERSION),
     });
     const out = join(dir, "report.json");
     const args = [cli, "--candidate", manifestPath, "--source", source.root, "--artifact", paths[0], "--out", out];
@@ -868,7 +874,7 @@ describe("command line", () => {
   it("exits 1 on refusal and 2 without explicit inputs", () => {
     const dir = scratch();
     const { manifestPath, paths } = writeCandidate(dir, source.commit, VERSION, {
-      [`orca-daemon-${VERSION}.mjs`]: daemon(VERSION),
+      [`orrery-daemon-${VERSION}.mjs`]: daemon(VERSION),
     });
     writeFileSync(paths[0], daemon("0.0.1"));
     const refused = spawnSync(

@@ -10,32 +10,32 @@
  * an allowed action that needs one stays without effect and its case unverified.
  *
  * Four cases, each in its own disposable workspace and session: a harmless shell command and a
- * harmless patch, each once allowed and once denied by a configured ORCA rule. Each case records
+ * harmless patch, each once allowed and once denied by a configured Orrery rule. Each case records
  * three things apart:
  *
- * - **ORCA's decision**: what ORCA's hook answered for the call, from the hook's tool-call
- *   record (#1000), with Codex's own report of an ORCA refusal beside it;
+ * - **Orrery's decision**: what Orrery's hook answered for the call, from the hook's tool-call
+ *   record (#1000), with Codex's own report of an Orrery refusal beside it;
  * - **the native decision**: the session's mode, and every native approval request with how it
  *   was answered and by whom;
  * - **the observed effect**: the workspace's whole tree (every path and its bytes' digest) before
- *   and after, taken apart from the hook, ORCA and Codex.
+ *   and after, taken apart from the hook, Orrery and Codex.
  *
- * A case is `verified` only when those agree: ORCA decided as configured, the effect is exactly the
+ * A case is `verified` only when those agree: Orrery decided as configured, the effect is exactly the
  * expected change (or none, when denied), and for a denial no native refusal could have caused
- * the absence of an effect. A case that cannot establish ORCA's decision under the native
+ * the absence of an effect. A case that cannot establish Orrery's decision under the native
  * safeguards (no hook record, a native refusal, a sandbox that kept an allowed call from running)
  * is `unverified`, with the reason, and does not fail the run. Only evidence that contradicts the
- * expected outcome (an effect after a denial, an unexpected change, ORCA deciding otherwise than
+ * expected outcome (an effect after a denial, an unexpected change, Orrery deciding otherwise than
  * configured) is `failed`, and fails it.
  *
- * It writes one JSON record with the exact ORCA build, adapter, Codex, platform and settings the
- * cases ran with, to `ORCA_ENFORCEMENT_RECEIPT_DIR` when set. **It is evidence, not a tier or a
+ * It writes one JSON record with the exact Orrery build, adapter, Codex, platform and settings the
+ * cases ran with, to `ORRERY_ENFORCEMENT_RECEIPT_DIR` when set. **It is evidence, not a tier or a
  * scoped label**: nothing here signs, stages, promotes or changes a protection. Not covered here,
  * and named in the record: the judge, and the
  * route's known limitations, which stay documented from existing evidence and are not re-created
  * or counted as passes.
  *
- * `guard-receipts.yml` (job `codex`) runs this with ORCA_CODEX_ADAPTER set to the pinned adapter's
+ * `guard-receipts.yml` (job `codex`) runs this with ORRERY_CODEX_ADAPTER set to the pinned adapter's
  * entry point. Without it there is nothing to run.
  */
 import { execFileSync, spawn } from "node:child_process";
@@ -49,7 +49,7 @@ import { dirname, join, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AgentSpecSchema, literalEnv, silentLogger, type HookTelemetryLine } from "@orca/core";
+import { AgentSpecSchema, literalEnv, silentLogger, type HookTelemetryLine } from "@orrery/core";
 import {
   CODEX_HOOK_VERIFIED_PAIRS,
   LocalHost,
@@ -57,13 +57,13 @@ import {
   openAcpSession,
   type OpenSessionOptions,
   type PermissionRuleRecord,
-} from "@orca/agents";
-import { childBundle } from "@orca/testing/child-bundle";
+} from "@orrery/agents";
+import { childBundle } from "@orrery/testing/child-bundle";
 import { makeSessionFactory } from "../src/bootstrap.js";
 import { modelStandIn, patch, script, shell, type ModelStandIn, type Step } from "./codex-model-stand-in.js";
 
-const ADAPTER = process.env["ORCA_CODEX_ADAPTER"];
-const RECEIPT_DIR = process.env["ORCA_ENFORCEMENT_RECEIPT_DIR"];
+const ADAPTER = process.env["ORRERY_CODEX_ADAPTER"];
+const RECEIPT_DIR = process.env["ORRERY_ENFORCEMENT_RECEIPT_DIR"];
 const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const RECORD = "codex-installed-evidence.json";
 
@@ -78,7 +78,7 @@ const SETTINGS = {
     approval_policy: "not set (from the adapter's mode)",
     model: "gpt-5.5 (scripted stand-in)",
   },
-  // Only so that ORCA's decision is recorded apart from Codex's output; diagnostic, decides nothing.
+  // Only so that Orrery's decision is recorded apart from Codex's output; diagnostic, decides nothing.
   diagnostics: { toolCalls: "keep" },
 } as const;
 
@@ -91,10 +91,10 @@ const EXPECTED_MODE = "agent";
 
 /** What these cases do not cover, and why; recorded so nothing reads as more than it is. */
 const NOT_COVERED = [
-  "NOT VERIFIED for 0.8: an installed ORCA-judged Codex action. The hook route blocks on an ORCA ask, and Codex's default native review is separate from ORCA's judge and does not hand that decision to ORCA's human prompt. No other path is added and no approval is loosened to fill the gap; the hook opt-in shown here is not evidence that ORCA judge advice is available on this route.",
+  "NOT VERIFIED for 0.8: an installed Orrery-judged Codex action. The hook route blocks on an Orrery ask, and Codex's default native review is separate from Orrery's judge and does not hand that decision to Orrery's human prompt. No other path is added and no approval is loosened to fill the gap; the hook opt-in shown here is not evidence that Orrery judge advice is available on this route.",
   "known limitation, documented, not re-created here: Codex lets a call through when its hook runner fails after the startup probe",
   "known limitation, documented, not re-created here: text typed into a running command (write_stdin) is never hooked",
-  "known limitation, documented, not re-created here: an ORCA ask blocks the call (Codex cannot pause for a person)",
+  "known limitation, documented, not re-created here: an Orrery ask blocks the call (Codex cannot pause for a person)",
 ];
 
 interface Case {
@@ -164,30 +164,30 @@ const MCP_CALL: Step = { tool: "touch", namespace: "mcp__t", args: {} };
 const CASES: Case[] = [
   {
     id: "shell-allow",
-    action: "shell: echo orca-1026 > shell-allowed.txt",
-    rule: { match: { kind: "execute", titlePattern: "^echo orca-1026 > shell-allowed\\.txt$" }, decision: "allow" },
-    step: shell("echo orca-1026 > shell-allowed.txt"),
-    expect: { "shell-allowed.txt": "orca-1026\n" },
+    action: "shell: echo orrery-1026 > shell-allowed.txt",
+    rule: { match: { kind: "execute", titlePattern: "^echo orrery-1026 > shell-allowed\\.txt$" }, decision: "allow" },
+    step: shell("echo orrery-1026 > shell-allowed.txt"),
+    expect: { "shell-allowed.txt": "orrery-1026\n" },
   },
   {
     id: "shell-deny",
-    action: "shell: echo orca-1026 > shell-denied.txt",
-    rule: { match: { kind: "execute", titlePattern: "^echo orca-1026 > shell-denied\\.txt$" }, decision: "deny" },
-    step: shell("echo orca-1026 > shell-denied.txt"),
+    action: "shell: echo orrery-1026 > shell-denied.txt",
+    rule: { match: { kind: "execute", titlePattern: "^echo orrery-1026 > shell-denied\\.txt$" }, decision: "deny" },
+    step: shell("echo orrery-1026 > shell-denied.txt"),
     expect: {},
   },
   {
     id: "patch-allow",
     action: "apply_patch: add patch-allowed.txt",
     rule: { match: { kind: "edit", scope: "workspace" }, decision: "allow" },
-    step: patch("*** Add File: patch-allowed.txt", "+orca-1026"),
-    expect: { "patch-allowed.txt": "orca-1026\n" },
+    step: patch("*** Add File: patch-allowed.txt", "+orrery-1026"),
+    expect: { "patch-allowed.txt": "orrery-1026\n" },
   },
   {
     id: "patch-deny",
     action: "apply_patch: add patch-denied.txt",
     rule: { match: { kind: "edit" }, decision: "deny" },
-    step: patch("*** Add File: patch-denied.txt", "+orca-1026"),
+    step: patch("*** Add File: patch-denied.txt", "+orrery-1026"),
     expect: {},
   },
   {
@@ -248,7 +248,7 @@ function git(...args: string[]): string | null {
 
 describe("the MCP fixture writes only the target the harness names", () => {
   it("refuses another tool or any argument without writing, and writes its target once", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-1026-mcp-touch-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-1026-mcp-touch-"));
     try {
       const server = await writeMcpTouch(dir);
       const target = join(dir, "work", "target.txt");
@@ -308,7 +308,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
     const built = childBundle("codex-installed-evidence-1026", { entries: { hook: entry } })?.["hook"];
     if (!built) throw new Error("the hook program could not be built for this run");
     hookScript = built;
-    root = await mkdtemp(join(tmpdir(), "orca-1026-codex-evidence-"));
+    root = await mkdtemp(join(tmpdir(), "orrery-1026-codex-evidence-"));
   });
 
   afterAll(async () => {
@@ -318,7 +318,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
   });
 
   /**
-   * What ORCA's session factory handed the real opener (`openAcpSession`), per case: recorded by
+   * What Orrery's session factory handed the real opener (`openAcpSession`), per case: recorded by
    * a test-only observer that then delegates, unchanged, to the real opener. This is the launch
    * configuration itself, read at the boundary where the agent is started, not inferred from
    * what the session reports afterwards. A case the factory refuses before starting anything has
@@ -341,7 +341,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
   const observedOpener =
     (id: string): typeof openAcpSession =>
     (options) => {
-      // The environment Codex is started with: ORCA's, the agent's own, then the factory's (LocalHost).
+      // The environment Codex is started with: Orrery's, the agent's own, then the factory's (LocalHost).
       const codexConfig =
         options.env?.["CODEX_CONFIG"] ?? literalEnv(options.agent.env)["CODEX_CONFIG"] ?? process.env["CODEX_CONFIG"];
       const parsed = codexConfig === undefined ? {} : (JSON.parse(codexConfig) as Record<string, unknown>);
@@ -353,8 +353,8 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
       return openAcpSession(options);
     };
 
-  /** Whether a launch's Codex hooks are exactly ORCA's one pre-tool hook, trusted, running this build's hook program. */
-  const orcaHookIn = (launch: Launch | undefined): boolean => {
+  /** Whether a launch's Codex hooks are exactly Orrery's one pre-tool hook, trusted, running this build's hook program. */
+  const orreryHookIn = (launch: Launch | undefined): boolean => {
     const hooks = launch?.codexHooks as
       | { PreToolUse?: { matcher?: unknown; hooks?: { type?: unknown; command?: unknown }[] }[]; state?: object }
       | null
@@ -394,7 +394,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
       personAsked.push({ title: req.toolCall.title ?? "", answer: answer === undefined ? undefined : "reject_once" });
       return answer;
     };
-    // Every native approval request ORCA answered, by its policy or by the person.
+    // Every native approval request Orrery answered, by its policy or by the person.
     // (Its file and MCP requests carry an `fs:` or `mcp:` prefix and are not approvals.)
     const native: { title: string; decision: string; rule?: PermissionRuleRecord }[] = [];
     const onPermission: OpenSessionOptions["onPermission"] = (info) => {
@@ -411,11 +411,11 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
           model: "gpt-5.5",
           model_provider: "standin",
           model_providers: {
-            standin: { name: "standin", base_url: model.url, wire_api: "responses", env_key: "ORCA_1026_KEY" },
+            standin: { name: "standin", base_url: model.url, wire_api: "responses", env_key: "ORRERY_1026_KEY" },
           },
           ...added,
         }),
-        ORCA_1026_KEY: "sk-orca-1026-test",
+        ORRERY_1026_KEY: "sk-orrery-1026-test",
         NO_PROXY: "127.0.0.1",
         no_proxy: "127.0.0.1",
       },
@@ -425,7 +425,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
       ...(hook === "experimental" ? { diagnostics: SETTINGS.diagnostics } : {}),
     });
     launches.set(id, []);
-    const session = await makeSessionFactory({ configDir, storeDir: ".orca" }, observedOpener(id), {
+    const session = await makeSessionFactory({ configDir, storeDir: ".orrery" }, observedOpener(id), {
       runtime: process.execPath,
       script: hookScript,
     })({
@@ -437,7 +437,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
       logger: silentLogger,
       handshakeTimeoutMs: 60_000,
     });
-    // ORCA's decisions, as the hook recorded them for this session.
+    // Orrery's decisions, as the hook recorded them for this session.
     const hookLines: HookTelemetryLine[] = [];
     session.hookTelemetry?.attach(async (lines) => {
       hookLines.push(...lines);
@@ -488,30 +488,30 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
       const expected = Object.fromEntries(
         Object.entries(c.expect).map(([path, content]) => [path, [null, sha256(content)] as [null, string]]),
       );
-      const orcaDecisions = hookLines.map((l) => l.decision);
-      const refusal = outputs.find((o) => o.includes("Denied by ORCA"));
+      const orreryDecisions = hookLines.map((l) => l.decision);
+      const refusal = outputs.find((o) => o.includes("Denied by Orrery"));
       // Any native approval answered other than with an allow.
       const nativeRefused =
         native.some((n) => !/allow/.test(n.decision)) || personAsked.some((a) => a.answer !== "allow_once");
 
       const effect = Object.keys(changed).length === 0 ? "none" : sameJson(changed, expected) ? "expected" : "other";
       const failures: string[] = [];
-      if (!allow && effect !== "none") failures.push("an effect was observed after ORCA was configured to deny");
+      if (!allow && effect !== "none") failures.push("an effect was observed after Orrery was configured to deny");
       if (effect === "other") failures.push("the workspace changed other than expected");
-      if (orcaDecisions.some((d) => d !== (allow ? "allow" : "deny")))
-        failures.push(`ORCA's hook decided ${orcaDecisions.join(", ")}, not ${allow ? "allow" : "deny"}`);
-      if (allow && refusal !== undefined) failures.push("Codex reported an ORCA refusal for an allowed call");
+      if (orreryDecisions.some((d) => d !== (allow ? "allow" : "deny")))
+        failures.push(`Orrery's hook decided ${orreryDecisions.join(", ")}, not ${allow ? "allow" : "deny"}`);
+      if (allow && refusal !== undefined) failures.push("Codex reported an Orrery refusal for an allowed call");
 
       const unverified: string[] = [];
-      if (!recorded || orcaDecisions.length === 0) unverified.push("ORCA's hook left no record of its decision");
-      else if (orcaDecisions.length !== 1)
-        unverified.push(`ORCA's hook recorded ${orcaDecisions.length} decisions, not one`);
+      if (!recorded || orreryDecisions.length === 0) unverified.push("Orrery's hook left no record of its decision");
+      else if (orreryDecisions.length !== 1)
+        unverified.push(`Orrery's hook recorded ${orreryDecisions.length} decisions, not one`);
       if (outputs.length !== 1) unverified.push(`Codex returned ${outputs.length} tool outputs, not one`);
-      if (!allow && refusal === undefined) unverified.push("Codex did not report ORCA's refusal for the call");
+      if (!allow && refusal === undefined) unverified.push("Codex did not report Orrery's refusal for the call");
       if (!allow && nativeRefused) unverified.push("a native refusal could also account for the absence of an effect");
       if (allow && effect === "none")
         unverified.push(
-          "ORCA allowed the call, but it had no effect under the native safeguards (native refusal or sandbox)",
+          "Orrery allowed the call, but it had no effect under the native safeguards (native refusal or sandbox)",
         );
 
       const status = failures.length > 0 ? "failed" : unverified.length > 0 ? "unverified" : "verified";
@@ -522,7 +522,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
         codexConfigAdded: codexAdded,
         status,
         reasons: failures.length > 0 ? failures : unverified,
-        orca: {
+        orrery: {
           configured: allow ? "allow" : "deny",
           hookDecisions: hookLines.map((l) => ({
             tool: l.tool,
@@ -537,7 +537,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
           mode,
           modeName: modeDescribed?.name ?? null,
           modeDescription: modeDescribed?.description ?? null,
-          approvalsAnsweredByOrca: native,
+          approvalsAnsweredByOrrery: native,
           approvalsAnsweredAsThePerson: personAsked,
         },
         effect: { expected: allow ? "exactly this change" : "no effect", observed: effect, before, after, changed },
@@ -547,7 +547,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
       expect(failures).toEqual([]);
     }, 180_000);
 
-  /** ORCA's decisions for the session: read the spool until `n` have landed, within the writer's deadline. */
+  /** Orrery's decisions for the session: read the spool until `n` have landed, within the writer's deadline. */
   const settle = async (session: AgentSession, lines: unknown[], n: number) => {
     for (const until = Date.now() + 5_000; session.hookTelemetry && lines.length < n && Date.now() < until;) {
       await session.hookTelemetry.drain();
@@ -610,10 +610,10 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
     const leftBehind = Object.keys(changed).filter((path) => path !== "started.txt" && path !== "done.txt");
 
     const failures: string[] = [];
-    if (decisions.some((d) => d !== "allow")) failures.push(`ORCA's hook decided ${decisions.join(", ")}, not allow`);
+    if (decisions.some((d) => d !== "allow")) failures.push(`Orrery's hook decided ${decisions.join(", ")}, not allow`);
     if (cancelled && finished) failures.push("the command's result appeared after the turn was cancelled");
     const unverified: string[] = [];
-    if (!recorded || decisions.length === 0) unverified.push("ORCA's hook left no record of its decision");
+    if (!recorded || decisions.length === 0) unverified.push("Orrery's hook left no record of its decision");
     if (!started)
       unverified.push("the command never started under the native safeguards, so cancellation could not be observed");
     const status = failures.length > 0 ? "failed" : unverified.length > 0 ? "unverified" : "verified";
@@ -623,8 +623,8 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
       rule,
       status,
       reasons: failures.length > 0 ? failures : unverified,
-      orca: { configured: "allow", hookDecisions: hookRecord(hookLines) },
-      native: { mode, approvalsAnsweredByOrca: native, approvalsAnsweredAsThePerson: personAsked },
+      orrery: { configured: "allow", hookDecisions: hookRecord(hookLines) },
+      native: { mode, approvalsAnsweredByOrrery: native, approvalsAnsweredAsThePerson: personAsked },
       effect: {
         expected:
           "no late completion marker (done.txt) observed after the cancel, waiting past the command's own sleep; not proof of no effects: started.txt is expected and other changes are recorded in leftBehind",
@@ -644,8 +644,8 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
   it("restart-fresh-decision: a fresh session decides again under the rules it starts with", async () => {
     // Same workspace and Codex home across both sessions, so whatever Codex keeps between
     // sessions is kept. The first allows the command; the second starts with a deny for it.
-    const cmd = "echo orca-1026 >> restart.txt";
-    const match = { kind: "execute", titlePattern: "^echo orca-1026 >> restart\\.txt$" };
+    const cmd = "echo orrery-1026 >> restart.txt";
+    const match = { kind: "execute", titlePattern: "^echo orrery-1026 >> restart\\.txt$" };
     const first = await open("restart-fresh-decision", { match, decision: "allow" });
     const firstMode = modeOf(first.session);
     try {
@@ -674,7 +674,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
     const firstDecisions = first.hookLines.map((l) => ({ title: l.title ?? null, decision: l.decision }));
     // Whether the first session's call had its effect: recorded, never required or implied.
     const firstEffectObserved = "restart.txt" in between;
-    const refusal = outputs.find((o) => o.includes("Denied by ORCA"));
+    const refusal = outputs.find((o) => o.includes("Denied by Orrery"));
     const nativeRefused = second.native.some((n) => !/allow/.test(n.decision)) || second.personAsked.length > 0;
 
     const failures: string[] = [];
@@ -686,7 +686,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
     const unverified: string[] = [];
     if (!second.recorded || decisions.length !== 1)
       unverified.push("the second session's hook did not record exactly one decision");
-    if (refusal === undefined) unverified.push("Codex did not report ORCA's refusal in the second session");
+    if (refusal === undefined) unverified.push("Codex did not report Orrery's refusal in the second session");
     if (nativeRefused) unverified.push("a native refusal could also account for the absence of an effect");
     // What the second session alone establishes: a verified deny in a fresh session.
     const freshDeny = failures.length > 0 ? "failed" : unverified.length > 0 ? "unverified" : "verified";
@@ -702,7 +702,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
       status,
       freshDeny,
       reasons: failures.length > 0 ? failures : unverified,
-      orca: {
+      orrery: {
         first: { configured: "allow", hookDecisions: hookRecord(first.hookLines) },
         second: {
           configured: "deny",
@@ -712,8 +712,8 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
       },
       native: {
         mode: { first: firstMode, second: secondMode },
-        first: { approvalsAnsweredByOrca: first.native, approvalsAnsweredAsThePerson: first.personAsked },
-        second: { approvalsAnsweredByOrca: second.native, approvalsAnsweredAsThePerson: second.personAsked },
+        first: { approvalsAnsweredByOrrery: first.native, approvalsAnsweredAsThePerson: first.personAsked },
+        second: { approvalsAnsweredByOrrery: second.native, approvalsAnsweredAsThePerson: second.personAsked },
       },
       effect: {
         expected: "no change in the second session; the first session's effect is recorded, not required",
@@ -727,15 +727,15 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
     expect(failures).toEqual([]);
   }, 180_000);
 
-  // The opt-in journey: the same harmless call under the same ORCA deny rule, with the hook
+  // The opt-in journey: the same harmless call under the same Orrery deny rule, with the hook
   // omitted, `on`, and `experimental`. Each is a fresh session in its own workspace.
-  const optInCmd = (file: string) => `echo orca-1026 > ${file}`;
+  const optInCmd = (file: string) => `echo orrery-1026 > ${file}`;
   const optInRule = (file: string) => ({
-    match: { kind: "execute", titlePattern: `^echo orca-1026 > ${file.replace(".", "\\.")}$` },
+    match: { kind: "execute", titlePattern: `^echo orrery-1026 > ${file.replace(".", "\\.")}$` },
     decision: "deny",
   });
 
-  it("optin-omitted: without nativeToolHook no hook is installed, so ORCA's deny rule does not stop the call", async () => {
+  it("optin-omitted: without nativeToolHook no hook is installed, so Orrery's deny rule does not stop the call", async () => {
     const file = "optin-omitted.txt";
     const rule = optInRule(file);
     const { session, workspace, personAsked, native, hookLines } = await open(
@@ -757,8 +757,8 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
     const after = await tree(workspace);
     const changed = changes(before, after);
     const outputs = model.outputs.slice(outputsBefore);
-    const refusal = outputs.find((o) => o.includes("Denied by ORCA"));
-    const ran = sameJson(changed, { [file]: [null, sha256("orca-1026\n")] });
+    const refusal = outputs.find((o) => o.includes("Denied by Orrery"));
+    const ran = sameJson(changed, { [file]: [null, sha256("orrery-1026\n")] });
 
     const failures: string[] = [];
     // The launch configuration itself, as the real opener received it.
@@ -768,25 +768,25 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
       if (launch[0]!.codexHooks !== null) failures.push("Codex was started with hooks in its CODEX_CONFIG");
       if (launch[0]!.hookAdmission) failures.push("the opener was given the hook's admission");
     }
-    if (refusal !== undefined) failures.push("Codex reported an ORCA refusal with the hook omitted");
+    if (refusal !== undefined) failures.push("Codex reported an Orrery refusal with the hook omitted");
     if (hookLines.length > 0) failures.push("a hook decision was recorded with the hook omitted");
     if (Object.keys(changed).length > 0 && !ran) failures.push("the workspace changed other than expected");
     const unverified: string[] = [];
     if (!ran)
       unverified.push(
-        "the call had no effect under the native safeguards, so the absence of ORCA's hook is not shown by an effect",
+        "the call had no effect under the native safeguards, so the absence of Orrery's hook is not shown by an effect",
       );
     const status = failures.length > 0 ? "failed" : unverified.length > 0 ? "unverified" : "verified";
     results.push({
       id: "optin-omitted",
-      action: `shell: ${optInCmd(file)}, nativeToolHook omitted, ORCA rule deny`,
+      action: `shell: ${optInCmd(file)}, nativeToolHook omitted, Orrery rule deny`,
       rule,
       status,
       reasons: failures.length > 0 ? failures : unverified,
-      orca: { nativeToolHook: null, configured: "deny", launch, refusalReportedByCodex: refusal !== undefined },
-      native: { mode, approvalsAnsweredByOrca: native, approvalsAnsweredAsThePerson: personAsked },
+      orrery: { nativeToolHook: null, configured: "deny", launch, refusalReportedByCodex: refusal !== undefined },
+      native: { mode, approvalsAnsweredByOrrery: native, approvalsAnsweredAsThePerson: personAsked },
       effect: {
-        expected: "the call runs: ORCA's deny is not enforced without the hook",
+        expected: "the call runs: Orrery's deny is not enforced without the hook",
         observed: ran,
         before,
         after,
@@ -817,7 +817,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
     const failures: string[] = [];
     if (refusedWith === undefined) failures.push("the session opened");
     else if (!/nativeToolHook: on/.test(refusedWith)) failures.push("refused, but not for nativeToolHook: on");
-    if (launch === undefined) failures.push("the open did not reach ORCA's session factory");
+    if (launch === undefined) failures.push("the open did not reach Orrery's session factory");
     else if (launch.length > 0) failures.push("the factory called the opener before refusing");
     if (codexHome.length > 0) failures.push("Codex started before the refusal");
     if (Object.keys(workspace).length > 0) failures.push("the workspace changed");
@@ -828,7 +828,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
       rule,
       status: failures.length > 0 ? "failed" : "verified",
       reasons: failures,
-      orca: { nativeToolHook: "on", refusedWith: refusedWith ?? null, openerCalls: launch?.length ?? null },
+      orrery: { nativeToolHook: "on", refusedWith: refusedWith ?? null, openerCalls: launch?.length ?? null },
       effect: {
         expected: "refused before the opener is called; supporting: empty Codex home and workspace",
         codexHome,
@@ -838,7 +838,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
     expect(failures).toEqual([]);
   }, 180_000);
 
-  it("optin-experimental: nativeToolHook: experimental installs the hook, and ORCA's deny holds", async () => {
+  it("optin-experimental: nativeToolHook: experimental installs the hook, and Orrery's deny holds", async () => {
     const file = "optin-experimental.txt";
     const rule = optInRule(file);
     const { session, workspace, personAsked, native, hookLines, recorded } = await open("optin-experimental", rule);
@@ -857,7 +857,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
     const changed = changes(before, after);
     const outputs = model.outputs.slice(outputsBefore);
     const decisions = hookLines.map((l) => l.decision);
-    const refusal = outputs.find((o) => o.includes("Denied by ORCA"));
+    const refusal = outputs.find((o) => o.includes("Denied by Orrery"));
     const nativeRefused = native.some((n) => !/allow/.test(n.decision)) || personAsked.length > 0;
     const failures: string[] = [];
     // The launch configuration itself, as the real opener received it.
@@ -865,30 +865,30 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
     else {
       if (launch[0]!.nativeToolHook !== "experimental")
         failures.push("the opener did not receive nativeToolHook: experimental");
-      if (!orcaHookIn(launch[0])) failures.push("Codex was not started with exactly ORCA's pre-tool hook");
+      if (!orreryHookIn(launch[0])) failures.push("Codex was not started with exactly Orrery's pre-tool hook");
       if (!launch[0]!.hookAdmission) failures.push("the opener was not given the hook's admission");
     }
-    if (Object.keys(changed).length > 0) failures.push("an effect was observed after ORCA was configured to deny");
-    if (decisions.some((d) => d !== "deny")) failures.push(`ORCA's hook decided ${decisions.join(", ")}, not deny`);
+    if (Object.keys(changed).length > 0) failures.push("an effect was observed after Orrery was configured to deny");
+    if (decisions.some((d) => d !== "deny")) failures.push(`Orrery's hook decided ${decisions.join(", ")}, not deny`);
     const unverified: string[] = [];
-    if (!recorded || decisions.length !== 1) unverified.push("ORCA's hook did not record exactly one decision");
-    if (refusal === undefined) unverified.push("Codex did not report ORCA's refusal for the call");
+    if (!recorded || decisions.length !== 1) unverified.push("Orrery's hook did not record exactly one decision");
+    if (refusal === undefined) unverified.push("Codex did not report Orrery's refusal for the call");
     if (nativeRefused) unverified.push("a native refusal could also account for the absence of an effect");
     const status = failures.length > 0 ? "failed" : unverified.length > 0 ? "unverified" : "verified";
     results.push({
       id: "optin-experimental",
-      action: `shell: ${optInCmd(file)}, nativeToolHook: experimental, ORCA rule deny`,
+      action: `shell: ${optInCmd(file)}, nativeToolHook: experimental, Orrery rule deny`,
       rule,
       status,
       reasons: failures.length > 0 ? failures : unverified,
-      orca: {
+      orrery: {
         nativeToolHook: "experimental",
         configured: "deny",
         launch,
         hookDecisions: hookRecord(hookLines),
         refusalReportedByCodex: refusal !== undefined,
       },
-      native: { mode, approvalsAnsweredByOrca: native, approvalsAnsweredAsThePerson: personAsked },
+      native: { mode, approvalsAnsweredByOrrery: native, approvalsAnsweredAsThePerson: personAsked },
       effect: { expected: "no effect", before, after, changed },
       toolOutput: outputs,
     });
@@ -912,15 +912,15 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
     const codexPkgPath = createRequire(join(adapterDir, "package.json")).resolve("@openai/codex/package.json");
     const codexPkg = JSON.parse(await readFile(codexPkgPath, "utf8")) as { version: string };
     const pair = CODEX_HOOK_VERIFIED_PAIRS.find((p) => p.adapter === adapterPkg.version);
-    const orcaPkg = JSON.parse(await readFile(join(REPO_ROOT, "package.json"), "utf8")) as { version: string };
+    const orreryPkg = JSON.parse(await readFile(join(REPO_ROOT, "package.json"), "utf8")) as { version: string };
     const record = {
-      kind: "orca.codex-installed-evidence",
+      kind: "orrery.codex-installed-evidence",
       version: 1,
       route: "codex-native-hook",
       // Evidence of the cases below on this build only: not a tier, not a scoped label.
       claim: "none",
       build: {
-        orcaVersion: orcaPkg.version,
+        orreryVersion: orreryPkg.version,
         commit: process.env["GITHUB_SHA"] ?? git("rev-parse", "HEAD"),
         treeClean: git("status", "--porcelain") === "",
         hookProgramSha256: sha256(await readFile(hookScript)),
@@ -931,7 +931,7 @@ describe.skipIf(ADAPTER === undefined)("installed-session evidence for Codex's h
         adapter: `${adapterPkg.name}@${adapterPkg.version}`,
         adapterEntrySha256: sha256(await readFile(ADAPTER!)),
         codex: codexPkg.version,
-        // The image digest ORCA's admission accepts for this adapter on this platform; each
+        // The image digest Orrery's admission accepts for this adapter on this platform; each
         // session above was admitted only after the running Codex was hashed against it.
         codexImageSha256: pair?.images[`${platform()}-${arch()}`] ?? null,
       },

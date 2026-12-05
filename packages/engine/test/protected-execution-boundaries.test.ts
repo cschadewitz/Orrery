@@ -3,18 +3,18 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
+import { AgentRegistry } from "@orrery/agents";
 import {
-  OrcaEventSchema,
-  OrcaError,
+  OrreryEventSchema,
+  OrreryError,
   parseWorkflow,
   RunStateSchema,
   TemplateRegistry,
   WorkflowRegistry,
   type WorkflowDefinition,
-} from "@orca/core";
-import { builtinExecutors, completed, Orchestrator, PausingHumanInput, type StepContext } from "@orca/engine";
-import { fileStores, InMemoryEventStore, memoryStores, ProtectedEventStore, type Stores } from "@orca/store";
+} from "@orrery/core";
+import { builtinExecutors, completed, Orchestrator, PausingHumanInput, type StepContext } from "@orrery/engine";
+import { fileStores, InMemoryEventStore, memoryStores, ProtectedEventStore, type Stores } from "@orrery/store";
 
 const SECRET = "review-boundary-secret-492f";
 const dirs: string[] = [];
@@ -50,7 +50,7 @@ function make(stores: Stores, defs: WorkflowDefinition[], probe: (ctx: StepConte
 }
 
 it("refuses an explicit-workspace child before writes when its parent's sealed sensitivity overlay is missing", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-review-parent-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-review-parent-"));
   dirs.push(dir);
   const parent = parseWorkflow(
     `id: parent\nname: Parent\nversion: '1'\nstart: sub\nnodes: { sub: { type: subworkflow, workflow: secret-child }, gate: { type: gate, question: Continue?, options: [yes] }, end: { type: end } }\nedges: [{ from: sub, to: gate }, { from: gate, to: end }]`,
@@ -217,14 +217,14 @@ it.each(["yes", "s", true, false, 1])(
       events.find((event) => event.type === "step.scheduled" && event.payload.nodeId === "end")?.payload,
     ).toMatchObject({ viaEdge: { from: "s" } });
     expect(RunStateSchema.safeParse(result).success).toBe(true);
-    for (const event of events) expect(OrcaEventSchema.safeParse(event).success).toBe(true);
+    for (const event of events) expect(OrreryEventSchema.safeParse(event).success).toBe(true);
   },
 );
 
 it.each([false, true])(
   "preserves prior-sibling artifacts or refuses corrupted protected replay (corrupt=%s)",
   async (corrupt) => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-review-sibling-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-review-sibling-"));
     dirs.push(dir);
     const flow = (id: string) =>
       parseWorkflow(
@@ -258,7 +258,7 @@ it.each([false, true])(
       const second = await ctx.runChild({ workflow: consumer.id }, { branch: "second" });
       consumerStatuses.push(second.run.status);
       if (second.run.status !== "completed")
-        throw new OrcaError("RUN_STATE", "consumer refused protected sibling state");
+        throw new OrreryError("RUN_STATE", "consumer refused protected sibling state");
     });
     const result = await orc.startAndRun({ workflowId: parent.id });
     expect(result.run.status).toBe(corrupt ? "failed" : "completed");

@@ -3,12 +3,12 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { JsonlEventStore, JsonlPlanJournal } from "@orca/store";
+import { JsonlEventStore, JsonlPlanJournal } from "@orrery/store";
 import { formatEvent } from "../src/format.js";
 import { formatPlanEvent } from "../src/format-plan-event.js";
 
 it("renders legacy run and plan journals without migrating or mutating their payloads", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-format-legacy-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-format-legacy-"));
   try {
     await mkdir(join(dir, "runs"));
     await mkdir(join(dir, "plans"));

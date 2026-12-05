@@ -18,7 +18,7 @@ await build({
   banner: {
     js: "import { createRequire as __createRequire } from 'node:module';\nconst require = __createRequire(import.meta.url);",
   },
-  define: { __ORCA_FIRST_RUN_BUNDLED__: "true", __ORCA_VERSION__: '"0.0.0-probe"' },
+  define: { __ORRERY_FIRST_RUN_BUNDLED__: "true", __ORRERY_VERSION__: '"0.0.0-probe"' },
   logLevel: "info",
 });
 const native = join(out, "native", "diagnostics", "win32-x64");

@@ -55,7 +55,7 @@ describe("closed independent maintenance contract", () => {
     expect(client.getServerCapabilities()).toEqual({ tools: {} });
   });
 
-  it("stays ready with no ORCA daemon/store and honestly labels missing identities", async () => {
+  it("stays ready with no Orrery daemon/store and honestly labels missing identities", async () => {
     const backend = new MaintenanceBackend();
     const discover = await backend.call("maintenance_discover", {});
     expect(discover).toMatchObject({
@@ -76,7 +76,7 @@ describe("closed independent maintenance contract", () => {
       reason: "not_configured",
       observedAt: null,
     });
-    expect(await backend.call("get_service_health", { ...host, service: "orca-daemon" })).toMatchObject({
+    expect(await backend.call("get_service_health", { ...host, service: "orrery-daemon" })).toMatchObject({
       status: "not_supervised",
       observedAt: null,
     });
@@ -89,7 +89,7 @@ describe("closed independent maintenance contract", () => {
     ["get_host_health", { host: "agent-02" }],
     ["get_host_health", { ...host, mount: "../../home" }],
     ["get_host_health", { ...host, url: "http://169.254.169.254" }],
-    ["get_service_health", { ...service, service: "orca-daemon.service; shutdown -h now" }],
+    ["get_service_health", { ...service, service: "orrery-daemon.service; shutdown -h now" }],
     ["get_service_health", { ...service, unit: "ssh.service" }],
     ["get_service_health", { ...service, manager: "system", destination: "org.freedesktop.systemd1" }],
     ["get_service_logs", { ...service, selector: "_UID=0", regex: ".*" }],
@@ -139,7 +139,7 @@ describe("bounded observations", () => {
       observedAt: "2026-10-04T12:00:00.000Z",
     });
   });
-  it("projects a fixture service state but never asks an adapter to guess foreground ORCA", async () => {
+  it("projects a fixture service state but never asks an adapter to guess foreground Orrery", async () => {
     const adapter = new FixtureAdapter({ observedAt: new Date().toISOString(), state: "failed" });
     const backend = new MaintenanceBackend(adapter);
     expect(await backend.call("get_service_health", service)).toMatchObject({
@@ -147,7 +147,7 @@ describe("bounded observations", () => {
       observation: { state: "failed" },
     });
     const count = adapter.calls.length;
-    expect(await backend.call("get_service_health", { ...host, service: "orca-daemon" })).toMatchObject({
+    expect(await backend.call("get_service_health", { ...host, service: "orrery-daemon" })).toMatchObject({
       status: "not_supervised",
     });
     expect(adapter.calls).toHaveLength(count);
@@ -307,7 +307,7 @@ describe("SDK transport and package boundary", () => {
     expect(JSON.stringify(result)).toContain("response_limit");
     expect(JSON.stringify(result)).not.toContain(secret);
   });
-  it("serves the refusal backend over SDK stdio without any network or ORCA runtime", async () => {
+  it("serves the refusal backend over SDK stdio without any network or Orrery runtime", async () => {
     const input = new PassThrough();
     const output = new PassThrough();
     const handle = serveMaintenanceStdio({ input, output });
@@ -369,7 +369,7 @@ describe("SDK transport and package boundary", () => {
     const directory = new URL("../src/", import.meta.url);
     for (const file of await readdir(directory)) {
       const source = await readFile(new URL(file, directory), "utf8");
-      expect(source).not.toMatch(/from ["'](?:@orca\/|node:(?:net|http|https)|\.\.\/\.\.)/);
+      expect(source).not.toMatch(/from ["'](?:@orrery\/|node:(?:net|http|https)|\.\.\/\.\.)/);
       if (file !== "observer-io.ts") expect(source).not.toMatch(/from ["']node:(?:child_process|fs)/);
     }
   });

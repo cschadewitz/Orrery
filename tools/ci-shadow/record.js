@@ -13,7 +13,7 @@ const lane = (name) => {
   } // Missing/partial/malformed result remains unknown in the consumer.
 };
 atomicJSON(join(temp, "ci-shadow-evidence", "evidence.json"), {
-  artifact: "orca-ci-full-evidence",
+  artifact: "orrery-ci-full-evidence",
   schemaVersion: 1,
   identity,
   suite: lane("full-suite.json"),

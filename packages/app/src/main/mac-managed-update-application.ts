@@ -16,7 +16,7 @@ import { createNativeClosedUpdateWindow } from "./mac-update-namespace.js";
 import type { MacUpdateGuards } from "./mac-update-guards.js";
 import type { MacUpdateTarget } from "./mac-updates.js";
 import type { Workspace } from "./workspace.js";
-import type { ClosedUpdateWindow } from "@orca/protocol/update-window";
+import type { ClosedUpdateWindow } from "@orrery/protocol/update-window";
 import { isAbsolute, resolve } from "node:path";
 
 export interface ManagedMacUpdateAuthority {

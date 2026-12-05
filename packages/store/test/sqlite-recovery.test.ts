@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { FakeClock, isOrcaError, PlanSchema, sha256, type Artifact, type Plan } from "@orca/core";
+import { FakeClock, isOrreryError, PlanSchema, sha256, type Artifact, type Plan } from "@orrery/core";
 import {
   backupSqliteMetadata,
   fileStores,
@@ -21,8 +21,8 @@ import {
   sqliteStores,
   verifySqliteMetadata,
   type Stores,
-} from "@orca/store";
-import { childBundle } from "@orca/testing/child-bundle";
+} from "@orrery/store";
+import { childBundle } from "@orrery/testing/child-bundle";
 
 const dirs: string[] = [];
 const open: Stores[] = [];
@@ -31,7 +31,7 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
 });
 const makeDir = async () => {
-  const d = await mkdtemp(join(tmpdir(), "orca-sqlite-recovery-"));
+  const d = await mkdtemp(join(tmpdir(), "orrery-sqlite-recovery-"));
   dirs.push(d);
   return d;
 };
@@ -126,7 +126,7 @@ describe("SQLite import from a file-backed store", () => {
     await files.events.append({ type: "run.started", runId: "run_1", payload: {} });
     const before = await verifySqliteMetadata(dir);
     const error = await rejection(importFileMetadata(dir));
-    expect(isOrcaError(error, "STORE_FORMAT")).toBe(true);
+    expect(isOrreryError(error, "STORE_FORMAT")).toBe(true);
     expect((error as { details?: unknown }).details).toMatchObject({ reason: "IMPORT_CONFLICT", runId: "run_2" });
     // Refused before any write: nothing the import would have changed has changed.
     const after = await verifySqliteMetadata(dir);
@@ -179,7 +179,7 @@ describe("SQLite import from a file-backed store", () => {
       await files.plan.plans.delete("plan_2");
       const before = await verifySqliteMetadata(dir);
       const error = await rejection(importFileMetadata(dir));
-      expect(isOrcaError(error, "STORE_FORMAT")).toBe(true);
+      expect(isOrreryError(error, "STORE_FORMAT")).toBe(true);
       expect((error as { details?: unknown }).details).toMatchObject({ reason: "IMPORT_CONFLICT", ...details });
       expect(await verifySqliteMetadata(dir)).toEqual(before);
     }
@@ -197,7 +197,7 @@ describe("SQLite import from a file-backed store", () => {
         },
       }),
     );
-    expect(isOrcaError(error, "STORE_WRITE")).toBe(true);
+    expect(isOrreryError(error, "STORE_WRITE")).toBe(true);
     expect((error as { details?: unknown }).details).toMatchObject({ reason: "SOURCE_CHANGED" });
     expect(await verifySqliteMetadata(dir)).toEqual(before);
   });
@@ -210,11 +210,11 @@ describe("SQLite backup, restore and verify", () => {
     await importFileMetadata(dir);
     const backup = join(await makeDir(), "metadata-backup.sqlite");
     expect((await backupSqliteMetadata(dir, backup)).bytes).toBeGreaterThan(0);
-    expect(isOrcaError(await rejection(backupSqliteMetadata(dir, backup)), "STORE_WRITE")).toBe(true);
+    expect(isOrreryError(await rejection(backupSqliteMetadata(dir, backup)), "STORE_WRITE")).toBe(true);
 
     const fresh = await makeDir();
     await restoreSqliteMetadata(backup, fresh);
-    expect(isOrcaError(await rejection(restoreSqliteMetadata(backup, fresh)), "STORE_WRITE")).toBe(true);
+    expect(isOrreryError(await rejection(restoreSqliteMetadata(backup, fresh)), "STORE_WRITE")).toBe(true);
     const original = await verifySqliteMetadata(dir);
     const restored = await verifySqliteMetadata(fresh);
     for (const key of ["documents", "runs", "events", "plans", "planEvents", "artifacts"] as const)
@@ -245,7 +245,7 @@ describe("SQLite backup, restore and verify", () => {
     await writeFile(garbage, "not a database");
     const target = await makeDir();
     for (const bad of [newer, garbage]) expect(await rejection(restoreSqliteMetadata(bad, target))).toBeDefined();
-    expect(isOrcaError(await rejection(verifySqliteMetadata(target)), "STORE_FORMAT")).toBe(true);
+    expect(isOrreryError(await rejection(verifySqliteMetadata(target)), "STORE_FORMAT")).toBe(true);
   });
 
   it("restore never replaces a database that appears while it runs, and leaves no staging file", async () => {
@@ -265,13 +265,13 @@ describe("SQLite backup, restore and verify", () => {
         },
       }),
     );
-    expect(isOrcaError(error, "STORE_WRITE")).toBe(true);
+    expect(isOrreryError(error, "STORE_WRITE")).toBe(true);
     expect((error as { details?: unknown }).details).toMatchObject({ reason: "EXISTS" });
     expect((await sqlite(target).plan.plans.list()).map((p) => p.name)).toEqual(["concurrent"]);
     expect((await readdir(target)).filter((n) => n.includes(".restore"))).toEqual([]);
   });
 
-  it("restore refuses a healthy SQLite file that is not ORCA metadata, and publishes nothing", async () => {
+  it("restore refuses a healthy SQLite file that is not Orrery metadata, and publishes nothing", async () => {
     const inputs = await makeDir();
     const make = (name: string, sql: string) => {
       const file = join(inputs, name);
@@ -286,13 +286,13 @@ describe("SQLite backup, restore and verify", () => {
       [make("other-app.sqlite", "PRAGMA application_id = 42; PRAGMA user_version = 1; CREATE TABLE t (x)"), "FOREIGN"],
       [
         make(
-          "orca-number-no-tables.sqlite",
+          "orrery-number-no-tables.sqlite",
           "PRAGMA application_id = 1330791233; PRAGMA user_version = 1; CREATE TABLE t (x)",
         ),
         "SCHEMA_MISMATCH",
       ],
     ];
-    // An otherwise valid ORCA backup with one extra object of each kind.
+    // An otherwise valid Orrery backup with one extra object of each kind.
     const source = await makeDir();
     await seedFileStore(source);
     await importFileMetadata(source);
@@ -311,7 +311,7 @@ describe("SQLite backup, restore and verify", () => {
     for (const [input, reason] of cases) {
       const target = await makeDir();
       const error = await rejection(restoreSqliteMetadata(input, target));
-      expect(isOrcaError(error, "STORE_FORMAT")).toBe(true);
+      expect(isOrreryError(error, "STORE_FORMAT")).toBe(true);
       expect((error as { details?: unknown }).details).toMatchObject({ reason });
       expect(await readdir(target)).toEqual([]);
     }
@@ -328,7 +328,7 @@ describe("SQLite backup, restore and verify", () => {
     const live = sqlite(source);
     await live.plan.plans.put(plan(7));
     const error = await rejection(restoreSqliteMetadata(join(source, SQLITE_METADATA_FILE), await makeDir()));
-    expect(isOrcaError(error, "STORE_FORMAT")).toBe(true);
+    expect(isOrreryError(error, "STORE_FORMAT")).toBe(true);
     expect((error as { details?: unknown }).details).toMatchObject({ reason: "NOT_SEALED" });
   });
 
@@ -336,7 +336,7 @@ describe("SQLite backup, restore and verify", () => {
     const dir = await makeDir();
     const target = join(await makeDir(), "backup.sqlite");
     const error = await rejection(backupSqliteMetadata(dir, target));
-    expect(isOrcaError(error, "STORE_FORMAT")).toBe(true);
+    expect(isOrreryError(error, "STORE_FORMAT")).toBe(true);
     expect((error as { details?: unknown }).details).toMatchObject({ reason: "MISSING" });
     expect(await readdir(dir)).toEqual([]);
     expect(await readdir(dirname(target))).toEqual([]);

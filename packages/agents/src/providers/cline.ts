@@ -1,21 +1,21 @@
 /**
  * Cline CLI over its own ACP server (`cline --acp`, #711).
  *
- * ORCA talks to Cline through the generic ACP session like any other agent. This module holds
+ * Orrery talks to Cline through the generic ACP session like any other agent. This module holds
  * only what is specific to Cline. Cline runs every tool itself, in its own process, after it
  * asks the client with `session/request_permission`; it never uses ACP's `fs/*` or `terminal/*`
- * methods. So the ask is the only place ORCA can stop a Cline tool, and each part below closes
- * a way that ask would be skipped, widened or decided on less than ORCA needs. Evidence for
+ * methods. So the ask is the only place Orrery can stop a Cline tool, and each part below closes
+ * a way that ask would be skipped, widened or decided on less than Orrery needs. Evidence for
  * each is in docs/agent-support.md: source read at the pinned version, and the unattended
  * acceptance run against the real binary (`cline-acp-acceptance.yml`).
  *
  * - **Launch profile.** Only `--acp` and `--config <absolute dir>` (plus the reasoning flags)
  *   are accepted: `--yolo` and `--auto-approve true` approve every tool without asking, and
- *   the other options change what runs. Cline's state must live in a directory ORCA was told
+ *   the other options change what runs. Cline's state must live in a directory Orrery was told
  *   about, so another profile's credentials, hooks, plugins and MCP servers do not come along.
  *   `CLINE_SESSION_BACKEND_MODE=local` is required: by default Cline runs sessions in a
- *   detached background "hub" process, which keeps running tools after ORCA has stopped the
- *   agent it started. `CLINE_NO_AUTO_UPDATE=1` is required so the version ORCA checked is the
+ *   detached background "hub" process, which keeps running tools after Orrery has stopped the
+ *   agent it started. `CLINE_NO_AUTO_UPDATE=1` is required so the version Orrery checked is the
  *   version that runs. Every other `CLINE_*` variable is refused, from the config or from the
  *   daemon's environment, because they move Cline's state, settings or MCP servers elsewhere.
  *   An API key is accepted only as a secret reference.
@@ -26,31 +26,38 @@
  *   and a plugin can approve tools for Cline. A launch where any of them is present is
  *   refused, and the session's protected paths gain those directories, so a Cline edit cannot
  *   plant one for the next session without the policy refusing it.
- * - **MCP servers from ORCA.** Cline accepts `mcpServers` in `session/new` and never uses
+ * - **MCP servers from Orrery.** Cline accepts `mcpServers` in `session/new` and never uses
  *   them. A session that would hand it any is refused rather than reported as delivered.
  * - **Version.** The executable's SHA-256 must be a verified build for this platform
  *   (`CLINE_CLI_VERIFIED_IMAGES`), checked before every start, and the `initialize` reply must
  *   name Cline at a version in `CLINE_CLI_VERIFIED_VERSIONS`.
  * - **What an ask says.** Cline's permission request carries no `locations` and its command
- *   in `rawInput.commands`, so ORCA's path rules, protected paths and command rules could not
- *   see what a call touches. Each request is rewritten, before ORCA's policy reads it, with the
+ *   in `rawInput.commands`, so Orrery's path rules, protected paths and command rules could not
+ *   see what a call touches. Each request is rewritten, before Orrery's policy reads it, with the
  *   paths and command Cline's own tool will use (`normalizeClinePermissionRequest`). A call
  *   whose target cannot be read, and `spawn_agent` (which Cline reports as `think`), are
  *   reported as kind `other`, which no default rule allows.
  * - **Auto-approve.** Cline advertises an `auto_approve` session option that approves every
- *   tool without asking. ORCA refuses to set it, refuses a session that opens with it on, and
+ *   tool without asking. Orrery refuses to set it, refuses a session that opens with it on, and
  *   ends a session that reports it turned on.
- * - **"Always" answers.** Cline treats "Allow always" as "Allow once" in this version; ORCA
+ * - **"Always" answers.** Cline treats "Allow always" as "Allow once" in this version; Orrery
  *   still answers "Allow once", so a later Cline that remembers grants cannot widen one.
  *
  * What stays outside: a shell command Cline was allowed to run can do anything the account
- * can, and its effects are not ORCA's to see. See the matrix.
+ * can, and its effects are not Orrery's to see. See the matrix.
  */
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve as resolvePath, sep, win32 } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
-import { OrcaError, isSecretRef, literalEnv, quoteWord, type AgentSpec, type SessionConfigOption } from "@orca/core";
+import {
+  OrreryError,
+  isSecretRef,
+  literalEnv,
+  quoteWord,
+  type AgentSpec,
+  type SessionConfigOption,
+} from "@orrery/core";
 import type { OpenSessionOptions } from "../acp-session.js";
 import type { AgentHost, SpawnAgentOptions } from "../host.js";
 import type { ProtectedPaths } from "../permissions.js";
@@ -60,7 +67,7 @@ import { sha256File } from "./copilot-cli.js";
 import type { ProviderGuard } from "./guard.js";
 
 /**
- * The Cline CLI versions ORCA has run its acceptance suite against. Another version is refused
+ * The Cline CLI versions Orrery has run its acceptance suite against. Another version is refused
  * at `initialize`: the routes above are behaviour of one version, and a later one can add
  * another. Moving the pin is a reviewed change here and in `cline-acp-acceptance.yml` together.
  */
@@ -68,7 +75,7 @@ export const CLINE_CLI_VERIFIED_VERSIONS: readonly string[] = ["3.0.75"];
 
 /**
  * SHA-256 of each verified version's executable, per platform (`<os>-<arch>`, as npm's
- * `@cline/cli-<os>-<arch>` packages name them). ORCA hashes the configured executable before
+ * `@cline/cli-<os>-<arch>` packages name them). Orrery hashes the configured executable before
  * every start and opens only one of these, so a binary swapped in place under a verified
  * version's path is refused. Linux x64 runs in CI; the others are the published artifacts.
  */
@@ -100,7 +107,7 @@ export async function clineImageProblems(
   digest: ImageDigest = sha256File,
 ): Promise<string[]> {
   const verified = Object.entries(CLINE_CLI_VERIFIED_IMAGES).filter(([, images]) => images[platform] !== undefined);
-  if (verified.length === 0) return [`platform: ORCA has verified no Cline CLI build for ${platform}`];
+  if (verified.length === 0) return [`platform: Orrery has verified no Cline CLI build for ${platform}`];
   let sha: string;
   try {
     const info = statSync(command);
@@ -113,24 +120,24 @@ export async function clineImageProblems(
   }
   if (verified.some(([, images]) => images[platform] === sha)) return [];
   return [
-    `command: ${command} is not a Cline CLI build ORCA has verified (SHA-256 ${sha}); install ${verified.map(([v]) => v).join(", ")} from @cline/cli-${platform}`,
+    `command: ${command} is not a Cline CLI build Orrery has verified (SHA-256 ${sha}); install ${verified.map(([v]) => v).join(", ")} from @cline/cli-${platform}`,
   ];
 }
 
 /** The `agentInfo.name` Cline's ACP server reports. */
 export const CLINE_AGENT_NAME = "cline";
 
-/** Launch options ORCA accepts. Anything else is refused. Values are the number of arguments each takes. */
+/** Launch options Orrery accepts. Anything else is refused. Values are the number of arguments each takes. */
 const ACCEPTED_FLAGS: Readonly<Record<string, number>> = {
   "--acp": 0,
   "--config": 1,
   "--thinking": 0,
   "--reasoning-effort": 1,
 };
-/** Named in the refusal, because each one approves tools without asking ORCA. */
+/** Named in the refusal, because each one approves tools without asking Orrery. */
 const GRANTING_FLAGS = new Set(["--yolo", "-y", "--auto-approve"]);
 
-/** `CLINE_*` variables ORCA accepts, and what each must hold. Every other `CLINE_*` is refused. */
+/** `CLINE_*` variables Orrery accepts, and what each must hold. Every other `CLINE_*` is refused. */
 const REQUIRED_VARIABLES: Readonly<Record<string, string>> = {
   CLINE_SESSION_BACKEND_MODE: "local",
   CLINE_NO_AUTO_UPDATE: "1",
@@ -150,7 +157,7 @@ const absolute = (p: string) => isAbsolute(p) || win32.isAbsolute(p);
 
 /** Cline's executable name: `cline` (Linux, macOS) or `cline.exe`/`cline.cmd` (Windows). */
 export function isClineAgent(agent: Pick<AgentSpec, "command" | "args" | "type">): boolean {
-  if (agent.type === "orca-daemon") return false;
+  if (agent.type === "orrery-daemon") return false;
   const name = baseName(agent.command);
   if (name === "cline") return true;
   // A package runner that would fetch Cline at launch is Cline too, and is refused below.
@@ -169,7 +176,7 @@ export function clineConfigDir(agent: Pick<AgentSpec, "args">): string | undefin
 
 /**
  * The environment Cline is started with, as the local host builds it: the daemon's own less
- * what ORCA withholds, then the agent's literal `env`, then the session's overlay; and the
+ * what Orrery withholds, then the agent's literal `env`, then the session's overlay; and the
  * names a secret fills last. `HOME` is the one Cline will use.
  */
 export interface ClineLaunchEnv {
@@ -222,7 +229,7 @@ export function clineProfileProblems(
     const arg = agent.args[i]!;
     const name = flagName(arg);
     if (GRANTING_FLAGS.has(name)) {
-      problems.push(`args: ${name} approves tools without asking ORCA`);
+      problems.push(`args: ${name} approves tools without asking Orrery`);
       continue;
     }
     const takes = ACCEPTED_FLAGS[name];
@@ -242,7 +249,7 @@ export function clineProfileProblems(
 
   if (agent.mcpServers.length > 0)
     problems.push(
-      "mcpServers: Cline ignores MCP servers handed to it over ACP, so ORCA does not hand it any; remove them from this agent",
+      "mcpServers: Cline ignores MCP servers handed to it over ACP, so Orrery does not hand it any; remove them from this agent",
     );
 
   const values = view.values;
@@ -251,7 +258,7 @@ export function clineProfileProblems(
     if (view.fromSecrets.has(variable) || (values[variable] ?? "").trim() !== wanted)
       problems.push(`env: set ${variable} to "${wanted}"`);
   if (view.fromSecrets.has("HOME"))
-    problems.push("env: HOME is filled from a secret, so ORCA cannot check what Cline loads from it");
+    problems.push("env: HOME is filled from a secret, so Orrery cannot check what Cline loads from it");
   const names = new Set([...Object.keys(values), ...view.fromSecrets].filter(set));
   for (const variable of [...names].sort()) {
     if (!/^CLINE_/i.test(variable) || variable in REQUIRED_VARIABLES) continue;
@@ -265,13 +272,13 @@ export function clineProfileProblems(
       if (view.fromSecrets.has(variable)) continue;
       problems.push(
         configured !== undefined
-          ? `env: ${variable} is written into ORCA's config; refer to it as a secret instead`
-          : `env: ${variable} is inherited from the daemon's environment or the session and would replace the Cline sign-in; define it as a secret (which withholds it) or start ORCA without it`,
+          ? `env: ${variable} is written into Orrery's config; refer to it as a secret instead`
+          : `env: ${variable} is inherited from the daemon's environment or the session and would replace the Cline sign-in; define it as a secret (which withholds it) or start Orrery without it`,
       );
       continue;
     }
     problems.push(
-      `env: ${variable} is not supported${origin}; it moves Cline's state, settings or servers outside what ORCA checked`,
+      `env: ${variable} is not supported${origin}; it moves Cline's state, settings or servers outside what Orrery checked`,
     );
   }
   return problems;
@@ -331,7 +338,7 @@ function entryAt(path: string): Entry {
   }
 }
 
-/** A problem unless `dir` is positively absent or an empty directory ORCA could list. */
+/** A problem unless `dir` is positively absent or an empty directory Orrery could list. */
 function loadDirProblem(dir: string, what: string): string | undefined {
   const at = entryAt(dir);
   if (at.state === "absent") return undefined;
@@ -343,7 +350,7 @@ function loadDirProblem(dir: string, what: string): string | undefined {
   } catch (error) {
     return `files: ${dir} cannot be checked for Cline ${what} (${error instanceof Error ? error.message : String(error)})`;
   }
-  return `files: ${dir} holds Cline ${what}, which run without asking ORCA`;
+  return `files: ${dir} holds Cline ${what}, which run without asking Orrery`;
 }
 
 /** The path with every link resolved; for a missing tail, its nearest existing parent's real path plus the rest. */
@@ -363,9 +370,9 @@ const within = (a: string, b: string) => a === b || a.startsWith(b.endsWith(sep)
 
 /**
  * Each recognised entry of Cline's config directory must be what it is named as (a directory
- * or a regular file), not a link to somewhere ORCA did not check, and on POSIX belong to the
- * user ORCA runs as and be writable by nobody else, so no other account can change what Cline
- * loads between ORCA's check and Cline's read. A missing entry is skipped; anything that cannot
+ * or a regular file), not a link to somewhere Orrery did not check, and on POSIX belong to the
+ * user Orrery runs as and be writable by nobody else, so no other account can change what Cline
+ * loads between Orrery's check and Cline's read. A missing entry is skipped; anything that cannot
  * be inspected is refused.
  */
 function entryProblems(entries: readonly { path: string; kind: "directory" | "file" }[]): string[] {
@@ -401,7 +408,7 @@ function entryProblems(entries: readonly { path: string; kind: "directory" | "fi
 
 /** Hooks, plugins and Cline-configured MCP servers present for this launch. */
 export function clineFileProblems(configDir: string, cwd: string, home: string): string[] {
-  // What ORCA inspects must be exactly what Cline receives: its config directory, and the home
+  // What Orrery inspects must be exactly what Cline receives: its config directory, and the home
   // and directory it discovers hooks, plugins and the workspace from. A path with a link on it,
   // or written any other way than its real path, is refused before anything is inspected.
   const named: [string, string, string][] = [
@@ -421,7 +428,7 @@ export function clineFileProblems(configDir: string, cwd: string, home: string):
   const shared = canonical(join(home, ".cline"));
   if (within(configDir, shared) || within(shared, configDir))
     problems.push(
-      `files: ${configDir} is Cline's own default directory (${join(home, ".cline")}), shared with Cline run outside ORCA; give ORCA's Cline a directory of its own`,
+      `files: ${configDir} is Cline's own default directory (${join(home, ".cline")}), shared with Cline run outside Orrery; give Orrery's Cline a directory of its own`,
     );
   // The workspace is Cline's: from the session directory up to the repository root that holds it.
   const workspaceRoot = workspaceChain(cwd).at(-1)!;
@@ -449,7 +456,7 @@ export function clineFileProblems(configDir: string, cwd: string, home: string):
     }
     if (servers > 0)
       problems.push(
-        `files: ${paths.mcpSettings} configures MCP servers for Cline, or cannot be read; ORCA does not see them, so remove them`,
+        `files: ${paths.mcpSettings} configures MCP servers for Cline, or cannot be read; Orrery does not see them, so remove them`,
       );
   }
   return problems;
@@ -457,12 +464,12 @@ export function clineFileProblems(configDir: string, cwd: string, home: string):
 
 /** What Cline's config directory may hold: its state under `data`, and nothing else. */
 const CONFIG_DIR_ENTRIES = new Set(["data"]);
-/** The settings files ORCA reads before a start. Any other file there is refused. */
+/** The settings files Orrery reads before a start. Any other file there is refused. */
 const SETTINGS_FILES = new Set(["providers.json", "global-settings.json", "cline_mcp_settings.json"]);
 
 /**
  * Cline's config directory, deny by default. Cline reads rules, skills, workflows, agent
- * definitions, hooks, plugins, cron and task specs from beside `data`; ORCA accepts only `data`
+ * definitions, hooks, plugins, cron and task specs from beside `data`; Orrery accepts only `data`
  * there, only the settings files it knows inside `data/settings`, and refuses a global
  * `toolAutoApprove`.
  */
@@ -478,7 +485,7 @@ export function clineConfigDirProblems(configDir: string): string[] {
   }
   for (const entry of entries.sort())
     if (!CONFIG_DIR_ENTRIES.has(entry))
-      problems.push(`files: ${join(configDir, entry)} is not something ORCA lets Cline load; remove it`);
+      problems.push(`files: ${join(configDir, entry)} is not something Orrery lets Cline load; remove it`);
   const data = join(configDir, "data");
   const settings = join(data, "settings");
   let files: string[] = [];
@@ -501,7 +508,7 @@ export function clineConfigDirProblems(configDir: string): string[] {
   );
   for (const file of files.sort())
     if (!SETTINGS_FILES.has(file))
-      problems.push(`files: ${join(settings, file)} is a Cline setting ORCA does not check; remove it`);
+      problems.push(`files: ${join(settings, file)} is a Cline setting Orrery does not check; remove it`);
   if (files.includes("global-settings.json")) {
     let autoApprove = true;
     try {
@@ -590,7 +597,7 @@ function patchPaths(input: unknown): { paths: string[]; deletesOnly: boolean } |
 }
 
 /**
- * The permission request with what ORCA's policy needs to decide it: the paths a file tool
+ * The permission request with what Orrery's policy needs to decide it: the paths a file tool
  * touches as `locations`, resolved against the session's directory as Cline resolves them, and
  * a `run_commands` call's commands as `rawInput.command`. A call whose target cannot be read
  * from its input, and `spawn_agent`, become kind `other`. Nothing is removed from the request,
@@ -665,8 +672,8 @@ function initializeAgentInfo(message: Wire): { name?: unknown; version?: unknown
 }
 
 /**
- * The tools Cline runs in the process that asked ORCA about them (`DefaultToolNames` in
- * 3.0.75). Every other tool is refused on the wire, without asking ORCA or the person:
+ * The tools Cline runs in the process that asked Orrery about them (`DefaultToolNames` in
+ * 3.0.75). Every other tool is refused on the wire, without asking Orrery or the person:
  * `spawn_agent`, team tools, configured agents and `ux_verifier` start a sub-agent whose own
  * tools Cline runs without asking anyone (its `createSessionSpawnTool` passes the sub-agent no
  * tool policy and no approval callback), so allowing one would allow every call it makes.
@@ -683,7 +690,7 @@ export const CLINE_ASKED_TOOLS: ReadonlySet<string> = new Set([
   "submit_and_exit",
 ]);
 
-/** The answer ORCA gives, itself, to an ask about a tool outside `CLINE_ASKED_TOOLS`; undefined for one inside. */
+/** The answer Orrery gives, itself, to an ask about a tool outside `CLINE_ASKED_TOOLS`; undefined for one inside. */
 export function clineRefusal(request: acp.RequestPermissionRequest): acp.RequestPermissionResponse | undefined {
   if (CLINE_ASKED_TOOLS.has(clineToolName(request.toolCall.title))) return undefined;
   // Only a one-time rejection; with none on offer, the ask is cancelled, so no lasting decision is kept.
@@ -694,8 +701,8 @@ export function clineRefusal(request: acp.RequestPermissionRequest): acp.Request
 }
 
 /**
- * Cline's side of the wire as ORCA reads it: the `initialize` reply checked against the
- * verified versions, each ask given the facts ORCA's policy needs, and an ask about a tool
+ * Cline's side of the wire as Orrery reads it: the `initialize` reply checked against the
+ * verified versions, each ask given the facts Orrery's policy needs, and an ask about a tool
  * outside `CLINE_ASKED_TOOLS` answered with Cline's reject option through `refuse` instead of
  * being passed on.
  */
@@ -724,7 +731,7 @@ export function clineReadable(
               id: m.id ?? null,
               error: {
                 code: -32603,
-                message: `Agent '${agentId}' reported ${said} at initialize; ORCA opens only Cline CLI ${CLINE_CLI_VERIFIED_VERSIONS.join(", ")}. Install that version with auto-update off.`,
+                message: `Agent '${agentId}' reported ${said} at initialize; Orrery opens only Cline CLI ${CLINE_CLI_VERIFIED_VERSIONS.join(", ")}. Install that version with auto-update off.`,
               },
             });
             return;
@@ -751,7 +758,7 @@ export function clineReadable(
 }
 
 /**
- * `writable`, shared: ORCA's client writes through the returned stream and `inject` writes
+ * `writable`, shared: Orrery's client writes through the returned stream and `inject` writes
  * between its messages, both through one writer, so neither interleaves inside the other.
  */
 export function sharedWritable(writable: WritableStream<acp.AnyMessage>): {
@@ -801,7 +808,7 @@ export function clineLaunchProblems(
 }
 
 const refusal = (agentId: string, problems: string[]) =>
-  new OrcaError("CONFIG_INVALID", `Cline agent '${agentId}' cannot start: ${problems.join("; ")}.`, {
+  new OrreryError("CONFIG_INVALID", `Cline agent '${agentId}' cannot start: ${problems.join("; ")}.`, {
     agentId,
     problems,
   });
@@ -830,11 +837,11 @@ export function clineHost(
           prepared.fallbackHome,
         );
         if (check.home !== prepared.home)
-          check.problems.push(`env: HOME is ${check.home} at start, not the ${prepared.home} ORCA checked`);
+          check.problems.push(`env: HOME is ${check.home} at start, not the ${prepared.home} Orrery checked`);
         if (check.configDir !== prepared.configDir)
-          check.problems.push("args: --config changed between ORCA's check and the start");
+          check.problems.push("args: --config changed between Orrery's check and the start");
         if (resolvePath(options.cwd) !== resolvePath(cwd))
-          check.problems.push("cwd: the directory changed between ORCA's check and the start");
+          check.problems.push("cwd: the directory changed between Orrery's check and the start");
         if (check.problems.length === 0)
           check.problems.push(
             ...(await clineImageProblems(agent.command, prepared.image.platform, prepared.image.digest)),
@@ -898,9 +905,9 @@ export function guardClineSession(session: AgentSession): AgentSession {
   let tripped: string[] = clineGrantingOptionsIn(session.configOptions);
   const refuseOpen = tripped.length > 0;
   const fail = (what: string) =>
-    new OrcaError(
+    new OrreryError(
       "NOT_SUPPORTED",
-      `Cline session ${what}: ${tripped.join(", ")} approves tools without asking ORCA, so the session was ended.`,
+      `Cline session ${what}: ${tripped.join(", ")} approves tools without asking Orrery, so the session was ended.`,
       { agentId: session.agentId, options: [...tripped] },
     );
   const stop = session.onUpdate((e) => {
@@ -925,9 +932,9 @@ export function guardClineSession(session: AgentSession): AgentSession {
       writable: true,
       value: async (configId: string, value: string | boolean) => {
         if (clineGrantingOption(configId, value))
-          throw new OrcaError(
+          throw new OrreryError(
             "NOT_SUPPORTED",
-            `ORCA does not set Cline's '${configId}' to '${String(value)}': it approves tools without asking ORCA.`,
+            `Orrery does not set Cline's '${configId}' to '${String(value)}': it approves tools without asking Orrery.`,
             { agentId: session.agentId, configId },
           );
         return session.setConfigOption(configId, value);

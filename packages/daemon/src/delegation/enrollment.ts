@@ -2,7 +2,7 @@
  * Enrolling a remote daemon (#883): the one deliberate step after which this daemon may send
  * that remote a bearer credential unattended.
  *
- * `orca remote enroll <id>` connects once and trusts nothing it has not verified first. Each
+ * `orrery remote enroll <id>` connects once and trusts nothing it has not verified first. Each
  * hop's host key must be either already pinned beside the config (`auth/remotes/<id>.known_hosts`
  * and `.jump`, placed there by the person) or match a fingerprint the person supplies
  * (`--host-key` / `--jump-host-key`, `SHA256:…` as `ssh-keygen -l` prints it on the remote).
@@ -20,7 +20,7 @@
  *   and binds every admission to them with `expectedScope`.
  *
  * Enrollment can also issue the credential itself (#883 part 4): once the hops are verified,
- * it runs the remote's ORCA CLI over the same pinned ssh (`auth issue … --preset client
+ * it runs the remote's Orrery CLI over the same pinned ssh (`auth issue … --preset client
  * --workflow-scope …`), checks the credential it got back like any other, and saves it (0600)
  * in its own generation file beside the config. The record is the commit point: until it is
  * replaced the previous generation stays in use. Credentials enrollment issued and no longer
@@ -42,14 +42,14 @@ import {
 import { hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
-import { OrcaError, type RemoteDaemonSpec } from "@orca/core";
+import { OrreryError, type RemoteDaemonSpec } from "@orrery/core";
 import {
   daemonRelation,
   formatProtocolVersion,
   HelloResultSchema,
   helloOffer,
   OperatorDiscoverySchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import {
   LEGACY_SERVER_COMMAND,
   markPinEnrolled,
@@ -57,8 +57,9 @@ import {
   SshTunnel,
   TunnelRefusal,
   type ConnectionProfile,
-} from "@orca/protocol/remote-access";
-import { tailnetHostResolver } from "@orca/protocol/tailnet";
+  withLegacyServerCommand,
+} from "@orrery/protocol/remote-access";
+import { tailnetHostResolver } from "@orrery/protocol/tailnet";
 import { DELEGATION_METHODS } from "./daemon-session.js";
 import { DelegationReceipts } from "./receipts.js";
 import { RemoteDaemonClient, RemoteFault } from "./remote-client.js";
@@ -114,7 +115,7 @@ export function sameRoute(a: EnrolledRoute, b: EnrolledRoute): boolean {
 }
 
 /** The label an issued credential carries on the remote: unique to the one issuing request. */
-const LABEL = /^orca-delegation-[a-z0-9][a-z0-9-]{0,62}-[0-9a-f]{16}$/;
+const LABEL = /^orrery-delegation-[a-z0-9][a-z0-9-]{0,62}-[0-9a-f]{16}$/;
 
 export const EnrollmentSchema = z
   .object({
@@ -158,7 +159,7 @@ export function enrollmentFile(configDir: string, remoteId: string): string {
   return resolve(configDir, "auth", "remotes", `${remoteId}.json`);
 }
 
-/** The credential id of an ORCA token. */
+/** The credential id of an Orrery token. */
 export function credentialIdOf(token: string): string {
   return token.split(".")[1] ?? "";
 }
@@ -239,7 +240,7 @@ export function durableEnrollment(): boolean {
 export function normalizeFingerprint(value: string): string {
   const match = /^SHA256:([A-Za-z0-9+/]{43})=?$/.exec(value.trim());
   if (!match)
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
       `${value} is not a host key fingerprint; give it as ssh-keygen -l prints it, SHA256:…`,
     );
@@ -451,7 +452,7 @@ function lockEnrollment(file: string, remoteId: string, durable: boolean): () =>
     }
   };
   const busy = (detail: string) =>
-    new OrcaError("DELEGATION_REFUSED", `Remote ${remoteId} is already being enrolled (${lock}). ${detail}`, {
+    new OrreryError("DELEGATION_REFUSED", `Remote ${remoteId} is already being enrolled (${lock}). ${detail}`, {
       reason: "enrollment-in-progress",
       profile: remoteId,
     });
@@ -517,9 +518,9 @@ function deadOwner(text: string): boolean {
 export async function enrollRemote(options: EnrollOptions): Promise<Enrollment> {
   const id = options.remote.id;
   const refuse = (message: string, details: Record<string, unknown> = {}) =>
-    new OrcaError("DELEGATION_REFUSED", message, { reason: "not-enrolled", profile: id, ...details });
+    new OrreryError("DELEGATION_REFUSED", message, { reason: "not-enrolled", profile: id, ...details });
   if ([options.token, options.stored, options.issue].filter((o) => o !== undefined).length !== 1)
-    throw new OrcaError(
+    throw new OrreryError(
       "INTERNAL",
       "enrollRemote needs exactly one of a token, the stored credential or an issue request",
     );
@@ -527,7 +528,7 @@ export async function enrollRemote(options: EnrollOptions): Promise<Enrollment> 
     throw refuse(`No agent delegates to remote ${id}, so there is no workflow to issue a credential for.`);
   if (options.issue && !durableEnrollment())
     throw refuse(
-      `Issuing the credential for remote ${id} during enrollment is not available on this platform yet: it cannot order the files it writes across a power loss. On the remote run \`orca auth issue <name> --preset client --json\`, save the token beside this config, then enroll again.`,
+      `Issuing the credential for remote ${id} during enrollment is not available on this platform yet: it cannot order the files it writes across a power loss. On the remote run \`orrery auth issue <name> --preset client --json\`, save the token beside this config, then enroll again.`,
     );
   const unlock = lockEnrollment(options.file, id, options.issue !== undefined);
   try {
@@ -568,7 +569,7 @@ function checkAuthority(
 
 async function enrollLocked(
   options: EnrollOptions,
-  refuse: (message: string, details?: Record<string, unknown>) => OrcaError,
+  refuse: (message: string, details?: Record<string, unknown>) => OrreryError,
 ): Promise<Enrollment> {
   const id = options.remote.id;
   const route = routeOf(options.profile);
@@ -599,7 +600,7 @@ async function enrollLocked(
     receipts.unreserveAll(id);
     const busy = receipts.unsettled(id);
     if (busy)
-      throw new OrcaError(
+      throw new OrreryError(
         "DELEGATION_REFUSED",
         `${busy} delegation${busy === 1 ? " is" : "s are"} still running on remote ${id} under its current enrollment. Re-enrolling now would strand ${busy === 1 ? "it" : "them"}; wait for ${busy === 1 ? "it" : "them"} to finish (or cancel ${busy === 1 ? "it" : "them"}), then enroll again.`,
         { reason: "enrollment-in-use", profile: id, delegations: busy },
@@ -674,7 +675,7 @@ async function enrollLocked(
     try {
       await tunnel.open();
     } catch (error) {
-      throw new OrcaError("DELEGATION_REFUSED", `SSH to ${id} failed: ${(error as Error).message}`, {
+      throw new OrreryError("DELEGATION_REFUSED", `SSH to ${id} failed: ${(error as Error).message}`, {
         reason: "tunnel",
         profile: id,
         ...(error instanceof TunnelRefusal ? { tunnel: error.code } : {}),
@@ -690,7 +691,7 @@ async function enrollLocked(
     }
     const pinned = tunnel.pinnedKeys;
     if (!pinned)
-      throw new OrcaError("DELEGATION_REFUSED", `The host keys of ${id} could not be pinned.`, {
+      throw new OrreryError("DELEGATION_REFUSED", `The host keys of ${id} could not be pinned.`, {
         reason: "tunnel",
         profile: id,
       });
@@ -705,7 +706,7 @@ async function enrollLocked(
       } catch (error) {
         // The remote refusing the bearer is an answer about the credential, not a fault here.
         if (error instanceof RemoteFault && error.code.startsWith("AUTH_"))
-          throw new OrcaError(
+          throw new OrreryError(
             "DELEGATION_REFUSED",
             `The daemon on ${id} did not accept the credential (${error.code}); nothing was changed here.`,
             { reason: "auth", profile: id },
@@ -717,11 +718,11 @@ async function enrollLocked(
     };
     const proveWith = async (client: RemoteDaemonClient, exact: { principal: string } | undefined) => {
       const hello = HelloResultSchema.parse(
-        await client.call("hello", { client: "orca-daemon/enroll", ...helloOffer() }),
+        await client.call("hello", { client: "orrery-daemon/enroll", ...helloOffer() }),
       );
       const discovery = OperatorDiscoverySchema.parse(await client.call("operator.discover", {}));
       if (hello.identity && hello.identity.workspaceId !== discovery.target.workspaceId)
-        throw new OrcaError("DELEGATION_REFUSED", `The daemon on ${id} named two different workspaces.`, {
+        throw new OrreryError("DELEGATION_REFUSED", `The daemon on ${id} named two different workspaces.`, {
           reason: "scope-changed",
           profile: id,
         });
@@ -755,7 +756,7 @@ async function enrollLocked(
         );
     }
     if (!proven && options.issue) {
-      label = `orca-delegation-${id}-${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+      label = `orrery-delegation-${id}-${randomUUID().replace(/-/g, "").slice(0, 16)}`;
       // Journaled before the request: whatever becomes of the answer, the label finds it.
       issuing = {
         label,
@@ -774,7 +775,7 @@ async function enrollLocked(
       journal();
       const fresh = await prove(got.token, { principal: options.issue.principal });
       if (fresh.problem)
-        throw new OrcaError(
+        throw new OrreryError(
           "DELEGATION_REFUSED",
           `The daemon on ${id} did not grant the credential it issued what delegation needs: ${fresh.problem}.`,
           { reason: "credential-missing", profile: id },
@@ -791,7 +792,7 @@ async function enrollLocked(
       token = storedToken ?? options.token!;
       const saved = await prove(token, undefined);
       if (saved.problem)
-        throw new OrcaError(
+        throw new OrreryError(
           "DELEGATION_REFUSED",
           `The credential saved for remote ${id} cannot delegate there: ${saved.problem}.`,
           { reason: "auth", profile: id },
@@ -871,7 +872,7 @@ async function enrollLocked(
     // back only through the journal's proof of its issuer, like any other.
     if (issuing && !committed && publishing)
       options.warn?.(
-        `Enrollment of remote ${id} stopped while publishing its record, so whether credential ${issuing.credentialId ?? issuing.label} is now the active one is not known. It was left in ${pendingRevokeFile(options.file)}; the next \`orca remote enroll ${id}\` settles it against whichever record is active.`,
+        `Enrollment of remote ${id} stopped while publishing its record, so whether credential ${issuing.credentialId ?? issuing.label} is now the active one is not known. It was left in ${pendingRevokeFile(options.file)}; the next \`orrery remote enroll ${id}\` settles it against whichever record is active.`,
       );
     else if (issuing && !committed && keys && pending.includes(issuing)) {
       try {
@@ -924,7 +925,7 @@ async function settlePending(
   const list = async () => {
     if (listed !== undefined) return listed;
     try {
-      const result = await tunnel.exec(remoteCliCommand(options.remote, "auth", "list", "--json"), 60_000);
+      const result = await execCli(tunnel, remoteCliCommand(options.remote, "auth", "list", "--json"));
       listed = result.code === 0 ? RemoteCredentialsSchema.parse(JSON.parse(result.stdout)) : null;
     } catch {
       listed = null;
@@ -934,7 +935,7 @@ async function settlePending(
   const keep = (entry: PendingRevoke, why: string) => {
     left.push({ ...entry, unresolved: why });
     options.warn?.(
-      `The credential ${entry.credentialId ?? `labelled ${entry.label}`} for remote ${id} is not revoked yet: ${why}. It stays in ${pendingRevokeFile(options.file)}; the next enrollment retries, or run \`orca auth revoke <id>\` on the daemon that issued it and remove the entry.`,
+      `The credential ${entry.credentialId ?? `labelled ${entry.label}`} for remote ${id} is not revoked yet: ${why}. It stays in ${pendingRevokeFile(options.file)}; the next enrollment retries, or run \`orrery auth revoke <id>\` on the daemon that issued it and remove the entry.`,
     );
   };
   for (const entry of pending) {
@@ -1011,9 +1012,9 @@ const IssuedSchema = z.object({
 
 /**
  * A configured remote's CLI on its server. An omitted `serverCommand` keeps its meaning from
- * before 0.8.1, `orca` (#1207): the config is the user's file, enrollments and bindings record
+ * before 0.8.1, `orrery` (#1207): the config is the user's file, enrollments and bindings record
  * the field as written, and the server need not have been upgraded with this machine. The docs
- * name `orca-cli` explicitly; nothing falls back from one name to the other.
+ * name `orrery` explicitly; nothing falls back from one name to the other.
  */
 export function remoteCliCommand(remote: RemoteDaemonSpec, ...args: string[]): string[] {
   return [
@@ -1023,8 +1024,12 @@ export function remoteCliCommand(remote: RemoteDaemonSpec, ...args: string[]): s
   ];
 }
 
+/** Run the remote's CLI; one installed before the rename has the default CLI only under its old name. */
+const execCli = (tunnel: SshTunnel, command: string[]) =>
+  withLegacyServerCommand((argv) => tunnel.exec(argv, 60_000))(command);
+
 /**
- * Have the remote's ORCA CLI issue this daemon a client credential for exactly `workflows`,
+ * Have the remote's Orrery CLI issue this daemon a client credential for exactly `workflows`,
  * under a label no other credential has, over the verified tunnel. Its output is parsed, never
  * shown or logged; an answer that is not exactly what was asked for is not trusted for
  * anything, and the journal entry's label is what finds the credential later.
@@ -1037,7 +1042,7 @@ async function issueOver(
   label: string,
 ): Promise<{ token: string; credentialId: string }> {
   const fail = (why: string) =>
-    new OrcaError("DELEGATION_REFUSED", `Remote ${remote.id} did not issue a credential: ${why}.`, {
+    new OrreryError("DELEGATION_REFUSED", `Remote ${remote.id} did not issue a credential: ${why}.`, {
       reason: "credential-missing",
       profile: remote.id,
     });
@@ -1055,12 +1060,14 @@ async function issueOver(
   );
   let result;
   try {
-    result = await tunnel.exec(command, 60_000);
+    result = await execCli(tunnel, command);
   } catch (error) {
     throw fail(error instanceof TunnelRefusal ? `ssh ${error.code}` : "its command could not be run");
   }
   if (result.code !== 0)
-    throw fail(`\`${command[0]} auth issue\` exited ${result.code} (is ORCA installed there, and serverConfig right?)`);
+    throw fail(
+      `\`${command[0]} auth issue\` exited ${result.code} (is Orrery installed there, and serverConfig right?)`,
+    );
   let parsed: z.infer<typeof IssuedSchema>;
   try {
     parsed = IssuedSchema.parse(JSON.parse(result.stdout));
@@ -1078,9 +1085,6 @@ async function issueOver(
 
 async function revokeOver(tunnel: SshTunnel, remote: RemoteDaemonSpec, credentialId: string): Promise<void> {
   // After `--`, an id starting with `-` is never read as an option.
-  const result = await tunnel.exec(
-    [...remoteCliCommand(remote, "auth", "revoke", "--json"), "--", credentialId],
-    60_000,
-  );
+  const result = await execCli(tunnel, [...remoteCliCommand(remote, "auth", "revoke", "--json"), "--", credentialId]);
   if (result.code !== 0) throw new Error("revoke failed");
 }

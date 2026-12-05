@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The guard for #211: a component class no longer carries a size, so every element that
- * takes one of the noted classes in `components.css` must also take its `orca-text-*`
+ * takes one of the noted classes in `components.css` must also take its `orrery-text-*`
  * class. Miss it and the element silently inherits the shell's 14px — it renders, it looks
  * almost right, and nothing fails. That is the failure mode this test exists for, and it
  * is why the check is a sweep over rendered trees rather than a list of call sites: a
@@ -50,7 +50,7 @@ function noted(root: ParentNode): { element: Element; note: TypeNote }[] {
 function violations(root: ParentNode): string[] {
   return noted(root).flatMap(({ element, note }) => {
     const carried = textClasses(element);
-    const want = `orca-text-${note.style}`;
+    const want = `orrery-text-${note.style}`;
     if (carried.length === 0) {
       return [`${describeElement(element)} needs ${want} (components.css:${note.line} — ${note.selector})`];
     }

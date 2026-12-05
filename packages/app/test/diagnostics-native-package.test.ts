@@ -22,7 +22,7 @@ describe("native diagnostics resource loading", () => {
       platform: "darwin",
       arch,
       electron: true,
-      resourcesPath: resolve("synthetic-ORCA.app", "Contents", "Resources"),
+      resourcesPath: resolve("synthetic-Orrery.app", "Contents", "Resources"),
     };
     for (const addon of ["diagnostics_clock", "diagnostics_storage"] as const) {
       expect(diagnosticsAddonPath(addon, runtime)).toBe(
@@ -77,12 +77,12 @@ describe("native diagnostics resource loading", () => {
       vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
       Object.defineProperty(process.versions, "electron", { value: "44.4.5", configurable: true });
       Object.defineProperty(process, "resourcesPath", {
-        value: resolve("orca-missing-diagnostics-resources"),
+        value: resolve("orrery-missing-diagnostics-resources"),
         configurable: true,
       });
       expect(loadDiagnosticsAddon("diagnostics_clock")).toBeUndefined();
       expect(loadNativeDiagnosticsClock().read()).toBeUndefined();
-      const root = resolve("orca-unused-diagnostics-data");
+      const root = resolve("orrery-unused-diagnostics-data");
       const storage = loadNativeDiagnosticsStorage(root);
       expect(await storage.native.verifyRoot(root)).toBe(false);
       await expect(storage.files.readdir(root)).rejects.toThrow("unavailable");

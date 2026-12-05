@@ -1,5 +1,5 @@
 /** Trusted engine/daemon handoff. No action JSON, persisted reference or UI proof is a capture. */
-import type { ActionEvidenceV1, AuthorityStampV1, MutationActor } from "@orca/core";
+import type { ActionEvidenceV1, AuthorityStampV1, MutationActor } from "@orrery/core";
 import type { ManagedTypedStoreBinding } from "./managed-typed-store.js";
 import type { CreateScopedRule } from "./typed-sidecar.js";
 

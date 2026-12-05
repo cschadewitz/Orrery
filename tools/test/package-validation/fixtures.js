@@ -31,7 +31,7 @@ const WINDOWS_NATIVE_SOURCES = [
 ];
 
 const html = (csp = CSP, extra = "") =>
-  `<!doctype html>\n<html lang="en">\n  <head>\n    <meta\n      http-equiv="Content-Security-Policy"\n      content="${csp}"\n    />\n${extra}    <script type="module" src="./assets/index.js"></script>\n  </head>\n  <body class="orca"><div id="root"></div></body>\n</html>\n`;
+  `<!doctype html>\n<html lang="en">\n  <head>\n    <meta\n      http-equiv="Content-Security-Policy"\n      content="${csp}"\n    />\n${extra}    <script type="module" src="./assets/index.js"></script>\n  </head>\n  <body class="orrery"><div id="root"></div></body>\n</html>\n`;
 
 /** build-daemon.js's hook step, as the inspector reads it. */
 export const HOOK_BUILD_RULE = [
@@ -44,7 +44,7 @@ export const HOOK_BUILD_RULE = [
 
 /** A git checkout shaped like the parts of the repository the inspector compares against. */
 export function makeSource(version, { hook = true } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "orca-package-validation-source-"));
+  const root = mkdtempSync(join(tmpdir(), "orrery-package-validation-source-"));
   const write = (path, body) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), body);
@@ -53,7 +53,7 @@ export function makeSource(version, { hook = true } = {}) {
   write(
     "packages/app/package.json",
     JSON.stringify({
-      name: "@orca/app",
+      name: "@orrery/app",
       version: "0.1.0",
       main: "./dist/main/index.js",
       dependencies: { "dep-a": "^1.0.0" },
@@ -181,15 +181,15 @@ export function makeElf(machine) {
   return bytes;
 }
 
-/** A daemon bundle stamped as build-daemon.js stamps it since #896 (`readOrcaVersion()`). */
+/** A daemon bundle stamped as build-daemon.js stamps it since #896 (`readOrreryVersion()`). */
 export const daemon = (version) =>
   text(
-    `// synthetic daemon\nfunction readOrcaVersion() {\n  return true ? "${version}" : createRequire(import.meta.url)("../../../package.json").version;\n}\nexport {};\n`,
+    `// synthetic daemon\nfunction readOrreryVersion() {\n  return true ? "${version}" : createRequire(import.meta.url)("../../../package.json").version;\n}\nexport {};\n`,
   );
 
 /** The stamp's form before #896, which older packages still carry. */
 export const legacyDaemon = (version) =>
-  text(`// synthetic daemon\nvar ORCA_VERSION = true ? "${version}" : fallback();\nexport {};\n`);
+  text(`// synthetic daemon\nvar ORRERY_VERSION = true ? "${version}" : fallback();\nexport {};\n`);
 
 /** Claude's tool-call hook as build-daemon.js bundles it beside the daemon (#704). */
 /**
@@ -361,7 +361,7 @@ export function makeZip(entries, { corruptCrc } = {}) {
 export function appAsar(version, overrides = {}, asarOptions = {}) {
   const files = {
     "package.json": JSON.stringify({
-      name: "@orca/app",
+      name: "@orrery/app",
       version,
       main: "./dist/main/index.js",
       dependencies: { "dep-a": "^1.0.0" },
@@ -387,7 +387,7 @@ export { html as rendererHtml };
 
 /** Windows native diagnostics resources exactly as the packaging hook stages them. */
 export function windowsNative(source, arch, { addonArch = arch } = {}) {
-  const staging = mkdtempSync(join(tmpdir(), "orca-package-validation-native-"));
+  const staging = mkdtempSync(join(tmpdir(), "orrery-package-validation-native-"));
   const names = ["diagnostics_clock.node", "diagnostics_storage.node", "first_run_windows.node"];
   for (const name of names) writeFileSync(join(staging, name), makePe(addonArch, { dll: true }));
   // Manifest computed with the real hook from the fixture's own native sources.
@@ -398,22 +398,22 @@ export function windowsNative(source, arch, { addonArch = arch } = {}) {
   return files;
 }
 
-/** A Linux tar.gz tree: `<top>/orca-desktop`, Electron runtime placeholders, resources. */
+/** A Linux tar.gz tree: `<top>/orrery-desktop`, Electron runtime placeholders, resources. */
 export function linuxArchive(
   version,
   arch,
   { asar = appAsar(version), daemonBody = daemon(version), hookBody = claudeHookBody(), extra = [], globalPax } = {},
 ) {
-  const top = `ORCA-${version}`;
+  const top = `Orrery-${version}`;
   const runtime = ["resources.pak", "icudtl.dat", "v8_context_snapshot.bin", "libffmpeg.so", "locales/en-US.pak"];
   return makeTarGz(
     [
       { name: `${top}/`, kind: "directory", mode: 0o755 },
-      { name: `${top}/orca-desktop`, body: makeElf(arch), mode: 0o755 },
+      { name: `${top}/orrery-desktop`, body: makeElf(arch), mode: 0o755 },
       { name: `${top}/chrome-sandbox`, body: makeElf(arch), mode: 0o755 },
       ...runtime.map((name) => ({ name: `${top}/${name}`, body: `placeholder ${name}` })),
       { name: `${top}/resources/app.asar`, body: asar },
-      { name: `${top}/resources/daemon/orca-daemon.mjs`, body: daemonBody },
+      { name: `${top}/resources/daemon/orrery-daemon.mjs`, body: daemonBody },
       ...(hookBody ? [{ name: `${top}/resources/daemon/claude-pre-tool-hook.mjs`, body: hookBody }] : []),
       ...extra,
     ],
@@ -431,11 +431,11 @@ export function windowsArchive(
   const runtime = ["resources.pak", "icudtl.dat", "v8_context_snapshot.bin", "ffmpeg.dll", "locales/en-US.pak"];
   const addons = native ?? windowsNative(source, arch);
   return makeZip([
-    { name: "ORCA.exe", body: makePe(arch) },
+    { name: "Orrery.exe", body: makePe(arch) },
     ...runtime.map((name) => ({ name, body: `placeholder ${name}` })),
     { name: "resources/app.asar", body: asar },
     { name: "resources/app-update.yml", body: "provider: generic\nurl: https://updates.invalid/\nchannel: latest\n" },
-    { name: "resources/daemon/orca-daemon.mjs", body: daemonBody },
+    { name: "resources/daemon/orrery-daemon.mjs", body: daemonBody },
     ...(hookBody ? [{ name: "resources/daemon/claude-pre-tool-hook.mjs", body: hookBody }] : []),
     ...Object.entries(addons).map(([name, body]) => ({
       name: `resources/native/diagnostics/win32-${arch}/${name}`,
@@ -458,7 +458,7 @@ export function blockmap(size, chunk = 64) {
 
 export function updateMetadata(version, arch, installer, { sha512 } = {}) {
   const digest = sha512 ?? createHash("sha512").update(installer).digest("base64");
-  const name = `ORCA-${version}-win-${arch}.exe`;
+  const name = `Orrery-${version}-win-${arch}.exe`;
   return `version: ${version}\nfiles:\n  - url: ${name}\n    sha512: ${digest}\n    size: ${installer.length}\npath: ${name}\nsha512: ${digest}\nreleaseDate: '2026-01-01T00:00:00.000Z'\n`;
 }
 

@@ -9,8 +9,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { appendJsonl, sha256, type Artifact } from "@orca/core";
-import { FileArtifactStore, InMemoryArtifactStore, type ArtifactStore } from "@orca/store";
+import { appendJsonl, sha256, type Artifact } from "@orrery/core";
+import { FileArtifactStore, InMemoryArtifactStore, type ArtifactStore } from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 async function dir(): Promise<string> {
-  const d = await mkdtemp(join(tmpdir(), "orca-bin-"));
+  const d = await mkdtemp(join(tmpdir(), "orrery-bin-"));
   dirs.push(d);
   return d;
 }
@@ -97,7 +97,7 @@ describe("artifact stores carry bytes", () => {
 
   /**
    * The index is the compatibility surface, and #226 adds nothing to it: `mediaType` and
-   * `size` already said what a body is and how big it is. An index written by an older ORCA
+   * `size` already said what a body is and how big it is. An index written by an older Orrery
    * therefore loads unchanged, and its blobs - UTF-8 bytes under the hash of those bytes -
    * read back through both `content` and `bytes`.
    */

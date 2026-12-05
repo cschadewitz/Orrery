@@ -3,11 +3,11 @@
  * and ends the sandbox with it (#1392, step 3 of the build order in
  * docs/performance/memory-benchmark/CREDENTIALS.md). It is how a benchmark run is started with
  * the harness and the gateway outside and the agents inside: the command is the harness
- * (`run.js --sandbox`), which puts the ORCA daemon, and with it the agents, into the sandbox
+ * (`run.js --sandbox`), which puts the Orrery daemon, and with it the agents, into the sandbox
  * through the launcher.
  *
  *   sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
- *     --agents-account orca-bench --trusted-account "$USER" [--read-only <dir>]... \
+ *     --agents-account orrery-bench --trusted-account "$USER" [--read-only <dir>]... \
  *     [--env NAME=VALUE]... [--cwd <dir>] [--output <file>] [--report report.json] -- command...
  *
  * In the command, `{state}` stands for the directory the sandbox's handle is kept in and
@@ -17,7 +17,7 @@
  *
  * - one directory in it can be written, the runs' directory. It is made here, new and empty,
  *   belongs to the agents' account and is closed to every other. It is where a run's
- *   workspace, ORCA store and home directories are, and it is removed with the sandbox;
+ *   workspace, Orrery store and home directories are, and it is removed with the sandbox;
  * - the benchmark's tasks are not there: the checkout is bound in, read-only, with that
  *   directory empty. The fixtures, the graders and the values they expect stay outside.
  *
@@ -161,7 +161,7 @@ async function run(
 
   if (outputFile) rmSync(outputFile, { force: true });
   // Root's own, closed to every other account: the handle, and above the runs' directory.
-  const work = mkdtempSync(join(tmpdir(), "orca-run-outside-"));
+  const work = mkdtempSync(join(tmpdir(), "orrery-run-outside-"));
   const stateDir = join(work, "state");
   const runs = join(work, "runs");
   let sandbox;

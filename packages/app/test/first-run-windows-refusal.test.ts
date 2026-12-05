@@ -5,8 +5,8 @@ import { windowsSelectionFailure, windowsWorkspaceParent } from "../src/main/fir
 import { untrustedWriterReason } from "../src/first-run-windows-reasons.js";
 
 const native = vi.hoisted(() => ({ code: undefined as string | undefined }));
-vi.mock("@orca/protocol/first-run-fence", async (original) => {
-  const actual = await original<typeof import("@orca/protocol/first-run-fence")>();
+vi.mock("@orrery/protocol/first-run-fence", async (original) => {
+  const actual = await original<typeof import("@orrery/protocol/first-run-fence")>();
   return {
     ...actual,
     windowsDirectory: () => {

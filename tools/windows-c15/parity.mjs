@@ -17,7 +17,7 @@ verifyBuild(repo);
 const { fileStores } = await import(pathToFileURL(path.join(repo, "packages/store/dist/index.js")));
 const { parseFrontMatter } = await import(pathToFileURL(path.join(repo, "packages/core/dist/index.js")));
 const entry = path.join(repo, "packages/cli/dist/main.js");
-const root = fs.mkdtempSync(path.join(os.tmpdir(), "orca-c15-parity-"));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "orrery-c15-parity-"));
 const result = {
   schema: 1,
   sourceCommit: specification.sourceCommit,
@@ -70,7 +70,7 @@ function normalize(v) {
   return v;
 }
 async function semanticOracle(directory) {
-  const stores = fileStores(path.join(directory, ".orca"));
+  const stores = fileStores(path.join(directory, ".orrery"));
   const inventory = await stores.artifacts.list(),
     semantic = [];
   for (const artifact of inventory) {
@@ -145,10 +145,10 @@ async function run(mode, index) {
     exitCode,
     elapsedMs: performance.now() - started,
     oracle: await semanticOracle(directory),
-    counts: normalize(JSON.parse(fs.readFileSync(path.join(directory, ".orca-demo/state.json"), "utf8")).counts),
+    counts: normalize(JSON.parse(fs.readFileSync(path.join(directory, ".orrery-demo/state.json"), "utf8")).counts),
     playbookSha256: sha(regular(path.join(directory, "demo-playbook.yaml"))),
     normalizedConfigSha256: sha(
-      fs.readFileSync(path.join(directory, "orca.config.yaml"), "utf8").replaceAll(directory, "<demo-root>"),
+      fs.readFileSync(path.join(directory, "orrery.config.yaml"), "utf8").replaceAll(directory, "<demo-root>"),
     ),
     outputBytes,
   };

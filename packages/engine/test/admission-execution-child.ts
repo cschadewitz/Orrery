@@ -4,7 +4,7 @@
  * `crash <dir> <runId> <effectFile> <boundary>`.
  */
 import { appendFile } from "node:fs/promises";
-import { fileStores } from "@orca/store";
+import { fileStores } from "@orrery/store";
 import { admissionRuntime } from "./admission-execution-fixture.js";
 
 const [mode, dir, runId, effectFile, boundary] = process.argv.slice(2) as [string, string, string, string, string?];

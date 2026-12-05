@@ -1,7 +1,7 @@
 /** Automatic store carryover for the desktop app's bundled daemon after an update (#897). */
-import { enterStoreFormat, type CarryoverAuthority, type StoreFormatOutcome } from "@orca/store";
-import type { FirstRunWriterHold } from "@orca/protocol/first-run-fence";
-import { claimUpdateHandoff, spendSameFormatHandoff, spendUpdateHandoff } from "@orca/protocol/update-handoff";
+import { enterStoreFormat, type CarryoverAuthority, type StoreFormatOutcome } from "@orrery/store";
+import type { FirstRunWriterHold } from "@orrery/protocol/first-run-fence";
+import { claimUpdateHandoff, spendSameFormatHandoff, spendUpdateHandoff } from "@orrery/protocol/update-handoff";
 import { storePrivacy } from "./store-privacy.js";
 
 /**

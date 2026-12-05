@@ -24,7 +24,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { GRAPH_GEOMETRY, STATUS_PRESENTATION, type RunStatus } from "@orca/design";
+import { GRAPH_GEOMETRY, STATUS_PRESENTATION, type RunStatus } from "@orrery/design";
 import { DependencyNode, WorkflowNode, asNodeType, type WorkflowNodeProps } from "../src/ui/index.js";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
 import { componentsCssSource, typeNotes } from "./type-notes.js";
@@ -111,10 +111,10 @@ const styleOf = (selector: string): string => {
 };
 
 /**
- * A selector about a graph node's box or the text in it — not `.orca-nodelist`, which is rows,
- * and not `.orca-node__icon`, which is a 16px glyph wherever it is drawn.
+ * A selector about a graph node's box or the text in it — not `.orrery-nodelist`, which is rows,
+ * and not `.orrery-node__icon`, which is a 16px glyph wherever it is drawn.
  */
-const NODE_SELECTOR = /\.orca-node(?!list|__icon)/;
+const NODE_SELECTOR = /\.orrery-node(?!list|__icon)/;
 
 afterEach(() => {
   cleanup();
@@ -122,7 +122,7 @@ afterEach(() => {
 
 describe("the node's box", () => {
   it("is node-h tall in the component layer, never a floor it can grow past", () => {
-    const node = rule(componentsCssSource, ".orca-node");
+    const node = rule(componentsCssSource, ".orrery-node");
     expect(declaration(node, "height")).toBe("var(--node-h)");
     expect(declaration(node, "min-height")).toBeUndefined();
     /* The slack a one-line name leaves is shared above and below the line the edges attach
@@ -131,7 +131,7 @@ describe("the node's box", () => {
   });
 
   it("sits in a slot of exactly node-w × node-h, the box layout.ts routes the edges against", () => {
-    const slot = rule(workflowCss(), ".orca-wfcanvas__box", "workflow.css");
+    const slot = rule(workflowCss(), ".orrery-wfcanvas__box", "workflow.css");
     expect(declaration(slot, "width")).toBe("var(--node-w)");
     // It was `min-height`, which let a long name push the slot and its middle down.
     expect(declaration(slot, "height")).toBe("var(--node-h)");
@@ -139,11 +139,13 @@ describe("the node's box", () => {
     // A pill shorter than the slot is centred in it, so its middle is still the slot's.
     expect(declaration(slot, "display")).toBe("flex");
     expect(declaration(slot, "align-items")).toBe("center");
-    expect(declaration(rule(workflowCss(), ".orca-wfcanvas__box > .orca-node", "workflow.css"), "height")).toBe("100%");
+    expect(declaration(rule(workflowCss(), ".orrery-wfcanvas__box > .orrery-node", "workflow.css"), "height")).toBe(
+      "100%",
+    );
   });
 
   it("draws the start and end pills no taller than node-h, and no stylesheet lets any node grow", () => {
-    const pills = rule(componentsCssSource, ".orca-node--start, .orca-node--end");
+    const pills = rule(componentsCssSource, ".orrery-node--start, .orrery-node--end");
     expect(declaration(pills, "height")).toBe("auto");
     expect(declaration(pills, "max-height")).toBe("var(--node-h)");
 
@@ -162,11 +164,11 @@ describe("the node's box", () => {
     );
     expect(heights.sort()).toEqual(
       [
-        "components.css .orca-node { height: var(--node-h) }",
-        "components.css .orca-node--start, .orca-node--end { height: auto }",
-        "components.css .orca-node--start, .orca-node--end { max-height: var(--node-h) }",
-        "workflow/workflow.css .orca-wfcanvas__box > .orca-node { height: 100% }",
-        "workflow/workflow.css .orca-wfcanvas__box > .orca-node--start, .orca-wfcanvas__box > .orca-node--end { height: auto }",
+        "components.css .orrery-node { height: var(--node-h) }",
+        "components.css .orrery-node--start, .orrery-node--end { height: auto }",
+        "components.css .orrery-node--start, .orrery-node--end { max-height: var(--node-h) }",
+        "workflow/workflow.css .orrery-wfcanvas__box > .orrery-node { height: 100% }",
+        "workflow/workflow.css .orrery-wfcanvas__box > .orrery-node--start, .orrery-wfcanvas__box > .orrery-node--end { height: auto }",
       ].sort(),
     );
   });
@@ -175,26 +177,28 @@ describe("the node's box", () => {
     /* The brand book's iconography: inline SVG on the 16px grid with a 1.5px stroke. The
        hairline is a separator's width, not an icon's. */
     expect(px("stroke-icon")).toBe(1.5);
-    expect(declaration(rule(componentsCssSource, ".orca-node__icon"), "stroke-width")).toBe("var(--stroke-icon)");
-    expect(declaration(rule(componentsCssSource, ".orca-canvasctl__icon"), "stroke-width")).toBe("var(--stroke-icon)");
+    expect(declaration(rule(componentsCssSource, ".orrery-node__icon"), "stroke-width")).toBe("var(--stroke-icon)");
+    expect(declaration(rule(componentsCssSource, ".orrery-canvasctl__icon"), "stroke-width")).toBe(
+      "var(--stroke-icon)",
+    );
   });
 
   it("is tall enough for the kind, a two-line name and a meta line whole, on the 16px grid", () => {
-    const node = rule(componentsCssSource, ".orca-node");
+    const node = rule(componentsCssSource, ".orrery-node");
     const padding = pxOf(declaration(node, "padding")?.split(" ")[0]);
     const gap = pxOf(declaration(node, "gap"));
-    const lines = Number(declaration(rule(componentsCssSource, ".orca-node__name"), "-webkit-line-clamp"));
+    const lines = Number(declaration(rule(componentsCssSource, ".orrery-node__name"), "-webkit-line-clamp"));
     expect(lines).toBe(2);
 
     // The kind is its icon beside its word; the meta line holds a status chip.
     const kind = Math.max(
-      pxOf(declaration(rule(componentsCssSource, ".orca-node__icon"), "height")),
-      lineHeight(styleOf(".orca-node__kind")),
+      pxOf(declaration(rule(componentsCssSource, ".orrery-node__icon"), "height")),
+      lineHeight(styleOf(".orrery-node__kind")),
     );
-    const name = lines * lineHeight(styleOf(".orca-node__name"));
+    const name = lines * lineHeight(styleOf(".orrery-node__name"));
     const meta = Math.max(
-      pxOf(declaration(rule(componentsCssSource, ".orca-chip"), "height")),
-      lineHeight(styleOf(".orca-node__meta")),
+      pxOf(declaration(rule(componentsCssSource, ".orrery-chip"), "height")),
+      lineHeight(styleOf(".orrery-node__meta")),
     );
     // The heaviest border any node state draws: a subworkflow's double one.
     const borders = rules(componentsCssSource)
@@ -219,7 +223,7 @@ describe("the node's box", () => {
 
 describe("the text in the box", () => {
   it("clamps the name at two lines, cut at the end of the second", () => {
-    const name = rule(componentsCssSource, ".orca-node__name");
+    const name = rule(componentsCssSource, ".orrery-node__name");
     expect(declaration(name, "display")).toBe("-webkit-box");
     expect(declaration(name, "-webkit-box-orient")).toBe("vertical");
     expect(declaration(name, "-webkit-line-clamp")).toBe("2");
@@ -233,29 +237,29 @@ describe("the text in the box", () => {
   });
 
   it("keeps the meta line to one line, and the last fact on it is the one that gives way", () => {
-    const meta = rule(componentsCssSource, ".orca-node__meta");
+    const meta = rule(componentsCssSource, ".orrery-node__meta");
     expect(declaration(meta, "white-space")).toBe("nowrap");
     expect(declaration(meta, "overflow")).toBe("hidden");
     expect(declaration(meta, "min-width")).toBe("0");
     expect(declaration(meta, "flex")).toBe("none");
     /* The ellipsis is a fact's to draw: a flex container's own `text-overflow` does not reach
        its items. Every fact keeps its width but the last, which shrinks and is cut at its end. */
-    const fact = rule(componentsCssSource, ".orca-node__fact");
+    const fact = rule(componentsCssSource, ".orrery-node__fact");
     expect(declaration(fact, "flex")).toBe("none");
     expect(declaration(fact, "overflow")).toBe("hidden");
     expect(declaration(fact, "text-overflow")).toBe("ellipsis");
-    const last = rule(componentsCssSource, ".orca-node__fact:last-child");
+    const last = rule(componentsCssSource, ".orrery-node__fact:last-child");
     expect(declaration(last, "flex-shrink")).toBe("1");
     expect(declaration(last, "min-width")).toBe("0");
     // The chip in front of them never shrinks — its own rule's promise, not this one's.
-    expect(declaration(rule(componentsCssSource, ".orca-chip"), "flex")).toBe("none");
+    expect(declaration(rule(componentsCssSource, ".orrery-chip"), "flex")).toBe("none");
   });
 
   it("keeps the kind to one line, its word cut at its end", () => {
-    const kind = rule(componentsCssSource, ".orca-node__kind");
+    const kind = rule(componentsCssSource, ".orrery-node__kind");
     expect(declaration(kind, "white-space")).toBe("nowrap");
     expect(declaration(kind, "flex")).toBe("none");
-    const label = rule(componentsCssSource, ".orca-node__kind-label");
+    const label = rule(componentsCssSource, ".orrery-node__kind-label");
     expect(declaration(label, "overflow")).toBe("hidden");
     expect(declaration(label, "text-overflow")).toBe("ellipsis");
     expect(declaration(label, "min-width")).toBe("0");
@@ -352,26 +356,26 @@ describe("every variant of a workflow node", () => {
       const node = screen.getByRole("option");
 
       // The kind: its word in its own element, so the ellipsis can reach it.
-      const kind = node.querySelector(".orca-node__kind")!;
-      expect(kind.querySelectorAll(".orca-node__kind-label")).toHaveLength(1);
-      expect(kind.querySelector(".orca-node__kind-label")!.getAttribute("title")).toBe(props.typeLabel);
+      const kind = node.querySelector(".orrery-node__kind")!;
+      expect(kind.querySelectorAll(".orrery-node__kind-label")).toHaveLength(1);
+      expect(kind.querySelector(".orrery-node__kind-label")!.getAttribute("title")).toBe(props.typeLabel);
 
       // The name: verbatim in the markup and in its title — a clamp is drawing, not editing.
-      const name = node.querySelector(".orca-node__name")!;
+      const name = node.querySelector(".orrery-node__name")!;
       expect(name.textContent).toBe(props.name);
       expect(name.getAttribute("title")).toBe(props.name);
 
       // The meta line: every fact after the chip is a fact element, and the title is the line.
-      const line = node.querySelector(".orca-node__meta");
+      const line = node.querySelector(".orrery-node__meta");
       if (meta === null) {
         expect(line).toBeNull();
       } else {
         expect(line!.getAttribute("title")).toBe(meta);
-        const chip = line!.querySelector(".orca-chip");
+        const chip = line!.querySelector(".orrery-chip");
         const facts = [...line!.children]
-          .filter((child) => child.classList.contains("orca-node__fact"))
+          .filter((child) => child.classList.contains("orrery-node__fact"))
           .map((fact) => fact.textContent);
-        expect([...(chip ? [chip.querySelector(".orca-chip__label")!.textContent] : []), ...facts].join(" · ")).toBe(
+        expect([...(chip ? [chip.querySelector(".orrery-chip__label")!.textContent] : []), ...facts].join(" · ")).toBe(
           meta,
         );
         // Nothing on the line that is not the chip or a fact: a bare span would not be cut.
@@ -414,14 +418,14 @@ describe("a dependency node", () => {
     it(`takes the same box and the same cut: ${props.target}, ${words}`, () => {
       render(<DependencyNode id="d" {...props} />);
       const node = screen.getByRole("option");
-      expect(node.classList.contains("orca-node")).toBe(true);
-      const name = node.querySelector(".orca-node__name")!;
+      expect(node.classList.contains("orrery-node")).toBe(true);
+      const name = node.querySelector(".orrery-node__name")!;
       expect(name.textContent).toBe(props.name);
       expect(name.getAttribute("title")).toBe(props.name);
-      const line = node.querySelector(".orca-node__meta")!;
+      const line = node.querySelector(".orrery-node__meta")!;
       expect(line.getAttribute("title")).toBe(words);
-      expect([...line.children].map((c) => [c.className, c.textContent])).toEqual([["orca-node__fact", words]]);
-      expect(node.querySelectorAll(".orca-node__kind > .orca-node__kind-label")).toHaveLength(1);
+      expect([...line.children].map((c) => [c.className, c.textContent])).toEqual([["orrery-node__fact", words]]);
+      expect(node.querySelectorAll(".orrery-node__kind > .orrery-node__kind-label")).toHaveLength(1);
       // The state leads the accessible name, and the whole name follows it.
       expect(node.getAttribute("aria-label")!.startsWith(`${props.state}, `)).toBe(true);
       expect(node.getAttribute("aria-label")).toContain(props.name);
@@ -454,11 +458,11 @@ describe("on the canvases", () => {
       .getAllByRole("option")
       .map((node) => ({
         label: node.getAttribute("aria-label") ?? "",
-        title: node.querySelector(".orca-node__name")?.getAttribute("title") ?? null,
+        title: node.querySelector(".orrery-node__name")?.getAttribute("title") ?? null,
       }));
 
   it("titles every node's name on the workflow viewer, the long one included", async () => {
-    const canvas = await open("orca://workflow/ai-sdlc");
+    const canvas = await open("orrery://workflow/ai-sdlc");
     const nodes = titled(canvas);
     expect(nodes).toHaveLength(16);
     for (const { label, title } of nodes) expect(label).toContain(title);
@@ -467,7 +471,7 @@ describe("on the canvases", () => {
 
   it("titles the overlay's meta line with all of it, status first", async () => {
     // `run-parent` is at `fanout`, a collapsed parallel with two branches.
-    const canvas = await open("orca://workflow/sdlc?run=run-parent");
+    const canvas = await open("orrery://workflow/sdlc?run=run-parent");
     const fanout = await waitFor(() => {
       const found = within(canvas)
         .getAllByRole("option")
@@ -476,7 +480,7 @@ describe("on the canvases", () => {
       return found!;
     });
     const status = fanout.getAttribute("aria-label")!.split(", ")[0]!;
-    const line = fanout.querySelector(".orca-node__meta")!;
+    const line = fanout.querySelector(".orrery-node__meta")!;
     expect(line.getAttribute("title")!.startsWith(`${status} · `)).toBe(true);
     expect(line.getAttribute("title")!.endsWith("2\u00a0nested graphs")).toBe(true);
   });

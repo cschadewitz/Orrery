@@ -19,13 +19,13 @@ import {
   type HelloResult,
   type ProtocolVersion,
   type ProtocolWindow,
-} from "@orca/protocol";
-import { hello, startDaemon, type DaemonHandle, type MethodTable } from "@orca/daemon";
+} from "@orrery/protocol";
+import { hello, startDaemon, type DaemonHandle, type MethodTable } from "@orrery/daemon";
 import type { ConnectionSnapshot } from "../src/bridge.js";
 
 const window: { value?: ProtocolWindow } = vi.hoisted(() => ({}));
 vi.mock("../src/client/protocol-window.js", async () => {
-  const protocol = await import("@orca/protocol");
+  const protocol = await import("@orrery/protocol");
   const w = windowOf({ major: protocol.PROTOCOL_VERSION.major + 1, minor: 0 }, protocol.CLIENT_PROTOCOL);
   window.value = w;
   return {
@@ -69,7 +69,7 @@ describe("app N against an N-1 daemon", () => {
   let d: DaemonHandle;
   beforeAll(async () => {
     d = await startDaemon({
-      orcaVersion: "n-1-fixture",
+      orreryVersion: "n-1-fixture",
       capabilities: ["runs.read", "runs.control"],
       auth: { mode: "loopback-unauthenticated" },
       methods: table,
@@ -81,7 +81,7 @@ describe("app N against an N-1 daemon", () => {
 
   it("offers its fallback and gets the daemon's own protocol back", async () => {
     expect(window.value).toMatchObject({ previous: { major: PROTOCOL_VERSION.major } });
-    const result = await new DaemonClient(d.url).hello("orca-app/n");
+    const result = await new DaemonClient(d.url).hello("orrery-app/n");
     expect(result.protocol).toEqual(PROTOCOL_VERSION);
   });
 
@@ -93,7 +93,7 @@ describe("app N against an N-1 daemon", () => {
   });
 
   it("is live and writable, and says the daemon is a version behind", async () => {
-    const result = await new DaemonClient(d.url).hello("orca-app/n");
+    const result = await new DaemonClient(d.url).hello("orrery-app/n");
     const snapshots: ConnectionSnapshot[] = [];
     const machine = new ConnectionMachine({
       hello: async () => result,
@@ -112,7 +112,7 @@ describe("app N against an N-1 daemon", () => {
 
   it("treats a daemon on N as current and one on N-2 as a mismatch", () => {
     const snapshots: ConnectionSnapshot[] = [];
-    const base: HelloResult = { protocol: PROTOCOL_VERSION, orcaVersion: "x", capabilities: ["runs.read"] };
+    const base: HelloResult = { protocol: PROTOCOL_VERSION, orreryVersion: "x", capabilities: ["runs.read"] };
     const machine = new ConnectionMachine({ hello: async () => base, onChange: (s) => snapshots.push(s), quietMs: 0 });
     machine.linkChanged("live");
     machine.acceptHello({ ...base, protocol: { major: PROTOCOL_VERSION.major + 1, minor: 0 } });

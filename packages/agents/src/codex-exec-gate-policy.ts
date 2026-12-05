@@ -1,5 +1,5 @@
 /**
- * How ORCA's gate in Codex's executor path decides a call (#1026): by the same layered policy
+ * How Orrery's gate in Codex's executor path decides a call (#1026): by the same layered policy
  * the ACP ask and the `PreToolUse` hook use, read fresh for each request, so a grant revoked a
  * moment ago does not decide the next call.
  *
@@ -15,7 +15,7 @@
  * hook. A person allows the call with a rule.
  */
 import { isAbsolute, join, relative, sep } from "node:path";
-import type { PermissionPolicy } from "@orca/core";
+import type { PermissionPolicy } from "@orrery/core";
 import { checkPreToolCall, codexPreToolHookOutput, type ClaudeHookContext } from "./claude-pre-tool-hook.js";
 import type { CodexExecGateCall, CodexExecGateDecision } from "./codex-exec-gate.js";
 import { physicalPathOf, protectedPathFor } from "./permissions.js";
@@ -60,11 +60,11 @@ export function workspaceNamed(path: string, workspaceCwd: string): string | und
 const UNRESOLVED: CodexExecGateDecision = {
   allow: false,
   basis: "unresolved",
-  reason: "Blocked by ORCA: it could not tell which file the call names, so no rule covers it.",
+  reason: "Blocked by Orrery: it could not tell which file the call names, so no rule covers it.",
 };
 
 /**
- * The gate's `decide` for one session, from the context ORCA already writes for its hook.
+ * The gate's `decide` for one session, from the context Orrery already writes for its hook.
  *
  * A call is decided as the executor will carry it out, and again in the request's own words
  * when they differ. It is allowed only when both are: one decision over both paths would let
@@ -92,7 +92,7 @@ export function codexExecGateDecider(
         ? {
             allow: false,
             basis: "protected",
-            reason: "Denied by ORCA: the call touches ORCA's own files, which no rule opens to an agent.",
+            reason: "Denied by Orrery: the call touches Orrery's own files, which no rule opens to an agent.",
           }
         : { allow: true, basis: "probe" };
     }

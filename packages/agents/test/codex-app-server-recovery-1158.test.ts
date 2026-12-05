@@ -7,7 +7,7 @@
  */
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, OrcaError as OrcaErrorClass, silentLogger, type OrcaError } from "@orca/core";
+import { AgentSpecSchema, OrreryError as OrreryErrorClass, silentLogger, type OrreryError } from "@orrery/core";
 import {
   codexHistoryUpdates,
   LocalHost,
@@ -28,7 +28,12 @@ import {
 } from "./codex-config-fixture.js";
 
 const CWD = process.cwd();
-const INIT = { userAgent: "orca/0.171.0 (test)", codexHome: "/h/.codex", platformFamily: "unix", platformOs: "linux" };
+const INIT = {
+  userAgent: "orrery/0.171.0 (test)",
+  codexHome: "/h/.codex",
+  platformFamily: "unix",
+  platformOs: "linux",
+};
 
 type Msg = { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown };
 
@@ -170,7 +175,7 @@ const CHECKS = ["config/read", "configRequirements/read", "hooks/list"];
 const methods = (p: Proc) => p.received.map((m) => m.method).filter(Boolean);
 
 describe("an app-server that exits", () => {
-  it("gives the restarted thread ORCA's MCP servers again, and checks what it runs (#1163)", async () => {
+  it("gives the restarted thread Orrery's MCP servers again, and checks what it runs (#1163)", async () => {
     const s = scriptedHost((i) => ({
       ...BASE,
       ...(i === 0
@@ -185,7 +190,7 @@ describe("an app-server that exits", () => {
     const session = await open(s.host, { agent: agent({ mcpServers: [{ name: "m", command: "/usr/bin/m" }] }) });
     await expect(session.prompt("one")).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
     await settle();
-    // the replacement's thread runs a server ORCA did not configure: refused, never published
+    // the replacement's thread runs a server Orrery did not configure: refused, never published
     await expect(session.prompt("two")).rejects.toMatchObject({ code: "AGENT_TRANSPORT" });
     const resume = s.procs[1]!.received.find((m) => m.method === "thread/resume")!;
     expect((resume.params as { config: unknown }).config).toEqual({
@@ -195,7 +200,7 @@ describe("an app-server that exits", () => {
     await session.close();
   });
 
-  it("fails the running turn, and the next prompt restarts it on the same thread with ORCA's policy", async () => {
+  it("fails the running turn, and the next prompt restarts it on the same thread with Orrery's policy", async () => {
     const s = scriptedHost((i) => ({
       ...BASE,
       // the first app-server exits during its turn
@@ -284,8 +289,8 @@ describe("an app-server that exits", () => {
     const session = await open(s.host, { exitGraceMs: 10 });
     s.procs[0]!.crash();
     await settle();
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
-    expect(error.message).toMatch(/could not be confirmed gone, so ORCA does not start another on its thread/);
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
+    expect(error.message).toMatch(/could not be confirmed gone, so Orrery does not start another on its thread/);
     expect(s.procs[0]!.kill.mock.calls.map((c) => c[0])).toEqual(["SIGTERM", "SIGKILL"]);
     await expect(session.prompt("again")).rejects.toBe(error);
     expect(s.spawnAgent).toHaveBeenCalledTimes(1);
@@ -302,9 +307,9 @@ describe("an app-server that exits", () => {
     const session = await open(s.host, { exitGraceMs: 10 });
     s.procs[0]!.crash();
     await settle();
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("AGENT_TRANSPORT");
-    expect(error.message).toMatch(/app-server ORCA was starting could not be confirmed gone/);
+    expect(error.message).toMatch(/app-server Orrery was starting could not be confirmed gone/);
     expect(s.procs[1]!.kill.mock.calls.map((c) => c[0])).toEqual(["SIGTERM", "SIGKILL"]);
     await expect(session.prompt("again")).rejects.toBe(error);
     expect(s.spawnAgent).toHaveBeenCalledTimes(2);
@@ -321,8 +326,8 @@ describe("an app-server that exits", () => {
     const turn = session.prompt("go");
     await vi.waitFor(() => expect(s.procs[1]?.received.some((m) => m.method === "thread/resume")).toBe(true));
     void session.cancel();
-    const error = (await turn.catch((e: unknown) => e)) as OrcaError;
-    expect(error.message).toMatch(/app-server ORCA was starting could not be confirmed gone/);
+    const error = (await turn.catch((e: unknown) => e)) as OrreryError;
+    expect(error.message).toMatch(/app-server Orrery was starting could not be confirmed gone/);
     await expect(session.prompt("again")).rejects.toBe(error);
     expect(s.spawnAgent).toHaveBeenCalledTimes(2);
   });
@@ -363,7 +368,7 @@ describe("an app-server that exits", () => {
   });
 
   it("keeps the session's secrets out of what it logs about an exit or a refused resume", async () => {
-    const SENTINEL = "sk-orca-1158-sentinel";
+    const SENTINEL = "sk-orrery-1158-sentinel";
     const records: unknown[] = [];
     const logger = {
       log: (...a: unknown[]) => void records.push(a),
@@ -394,11 +399,11 @@ describe("an app-server that exits", () => {
     expect(logged).not.toContain(SENTINEL);
   });
 
-  it("hands each app-server's secret values to the run before ORCA sends it anything, a restarted one included", async () => {
+  it("hands each app-server's secret values to the run before Orrery sends it anything, a restarted one included", async () => {
     const reported: { values: readonly string[]; sentToNewest: number }[] = [];
     const s = scriptedHost(
       () => BASE,
-      (i) => ({ secret: `sk-orca-sentinel-${i}` }),
+      (i) => ({ secret: `sk-orrery-sentinel-${i}` }),
     );
     const session = await open(s.host, {
       onSecretValues: (values) => reported.push({ values, sentToNewest: s.procs[s.procs.length - 1]!.received.length }),
@@ -407,27 +412,27 @@ describe("an app-server that exits", () => {
     await settle();
     await expect(session.prompt("go")).resolves.toMatchObject({ stopReason: "end_turn" });
     expect(reported).toEqual([
-      { values: ["sk-orca-sentinel-0"], sentToNewest: 0 },
-      { values: ["sk-orca-sentinel-0", "sk-orca-sentinel-1"], sentToNewest: 0 },
+      { values: ["sk-orrery-sentinel-0"], sentToNewest: 0 },
+      { values: ["sk-orrery-sentinel-0", "sk-orrery-sentinel-1"], sentToNewest: 0 },
     ]);
     await session.close();
   });
 
   describe("a run that cannot take an app-server's secret values", () => {
     const failing = () => {
-      throw new Error("callback broke near sk-orca-callback-sentinel");
+      throw new Error("callback broke near sk-orrery-callback-sentinel");
     };
-    const sanitized = (error: OrcaError) => {
+    const sanitized = (error: OrreryError) => {
       expect(error.details).toMatchObject({ reason: "codex-secret-redaction" });
-      expect(JSON.stringify(error) + error.message + String(error.stack)).not.toContain("sk-orca-callback-sentinel");
+      expect(JSON.stringify(error) + error.message + String(error.stack)).not.toContain("sk-orrery-callback-sentinel");
     };
 
     it("refuses the open and stops the process before it is sent anything", async () => {
       const s = scriptedHost(
         () => BASE,
-        () => ({ secret: "sk-orca-sentinel-0" }),
+        () => ({ secret: "sk-orrery-sentinel-0" }),
       );
-      const error = (await open(s.host, { onSecretValues: failing }).catch((e: unknown) => e)) as OrcaError;
+      const error = (await open(s.host, { onSecretValues: failing }).catch((e: unknown) => e)) as OrreryError;
       sanitized(error);
       expect(s.procs[0]!.received).toEqual([]);
       expect(s.procs[0]!.kill).toHaveBeenCalled();
@@ -437,12 +442,12 @@ describe("an app-server that exits", () => {
       let calls = 0;
       const s = scriptedHost(
         () => BASE,
-        (i) => ({ secret: `sk-orca-sentinel-${i}` }),
+        (i) => ({ secret: `sk-orrery-sentinel-${i}` }),
       );
       const session = await open(s.host, { onSecretValues: () => (++calls === 2 ? failing() : undefined) });
       s.procs[0]!.crash();
       await settle();
-      const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+      const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
       sanitized(error);
       expect(s.procs[1]!.received).toEqual([]);
       expect(s.procs[1]!.kill).toHaveBeenCalled();
@@ -458,7 +463,7 @@ describe("an app-server that exits", () => {
     const session = await open(s.host, { imageFile });
     s.procs[0]!.crash();
     await settle();
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("NOT_SUPPORTED");
     expect(error.details).toMatchObject({ reason: "codex-image-unverified" });
     expect(imageFile).toHaveBeenCalledTimes(2);
@@ -577,7 +582,7 @@ describe("an app-server that exits", () => {
     const session = await open(s.host, { imageDigest });
     s.procs[0]!.crash();
     await settle();
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("NOT_SUPPORTED");
     expect(error.details).toMatchObject({ reason: "codex-image-unverified" });
     expect(imageDigest.mock.calls.map((c) => c[0])).toEqual([4000, 4001]);
@@ -587,15 +592,15 @@ describe("an app-server that exits", () => {
     expect(s.spawnAgent).toHaveBeenCalledTimes(2);
   });
 
-  it("ends the session when ORCA's hook cannot be admitted on a restarted app-server (#1161)", async () => {
+  it("ends the session when Orrery's hook cannot be admitted on a restarted app-server (#1161)", async () => {
     const s = scriptedHost(() => ({ ...BASE, ...HOOKED_CONFIG_ANSWERS }));
     const admit = vi.fn(async (pid: number | undefined) => {
-      if (pid !== 4000) throw new OrcaErrorClass("NOT_SUPPORTED", "the hook did not block a call it must block");
+      if (pid !== 4000) throw new OrreryErrorClass("NOT_SUPPORTED", "the hook did not block a call it must block");
     });
     const session = await open(s.host, { nativeToolHook: { sessionFlags: [], command: HOOK_COMMAND, admit } });
     s.procs[0]!.crash();
     await settle();
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("NOT_SUPPORTED");
     expect(admit.mock.calls.map((c) => c[0])).toEqual([4000, 4001]);
     expect(methods(s.procs[1]!)).not.toContain("thread/resume");
@@ -614,9 +619,9 @@ describe("an app-server that exits", () => {
         await new Promise<void>((_, reject) =>
           signal!.addEventListener("abort", () =>
             reject(
-              new OrcaErrorClass(
+              new OrreryErrorClass(
                 "NOT_SUPPORTED",
-                "the session ended before ORCA's startup checks of the hook finished",
+                "the session ended before Orrery's startup checks of the hook finished",
               ),
             ),
           ),
@@ -660,7 +665,7 @@ describe("an app-server that exits", () => {
         admit: async (_pid, signal) => {
           seen = signal;
           await new Promise<void>((_, reject) =>
-            signal!.addEventListener("abort", () => reject(new OrcaErrorClass("NOT_SUPPORTED", "ended"))),
+            signal!.addEventListener("abort", () => reject(new OrreryErrorClass("NOT_SUPPORTED", "ended"))),
           );
         },
       },
@@ -668,7 +673,7 @@ describe("an app-server that exits", () => {
     await settle();
     expect(seen?.aborted).toBe(false);
     s.procs[0]!.crash();
-    const error = (await opening) as OrcaError;
+    const error = (await opening) as OrreryError;
     expect(seen?.aborted).toBe(true);
     // The process ended: reported as Codex exiting, not as the hook refused.
     expect(error.code).toBe("AGENT_TRANSPORT");
@@ -697,7 +702,7 @@ describe("an app-server that exits", () => {
     await session.close();
   });
 
-  it("refuses a restart whose resumed thread is not what ORCA asked for, and counts it", async () => {
+  it("refuses a restart whose resumed thread is not what Orrery asked for, and counts it", async () => {
     const s = scriptedHost((i) => ({
       ...BASE,
       ...(i === 1 ? { "thread/resume": () => thread("thr_1", { approvalsReviewer: "auto_review" }) } : {}),
@@ -705,7 +710,7 @@ describe("an app-server that exits", () => {
     const session = await open(s.host);
     s.procs[0]!.crash();
     await settle();
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("AGENT_TRANSPORT");
     expect(error.message).toMatch(/could not restart the Codex app-server: .*approvals reviewer "auto_review"/);
     expect(s.procs[1]!.kill).toHaveBeenCalled();
@@ -724,7 +729,7 @@ describe("an app-server that exits", () => {
     const session = await open(s.host);
     s.procs[0]!.crash();
     await settle();
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("NOT_SUPPORTED");
     expect(error.message).toContain('Codex would run with sandbox_mode = "danger-full-access"');
     expect(methods(s.procs[1]!)).not.toContain("thread/resume");
@@ -771,7 +776,7 @@ describe("an app-server that exits", () => {
     const session = await open(s.host);
     s.procs[0]!.crash();
     await settle();
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("NOT_SUPPORTED");
     expect(error.message).toMatch(/resumed the thread with sandbox "readOnly"/);
     expect(s.procs[1]!.kill).toHaveBeenCalled();
@@ -779,11 +784,11 @@ describe("an app-server that exits", () => {
     expect(s.spawnAgent).toHaveBeenCalledTimes(2);
   });
 
-  it("stops the session when the resumed thread could write a path ORCA protects", async () => {
+  it("stops the session when the resumed thread could write a path Orrery protects", async () => {
     const s = scriptedHost(() => BASE);
-    const session = await open(s.host, { protectedPaths: ["/tmp/orca-1160-sidecar"] }).catch((e: unknown) => e);
+    const session = await open(s.host, { protectedPaths: ["/tmp/orrery-1160-sidecar"] }).catch((e: unknown) => e);
     // the open itself is refused: /tmp is writable in the scripted sandbox
-    expect((session as OrcaError).message).toContain("which overlaps ORCA's protected /tmp/orca-1160-sidecar");
+    expect((session as OrreryError).message).toContain("which overlaps Orrery's protected /tmp/orrery-1160-sidecar");
     const t = scriptedHost((i) => ({
       ...BASE,
       ...(i === 0
@@ -793,11 +798,11 @@ describe("an app-server that exits", () => {
           }
         : {}),
     }));
-    const opened = await open(t.host, { protectedPaths: ["/tmp/orca-1160-sidecar"] });
+    const opened = await open(t.host, { protectedPaths: ["/tmp/orrery-1160-sidecar"] });
     t.procs[0]!.crash();
     await settle();
-    const error = (await opened.prompt("go").catch((e: unknown) => e)) as OrcaError;
-    expect(error.message).toContain("which overlaps ORCA's protected /tmp/orca-1160-sidecar");
+    const error = (await opened.prompt("go").catch((e: unknown) => e)) as OrreryError;
+    expect(error.message).toContain("which overlaps Orrery's protected /tmp/orrery-1160-sidecar");
     await expect(opened.prompt("again")).rejects.toBe(error);
     expect(t.spawnAgent).toHaveBeenCalledTimes(2);
   });
@@ -818,7 +823,7 @@ describe("an app-server that exits", () => {
     const session = await open(s.host);
     s.procs[0]!.crash();
     await settle();
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(error.details).toMatchObject({ reason: "codex-account-switched" });
     expect(methods(s.procs[1]!)).not.toContain("thread/resume");
     await expect(session.prompt("again")).rejects.toBe(error);
@@ -847,7 +852,7 @@ describe("an app-server that exits", () => {
     const session = await open(s.host);
     s.procs[0]!.crash();
     await settle();
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(error.details).toMatchObject({ reason: "codex-account-switched" });
     expect(methods(s.procs[1]!)).not.toContain("turn/start");
     await expect(session.prompt("again")).rejects.toBe(error);
@@ -877,7 +882,7 @@ describe("an app-server that exits", () => {
     const session = await open(s.host);
     s.procs[0]!.crash();
     await settle();
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(error.details).toMatchObject({ reason: "codex-account-switched" });
     expect(methods(s.procs[1]!)).toContain("config/read");
     expect(methods(s.procs[1]!)).not.toContain("thread/resume");
@@ -908,7 +913,7 @@ describe("an app-server that exits", () => {
     const session = await open(s.host);
     s.procs[0]!.crash();
     await settle();
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(error.details).toMatchObject({ reason: "codex-account-switched" });
     expect(methods(s.procs[1]!)).toContain("thread/resume");
     expect(methods(s.procs[1]!)).not.toContain("turn/start");
@@ -930,7 +935,7 @@ describe("an app-server that exits", () => {
       const session = await open(s.host);
       s.procs[0]!.crash();
       await settle();
-      const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+      const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
       expect(error.details).toMatchObject({ reason: "codex-foreign-environment" });
       expect(methods(s.procs[1]!)).toContain("thread/resume");
       expect(methods(s.procs[1]!)).not.toContain("turn/start");
@@ -947,7 +952,7 @@ describe("an app-server that exits", () => {
       const session = await open(s.host);
       s.procs[0]!.crash();
       await settle();
-      const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+      const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
       expect(error.details).toMatchObject({ reason: "codex-foreign-environment" });
       expect(methods(s.procs[1]!)).not.toContain("thread/resume");
     });
@@ -969,7 +974,7 @@ describe("an app-server that exits", () => {
       const session = await open(s.host);
       s.procs[0]!.crash();
       await settle();
-      const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+      const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
       expect(error.details).toMatchObject({ reason: "codex-foreign-environment" });
       expect(methods(s.procs[1]!)).not.toContain("turn/start");
     });
@@ -988,15 +993,15 @@ describe("an app-server that exits", () => {
     const session = await open(s.host, { sleep, recovery: { crashLimit: 3, backoffMs: [50, 100, 200] } });
     const failures: string[] = [];
     for (let i = 0; i < 4; i++)
-      failures.push(((await session.prompt(`p${i}`).catch((e: unknown) => e)) as OrcaError).message);
+      failures.push(((await session.prompt(`p${i}`).catch((e: unknown) => e)) as OrreryError).message);
     // the third exit fails its turn with the budget, and the session takes nothing more
     expect(failures[0]).toBe("codex app-server connection closed");
     expect(failures[1]).toBe("codex app-server connection closed");
-    expect(failures[2]).toMatch(/exited or failed to restart 3 times within 300s; ORCA stops the session/);
+    expect(failures[2]).toMatch(/exited or failed to restart 3 times within 300s; Orrery stops the session/);
     expect(failures[3]).toBe(failures[2]);
     expect(sleep.mock.calls.map((c) => (c as unknown[])[0])).toEqual([50, 100]);
     const spawned = s.spawnAgent.mock.calls.length;
-    await expect(session.prompt("more")).rejects.toThrow(/ORCA stops the session/);
+    await expect(session.prompt("more")).rejects.toThrow(/Orrery stops the session/);
     expect(s.spawnAgent.mock.calls.length).toBe(spawned);
     expect(spawned).toBe(3);
     await session.close();
@@ -1070,7 +1075,7 @@ describe("resuming a thread", () => {
   };
   const history: Responder = (msg) => pages[(msg.params!["cursor"] as string | undefined) ?? ""];
 
-  it("resumes with ORCA's policy and replays the history, page by page, before the session is returned", async () => {
+  it("resumes with Orrery's policy and replays the history, page by page, before the session is returned", async () => {
     const s = scriptedHost(() => ({ ...BASE, "thread/turns/list": history }));
     const events: SessionUpdateEvent[] = [];
     let continuity: CodexSessionContinuity | undefined;
@@ -1130,7 +1135,7 @@ describe("resuming a thread", () => {
     const required = scriptedHost(() => ({ ...BASE, "thread/resume": refused }));
     const error = (await open(required.host, { resumeThreadId: "thr_old", requireContextRecovery: true }).catch(
       (e: unknown) => e,
-    )) as OrcaError;
+    )) as OrreryError;
     expect(error).toMatchObject({ code: "AGENT_PROTOCOL", details: { contextRecoveryReason: "load-failed" } });
     // provider text stays out of the failure
     expect(error.message).not.toContain("rollout");
@@ -1201,7 +1206,7 @@ describe("resuming a thread", () => {
 
 describe("a restart on the exec gate route (#1171)", () => {
   const EXECUTOR = { url: "ws://127.0.0.1:41000/", bearerToken: "T".repeat(43) };
-  const GATE = [{ environmentId: "orca-gate", cwd: CWD, runtimeWorkspaceRoots: [CWD] }];
+  const GATE = [{ environmentId: "orrery-gate", cwd: CWD, runtimeWorkspaceRoots: [CWD] }];
   const gated = (i: number, over: Record<string, Responder> = {}): Record<string, Responder> => ({
     ...BASE,
     "environment/add": () => ({}),
@@ -1228,7 +1233,7 @@ describe("a restart on the exec gate route (#1171)", () => {
     expect(m.indexOf("environment/add")).toBeGreaterThan(m.indexOf("account/read"));
     expect(m.indexOf("environment/status")).toBeLessThan(m.indexOf("thread/resume"));
     expect(s.procs[1]!.received.find((x) => x.method === "thread/resume")?.params).toMatchObject({
-      environments: [{ environmentId: "orca-gate", cwd: CWD }],
+      environments: [{ environmentId: "orrery-gate", cwd: CWD }],
     });
     await session.close();
   });

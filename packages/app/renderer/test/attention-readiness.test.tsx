@@ -2,7 +2,7 @@
 /** Replays the engine/read-model ordering pinned by daemon/test/input-readiness.test.ts. */
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import type { InputsListResult, NotificationMessage, OpenInputView } from "@orca/protocol";
+import type { InputsListResult, NotificationMessage, OpenInputView } from "@orrery/protocol";
 import type { BridgeResult } from "../../src/bridge.js";
 import { AttentionSurface } from "../src/attention/attention-surface.js";
 import { useAttention, type AttentionFeed } from "../src/attention/use-attention.js";

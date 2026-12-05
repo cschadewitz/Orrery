@@ -9,8 +9,8 @@ import {
   REMOTES_BINDING_METHOD,
   REMOTES_TAILNET_BINDING_METHOD,
   RemotesBindingParamsSchema,
-} from "@orca/protocol";
-import { hello, startDaemon, type DaemonHandle, type MethodTable } from "@orca/daemon";
+} from "@orrery/protocol";
+import { hello, startDaemon, type DaemonHandle, type MethodTable } from "@orrery/daemon";
 import { DaemonClient, DaemonClientError } from "../src/client/daemon-client.js";
 
 const view = { remote: { id: "build-box" }, binding: `sha256:${"a".repeat(64)}` };
@@ -60,7 +60,7 @@ describe("remotesReview over a real connection (#1229)", () => {
   const daemons: DaemonHandle[] = [];
   const start = async (methods: MethodTable) => {
     const d = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read"],
       auth: { mode: "loopback-unauthenticated" },
       methods: { [HELLO_METHOD]: hello, ...methods },

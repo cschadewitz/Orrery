@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { parseOrcaConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { memoryStores, type Stores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { parseOrreryConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { memoryStores, type Stores } from "@orrery/store";
 import {
   builtinExecutors,
   completed,
@@ -10,7 +10,7 @@ import {
   Orchestrator,
   PausingHumanInput,
   runLeaseResource,
-} from "@orca/engine";
+} from "@orrery/engine";
 import { ConfigurationGenerations } from "../src/configuration-generation.js";
 import type { RunContext } from "../src/run-context.js";
 
@@ -42,7 +42,7 @@ async function make(stores: Stores = memoryStores(), version = "1") {
   const finish = latch();
   const seen: string[] = [];
   const definition = workflow(version);
-  const config = parseOrcaConfig({ agents: [] });
+  const config = parseOrreryConfig({ agents: [] });
   const executors = builtinExecutors().register({
     type: "custom:work",
     execute: async (ctx) => {

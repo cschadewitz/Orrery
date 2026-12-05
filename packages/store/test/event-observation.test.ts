@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { consoleLogger, parseWorkflow, type OrcaEvent, type OrcaEventInput } from "@orca/core";
-import { childBundle } from "@orca/testing/child-bundle";
+import { consoleLogger, parseWorkflow, type OrreryEvent, type OrreryEventInput } from "@orrery/core";
+import { childBundle } from "@orrery/testing/child-bundle";
 import { InMemoryEventStore } from "../src/event-store.js";
 import { FileExecutionStore } from "../src/execution-store.js";
 import { JsonlEventStore } from "../src/jsonl-event-store.js";
@@ -29,12 +29,12 @@ const createdInput = {
     workspace: { hostId: "host", cwd: "/workspace" },
     vars: { secret: "private-observation-value" },
   },
-} satisfies OrcaEventInput;
-const startedInput = { runId: "run", type: "run.started", payload: {} } satisfies OrcaEventInput;
+} satisfies OrreryEventInput;
+const startedInput = { runId: "run", type: "run.started", payload: {} } satisfies OrreryEventInput;
 const serialize = (events: unknown[]) => events.map((event) => JSON.stringify(event) + "\n").join("");
 
 async function fixture(protectedRun = false) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-event-observation-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-event-observation-"));
   dirs.push(dir);
   const messages: string[] = [];
   const raw = new JsonlEventStore(
@@ -461,7 +461,7 @@ describe("in-memory complete observations", () => {
     const created = await events.append(createdInput);
     const observed = await events.readObservation("run", limits);
     expect(observed.events).toEqual([created]);
-    (observed.events[0] as OrcaEvent).id = "mutated";
+    (observed.events[0] as OrreryEvent).id = "mutated";
     await observed.verifyUnchanged();
     expect((await events.readObservation("run", limits)).events[0]?.id).toBe(created.id);
     await events.append(startedInput);

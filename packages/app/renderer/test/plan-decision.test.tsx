@@ -5,14 +5,14 @@
  *
  * The issue's "done when" is that deciding from the app produces the same journal entry as
  * the CLI and that reopening never silently re-decides. The journal entry is the daemon's
- * (`plan-control.ts` turns the request into the same `evaluateDecision` call `orca plan
+ * (`plan-control.ts` turns the request into the same `evaluateDecision` call `orrery plan
  * decide` makes), so what is asserted here is the request: `{ planId, key, option,
  * rationale }`, nothing added, nothing left empty — and that a reopen sends a reopen and
  * nothing else.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { DecisionView } from "@orca/protocol";
+import type { DecisionView } from "@orrery/protocol";
 import { ANNOUNCER_ATTRIBUTE } from "../src/a11y/announcer.js";
 import { DecisionMode } from "../src/plan/decision-mode.js";
 import { decideParams, reopenQuestion } from "../src/plan/decision-model.js";
@@ -79,10 +79,10 @@ describe("the matrix", () => {
 
     // The recommended column, header to total, is the accent one; the other is not.
     const cookie = within(table).getByRole("button", { name: "Decide Signed cookie" });
-    expect(cookie.closest("th")!.classList.contains("orca-matrix__win")).toBe(true);
+    expect(cookie.closest("th")!.classList.contains("orrery-matrix__win")).toBe(true);
     const redis = within(table).getByRole("button", { name: "Decide Redis" });
-    expect(redis.closest("th")!.classList.contains("orca-matrix__win")).toBe(false);
-    expect(table.querySelectorAll("td.orca-matrix__win")).toHaveLength(DATASTORE.criteria.length + 1);
+    expect(redis.closest("th")!.classList.contains("orrery-matrix__win")).toBe(false);
+    expect(table.querySelectorAll("td.orrery-matrix__win")).toHaveLength(DATASTORE.criteria.length + 1);
 
     // Nothing has evaluated it: the recommendation says it is a preview.
     expect(screen.getByText(/The matrix recommends Signed cookie/)).toBeTruthy();

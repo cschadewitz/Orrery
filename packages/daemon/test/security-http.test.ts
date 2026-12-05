@@ -8,9 +8,9 @@ import { CredentialStore } from "../src/auth/index.js";
  * between principals, gate decisions and the audit trail - against a real orchestrator.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PlanService } from "@orca/engine";
-import { RequestSchema } from "@orca/core";
-import { PROTOCOL_VERSION } from "@orca/protocol";
+import { PlanService } from "@orrery/engine";
+import { RequestSchema } from "@orrery/core";
+import { PROTOCOL_VERSION } from "@orrery/protocol";
 import { harness, recordGateArtifact, putArtifact, recordJsonArtifact, raw, type Harness } from "./security-harness.js";
 
 let h: Harness;
@@ -27,7 +27,7 @@ describe("authentication on /rpc", () => {
   it("asks for a credential when none is sent, before reading the body", async () => {
     const r = await h.rpc(undefined, "runs.list");
     expect(r.status).toBe(401);
-    expect(r.headers.get("www-authenticate")).toBe('Bearer realm="orca"');
+    expect(r.headers.get("www-authenticate")).toBe('Bearer realm="orrery"');
     expect(r.body).toEqual({
       kind: "response",
       id: 0,
@@ -70,7 +70,7 @@ describe("authentication on /rpc", () => {
 
   it.each(["revoked", "expired", "reduced-grants"])("refreshes %s authority after a pending body", async (change) => {
     await h.close();
-    const dir = await mkdtemp(join(tmpdir(), "orca-http-auth-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-http-auth-"));
     const file = join(dir, "credentials.json");
     let now = Date.now();
     const credentials = new CredentialStore({ file, now: () => new Date(now) });
@@ -184,8 +184,8 @@ describe("operation authorization", () => {
     expect(owner.storeDir).toBe("/srv/store");
     expect(owner.deployment).toEqual({
       kind: "managed",
-      adapter: "/opt/orca/orca-release.py",
-      manifest: "/etc/orca/deployment.json",
+      adapter: "/opt/orrery/orrery-release.py",
+      manifest: "/etc/orrery/deployment.json",
       ring: "preview",
     });
     expect(viewer.deployment).toBeUndefined();

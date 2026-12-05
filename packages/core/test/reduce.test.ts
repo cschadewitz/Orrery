@@ -5,16 +5,16 @@ import {
   reduceRunSummary,
   runSummary,
   RUN_SUMMARY_EVENT_TYPES,
-  type OrcaEvent,
-} from "@orca/core";
+  type OrreryEvent,
+} from "@orrery/core";
 
 let seq = 0;
-const ev = (type: OrcaEvent["type"], payload: unknown): OrcaEvent =>
-  ({ id: `evt_${seq}`, seq: seq++, runId: "run_1", at: "2026-01-01T00:00:00.000Z", type, payload }) as OrcaEvent;
+const ev = (type: OrreryEvent["type"], payload: unknown): OrreryEvent =>
+  ({ id: `evt_${seq}`, seq: seq++, runId: "run_1", at: "2026-01-01T00:00:00.000Z", type, payload }) as OrreryEvent;
 
 describe("reduceRun", () => {
   it("projects events into run state", () => {
-    const events: OrcaEvent[] = [
+    const events: OrreryEvent[] = [
       ev("run.created", {
         workflowId: "wf",
         workflowVersion: "1",
@@ -54,7 +54,7 @@ describe("reduceRun", () => {
     expect(s.lastSeq).toBe(8);
   });
   it("tracks child runs per branch with their final status", () => {
-    const events: OrcaEvent[] = [
+    const events: OrreryEvent[] = [
       ev("run.created", {
         workflowId: "wf",
         workflowVersion: "1",
@@ -88,7 +88,7 @@ describe("reduceRun", () => {
       data: {},
       createdAt: "t",
     });
-    const events: OrcaEvent[] = [
+    const events: OrreryEvent[] = [
       ev("run.created", {
         workflowId: "wf",
         workflowVersion: "1",
@@ -114,7 +114,7 @@ describe("reduceRun", () => {
     expect(r?.data).toEqual({ k: 1 });
   });
   it("uses the step.completed result as-is when nothing was recorded during the step", () => {
-    const events: OrcaEvent[] = [
+    const events: OrreryEvent[] = [
       ev("run.created", {
         workflowId: "wf",
         workflowVersion: "1",
@@ -128,7 +128,7 @@ describe("reduceRun", () => {
     expect(reduceRun(events).steps.step_1?.result).toEqual({ artifactIds: ["art_9"], data: {} });
   });
   it("accumulates step.inputs ids without duplicates", () => {
-    const events: OrcaEvent[] = [
+    const events: OrreryEvent[] = [
       ev("run.created", {
         workflowId: "wf",
         workflowVersion: "1",
@@ -226,7 +226,7 @@ describe("reduceRun", () => {
 describe("reduceRunSummary", () => {
   /** The summary reducer mirrors applyEvent's run-level cases; these logs pin them together. */
   // Built lazily: `ev` shares a sequence counter with the tests above.
-  const logs: Record<string, () => OrcaEvent[]> = {
+  const logs: Record<string, () => OrreryEvent[]> = {
     "waiting on a step": () => [
       ev("run.created", {
         workflowId: "wf",
@@ -297,7 +297,7 @@ describe("reduceRunSummary", () => {
       expect(reduceRunSummary(events)).toEqual(full);
       expect(
         reduceRunSummary(
-          events.filter((e) => (RUN_SUMMARY_EVENT_TYPES as readonly OrcaEvent["type"][]).includes(e.type)),
+          events.filter((e) => (RUN_SUMMARY_EVENT_TYPES as readonly OrreryEvent["type"][]).includes(e.type)),
         ),
       ).toEqual(full);
     });

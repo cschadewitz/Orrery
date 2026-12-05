@@ -16,7 +16,7 @@
  * Work that throws writes nothing. That is serializable for what the work read: a commit is
  * refused rather than applied over a write the work never saw.
  */
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import type {
   ConditionalWriteResult,
   DocumentPage,
@@ -51,7 +51,7 @@ class StagedCollection<T extends { id: string }> implements VersionedDocumentSto
   ) {}
 
   private live(): void {
-    if (this.tx.done) throw new OrcaError("STORE_WRITE", "this unit of work has already finished");
+    if (this.tx.done) throw new OrreryError("STORE_WRITE", "this unit of work has already finished");
   }
 
   /** The committed document, recording what was seen. */
@@ -187,8 +187,8 @@ export function sqliteUnitOfWork(
   };
 }
 
-function stale(where: { collection: string; id?: string }): OrcaError {
-  return new OrcaError("REVISION_STALE", "metadata read by this unit of work changed before it committed", {
+function stale(where: { collection: string; id?: string }): OrreryError {
+  return new OrreryError("REVISION_STALE", "metadata read by this unit of work changed before it committed", {
     unitOfWork: true,
     ...where,
   });

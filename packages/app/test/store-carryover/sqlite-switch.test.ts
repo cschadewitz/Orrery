@@ -7,8 +7,8 @@ import { mkdirSync, readdirSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { enterFirstRunWriter } from "@orca/protocol/first-run-fence";
-import { fileStores, recordedStoreBackend, SQLITE_SWITCH_DIR, sqliteStores, StoreFormatError } from "@orca/store";
+import { enterFirstRunWriter } from "@orrery/protocol/first-run-fence";
+import { fileStores, recordedStoreBackend, SQLITE_SWITCH_DIR, sqliteStores, StoreFormatError } from "@orrery/store";
 import { desktopSqliteSwitch } from "../../../cli/src/desktop-sqlite-switch.js";
 import { OWNERSHIP_DIRECTORY, reserveFirstRunOwnership } from "../../src/main/first-run/ownership.js";
 import {
@@ -36,7 +36,7 @@ const toFiles = (claim: string) => ({ to: "files" as const, after: claim });
 async function appWorkspace() {
   const path = await selected();
   launch(path); // An earlier daemon ran, and its exit was observed.
-  const store = await populated(join(path, ".orca"));
+  const store = await populated(join(path, ".orrery"));
   const owner = reserveFirstRunOwnership(path);
   const hold = await enterFirstRunWriter(path, store, owner.launchToken!());
   expect(hold?.check()).toBe(true);
@@ -148,7 +148,7 @@ it("refuses, changing nothing, without the app's fence or on Windows", async () 
   expect(await desktopSqliteSwitch(plain, undefined, "0.8.0", toSqlite("a".repeat(64)))).toMatchObject({
     status: "refused",
     reason: "SWITCH_REFUSED",
-    message: expect.stringContaining("orca store sqlite convert"),
+    message: expect.stringContaining("orrery store sqlite convert"),
   });
   expect(await contents(plain)).toEqual(before);
 

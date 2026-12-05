@@ -26,7 +26,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const tmp = () => {
-  const dir = mkdtempSync(join(tmpdir(), "orca-repository-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-repository-test-"));
   dirs.push(dir);
   return dir;
 };
@@ -61,10 +61,10 @@ function commit(dir: string, text: string) {
   git(dir, "commit", "-q", "-am", text.trim());
 }
 
-/** A server whose home is a temporary directory, with ORCA set up there (its root exists). */
+/** A server whose home is a temporary directory, with Orrery set up there (its root exists). */
 function server(options: { setUp?: boolean; fail?: (command: readonly string[]) => boolean } = {}) {
   const home = tmp();
-  if (options.setUp !== false) mkdirSync(join(home, ".local/share/orca-server"), { recursive: true });
+  if (options.setUp !== false) mkdirSync(join(home, ".local/share/orrery-server"), { recursive: true });
   const commands: string[][] = [];
   const transport: CourierTransport = {
     exec: (command) => {
@@ -78,7 +78,7 @@ function server(options: { setUp?: boolean; fail?: (command: readonly string[]) 
       return Promise.resolve();
     },
   };
-  return { home, transport, commands, root: join(home, ".local/share/orca-server") };
+  return { home, transport, commands, root: join(home, ".local/share/orrery-server") };
 }
 
 async function push(local: string, transport: CourierTransport, name = "app", requested: string[] = []) {
@@ -242,7 +242,7 @@ describe("pushRepository", () => {
 
   it("refuses a machine that is not set up yet, before anything is made", async () => {
     const host = server({ setUp: false });
-    await expect(push(repo(), host.transport)).rejects.toThrow(/not an ORCA server yet/);
+    await expect(push(repo(), host.transport)).rejects.toThrow(/not an Orrery server yet/);
     expect(host.commands).toHaveLength(1);
   });
 });
@@ -353,6 +353,6 @@ describe("what is pushed", () => {
     expect(repositoryName("My App.git")).toBe("my-app");
     expect(() => repositoryName("..")).toThrow(/--name/);
     expect(() => hostRepositoryPaths("/home/a b", "app")).toThrow(/server root/);
-    expect(() => hostRepositoryPaths("/srv/orca", "../x")).toThrow(/repository name/);
+    expect(() => hostRepositoryPaths("/srv/orrery", "../x")).toThrow(/repository name/);
   });
 });

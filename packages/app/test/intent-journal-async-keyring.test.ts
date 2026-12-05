@@ -38,7 +38,7 @@ function open(key: Buffer, bytes: Buffer): string {
   return Buffer.concat([decipher.update(bytes.subarray(19)), decipher.final()]).toString("utf8");
 }
 
-/** One process's view of a locked GNOME keyring that holds ORCA's key. */
+/** One process's view of a locked GNOME keyring that holds Orrery's key. */
 function keyring(keyringKey: Buffer, options: { backend?: string; delayMs?: () => number } = {}) {
   let answer!: (action: "unlock" | "cancel") => void;
   const answered = new Promise<"unlock" | "cancel">((resolve) => (answer = resolve));
@@ -89,7 +89,7 @@ function synchronous(keyringKey: Buffer): IntentEncryption {
 }
 
 function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), "orca-intent-async-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-intent-async-"));
   dirs.push(dir);
   const scope: IntentScope = { target: "bundled:/workspace", workspaceId: "workspace", principalId: "local" };
   return { dir, path: join(dir, "admission-intents.enc"), key: randomBytes(32), scope };

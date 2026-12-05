@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { PermissionPolicy } from "@orca/core";
+import type { PermissionPolicy } from "@orrery/core";
 import {
   CODEX_ASK_OPTIONS,
   codexAskRequest,
@@ -32,15 +32,15 @@ let ws: string;
 let scope: PermissionEvalContext;
 
 beforeAll(async () => {
-  root = realpathSync(await mkdtemp(join(tmpdir(), "orca-codex-policy-call-1155-")));
+  root = realpathSync(await mkdtemp(join(tmpdir(), "orrery-codex-policy-call-1155-")));
   ws = join(root, "ws");
   await mkdir(join(ws, "src"), { recursive: true });
-  await mkdir(join(ws, ".orca"), { recursive: true });
+  await mkdir(join(ws, ".orrery"), { recursive: true });
   await writeFile(join(ws, "src", "a.ts"), "x\n");
-  await writeFile(join(ws, "orca.permissions.json"), "{}\n");
+  await writeFile(join(ws, "orrery.permissions.json"), "{}\n");
   scope = {
     workspaceCwd: ws,
-    protectedPaths: { readOnly: [join(ws, "orca.permissions.json")], noAccess: [join(ws, ".orca")] },
+    protectedPaths: { readOnly: [join(ws, "orrery.permissions.json")], noAccess: [join(ws, ".orrery")] },
   };
 });
 afterAll(async () => {
@@ -183,7 +183,7 @@ const ROWS: Row[] = [
       changes: [
         { path: join(ws, "src", "new.ts"), kind: { type: "add" }, diff: "" },
         { path: join(ws, "src", "a.ts"), kind: { type: "update", move_path: null }, diff: "" },
-        { path: join(ws, "orca.permissions.json"), kind: { type: "delete" }, diff: "" },
+        { path: join(ws, "orrery.permissions.json"), kind: { type: "delete" }, diff: "" },
         { path: join(ws, "src", "a.ts"), kind: { type: "update", move_path: join(ws, "src", "b.ts") }, diff: "" },
       ],
     }),
@@ -191,7 +191,7 @@ const ROWS: Row[] = [
       const a = join(ws, "src", "a.ts");
       const b = join(ws, "src", "b.ts");
       const added = join(ws, "src", "new.ts");
-      const sidecar = join(ws, "orca.permissions.json");
+      const sidecar = join(ws, "orrery.permissions.json");
       const reason = "refactor";
       return [
         { title: `Add ${added}`, kind: "edit", locations: [added], reason },
@@ -206,7 +206,7 @@ const ROWS: Row[] = [
       const a = join(ws, "src", "a.ts");
       const b = join(ws, "src", "b.ts");
       const added = join(ws, "src", "new.ts");
-      const sidecar = join(ws, "orca.permissions.json");
+      const sidecar = join(ws, "orrery.permissions.json");
       return [
         acpAsk({ title: `Add ${added}`, kind: "edit", locations: [{ path: added }] }),
         acpAsk({ title: `Edit ${a}`, kind: "edit", locations: [{ path: a }] }),
@@ -245,7 +245,7 @@ const ROWS: Row[] = [
         kind: "other",
         input: { title: "x" },
         locations: [],
-        // The tool Codex names is a claim ORCA cannot check (#1021): no allow decides it.
+        // The tool Codex names is a claim Orrery cannot check (#1021): no allow decides it.
         mcpClaim: {
           source: "codex-app-server-elicitation",
           verified: false,
@@ -342,7 +342,7 @@ describe("each Codex ask kind maps to the neutral call shape (#1155)", () => {
 
 describe("the same decision and the same answer as the ACP route", () => {
   // An MCP ask is a claim on this route (#1155 review) and decided as one: its own controls are
-  // below, not parity with an ACP ask whose title ORCA would take at its word.
+  // below, not parity with an ACP ask whose title Orrery would take at its word.
   for (const row of ROWS.filter((r) => r.method !== "mcpServer/elicitation/request"))
     for (const [policyName, policy] of POLICIES)
       it(`${row.name}, under ${policyName}`, async () => {
@@ -446,7 +446,7 @@ describe("an MCP tool Codex names is decided as a claim (#1021, #1155 review)", 
   });
 });
 
-describe("the asks ORCA declines unasked keep their neutral shape, and stay declined", () => {
+describe("the asks Orrery declines unasked keep their neutral shape, and stay declined", () => {
   const allowAll: PermissionPolicy = { default: "allow", rules: [] };
 
   it("a write to a running terminal (the stdin kind)", () => {
@@ -475,7 +475,7 @@ describe("the asks ORCA declines unasked keep their neutral shape, and stay decl
     // Were it ever decided, nothing could allow it: it is approximate, and has no command input.
     const call = (m as { call: PolicyCall }).call;
     expect(explainPermission(allowAll, call, scope).decision).not.toBe("allow");
-    // An ask ORCA cannot read is still declined, with no call.
+    // An ask Orrery cannot read is still declined, with no call.
     const bad = codexAskRequest("thr", "item/commandExecution/requestApproval", {
       kind: "writeStdin",
       ...TARGET,
@@ -510,7 +510,7 @@ describe("the asks ORCA declines unasked keep their neutral shape, and stay decl
     });
     expect(m).toEqual({
       target: TARGET,
-      refused: "a grant for the rest of the turn, which ORCA's one-call policy cannot decide",
+      refused: "a grant for the rest of the turn, which Orrery's one-call policy cannot decide",
       call: {
         title: "Access for the rest of the turn",
         kind: "other",
@@ -522,7 +522,7 @@ describe("the asks ORCA declines unasked keep their neutral shape, and stay decl
       },
     });
     expect(explainPermission(allowAll, (m as { call: PolicyCall }).call, scope).decision).not.toBe("allow");
-    // A profile of a shape ORCA does not know is declined just the same, with no call.
+    // A profile of a shape Orrery does not know is declined just the same, with no call.
     for (const bad of [
       null,
       { network: { enabled: "yes" } },
@@ -537,7 +537,7 @@ describe("the asks ORCA declines unasked keep their neutral shape, and stay decl
       });
       expect(got, JSON.stringify(bad)).toEqual({
         target: TARGET,
-        refused: "a grant for the rest of the turn, which ORCA's one-call policy cannot decide",
+        refused: "a grant for the rest of the turn, which Orrery's one-call policy cannot decide",
       });
     }
   });

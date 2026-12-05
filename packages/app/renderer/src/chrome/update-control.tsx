@@ -11,14 +11,14 @@ import { LinuxUpdateNotice } from "./linux-update-notice.js";
 // component subscription. The preload owns which lease may send prepare/release.
 const priorInert = new WeakMap<HTMLElement, boolean>();
 export function UpdateControl(): JSX.Element | null {
-  const [state, setState] = useState(() => window.orca.updates.read());
+  const [state, setState] = useState(() => window.orrery.updates.read());
   const keyboard = useKeyboard();
   const announce = useAnnounce();
-  useEffect(() => window.orca.updates.subscribe(setState), []);
+  useEffect(() => window.orrery.updates.subscribe(setState), []);
   useLayoutEffect(
     () =>
-      window.orca.updates.prepare((locked) => {
-        const root = document.querySelector<HTMLElement>(".orca-window");
+      window.orrery.updates.prepare((locked) => {
+        const root = document.querySelector<HTMLElement>(".orrery-window");
         if (!root) return false;
         if (locked) {
           if (!priorInert.has(root)) priorInert.set(root, Boolean(root.inert));
@@ -54,7 +54,7 @@ export function UpdateControl(): JSX.Element | null {
                   : "Check for updates";
   const act = useCallback(() => {
     if (!busy)
-      void window.orca.updates.act(action).then((result) => {
+      void window.orrery.updates.act(action).then((result) => {
         if (!result.ok) announce(result.error.message);
       });
   }, [action, busy, announce]);
@@ -73,16 +73,16 @@ export function UpdateControl(): JSX.Element | null {
       scope: "global",
       label: automatic ? "Turn off automatic updates" : "Turn on automatic updates",
       action: () =>
-        void window.orca.preferences.write({ updates: { automatic: !automatic } }).then((result) => {
+        void window.orrery.preferences.write({ updates: { automatic: !automatic } }).then((result) => {
           if (!result.ok) announce(result.error.message);
           else announce(automatic ? "Automatic updates are off" : "Automatic updates are on");
         }),
     });
   }, [keyboard, automatic, announce, state.phase]);
   if (state.phase === "unavailable")
-    return window.orca.platform === "darwin" ? (
+    return window.orrery.platform === "darwin" ? (
       <MacUpdateControl />
-    ) : window.orca.platform === "linux" ? (
+    ) : window.orrery.platform === "linux" ? (
       <LinuxUpdateNotice />
     ) : null;
   return (

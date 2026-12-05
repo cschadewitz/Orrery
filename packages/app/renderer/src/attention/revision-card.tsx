@@ -1,6 +1,6 @@
 /** One mounting contract for Attention and step detail, with no invented replacement capability. */
 import { useRef, useState, type JSX } from "react";
-import type { OpenInputView, RevisionBoundaryView } from "@orca/protocol";
+import type { OpenInputView, RevisionBoundaryView } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { Button, Card, ObjectId, Text, Well, textClass } from "../ui/index.js";
 import { ArtifactRefs } from "./artifact-refs.js";
@@ -64,7 +64,7 @@ export function PendingCorrection({ entry, feed }: { entry: AttentionRevision; f
     pending.payload &&
     pending.boundary;
   return (
-    <section aria-label="Recorded correction" className="orca-attn__cards">
+    <section aria-label="Recorded correction" className="orrery-attn__cards">
       {entry.input && (
         <div>
           <Text style="body-strong">{entry.input.question}</Text>
@@ -106,7 +106,7 @@ export function PendingCorrection({ entry, feed }: { entry: AttentionRevision; f
         </>
       ) : (
         <Card tone="gate" eyebrow="Recorded correction">
-          <div className="orca-attn__card-body">
+          <div className="orrery-attn__card-body">
             <Text style="caption">{REVISION_LABELS[entry.summary.state]} correction</Text>
             {/* A read-only summary, so the whole id, with its tail lifted out of it. */}
             <Text style="mono-id">

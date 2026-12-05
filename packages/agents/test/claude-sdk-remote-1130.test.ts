@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { HostSpecSchema, OrcaError, silentLogger, type PermissionPolicy } from "@orca/core";
+import { HostSpecSchema, OrreryError, silentLogger, type PermissionPolicy } from "@orrery/core";
 import {
   SshHost,
   claudeSdkPermissionBridge,
@@ -90,7 +90,7 @@ exec "${process.execPath}" "${STAND_IN}" "$@"
 }
 
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-remote-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-remote-")));
   ws = join(dir, "remote-ws");
   await mkdir(ws);
   sshLog = join(dir, "ssh.log");
@@ -99,7 +99,7 @@ beforeEach(async () => {
     ssh,
     `#!/bin/sh
 printf '%s' "$*" | tr '\\n' ' ' >> "${sshLog}"; echo >> "${sshLog}"
-case "$*" in *orca_relay*) ;; *orca_reap*) [ -e "${dir}/no-stop" ] && exit 255 ;; esac
+case "$*" in *orrery_relay*) ;; *orrery_reap*) [ -e "${dir}/no-stop" ] && exit 255 ;; esac
 while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
 shift
 exec env -i PATH="${join(dir, "remote-bin")}:/usr/bin:/bin" HOME="${dir}" bash -c "$*"
@@ -145,8 +145,8 @@ describe("the remote command line (#1130)", () => {
     });
     expect(script).toContain("unset TOKEN || exit 125");
     expect(script).toContain(`cd '/work/o'\\''brien' || exit 125`);
-    expect(script).toContain(`export "$orca_k"\n  exec '/opt/claude code/claude' --print 'it'\\''s $HOME'\n) < <(`);
-    expect(script).toContain("case $orca_n in FOO) ;;");
+    expect(script).toContain(`export "$orrery_k"\n  exec '/opt/claude code/claude' --print 'it'\\''s $HOME'\n) < <(`);
+    expect(script).toContain("case $orrery_n in FOO) ;;");
     expect(script).not.toMatch(/\benv [A-Z]/);
   });
 
@@ -170,7 +170,7 @@ describe("the remote command line (#1130)", () => {
       claudeSdkRemoteScript({ agentId: "a", hostId: "h", command, args: ["-c", "echo ran"], cwd: ws, names, token });
     expect(runScript(script(["FOO"]), claudeSdkRemoteEnvInput({ BAR: "x" }))).toEqual({ code: 125, stdout: "" });
     expect(runScript(script(["FOO"]), "FOO eA==\n")).toEqual({ code: 125, stdout: "" });
-    expect(runScript(script([], "orca-no-such-claude"), claudeSdkRemoteEnvInput({}))).toEqual({
+    expect(runScript(script([], "orrery-no-such-claude"), claudeSdkRemoteEnvInput({}))).toEqual({
       code: 127,
       stdout: "",
     });
@@ -264,7 +264,7 @@ describe("the remote command line (#1130)", () => {
     }
   });
 
-  it("stops everything by itself when ORCA's heartbeat stops arriving, with no connection back", async () => {
+  it("stops everything by itself when Orrery's heartbeat stops arriving, with no connection back", async () => {
     const t = claudeSdkRemoteToken();
     const pids = join(dir, "pids");
     // Input stays open and silent, as a connection to an unreachable daemon would.
@@ -275,16 +275,16 @@ describe("the remote command line (#1130)", () => {
     child.stdin.end();
   });
 
-  it("stops a claude that stopped reading, though ORCA's heartbeat still arrives: the relay stuck writing cannot hold it", async () => {
+  it("stops a claude that stopped reading, though Orrery's heartbeat still arrives: the relay stuck writing cannot hold it", async () => {
     const t = claudeSdkRemoteToken();
     const pids = join(dir, "pids");
     const child = launch(t, stubborn(pids), { intervalMs: 300, timeoutS: 2, graceS: 1 });
     const [shell, sleeper] = await pidsIn(pids);
     child.stdin.on("error", () => undefined);
-    // More than any pipe holds, then the heartbeat as a live ORCA would keep sending it.
+    // More than any pipe holds, then the heartbeat as a live Orrery would keep sending it.
     const line = `${"x".repeat(1023)}\n`;
     for (let i = 0; i < 1024; i++) child.stdin.write(line);
-    const beat = setInterval(() => child.stdin.write("ORCA-CLAUDE-SDK-PING\n"), 300);
+    const beat = setInterval(() => child.stdin.write("Orrery-CLAUDE-SDK-PING\n"), 300);
     try {
       await until(() => Promise.resolve(!alive(shell) && !alive(sleeper)), 15_000);
     } finally {
@@ -300,7 +300,7 @@ describe("the remote command line (#1130)", () => {
     // look like a lost heartbeat; the wait still spans more than the timeout.
     const child = launch(t, stubborn(pids), { intervalMs: 300, timeoutS: 3, graceS: 1 });
     const [shell, sleeper] = await pidsIn(pids);
-    const beat = setInterval(() => child.stdin.write("ORCA-CLAUDE-SDK-PING\n"), 300);
+    const beat = setInterval(() => child.stdin.write("Orrery-CLAUDE-SDK-PING\n"), 300);
     await new Promise((r) => setTimeout(r, 4_500));
     clearInterval(beat);
     expect(alive(shell) && alive(sleeper)).toBe(true);
@@ -326,7 +326,7 @@ describe("the remote command line (#1130)", () => {
     await expect(readFile(marker)).rejects.toThrow();
   });
 
-  const stateDir = () => join(dir, ".cache", "orca", "claude-sdk");
+  const stateDir = () => join(dir, ".cache", "orrery", "claude-sdk");
   const stateOf = async (t: string) => (await readFile(join(stateDir(), `${t}.state`), "utf8")).trim();
   async function setState(t: string, state: string): Promise<void> {
     await mkdir(stateDir(), { recursive: true });
@@ -353,7 +353,7 @@ describe("the remote command line (#1130)", () => {
       join(bin, "grep"),
       `#!/bin/sh
 if [ -e "${hold}" ]; then
-  for f in "$HOME"/.cache/orca/claude-sdk/*.state; do
+  for f in "$HOME"/.cache/orrery/claude-sdk/*.state; do
     case "$(cat "$f" 2>/dev/null)" in admitted*) : > "${held}"; while [ -e "${hold}" ]; do sleep 0.05; done ;; esac
   done
 fi
@@ -560,37 +560,37 @@ exec ${realGrep} "$@"
       token: t,
     });
     expect(runScript(script, claudeSdkRemoteEnvInput({})).code).toBe(3);
-    const state = join(dir, ".cache", "orca", "claude-sdk", `${t}.state`);
+    const state = join(dir, ".cache", "orrery", "claude-sdk", `${t}.state`);
     expect((await readFile(state, "utf8")).trim()).toBe("done");
     expect(runScript(claudeSdkRemoteStopScript(t), "").code).toBe(0);
     expect((await readFile(state, "utf8")).trim()).toBe("done");
   });
 
-  it("carries the agent's literal env and ORCA's, without credentials ORCA would carry, and refuses a secret reference", () => {
+  it("carries the agent's literal env and Orrery's, without credentials Orrery would carry, and refuses a secret reference", () => {
     expect(
       claudeSdkRemoteEnvironment(
         { id: "a", env: { ANTHROPIC_MODEL: "mine", FOO: "1" } },
-        { ORCA_RUN: "r", ANTHROPIC_API_KEY: "daemon", CLAUDE_CODE_USE_BEDROCK: "1", HIDDEN: "x" },
+        { ORRERY_RUN: "r", ANTHROPIC_API_KEY: "daemon", CLAUDE_CODE_USE_BEDROCK: "1", HIDDEN: "x" },
         ["HIDDEN"],
       ),
-    ).toEqual({ ORCA_RUN: "r", ANTHROPIC_MODEL: "mine", FOO: "1" });
+    ).toEqual({ ORRERY_RUN: "r", ANTHROPIC_MODEL: "mine", FOO: "1" });
     const refused = (() => {
       try {
         claudeSdkRemoteEnvironment({ id: "a", env: { TOKEN: { secret: "t" } } });
       } catch (e) {
-        return e as OrcaError;
+        return e as OrreryError;
       }
     })();
     expect(refused?.code).toBe("NOT_SUPPORTED");
-    expect(refused?.message).toMatch(/secrets are read only on ORCA's own machine/);
+    expect(refused?.message).toMatch(/secrets are read only on Orrery's own machine/);
   });
 });
 
 describe("preflight on an SSH host (#1130)", () => {
   it("asks that machine's claude for its version and sign-in, over the host's ssh", async () => {
     await remoteClaude(SIGNED_IN);
-    const preflight = await claudeSdkSshPreflight({ host, agent, cwd: ws, orcaEnv: { ORCA_RUN: "r" } });
-    expect(preflight).toMatchObject({ executable: "claude", version: "2.1.332", env: { ORCA_RUN: "r" } });
+    const preflight = await claudeSdkSshPreflight({ host, agent, cwd: ws, orreryEnv: { ORRERY_RUN: "r" } });
+    expect(preflight).toMatchObject({ executable: "claude", version: "2.1.332", env: { ORRERY_RUN: "r" } });
     const lines = (await readFile(sshLog, "utf8")).trim().split("\n");
     expect(lines).toHaveLength(2);
     for (const line of lines) expect(line).toMatch(/^-T -o BatchMode=yes .*build-box\.invalid -- bash -c /);
@@ -598,15 +598,15 @@ describe("preflight on an SSH host (#1130)", () => {
 
   it("refuses a claude that is not signed in there, with guidance that names the host", async () => {
     await remoteClaude(SIGNED_OUT);
-    const error = (await claudeSdkSshPreflight({ host, agent, cwd: ws }).catch((e: unknown) => e)) as OrcaError;
-    expect(error).toBeInstanceOf(OrcaError);
+    const error = (await claudeSdkSshPreflight({ host, agent, cwd: ws }).catch((e: unknown) => e)) as OrreryError;
+    expect(error).toBeInstanceOf(OrreryError);
     expect(error.message).toMatch(/claude auth login/);
     expect(error.message).toMatch(/build-box/);
   });
 
   it("refuses a host without claude, naming the host", async () => {
-    const error = (await claudeSdkSshPreflight({ host, agent, cwd: ws }).catch((e: unknown) => e)) as OrcaError;
-    expect(error).toBeInstanceOf(OrcaError);
+    const error = (await claudeSdkSshPreflight({ host, agent, cwd: ws }).catch((e: unknown) => e)) as OrreryError;
+    expect(error).toBeInstanceOf(OrreryError);
     expect(error.message).toMatch(/--version on host build-box exited with 127/);
   });
 });
@@ -615,7 +615,7 @@ describe("a session on an SSH host (#1130)", () => {
   async function open(extra: Record<string, unknown> = {}, env: Record<string, string> = {}) {
     await remoteClaude(SIGNED_IN);
     const log = join(dir, "stand-in.log");
-    const preflight = await claudeSdkSshPreflight({ host, agent, cwd: ws, orcaEnv: { STAND_IN_LOG: log, ...env } });
+    const preflight = await claudeSdkSshPreflight({ host, agent, cwd: ws, orreryEnv: { STAND_IN_LOG: log, ...env } });
     const session = await openClaudeSdkSession({
       agent: { id: "claude-sdk", cancelGraceMs: 2_000 },
       hostId: host.id,
@@ -631,7 +631,7 @@ describe("a session on an SSH host (#1130)", () => {
   }
 
   it("runs a turn with claude started there, in that directory, with none of the daemon's environment", async () => {
-    process.env.ORCA_TEST_DAEMON_ONLY = "leak";
+    process.env.ORRERY_TEST_DAEMON_ONLY = "leak";
     try {
       const { session, log } = await open();
       const outcome = await session.prompt("hello");
@@ -643,13 +643,13 @@ describe("a session on an SSH host (#1130)", () => {
         .find((l) => l.argv)!;
       expect(start.cwd).toBe(ws);
       expect(start.argv).toContain("--permission-mode=default");
-      expect(start.env?.ORCA_TEST_DAEMON_ONLY).toBeUndefined();
-      // The SDK's own variables cross; the session's environment is what ORCA set.
+      expect(start.env?.ORRERY_TEST_DAEMON_ONLY).toBeUndefined();
+      // The SDK's own variables cross; the session's environment is what Orrery set.
       expect(start.env?.STAND_IN_LOG).toBe(log);
       const ssh = (await readFile(sshLog, "utf8")).trim().split("\n");
       expect(ssh).toHaveLength(3);
     } finally {
-      delete process.env.ORCA_TEST_DAEMON_ONLY;
+      delete process.env.ORRERY_TEST_DAEMON_ONLY;
     }
   });
 
@@ -691,8 +691,8 @@ describe("a session on an SSH host (#1130)", () => {
     const closing = (await session.close().then(
       () => undefined,
       (e: unknown) => e,
-    )) as OrcaError | undefined;
-    expect(closing).toBeInstanceOf(OrcaError);
+    )) as OrreryError | undefined;
+    expect(closing).toBeInstanceOf(OrreryError);
     expect(closing?.details).toMatchObject({ reason: "remote-cleanup-unconfirmed", host: "build-box" });
     await expect(session.terminated).rejects.toThrow(/could not confirm that Claude Code stopped on host build-box/);
   });
@@ -709,7 +709,7 @@ describe("a session on an SSH host (#1130)", () => {
         remote: claudeSdkSshLaunch(host, "claude-sdk"),
         runtimeAttestation: { required: true },
       }),
-    ).rejects.toThrow(/runs on host build-box, where ORCA cannot attest it/);
+    ).rejects.toThrow(/runs on host build-box, where Orrery cannot attest it/);
     // Nothing was started.
     expect(await readFile(sshLog, "utf8").catch(() => "")).toBe(before);
   });
@@ -720,7 +720,7 @@ describe("a session on an SSH host (#1130)", () => {
     const end = Date.now() + 5_000;
     while (results.length === 0 && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
     expect(results).toEqual([
-      { verified: false, reason: "Claude Code runs on host build-box, where ORCA does not attest it" },
+      { verified: false, reason: "Claude Code runs on host build-box, where Orrery does not attest it" },
     ]);
   });
 });
@@ -744,7 +744,7 @@ describe("the bridge for a remote workspace (#1130)", () => {
       { signal: new AbortController().signal },
     );
 
-  it("takes no call to run inside the workspace, even where the same path exists on ORCA's machine", async () => {
+  it("takes no call to run inside the workspace, even where the same path exists on Orrery's machine", async () => {
     expect(await hookFor(false)).not.toMatchObject({ hookSpecificOutput: { permissionDecision: "ask" } });
     expect(await hookFor(true)).toMatchObject({
       hookSpecificOutput: {
@@ -769,7 +769,7 @@ function markedBy(token: string): number[] {
   for (const entry of readdirSync("/proc")) {
     if (!/^\d+$/.test(entry) || !alive(Number(entry))) continue;
     try {
-      if (readFileSync(`/proc/${entry}/environ`, "utf8").split("\0").includes(`ORCA_CLAUDE_SDK_LAUNCH=${token}`))
+      if (readFileSync(`/proc/${entry}/environ`, "utf8").split("\0").includes(`ORRERY_CLAUDE_SDK_LAUNCH=${token}`))
         found.push(Number(entry));
     } catch {
       // gone, or not ours to read

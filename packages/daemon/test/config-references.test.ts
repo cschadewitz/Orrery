@@ -3,13 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { parse } from "yaml";
-import { OrcaConfigSchema } from "@orca/core";
-import type { ConfigSetParams } from "@orca/protocol";
+import { OrreryConfigSchema } from "@orrery/core";
+import type { ConfigSetParams } from "@orrery/protocol";
 import { configReferenceErrors } from "../src/config-references.js";
 import { ConfigModel } from "../src/config-model.js";
 
 it("reports each actual remaining host/agent reference without rewriting consumers", () => {
-  const config = OrcaConfigSchema.parse({
+  const config = OrreryConfigSchema.parse({
     hosts: [{ id: "local", type: "local" }],
     agents: [{ id: "builder", command: "example", hostId: "removed", defaultModel: "missing", models: [] }],
     roles: { reviewer: "removed-agent" },
@@ -21,7 +21,7 @@ it("reports each actual remaining host/agent reference without rewriting consume
 it.each([{ models: undefined }, { models: [] }, { models: [{ id: "configured-only", name: "Configured model" }] }])(
   "does not treat configured model declarations as the session's authoritative inventory (%j)",
   ({ models }) => {
-    const config = OrcaConfigSchema.parse({
+    const config = OrreryConfigSchema.parse({
       agents: [{ id: "builder", command: "example", defaultModel: "session-model", ...(models ? { models } : {}) }],
     });
     expect(configReferenceErrors(config)).toEqual([]);
@@ -35,9 +35,9 @@ afterEach(async () => {
 it.each(["text", "patch", "edits"] as const)(
   "validates and saves a session-discovered default model through %s without inventing declarations",
   async (representation) => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-model-reference-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-model-reference-"));
     dirs.push(dir);
-    const file = join(dir, "orca.config.yaml");
+    const file = join(dir, "orrery.config.yaml");
     const base = "agents:\n  - id: builder\n    command: example\n";
     await writeFile(file, base, "utf8");
     const model = new ConfigModel({ configDir: dir, configFile: file });
@@ -63,6 +63,6 @@ it("valid explicit host/agent/role bindings retain omitted defaults", () => {
     agents: [{ id: "builder", command: "example" }],
     roles: { builder: "builder" },
   };
-  expect(configReferenceErrors(OrcaConfigSchema.parse(raw))).toEqual([]);
+  expect(configReferenceErrors(OrreryConfigSchema.parse(raw))).toEqual([]);
   expect(raw.agents[0]).not.toHaveProperty("models");
 });

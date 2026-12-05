@@ -1,11 +1,11 @@
 /**
  * Secret references (#336): an environment value that names a credential instead of holding it.
  *
- * `secrets:` in `orca.config.yaml` says where each credential lives, on which host:
+ * `secrets:` in `orrery.config.yaml` says where each credential lives, on which host:
  *
  *   secrets:
  *     github-token: { host: local, provider: env, name: GITHUB_TOKEN }
- *     db-password:  { host: build-box, provider: file, path: /etc/orca/db-password }
+ *     db-password:  { host: build-box, provider: file, path: /etc/orrery/db-password }
  *
  * and an agent's `env`, or an MCP server's `env`, refers to one by id:
  *
@@ -48,7 +48,7 @@ const binding = {
   host: z.string().min(1),
   description: z.string().optional(),
   /**
-   * Pins the value to one network destination that ORCA itself sends it to (#701: a review
+   * Pins the value to one network destination that Orrery itself sends it to (#701: a review
    * judge's bring-your-own-key). A pinned secret is never delivered to an agent or MCP server
    * process, and an unpinned one is never sent to a judge: neither use falls back to the other.
    * Only `provider: env` may be pinned for now.
@@ -179,7 +179,7 @@ export function validateSecretReferences(config: {
     if (def.destination !== undefined && realm(def.host) !== "local")
       issues.push({
         path: `secrets.${id}.host`,
-        message: `secret '${id}' is pinned to a destination, so it must be bound to a local host: ORCA's own connection reads it on the daemon's machine`,
+        message: `secret '${id}' is pinned to a destination, so it must be bound to a local host: Orrery's own connection reads it on the daemon's machine`,
       });
   for (const [id, def] of Object.entries(secrets))
     if (def.destination !== undefined && def.provider !== "env")
@@ -206,7 +206,7 @@ export function validateSecretReferences(config: {
       else if (def.destination !== undefined)
         issues.push({
           path: `${path}.${name}`,
-          message: `secret '${ref.secret}' is pinned to destination '${def.destination}', which only ORCA's own connection to it may use. An agent or MCP server cannot refer to it`,
+          message: `secret '${ref.secret}' is pinned to destination '${def.destination}', which only Orrery's own connection to it may use. An agent or MCP server cannot refer to it`,
         });
       else if (hostId !== undefined && def.host !== hostId)
         issues.push({
@@ -227,7 +227,7 @@ export function validateSecretReferences(config: {
 
 /**
  * Replace every occurrence of a resolved secret value in strings, object keys included, with
- * `[REDACTED]`. Defense in depth for values ORCA itself read: it does not catch encodings,
+ * `[REDACTED]`. Defense in depth for values Orrery itself read: it does not catch encodings,
  * transformations or fragments of a value.
  */
 /**

@@ -17,7 +17,7 @@ import { deflateRawSync } from "node:zlib";
 import { DOS_HOSTS, filesOf } from "../benchmarks/memory/artifact.js";
 import { extraField, zipOf } from "./memory-benchmark-zip.js";
 
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-artifact-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-artifact-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const limit = 1024 * 1024;

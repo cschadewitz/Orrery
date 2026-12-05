@@ -59,12 +59,12 @@ export function ConnectionDialog({
     else setError(result.message);
   };
   const reason = target.environmentOverride
-    ? "ORCA_DAEMON_URL controls this launch. Unset it and restart to change the daemon."
+    ? "ORRERY_DAEMON_URL controls this launch. Unset it and restart to change the daemon."
     : undefined;
   return (
-    <div className="orca-dialog-layer">
+    <div className="orrery-dialog-layer">
       <form
-        className="orca-dialog orca-connection-dialog"
+        className="orrery-dialog orrery-connection-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby="daemon-connection-title"
@@ -73,7 +73,7 @@ export function ConnectionDialog({
           if (!busy && !reason) void connect(url);
         }}
       >
-        <h2 id="daemon-connection-title" className={`orca-dialog__title ${textClass("title")}`}>
+        <h2 id="daemon-connection-title" className={`orrery-dialog__title ${textClass("title")}`}>
           Connect to a daemon
         </h2>
         <Text style="caption" as="p">
@@ -91,7 +91,7 @@ export function ConnectionDialog({
             epoch={target.epoch}
           />
         )}
-        {target.profile && window.orca?.serverUpdate && <ConnectedServer bridge={window.orca.serverUpdate} />}
+        {target.profile && window.orrery?.serverUpdate && <ConnectedServer bridge={window.orrery.serverUpdate} />}
         {error && errorAt === "profile" && (
           <Text style="caption" as="p" role="alert">
             {error}
@@ -99,7 +99,7 @@ export function ConnectionDialog({
         )}
         <Text style="body" as="p">
           Or enter a daemon URL, for example the local end of an SSH tunnel you run yourself (http://127.0.0.1:6722).
-          URL connections take their credential from ORCA_DAEMON_TOKEN_FILE; never paste a token here.
+          URL connections take their credential from ORRERY_DAEMON_TOKEN_FILE; never paste a token here.
         </Text>
         <ConfigField
           label="Daemon URL"
@@ -111,14 +111,14 @@ export function ConnectionDialog({
             <input
               {...control}
               ref={input}
-              className={`orca-input ${textClass("mono-id")}`}
+              className={`orrery-input ${textClass("mono-id")}`}
               value={url}
               disabled={busy || Boolean(reason)}
               onChange={(event) => setUrl(event.target.value)}
             />
           )}
         </ConfigField>
-        <div className="orca-dialog__actions">
+        <div className="orrery-dialog__actions">
           <Button onClick={dismiss}>Cancel</Button>
           <Button
             disabled={busy || Boolean(reason)}

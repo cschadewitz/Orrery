@@ -1,6 +1,6 @@
 /**
- * @orca/daemon - the long-lived `orca serve` process. Exposes the orchestrator over the
- * wire contract in `@orca/protocol` so several clients (the desktop app, a CLI in client
+ * @orrery/daemon - the long-lived `orrery serve` process. Exposes the orchestrator over the
+ * wire contract in `@orrery/protocol` so several clients (the desktop app, a CLI in client
  * mode, an editor integration) can watch and steer the same runs. Today: the transport, the
  * method table, the handshake, the read methods over a store, the WebSocket endpoint that
  * pushes run, step, agent and input notifications, and - as of v0.4.0 - the four methods
@@ -8,7 +8,7 @@
  *
  * Writing makes the daemon one of the interpreters rather than a spectator of them, which
  * is a real change of role: it takes a run's single-writer lease before it appends, exactly
- * as a CLI does, and refuses a run another live process holds (ADR 0008, #101). `orca serve
+ * as a CLI does, and refuses a run another live process holds (ADR 0008, #101). `orrery serve
  * --read-only` leaves the whole of it out.
  */
 export * from "./read-model.js";

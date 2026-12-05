@@ -26,7 +26,7 @@ either the Sans or the Mono. Left alone they fall through to whatever the OS hap
 which is a different typeface per platform rendered at 11px beside the word it belongs to.
 `RULES.md` 4 makes the glyph load-bearing, so it cannot be left to the OS.
 
-The two Noto faces are subset to exactly the glyphs ORCA renders and contain no Latin at all,
+The two Noto faces are subset to exactly the glyphs Orrery renders and contain no Latin at all,
 not even a space, which is why `type.families` can put them in front of Plex without their
 metrics ever touching text. `build-fonts.js` fails the build if either one leaks a text
 codepoint, and fails if `semantics.json` grows a glyph no bundled face carries.
@@ -35,7 +35,7 @@ Two families are needed because no single OFL face covers all twenty-one: Noto S
 has everything but ⊘ and ⊓ (Mathematical Operators is not in its coverage), and Noto Sans Math
 has those two.
 
-**To see it for yourself:** `pnpm --filter @orca/app dev`, then `#type` in the app window.
+**To see it for yourself:** `pnpm --filter @orrery/app dev`, then `#type` in the app window.
 It renders every glyph the design system declares — large, then at chip size, in both the
 sans and the mono stack, with its codepoint and what declares it — and carries a toggle that
 swaps the bundled faces for the OS stack. With the faces off, U+23F8 (`held`) renders as tofu

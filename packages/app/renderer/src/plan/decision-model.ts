@@ -6,7 +6,7 @@
  * previewed by the daemon; a client that re-derived them would be a second matrix to keep
  * true. What is decided here is only how they are said, and what a write sends:
  *
- * - **`decideParams` is the CLI's request.** `orca plan decide <key> <option> --rationale`
+ * - **`decideParams` is the CLI's request.** `orrery plan decide <key> <option> --rationale`
  *   sends `{ planId, key, option, rationale }`, and a rationale nobody typed is left out
  *   rather than sent empty — so the journal entry the app produces is the one the CLI does.
  * - **Reopening names what it reopens before it is asked.** The wire answers with
@@ -14,7 +14,7 @@
  *   dependencies" has to be said before. The dependencies a decision satisfied are the ones
  *   whose `from` is in its `blocks`, so the confirmation names those items.
  */
-import type { DecisionView, DecisionsDecideParams, ItemRef, PlanItemView } from "@orca/protocol";
+import type { DecisionView, DecisionsDecideParams, ItemRef, PlanItemView } from "@orrery/protocol";
 
 /** The confidence word said beside the recommendation, or nothing when the call was clear. */
 export function confidenceWord(decision: DecisionView): "close" | "tie" | undefined {

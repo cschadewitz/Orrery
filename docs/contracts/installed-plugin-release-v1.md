@@ -11,7 +11,7 @@ Trusted bootstrap composition supplies an independently approved manifest SHA-25
 alongside the concrete installation root and relative manifest path. The pin must
 come from the operator's reviewed release composition or an authenticated release
 publisher. It must **not** be derived from the manifest being checked, plugin
-metadata, generation records, config YAML, RPC inputs, or `ORCA_RELEASE`.
+metadata, generation records, config YAML, RPC inputs, or `ORRERY_RELEASE`.
 
 The pin attests the producer's reviewed, complete JavaScript/dependency bundle.
 The verifier compares exact installed bytes against that attestation. It does not
@@ -23,7 +23,7 @@ declared Node builtins can remain external. The host runtime remains a trusted
 execution boundary; the attestation also requires its exact Node version,
 platform and architecture.
 
-The repository's current `.orca-release.json` has a tag/SHA and compatibility
+The repository's current `.orrery-release.json` has a tag/SHA and compatibility
 epochs; it does not establish this complete dependency evidence. Existing managed
 release staging and packaged daemon builds do not produce or distribute the new
 attestation. The bounded [candidate producer](#candidate-production-and-independent-approval)
@@ -36,7 +36,7 @@ for restoration.
 
 ## Candidate production and independent approval
 
-Follow-on baseline: draft [#558](https://github.com/cschadewitz/Project_Orca/pull/558)
+Follow-on baseline: draft [#558](https://github.com/cschadewitz/Orrery/pull/558)
 at `a56692c51eb7b99ca9941772dc71dde847004fd3`. Its source and acceptance evidence
 remain unchanged. [`tools/plugin-release.js`](../../tools/plugin-release.js) reuses
 the exact lockfile-installed esbuild dependency used by
@@ -99,7 +99,7 @@ No existing approved trust authority or delivery route was found. The concrete
 decision is: **who approves the complete JEV-free source/dependency composition,
 runtime and resulting manifest digest, and which independently maintained startup
 component is authorized to carry that literal digest?** The existing managed
-launcher obtains release paths through `ORCA_RELEASE` and `.orca-release.json`;
+launcher obtains release paths through `ORRERY_RELEASE` and `.orrery-release.json`;
 neither is the independent plugin authority. The ordinary CLI `serve` command
 does not supply `BootstrapOptions.installedPluginRelease`.
 

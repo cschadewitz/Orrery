@@ -8,7 +8,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { OrcaError, OrcaEventSchema, type MutationActor } from "@orca/core";
+import { OrreryError, OrreryEventSchema, type MutationActor } from "@orrery/core";
 import type {
   JsonValue,
   RetryContext,
@@ -67,7 +67,7 @@ const MaterialSchema = z.object({
   workItemId: z.string().optional(),
 });
 type Material = z.infer<typeof MaterialSchema>;
-const unavailable = () => new OrcaError("RUN_STATE", "Checkpoint admission is unavailable");
+const unavailable = () => new OrreryError("RUN_STATE", "Checkpoint admission is unavailable");
 const failure = {
   code: "RUN_STATE",
   message: "Checkpoint admission is incomplete; reconcile the original admission",
@@ -83,7 +83,7 @@ export class CheckpointAdmissionService {
         kind: "run.recover",
         canonicalize: (input: CheckpointAdmissionCommand) => {
           const parsed = CheckpointAdmissionCommandSchema.safeParse(input);
-          if (!parsed.success) throw new OrcaError("CONFIG_INVALID", "Invalid checkpoint admission");
+          if (!parsed.success) throw new OrreryError("CONFIG_INVALID", "Invalid checkpoint admission");
           return JSON.parse(
             canonicalJson(
               Object.fromEntries(Object.entries(parsed.data).filter(([, value]) => value !== undefined)),
@@ -176,7 +176,7 @@ export class CheckpointAdmissionService {
     const state = await this.options.orchestrator.getState(command.runId);
     const provenance = state.run.provenance;
     if (!provenance)
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
         "a run that recorded no configuration generation cannot be recovered through admission",
       );
@@ -253,7 +253,7 @@ export class CheckpointAdmissionService {
       // A reservation already names this attempt: only reconciling (or retiring) it ends it.
       const { stores } = this.options.orchestrator;
       if (
-        error instanceof OrcaError &&
+        error instanceof OrreryError &&
         (await stores.events.lastSeq(binding.runId)) === undefined &&
         !(await stores.execution.getInputs(binding.runId)) &&
         !(await checkpointAttempts(stores, material.command.runId)).some((a) => a.runId === binding.runId)
@@ -270,7 +270,7 @@ export class CheckpointAdmissionService {
     if (first.type !== "run.created" || !first.executionPayloadRef || !stores.events.synchronizeEvent)
       throw unavailable();
     const original = await stores.events.synchronizeEvent(first);
-    const parsed = OrcaEventSchema.safeParse(original);
+    const parsed = OrreryEventSchema.safeParse(original);
     const correlation = z.object({ directAdmissionId: z.string() }).safeParse(original.payload);
     if (
       !parsed.success ||
@@ -356,7 +356,7 @@ export class CheckpointAdmissionService {
       await this.authority().verifyRunAdmitted!(binding.data.runId);
       await this.authority().authorize(command);
     } catch {
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_STATE",
         "Checkpoint admission acceptance is unavailable; inspect the original admission",
         {

@@ -1,12 +1,12 @@
 /**
- * The read model: `Orchestrator` and its stores in, the display shapes of `@orca/protocol`
+ * The read model: `Orchestrator` and its stores in, the display shapes of `@orrery/protocol`
  * out. The method table (methods.ts) is a thin wrapper over this, so the projection can be
  * used directly by an embedder and tested without a socket.
  *
  * Three things happen here that no client should have to do for itself:
  *
  * - **The status fold.** Engine status + outcome + what a step waits on + whether a lease
- *   still backs the claim to be running become one `DisplayStatus` (`@orca/protocol`'s
+ *   still backs the claim to be running become one `DisplayStatus` (`@orrery/protocol`'s
  *   `displayStatusForRun`). A run whose log says `running` but whose lease has lapsed is
  *   `stale` here, which is the only place that can know it: it takes the lease store.
  * - **Naming.** A run is named after the work item it advances, else the request, else the
@@ -28,7 +28,7 @@ import { isDeepStrictEqual } from "node:util";
 
 const sha256Hex = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
 import {
-  OrcaError,
+  OrreryError,
   RUN_SUMMARY_EVENT_TYPES,
   reduceRun,
   validateRevisionCapability,
@@ -38,7 +38,7 @@ import {
   type Clock,
   type ErrorInfo,
   type HumanInputRequest,
-  type OrcaEvent,
+  type OrreryEvent,
   publicEvent,
   type Request,
   type RunState,
@@ -47,7 +47,7 @@ import {
   type WorkflowDefinition,
   type WorkflowGraph,
   type WorkItem,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   dryRunDefinition,
   dryRunReport,
@@ -57,8 +57,8 @@ import {
   type HeldRunLease,
   type Orchestrator,
   type PlanService,
-} from "@orca/engine";
-import { redactExecutionValue, type WorkItemClaim } from "@orca/store";
+} from "@orrery/engine";
+import { redactExecutionValue, type WorkItemClaim } from "@orrery/store";
 import {
   INLINE_WORKFLOW_SEPARATOR,
   compareRunsListOrder,
@@ -103,7 +103,7 @@ import {
   type SearchResult,
   type RunsDryRunReportParams,
   type RunsDryRunReportResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { PlanModel } from "./plan-model.js";
 import { standingRulePreview } from "./standing-preview.js";
 import { searchStore, type SearchScope } from "./search-model.js";
@@ -148,7 +148,7 @@ const LIST_EVENT_TYPES = [
   "step.started",
   "step.cancelled",
   "step.skipped",
-] as const satisfies readonly OrcaEvent["type"][];
+] as const satisfies readonly OrreryEvent["type"][];
 
 type ProgressBucket = Exclude<keyof RunProgressView, "attempts">;
 
@@ -266,7 +266,7 @@ export async function agentSessionsByStep(orc: Orchestrator, runId: string): Pro
  * `runs.events` step filter - and a run-level event matching nothing is the right answer,
  * not an omission.
  */
-function stepRunIdOf(e: OrcaEvent): string | undefined {
+function stepRunIdOf(e: OrreryEvent): string | undefined {
   const payload: unknown = e.payload;
   if (!payload || typeof payload !== "object") return undefined;
   const id = (payload as { stepRunId?: unknown }).stepRunId;
@@ -291,7 +291,7 @@ function elapsed(from: string | undefined, to: string | number): number | undefi
  * status; this adds what a summary does not carry - the open wait, the agent, the error -
  * from the same events, so a listing still costs one filtered pass over each log.
  */
-function runFacts(events: readonly OrcaEvent[]): RunFacts {
+function runFacts(events: readonly OrreryEvent[]): RunFacts {
   const summary = reduceRunSummary(events);
   const steps = new Map<string, ProgressBucket>();
   for (const e of events) {
@@ -501,7 +501,7 @@ class Pass {
     return last && last.seq === lastSeq ? this.operationsAt(runId, last, progress) : undefined;
   }
 
-  private async operationsAt(runId: string, last: OrcaEvent, progress: RunProgressView): Promise<RunOperationsView> {
+  private async operationsAt(runId: string, last: OrreryEvent, progress: RunProgressView): Promise<RunOperationsView> {
     const lease = await this.lease(runId);
     return {
       lastSeq: last.seq,
@@ -718,7 +718,7 @@ export class ReadModel {
   }
 
   /**
-   * `runs.recovery` (#357): the same assessment `orca recovery` prints, read from the run's
+   * `runs.recovery` (#357): the same assessment `orrery recovery` prints, read from the run's
    * log and the store. Read-only: no lease, nothing written. `principalId` is the caller, so
    * a run started by someone else says so rather than offering a checkpoint attempt. Without
    * `artifacts` (a caller lacking `artifacts.read`) no artifact is read or named, and each
@@ -761,7 +761,7 @@ export class ReadModel {
     const asOf = this.clock.isoNow();
     const lastSeq = await this.orc.lastSeq(params.runId);
     if (lastSeq === undefined)
-      throw new OrcaError("RUN_NOT_FOUND", `run ${params.runId} not found`, { runId: params.runId });
+      throw new OrreryError("RUN_NOT_FOUND", `run ${params.runId} not found`, { runId: params.runId });
     const types = params.types;
     const stepRunId = params.stepRunId;
     // An unknown type matches nothing rather than failing: a newer client may ask for an
@@ -773,7 +773,7 @@ export class ReadModel {
       ...(params.before !== undefined ? { before: params.before } : {}),
       limit: params.limit + 1,
       ...(types?.length ? { types } : {}),
-      ...(stepRunId !== undefined ? { match: (e: OrcaEvent) => stepRunIdOf(e) === stepRunId } : {}),
+      ...(stepRunId !== undefined ? { match: (e: OrreryEvent) => stepRunIdOf(e) === stepRunId } : {}),
     });
     const hasMore = got.length > params.limit;
     const page = !hasMore
@@ -832,7 +832,7 @@ export class ReadModel {
     input: Pick<OpenInputView, "id" | "kind" | "runId" | "stepRunId" | "nodeId" | "options" | "live">,
   ): Promise<string | undefined> {
     if (input.kind !== "decision" || input.live) return undefined;
-    const unavailable = () => new OrcaError("RUN_STATE", "The pinned input declaration is unavailable");
+    const unavailable = () => new OrreryError("RUN_STATE", "The pinned input declaration is unavailable");
     const current = async () => {
       const events = await this.orc.events(input.runId);
       const created = events[0];
@@ -985,7 +985,7 @@ export class ReadModel {
         params.artifactId !== undefined
           ? params.artifactId
           : `${params.name}${params.version === undefined ? "" : `@v${params.version}`} in run ${params.runId}`;
-      throw new OrcaError("ARTIFACT_MISSING", `artifact ${address} not found`, {
+      throw new OrreryError("ARTIFACT_MISSING", `artifact ${address} not found`, {
         ...(params.artifactId === undefined
           ? {
               runId: params.runId,
@@ -1057,7 +1057,7 @@ export class ReadModel {
 
   /**
    * Every workflow this daemon has registered, by id. It is the registry and not the disk:
-   * workflows are loaded once at bootstrap from the glob in `orca.config.yaml`, so this is
+   * workflows are loaded once at bootstrap from the glob in `orrery.config.yaml`, so this is
    * what the daemon would *run*, which is the honest thing for a viewer to draw.
    */
   workflowsList(_params: WorkflowsListParams): WorkflowsListResult {
@@ -1164,7 +1164,7 @@ export class ReadModel {
     try {
       return await this.orc.definitionFor(workflowId, version, false);
     } catch (e) {
-      if (e instanceof OrcaError && (e.code === "WORKFLOW_NOT_FOUND" || e.code === "WORKFLOW_VERSION_NOT_FOUND"))
+      if (e instanceof OrreryError && (e.code === "WORKFLOW_NOT_FOUND" || e.code === "WORKFLOW_VERSION_NOT_FOUND"))
         return undefined;
       throw e;
     }

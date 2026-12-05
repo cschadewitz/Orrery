@@ -8,7 +8,7 @@
  */
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import { RemotesListResultSchema } from "@orca/protocol";
+import { RemotesListResultSchema } from "@orrery/protocol";
 import type { RemoteProfileView } from "../../src/daemon-connection.js";
 
 const studio = {
@@ -41,7 +41,7 @@ const profile = (id: string, node: string): RemoteProfileView => ({
   name: id,
   destination: `casey@${id}.example-tailnet.ts.net`,
   remotePort: 6722,
-  serverCommand: "/home/casey/.local/share/orca-server/orca",
+  serverCommand: "/home/casey/.local/share/orrery-server/orrery",
   tailnet: { node, name: `${id}.example-tailnet.ts.net` },
   hasCredential: true,
   hostKeyPinned: true,
@@ -67,7 +67,7 @@ function show(options: { profiles?: RemoteProfileView[]; epoch?: number } = {}) 
     connection: {
       state: "live",
       since: AS_OF,
-      orcaVersion: HELLO.orcaVersion,
+      orreryVersion: HELLO.orreryVersion,
       capabilities: HELLO.capabilities,
       methods: [...(HELLO.methods ?? []), "remotes.list", "remotes.enroll", "remotes.binding"],
     },

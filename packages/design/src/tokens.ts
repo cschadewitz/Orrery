@@ -330,7 +330,7 @@ export const SURFACE_PRESENTATION: Record<SurfaceId, { word: string; glyph: stri
 export type ObjectKind = 'run' | 'workItem' | 'request' | 'step' | 'gate' | 'event';
 export const OBJECT_KINDS: readonly ObjectKind[] = ['run', 'workItem', 'request', 'step', 'gate', 'event'] as const;
 /**
- * The kinds of object whose ids ORCA shows a person, and how an id of each is drawn: the
+ * The kinds of object whose ids Orrery shows a person, and how an id of each is drawn: the
  * id's own `prefix` (`run_`, `wi_` …, without the underscore), the `word` that names the
  * kind in an accessible name ("run 7X8PXX"), and the `glyph` drawn in front of an id's
  * tail. A kind glyph is never a status and is only ever drawn in front of an id tail

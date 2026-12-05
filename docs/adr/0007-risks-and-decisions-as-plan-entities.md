@@ -1,4 +1,4 @@
-# ADR 0007 — Risks and decisions are first‑class plan entities fed by artifacts and computed by ORCA
+# ADR 0007 — Risks and decisions are first‑class plan entities fed by artifacts and computed by Orrery
 
 **Status:** accepted
 
@@ -15,13 +15,13 @@ planning API would break ADR 0002 (artifacts are the only hand‑off).
   **risk appetite** are held until a human accepts or the risk is mitigated; mitigating items
   are prioritised.
 - **Decision** records with a weighted **decision matrix** (criteria with `weight` and
-  `direction`, options with per‑criterion scores). ORCA evaluates the matrix (ranking,
+  `direction`, options with per‑criterion scores). Orrery evaluates the matrix (ranking,
   margin, confidence, pivotal criteria) so the arithmetic is reproducible; an explicit
   `chosen` overrides it and is recorded as such. Items depend on decisions like on other
   items (`decision:key`).
 - Both are **lifted from artifact front matter** at record time (`risk-register`,
   `decision-matrix`, and `risks:` / `decisions:` / `dependencies:` on any artifact such as a
-  spec), via pluggable signal extractors. Agents keep writing files; ORCA keeps the model.
+  spec), via pluggable signal extractors. Agents keep writing files; Orrery keeps the model.
 - The program workflow gains `assess-risks` and a `decide` loop that fills a matrix per open
   decision before the schedule is computed and gated.
 

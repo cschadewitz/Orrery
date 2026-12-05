@@ -9,8 +9,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, OrcaConfigSchema, PermissionPolicyFileSchema, type PermissionPolicy } from "@orca/core";
-import { explainPermission, judgedLane, loadEffectivePermissionPolicy, type PermissionEvalContext } from "@orca/agents";
+import { AgentSpecSchema, OrreryConfigSchema, PermissionPolicyFileSchema, type PermissionPolicy } from "@orrery/core";
+import {
+  explainPermission,
+  judgedLane,
+  loadEffectivePermissionPolicy,
+  type PermissionEvalContext,
+} from "@orrery/agents";
 import {
   createPlainRuleJudge,
   PLAIN_RULE_VERDICT_SCHEMA,
@@ -27,7 +32,7 @@ const redact = (text: string) => text.replaceAll("s3cret", "[redacted]");
 let ws: string;
 let ctx: PermissionEvalContext;
 beforeEach(async () => {
-  ws = await realpath(await mkdtemp(join(tmpdir(), "orca-network-")));
+  ws = await realpath(await mkdtemp(join(tmpdir(), "orrery-network-")));
   ctx = { workspaceCwd: ws };
 });
 afterEach(async () => {
@@ -109,7 +114,7 @@ describe("the network judge class", () => {
     });
 
   it("tells the judge only the host and protocol are known", () => {
-    expect(plainRuleSystemPrompt("network")).toContain("orca-plain-rule-request/network/v1");
+    expect(plainRuleSystemPrompt("network")).toContain("orca-plain-rule-request/network/v1"); // rename-keep: the judge's wire format keeps its pre-rename name
     expect(plainRuleSystemPrompt("network")).toContain("not the path");
   });
 
@@ -271,8 +276,10 @@ describe("where a network rule may be written", () => {
   });
 
   it("is switched on by `networkHosts` only, off unless written", () => {
-    const on = OrcaConfigSchema.parse({ review: { plainRules: { experimental: { kinds: { networkHosts: true } } } } });
+    const on = OrreryConfigSchema.parse({
+      review: { plainRules: { experimental: { kinds: { networkHosts: true } } } },
+    });
     expect(on.review?.plainRules?.experimental?.kinds).toEqual({ networkHosts: true });
-    expect(OrcaConfigSchema.parse({}).review).toBeUndefined();
+    expect(OrreryConfigSchema.parse({}).review).toBeUndefined();
   });
 });

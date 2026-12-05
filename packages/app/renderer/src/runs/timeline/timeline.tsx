@@ -28,7 +28,7 @@
  * is the thing #202 exists to prevent.
  */
 import { memo, useCallback, useMemo, type JSX, type Ref } from "react";
-import { CHROME_GLYPHS, STATUS_PRESENTATION } from "@orca/design";
+import { CHROME_GLYPHS, STATUS_PRESENTATION } from "@orrery/design";
 import { VirtualList, type MinimapKind, type VirtualListHandle, type VirtualListTick } from "../../list/index.js";
 import { Menu, StateView, Text, Time, countedOf, idText, textClass, type MenuItem } from "../../ui/index.js";
 import { kindsOf, timelineRowId, type TimelineEntry } from "./timeline-entries.js";
@@ -124,20 +124,20 @@ export const Timeline = memo(function Timeline(props: TimelineProps): JSX.Elemen
     return (
       <StateView
         kind="empty"
-        className="orca-runs__timeline-state"
+        className="orrery-runs__timeline-state"
         title="No run selected"
         body="Pick a run in the tree above to see its events."
       />
     );
   }
   if (state.phase === "loading") {
-    return <StateView kind="loading" className="orca-runs__timeline-state" title="Loading the event log" />;
+    return <StateView kind="loading" className="orrery-runs__timeline-state" title="Loading the event log" />;
   }
   if (state.phase === "error") {
     return (
       <StateView
         kind="error"
-        className="orca-runs__timeline-state"
+        className="orrery-runs__timeline-state"
         title="Could not load the event log"
         body={`${state.error.code}: ${state.error.message}`}
         action={{ label: "Try again", onClick: onRetry }}
@@ -146,19 +146,19 @@ export const Timeline = memo(function Timeline(props: TimelineProps): JSX.Elemen
   }
 
   return (
-    <div className="orca-runs__timeline-pane">
+    <div className="orrery-runs__timeline-pane">
       {/* The kind filter and the backward page sit *above* the scroller rather than in the
-          sticky header: `.orca-list__scroller` is an overflow container, and a popover
+          sticky header: `.orrery-list__scroller` is an overflow container, and a popover
           opened inside one is clipped by it. */}
-      <div className="orca-runs__timeline-bar">
+      <div className="orrery-runs__timeline-bar">
         <Menu
           label={`Filter by event kind, currently ${kind === ALL_KINDS ? "all kinds" : kind}`}
           items={kindItems}
-          triggerClassName={`orca-btn ${textClass("caption")} orca-btn--ghost orca-btn--sm`}
+          triggerClassName={`orrery-btn ${textClass("caption")} orrery-btn--ghost orrery-btn--sm`}
           onChoose={(item) => onKind(item.id)}
         >
           {kind === ALL_KINDS ? "All kinds" : kind}
-          <span className="orca-runs__caret" aria-hidden="true">
+          <span className="orrery-runs__caret" aria-hidden="true">
             {CHROME_GLYPHS.crumbSeparator}
           </span>
         </Menu>
@@ -168,20 +168,20 @@ export const Timeline = memo(function Timeline(props: TimelineProps): JSX.Elemen
         {state.hasEarlier && (
           <button
             type="button"
-            className={`orca-btn ${textClass("caption")} orca-btn--ghost orca-btn--sm`}
+            className={`orrery-btn ${textClass("caption")} orrery-btn--ghost orrery-btn--sm`}
             onClick={loadEarlier}
             disabled={state.loadingEarlier}
           >
             {state.loadingEarlier ? "Loading earlier events" : "Load earlier events"}
           </button>
         )}
-        <Text style="caption" className="orca-runs__count">
+        <Text style="caption" className="orrery-runs__count">
           {countLabel(eventsIn(entries), eventsIn(all))}
         </Text>
       </div>
 
       <VirtualList
-        className="orca-runs__timeline"
+        className="orrery-runs__timeline"
         label="Event timeline"
         noun="event"
         scope="list"
@@ -221,16 +221,16 @@ function countLabel(shown: number, total: number): string {
 
 /**
  * The system's timeline row and its selected modifier — but none of its status modifiers.
- * `.orca-timeline-entry--waiting` and `--selected` both set the left rail and the later one
+ * `.orrery-timeline-entry--waiting` and `--selected` both set the left rail and the later one
  * wins, so the rail stays selection's (accent, rule 5) and the status goes on the marker
  * and into the row's words (rules 3 and 4).
  */
 const rowClassName = (entry: TimelineEntry, _index: number, selected: boolean): string =>
   [
-    "orca-timeline-entry",
+    "orrery-timeline-entry",
     // A gate a policy settled is drawn quietly and never raises a count (#157).
-    entry.autoApproved === true ? "orca-runs__auto" : "",
-    selected ? "orca-timeline-entry--selected" : "",
+    entry.autoApproved === true ? "orrery-runs__auto" : "",
+    selected ? "orrery-timeline-entry--selected" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -253,9 +253,9 @@ function TimelineHeader({
   lastSeq: number;
 }): JSX.Element {
   return (
-    <span className="orca-runs__timeline-head">
+    <span className="orrery-runs__timeline-head">
       <Text style="label-strong">{currentStep === undefined ? "Event timeline" : currentStep}</Text>
-      <Text style="caption" className="orca-runs__cursor">
+      <Text style="caption" className="orrery-runs__cursor">
         {applied === undefined
           ? "no events yet"
           : applied >= lastSeq
@@ -280,24 +280,24 @@ function TimelineEntryRow({ entry }: { entry: TimelineEntry }): JSX.Element {
 
   return (
     <>
-      <Time at={new Date(entry.at)} show="absolute" className="orca-timeline-entry__time" />
+      <Time at={new Date(entry.at)} show="absolute" className="orrery-timeline-entry__time" />
       <span
-        className="orca-timeline-entry__marker"
+        className="orrery-timeline-entry__marker"
         aria-hidden="true"
         style={presentation === undefined ? undefined : { color: presentation.fg }}
       >
         {presentation?.glyph ?? ""}
       </span>
-      <span className={`orca-timeline-entry__body ${textClass("label")}`}>
+      <span className={`orrery-timeline-entry__body ${textClass("label")}`}>
         {entry.summary}
         {presentation !== undefined && (
           // The glyph is decorative, so the word carries the status into the row's
           // accessible name — status is never colour or shape alone (rules 3 and 4).
-          <span className="orca-runs__event-status">{` — ${presentation.word}`}</span>
+          <span className="orrery-runs__event-status">{` — ${presentation.word}`}</span>
         )}
       </span>
-      <span className="orca-runs__event-tail">
-        <span className={`orca-timeline-entry__kind ${textClass("mono-id")}`}>{entry.kind}</span>
+      <span className="orrery-runs__event-tail">
+        <span className={`orrery-timeline-entry__kind ${textClass("mono-id")}`}>{entry.kind}</span>
         <EntryMenu entry={entry} />
       </span>
     </>
@@ -346,7 +346,7 @@ function EntryMenu({ entry }: { entry: TimelineEntry }): JSX.Element | null {
     <Menu
       label={`Event #${range}`}
       items={items}
-      triggerClassName={`orca-bare ${textClass("mono-id")} orca-runs__event-id`}
+      triggerClassName={`orrery-bare ${textClass("mono-id")} orrery-runs__event-id`}
       onChoose={copy}
     >
       <span aria-hidden="true">{`#${range}`}</span>

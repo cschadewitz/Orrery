@@ -1,5 +1,5 @@
 {
-  "format": "orca.claude-installed-observations/1",
+  "format": "orrery.claude-installed-observations/1",
   "issue": 704,
   "purpose": "Closed input grammar for the #704 installed-readiness evidence collector. One journal per run, written by the operator-owned journal process outside the agent's reach. Every value is a per-run label; the journal compares raw native input, cwd and identifiers locally and writes only the labels below.",
   "labels": ["synthetic", "installed"],
@@ -39,7 +39,7 @@
       "optional": [],
       "stage": "native-ask",
       "outcomes": ["asked"],
-      "note": "session/request_permission reached the ORCA client. scope says whether the offered remembered grant names only this fixture."
+      "note": "session/request_permission reached the Orrery client. scope says whether the offered remembered grant names only this fixture."
     },
     "acp.permission-answer": {
       "required": ["inv", "outcome"],
@@ -90,7 +90,7 @@
     "policy.decision": {
       "required": ["inv", "outcome", "action", "cwd"],
       "optional": ["generation", "binding"],
-      "stage": "orca-decision",
+      "stage": "orrery-decision",
       "outcomes": ["allow", "deny", "require-human", "indeterminate", "refused"]
     },
     "policy.revocation": {

@@ -22,7 +22,7 @@ import {
   type PlanEvent,
   type PlanEventInput,
   type Risk,
-} from "@orca/core";
+} from "@orrery/core";
 import { InMemoryDocumentStore, JsonFileDocumentStore, type DocumentStore } from "./document-store.js";
 import { JsonlLogDir } from "./jsonl-log.js";
 

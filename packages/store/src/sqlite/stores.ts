@@ -15,7 +15,7 @@
  *   the database's write lock across it.
  *
  * This is not the default backend and changes nothing on disk for a workspace that does not
- * open it. A workspace moves to it with `orca store sqlite switch` (store-format.ts), which
+ * open it. A workspace moves to it with `orrery store sqlite switch` (store-format.ts), which
  * records the backend and the database's id in the store's format marker.
  */
 import { join } from "node:path";
@@ -28,7 +28,7 @@ import {
   WorkItemSchema,
   type Clock,
   type Logger,
-} from "@orca/core";
+} from "@orrery/core";
 import { FileClaimStore } from "../claim-store.js";
 import type { Stores } from "../document-store.js";
 import { FileExecutionStore } from "../execution-store.js";
@@ -99,7 +99,7 @@ export function sqliteStores(dir: string, options: SqliteStoresOptions = {}): St
     plan: { plans, dependencies, risks, decisions, journal: new SqlitePlanJournal(database, clock) },
     workflows,
     ...withToolTelemetry(fileToolTelemetryStore(dir)),
-    // Files, not a table: a schema migration would make a released ORCA refuse this database.
+    // Files, not a table: a schema migration would make a released Orrery refuse this database.
     memory: new JsonlMemoryJournal(dir, clock, logger),
     capabilities: SQLITE_STORE_CAPABILITIES,
     unitOfWork: sqliteUnitOfWork(database, {

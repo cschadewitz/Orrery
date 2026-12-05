@@ -14,7 +14,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { installRecord, writeRecord } from "../benchmarks/memory/install-agents.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-install-record-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-install-record-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** A job of the scheduled workflow on the main branch. */

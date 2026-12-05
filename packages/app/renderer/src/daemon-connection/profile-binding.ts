@@ -7,7 +7,7 @@ import type { RemoteProfileView, ServerInspectionView } from "../../../src/daemo
 /**
  * The profile as a setup confirmed for it leaves it: its server command is the launcher in the
  * confirmed directory, and it names no server config (the managed launcher passes it). Mirrors
- * `launcherCommand` in `@orca/protocol/server-setup`, which is not renderer code; a test holds
+ * `launcherCommand` in `@orrery/protocol/server-setup`, which is not renderer code; a test holds
  * the two to the same answer.
  */
 export function setUpProfile(
@@ -18,7 +18,7 @@ export function setUpProfile(
   const sep = windows ? "\\" : "/";
   let end = inspection.root.length;
   while (end > 0 && inspection.root[end - 1] === sep) end -= 1;
-  const launcher = `${inspection.root.slice(0, end)}${sep}${windows ? "orca.cmd" : "orca"}`;
+  const launcher = `${inspection.root.slice(0, end)}${sep}${windows ? "orrery.cmd" : "orrery"}`;
   const { serverConfig: _config, ...rest } = profile;
   return { ...rest, serverCommand: windows ? launcher.replace(/\\/g, "/") : launcher };
 }

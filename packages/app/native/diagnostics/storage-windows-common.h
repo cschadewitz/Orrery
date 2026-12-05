@@ -1,6 +1,6 @@
 /* Shared Windows handle-relative security primitives. */
-#ifndef ORCA_STORAGE_WINDOWS_COMMON
-#define ORCA_STORAGE_WINDOWS_COMMON
+#ifndef ORRERY_STORAGE_WINDOWS_COMMON
+#define ORRERY_STORAGE_WINDOWS_COMMON
 /* Windows NTFS-only async storage. No path fallback, ACL repair or capture policy. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -19,7 +19,7 @@
 #undef PATH_MAX
 #define PATH_MAX 2048
 #define MAX_COMPONENTS 64
-#define ORCA_FILE_RENAME_INFORMATION ((FILE_INFORMATION_CLASS)10)
+#define ORRERY_FILE_RENAME_INFORMATION ((FILE_INFORMATION_CLASS)10)
 #define NT_OPEN 1
 #define NT_CREATE 2
 #define NT_OPEN_IF 3
@@ -140,7 +140,7 @@ static int safe_acl_at(HANDLE fd, int private_object, int volume_root) {
     if (!IsValidSid(sid) || sizeof(ACCESS_ALLOWED_ACE)-sizeof(DWORD)+GetLengthSid(sid)>header->AceSize) return ACL_UNKNOWN;
     if (trusted_sid(sid,&ids,private_object)) continue;
     if (private_object) return ACL_UNKNOWN;
-    if (orca_untrusted_rights_refused((uint32_t)ace->Mask,volume_root)) writer = 1;
+    if (orrery_untrusted_rights_refused((uint32_t)ace->Mask,volume_root)) writer = 1;
   }
   return writer ? ACL_WRITER : ACL_SAFE;
 }

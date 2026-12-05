@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { fileStores, FileExecutionStore } from "@orca/store";
+import { fileStores, FileExecutionStore } from "@orrery/store";
 import { readPrivateJson } from "../../../store/src/protected-file.js";
 import * as daemonTransport from "../../../daemon/src/server.js";
 import { runControlledOwnedReadTest } from "../controlled-owned-read/producer-expanded.js";
@@ -70,13 +70,13 @@ it.each(["before", "after"] as const)(
       expect(attempts).toBe(2);
       expect(c.phases).toEqual(["save"]);
       expect(c.observed).toEqual([]);
-      const stores = fileStores(join(c.base, "workspace/.orca"));
+      const stores = fileStores(join(c.base, "workspace/.orrery"));
       expect(await stores.events.readTypes("controlled", ["human.answered"])).toEqual([]);
       const approvals = await stores.events.readTypes("controlled", ["agent.permission"]);
       expect(
         approvals.filter((event) => event.type === "agent.permission" && event.payload.scopedApprovalRef),
       ).toHaveLength(1);
-      const sidecar = JSON.parse(await readFile(join(c.base, "workspace/orca.permissions.json"), "utf8")) as {
+      const sidecar = JSON.parse(await readFile(join(c.base, "workspace/orrery.permissions.json"), "utf8")) as {
         scopedRules: { records: { rule: { expiresAt: null } }[] };
       };
       // The standing grant committed before the failed handoff. Do not erase it,
@@ -95,7 +95,7 @@ it("observes the final runs directory with genuine metadata after all connected 
   const b = await bootstrap();
   const c = await supervisor("connected", b.grant);
   Object.assign(c.options, { ownerDurationMs: 300000 });
-  const target = join(c.base, "workspace/.orca/runs");
+  const target = join(c.base, "workspace/.orrery/runs");
   const original = fs.lstatSync;
   const observed: number[] = [];
   const spy = vi.spyOn(fs, "lstatSync").mockImplementation((...args: Parameters<typeof original>) => {
@@ -118,7 +118,7 @@ it("refuses a symlink substituted for the final runs directory", async () => {
   const c = await supervisor("connected", b.grant);
   Object.assign(c.options, { ownerDurationMs: 300000 });
   const phase = c.options.phase.bind(c.options);
-  const target = join(c.base, "workspace/.orca/runs");
+  const target = join(c.base, "workspace/.orrery/runs");
   c.options.phase = (name, work) =>
     phase(name, async () => {
       await work();
@@ -136,7 +136,7 @@ it("refuses a symlink substituted for the final runs directory", async () => {
 it("the fresh workflow refuses a lease actually removed after the owned answer settles", async () => {
   const b = await bootstrap(),
     c = await supervisor("connected", b.grant);
-  const leases = fileStores(join(c.base, "workspace/.orca")).leases;
+  const leases = fileStores(join(c.base, "workspace/.orrery")).leases;
   let removed = false,
     factoryReached = 0;
   Object.assign(c.options, {
@@ -160,9 +160,9 @@ it("the fresh workflow refuses a lease actually removed after the owned answer s
   expect(await leases.get("run:controlled")).toBeUndefined();
   expect(factoryReached).toBe(0);
   expect(c.observed).toEqual([]);
-  const stores = fileStores(join(c.base, "workspace/.orca"));
+  const stores = fileStores(join(c.base, "workspace/.orrery"));
   expect(await stores.events.readTypes("controlled", ["human.answered"])).toHaveLength(1);
-  const privateDir = join(c.base, "workspace/.orca/private-execution");
+  const privateDir = join(c.base, "workspace/.orrery/private-execution");
   const payloads = await Promise.all(
     (await readdir(privateDir))
       .filter((name) => name.endsWith(".payload.json"))

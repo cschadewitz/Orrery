@@ -14,11 +14,11 @@
  *  3. **The parent folds too**: `request ▸ … ▸ step`. Losing it is the last fold because it is
  *     the most useful crumb to keep, and taken only when even the root, `…`, parent and
  *     current do not fit — a narrow pane beside the docked panel, a header with actions.
- *  4. **The current crumb's name is cut at its end**, in CSS (`.orca-objhead__crumb--current`),
+ *  4. **The current crumb's name is cut at its end**, in CSS (`.orrery-objhead__crumb--current`),
  *     once nothing is left to fold. Its name and no other: the surface under the header names
  *     the object on screen whole — its selected row, its detail pane — while the root may be
  *     named nowhere else; and with one name giving way, no crumb is squeezed past what its
- *     name can give. The type label, the id token and the version never are (`.orca-objid` is
+ *     name can give. The type label, the id token and the version never are (`.orrery-objid` is
  *     `flex: none`) — a tail cut short is another id.
  *
  * Folding before cutting is deliberate. A folded crumb is whole one click away — the `…`

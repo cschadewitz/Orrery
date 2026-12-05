@@ -1,5 +1,5 @@
 /**
- * Bundle `orca serve` into the single file the desktop app ships and spawns.
+ * Bundle `orrery serve` into the single file the desktop app ships and spawns.
  *
  * Input is the *built* CLI (`packages/cli/dist/main.js`), so `pnpm run build` comes first
  * and the bundle is made of the same JavaScript `node packages/cli/dist/main.js` runs — the
@@ -7,7 +7,7 @@
  * commit, which is the whole reason their protocol versions agree by construction
  * (docs/RELEASING.md).
  *
- * Output is `packages/app/dist/daemon/orca-daemon.mjs`: one ESM file with every workspace
+ * Output is `packages/app/dist/daemon/orrery-daemon.mjs`: one ESM file with every workspace
  * package and every third-party dependency inlined, and no `node_modules` beside it. That
  * matters twice over. electron-builder would otherwise have to copy a pnpm store's worth of
  * symlinked directories into the app's resources, and the daemon has to keep working when
@@ -18,7 +18,7 @@
  *
  * `--server` also writes, beside the bundle, the two programs the daemon starts from a path
  * relative to its own module: `native-io-worker.js` (the host-resources telemetry worker) and
- * `scripted-agent/main.js` (the scripted agent `orca demo` drives). Both are ESM, so the
+ * `scripted-agent/main.js` (the scripted agent `orrery demo` drives). Both are ESM, so the
  * directory needs a `package.json` with `"type": "module"`, which the headless server bundle
  * (tools/deploy/server-bundle.py, #876) carries. The desktop app's packaging takes the `.mjs`
  * alone and is unchanged.
@@ -50,7 +50,7 @@ const { values } = parseArgs({
 });
 
 const cliDist = fileURLToPath(new URL("../../cli/dist/", import.meta.url));
-const outfile = values.outfile ?? fileURLToPath(new URL("../dist/daemon/orca-daemon.mjs", import.meta.url));
+const outfile = values.outfile ?? fileURLToPath(new URL("../dist/daemon/orrery-daemon.mjs", import.meta.url));
 
 const result = await build({
   // A generated entry rather than `packages/cli/dist/main.js` itself. That file only runs
@@ -63,7 +63,7 @@ const result = await build({
       "\n",
     ),
     resolveDir: cliDist,
-    sourcefile: "orca-daemon.mjs",
+    sourcefile: "orrery-daemon.mjs",
   },
   outfile,
   bundle: true,
@@ -81,9 +81,9 @@ const result = await build({
   // root package.json itself only when this is absent. The root's version and not a
   // package's: it is the version the tag, the changelog and the release page carry, and the
   // packages under packages/ never move off 0.1.0 (docs/RELEASING.md). So the bundled
-  // daemon reports exactly what `orca serve` reports from the same commit, and both report
+  // daemon reports exactly what `orrery serve` reports from the same commit, and both report
   // the release (#229).
-  define: { __ORCA_VERSION__: JSON.stringify(releaseVersion), __ORCA_FIRST_RUN_BUNDLED__: "true" },
+  define: { __ORRERY_VERSION__: JSON.stringify(releaseVersion), __ORRERY_FIRST_RUN_BUNDLED__: "true" },
   // `ws`'s optional native accelerators. They are `try`-ed at runtime and absent here by
   // design — bundling a prebuilt binary per platform to shave a memcpy is not a trade
   // worth making for a loopback socket.
@@ -100,7 +100,7 @@ const result = await build({
   metafile: true,
 });
 
-// ORCA's Claude tool-call hook (#704), which a Claude agent runs once per tool call with the
+// Orrery's Claude tool-call hook (#704), which a Claude agent runs once per tool call with the
 // daemon's own runtime. It sits beside the bundle, where `claudePreToolHookScript()` looks
 // for it, and is `.mjs` so the desktop app's `extraResources` filter carries it too.
 await build({

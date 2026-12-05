@@ -4,9 +4,9 @@
  * file outside the store, so the test counts real executions across processes.
  */
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import { AgentRegistry } from "@orca/agents";
-import { parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import type { Stores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import type { Stores } from "@orrery/store";
 import { builtinExecutors, completed, LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "../src/index.js";
 
 export const CRASH_WORKFLOW = "crash-resume";

@@ -1,6 +1,6 @@
 /**
  * The judged read lane on the Codex app-server route (#1186): a plain-language rule may allow one read through
- * ORCA's own read tool (`orca.read_file`, #1173), once, of the file ORCA verified and bound by identity. A hard-linked
+ * Orrery's own read tool (`orrery.read_file`, #1173), once, of the file Orrery verified and bound by identity. A hard-linked
  * file, a file swapped after the decision, a link, and any typed restriction are refused or go to the person.
  *
  * Deterministic fakes only: no network, key, model or paid call.
@@ -9,13 +9,13 @@ import { link, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, silentLogger, type JudgedDecision, type PermissionPolicy } from "@orca/core";
+import { AgentSpecSchema, silentLogger, type JudgedDecision, type PermissionPolicy } from "@orrery/core";
 import {
-  answerCodexOrcaTool,
-  CODEX_ORCA_NAMESPACE,
-  ORCA_READ_REFUSALS,
-  type CodexOrcaToolsOptions,
-} from "../src/codex-app-server-orca-tools.js";
+  answerCodexOrreryTool,
+  CODEX_ORRERY_NAMESPACE,
+  ORRERY_READ_REFUSALS,
+  type CodexOrreryToolsOptions,
+} from "../src/codex-app-server-orrery-tools.js";
 import { OwnedFsNotDispatched, type OwnedFsBinding } from "../src/owned-fs-io.js";
 import { judgedLane } from "../src/judged-lane.js";
 import { LocalHost, loadEffectivePermissionPolicy } from "../src/index.js";
@@ -42,7 +42,7 @@ function fakeJudge(answer?: Partial<PlainRuleJudgeOutcome>) {
   }));
 }
 
-describe("the judged read lane through ORCA's read tool (#1186)", () => {
+describe("the judged read lane through Orrery's read tool (#1186)", () => {
   let work: string;
   let file: string;
   let current: PermissionPolicy;
@@ -52,7 +52,7 @@ describe("the judged read lane through ORCA's read tool (#1186)", () => {
   const controller = new AbortController();
 
   beforeEach(async () => {
-    work = await realpath(await mkdtemp(join(tmpdir(), "orca-1186-")));
+    work = await realpath(await mkdtemp(join(tmpdir(), "orrery-1186-")));
     await mkdir(join(work, "docs"));
     file = join(work, "docs", "a.md");
     await writeFile(file, "# a\n");
@@ -65,9 +65,9 @@ describe("the judged read lane through ORCA's read tool (#1186)", () => {
 
   const options = (
     judge: JudgePermission | undefined,
-    more: Partial<CodexOrcaToolsOptions> = {},
-  ): CodexOrcaToolsOptions => {
-    const protectedPaths = { readOnly: [], noAccess: [join(work, ".orca")], agentAreas: [] };
+    more: Partial<CodexOrreryToolsOptions> = {},
+  ): CodexOrreryToolsOptions => {
+    const protectedPaths = { readOnly: [], noAccess: [join(work, ".orrery")], agentAreas: [] };
     const scope = { workspaceCwd: work, protectedPaths };
     return {
       sessionId: "sess",
@@ -97,12 +97,12 @@ describe("the judged read lane through ORCA's read tool (#1186)", () => {
       ...more,
     };
   };
-  const read = (o: CodexOrcaToolsOptions, path = file) =>
-    answerCodexOrcaTool(o, {
+  const read = (o: CodexOrreryToolsOptions, path = file) =>
+    answerCodexOrreryTool(o, {
       threadId: "thr",
       turnId: "turn-1",
       callId: "call_1",
-      namespace: CODEX_ORCA_NAMESPACE,
+      namespace: CODEX_ORRERY_NAMESPACE,
       tool: "read_file",
       arguments: { file_path: path },
     });
@@ -160,7 +160,7 @@ describe("the judged read lane through ORCA's read tool (#1186)", () => {
     expect(JSON.stringify(r)).not.toContain("swapped");
   });
 
-  // What a judged allow lets ORCA read (Cal on #1681): an inert fake reader stands in for the host's bound I/O, so this
+  // What a judged allow lets Orrery read (Cal on #1681): an inert fake reader stands in for the host's bound I/O, so this
   // shows the options the read is opened with, not the host's own enforcement (`owned-fs-io.ts` checks the descriptor).
   describe("the opened file's single link, checked on the descriptor before any byte is read", () => {
     /** The local host, its bound reader replaced by one that records its options and may refuse as the descriptor check does. */
@@ -188,7 +188,7 @@ describe("the judged read lane through ORCA's read tool (#1186)", () => {
       const refusing = fakeReader(true);
       const r = await read({ ...options(fakeJudge()), host: refusing.host });
       expect(refusing.read).toHaveBeenCalledTimes(1);
-      expect(r).toMatchObject({ success: false, contentItems: [{ text: ORCA_READ_REFUSALS.changed }] });
+      expect(r).toMatchObject({ success: false, contentItems: [{ text: ORRERY_READ_REFUSALS.changed }] });
       expect(JSON.stringify(r)).not.toContain("# a");
       expect(records.at(-1)).toBe("not-dispatched");
     });
@@ -224,7 +224,7 @@ describe("the judged read lane through ORCA's read tool (#1186)", () => {
       return fakeJudge()(input, controller.signal);
     });
     const r = await read(options(denying));
-    expect(r).toMatchObject({ success: false, contentItems: [{ text: ORCA_READ_REFUSALS.denied }] });
+    expect(r).toMatchObject({ success: false, contentItems: [{ text: ORRERY_READ_REFUSALS.denied }] });
     expect(asked).toEqual([]);
   });
 });

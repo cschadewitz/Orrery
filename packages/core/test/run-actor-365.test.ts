@@ -1,12 +1,12 @@
 /** #365: who started, answered and cancelled a run, projected from its log as principal ids only. */
 import { describe, expect, it } from "vitest";
-import { reduceRun, reduceRunSummary, runSummary, type OrcaEvent } from "@orca/core";
+import { reduceRun, reduceRunSummary, runSummary, type OrreryEvent } from "@orrery/core";
 
 let seq = 0;
-const ev = (type: OrcaEvent["type"], payload: unknown): OrcaEvent =>
-  ({ id: `evt_${seq}`, seq: seq++, runId: "run_1", at: `2026-01-01T00:00:0${seq}.000Z`, type, payload }) as OrcaEvent;
+const ev = (type: OrreryEvent["type"], payload: unknown): OrreryEvent =>
+  ({ id: `evt_${seq}`, seq: seq++, runId: "run_1", at: `2026-01-01T00:00:0${seq}.000Z`, type, payload }) as OrreryEvent;
 
-function log(actors: boolean): OrcaEvent[] {
+function log(actors: boolean): OrreryEvent[] {
   seq = 0;
   const alice = actors ? { actor: { principalId: "alice", credentialId: "cred-a" } } : {};
   const bob = actors ? { actor: { principalId: "bob" } } : {};

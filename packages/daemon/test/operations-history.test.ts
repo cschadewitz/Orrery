@@ -14,21 +14,21 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { FakeClock, TemplateRegistry, WorkflowRegistry, silentLogger, type Workspace } from "@orca/core";
-import { Orchestrator } from "@orca/engine";
-import { fileStores, memoryStores, sqliteStores, type Stores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { FakeClock, TemplateRegistry, WorkflowRegistry, silentLogger, type Workspace } from "@orrery/core";
+import { Orchestrator } from "@orrery/engine";
+import { fileStores, memoryStores, sqliteStores, type Stores } from "@orrery/store";
 import {
   RunsListParamsSchema,
   compareRunsListOrder,
   parseRunsListCursor,
   runsListCursor,
   type RunsListParams,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { ReadModel } from "../src/index.js";
 import { START } from "./fixture.js";
 
-const workspace: Workspace = { hostId: "local", cwd: "/work/orca", repo: "orca", branch: "main" };
+const workspace: Workspace = { hostId: "local", cwd: "/work/orrery", repo: "orrery", branch: "main" };
 
 /**
  * Runs in the large fixture: enough that a page is a small slice of the store. Each `runs.list`
@@ -54,7 +54,7 @@ async function openStores(kind: Kind, clock: FakeClock): Promise<() => Stores> {
     const stores = memoryStores(clock);
     return () => stores;
   }
-  const dir = await mkdtemp(join(tmpdir(), `orca-history-${kind}-`));
+  const dir = await mkdtemp(join(tmpdir(), `orrery-history-${kind}-`));
   dirs.push(dir);
   return () => {
     const stores = kind === "file" ? fileStores(dir, clock) : sqliteStores(dir, { clock });

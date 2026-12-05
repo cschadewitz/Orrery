@@ -1,7 +1,7 @@
 /**
  * Account status and usage limits on the Codex app-server route (#1164): reading the account
  * Codex reports, checking and merging usage-limit snapshots, the failure a usage-limit turn
- * ends with, and that no ORCA source calls a login, logout or token method.
+ * ends with, and that no Orrery source calls a login, logout or token method.
  */
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -98,7 +98,7 @@ describe("the account Codex reports", () => {
 });
 
 describe("usage limits", () => {
-  it("checks the fields ORCA reads", () => {
+  it("checks the fields Orrery reads", () => {
     expect(codexRateLimitsProblem({ primary: null, secondary: null })).toBeUndefined();
     expect(codexRateLimitsProblem(null)).toMatch(/not an object/);
     expect(codexRateLimitsProblem({ primary: { usedPercent: "100" } })).toMatch(/primary usage-limit window/);
@@ -206,17 +206,17 @@ describe("usage limits", () => {
   });
 });
 
-describe("ORCA's own sign-in", () => {
+describe("Orrery's own sign-in", () => {
   it("is never attempted: no source calls a login, logout or token method", async () => {
     const dir = join(import.meta.dirname, "../src");
     const files = (await readdir(dir)).filter((f) => f.startsWith("codex-app-server") && f.endsWith(".ts"));
     expect(files.length).toBeGreaterThanOrEqual(4);
     for (const file of files) {
-      // the code, without its comments (which name what ORCA never calls)
+      // the code, without its comments (which name what Orrery never calls)
       const text = (await readFile(join(dir, file), "utf8"))
         .replace(/\/\*[\s\S]*?\*\//g, "")
         .replace(/^\s*\/\/.*$/gm, "");
-      // a method name in a string: a request ORCA could send
+      // a method name in a string: a request Orrery could send
       expect(text, file).not.toMatch(/["'`]account\/(login|logout)/);
       expect(text, file).not.toMatch(/["'`](getAuthStatus|account\/gatewayOAuth|mcpServer\/oauth)/);
       expect(text, file).not.toMatch(/refreshToken\s*:/);

@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { FileClaimStore, InMemoryClaimStore, ownsClaim, type ClaimStore, type WorkItemClaim } from "@orca/store";
+import { FileClaimStore, InMemoryClaimStore, ownsClaim, type ClaimStore, type WorkItemClaim } from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -11,7 +11,7 @@ afterEach(async () => {
 });
 
 async function fileStore(): Promise<{ store: FileClaimStore; dir: string }> {
-  const dir = await mkdtemp(join(tmpdir(), "orca-claims-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-claims-"));
   dirs.push(dir);
   return { store: new FileClaimStore(dir), dir };
 }

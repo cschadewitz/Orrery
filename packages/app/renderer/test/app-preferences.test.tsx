@@ -9,7 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ConfigSetParams } from "@orca/protocol";
+import type { ConfigSetParams } from "@orrery/protocol";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { ConfigSurface } from "../src/config/config-surface.js";
 import { harness, installBridge, type Harness } from "./harness.js";
@@ -23,8 +23,8 @@ const teardown: (() => void)[] = [];
 
 function renderConfig(): void {
   /* Appearance over the *bridge's* preference store rather than over a memory one: the
-     preferences section's whole claim is that it writes through `window.orca.preferences`. */
-  h = harness("darwin", window.orca.preferences);
+     preferences section's whole claim is that it writes through `window.orrery.preferences`. */
+  h = harness("darwin", window.orrery.preferences);
   teardown.push(h.dispose);
   const { Providers } = h;
   render(
@@ -60,7 +60,7 @@ describe("app preferences", () => {
 
     // Straight to the app's own preference store, never to `config.set`: they are the
     // person's, not the workspace's.
-    await waitFor(() => expect(window.orca.preferences.read().theme).toBe("dark"));
+    await waitFor(() => expect(window.orrery.preferences.read().theme).toBe("dark"));
     expect(setsOf()).toEqual([]);
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
   });
@@ -88,7 +88,7 @@ describe("app preferences", () => {
       fireEvent.keyDown(window, { key: "L", code: "KeyL", metaKey: true, shiftKey: true });
     });
 
-    await waitFor(() => expect(theme()).toBe(window.orca.preferences.read().theme));
+    await waitFor(() => expect(theme()).toBe(window.orrery.preferences.read().theme));
     expect(theme()).not.toBe("system");
   });
 
@@ -118,7 +118,7 @@ describe("app preferences", () => {
 
     /* A deletion rather than a write of the token's value: `panes` holds only what somebody
        chose, so absent is what "default" means and the next change to the token reaches here. */
-    await waitFor(() => expect(window.orca.preferences.read().panes.sidebar).toBeUndefined());
+    await waitFor(() => expect(window.orrery.preferences.read().panes.sidebar).toBeUndefined());
     expect(within(section).queryByText("Sidebar size")).toBeNull();
     expect(said).toContain("Sidebar back to its default size.");
   });
@@ -147,7 +147,7 @@ describe("app preferences are a short list (#1359)", () => {
     fireEvent.click(density());
     fireEvent.click(await screen.findByRole("menuitem", { name: "compact" }));
     await waitFor(() => {
-      const chosen = window.orca.preferences.read().density;
+      const chosen = window.orrery.preferences.read().density;
       for (const surface of SURFACES) expect(chosen[surface.id]).toBe("compact");
     });
     expect(density().textContent).toBe("compact");
@@ -167,7 +167,7 @@ describe("app preferences are a short list (#1359)", () => {
     act(() => h.appearance.set({ panes: { sidebar: 400, "runs-tree": 0.42 } }));
     expect(reset.getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(reset);
-    await waitFor(() => expect(window.orca.preferences.read().panes).toEqual({}));
+    await waitFor(() => expect(window.orrery.preferences.read().panes).toEqual({}));
     expect(within(section).queryByText("Sidebar size")).toBeNull();
   });
 
@@ -180,27 +180,27 @@ describe("app preferences are a short list (#1359)", () => {
     expect(tier("Notify on waiting gates").getAttribute("aria-pressed")).toBe("false");
     expect(tier("Notify on failed runs").getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(tier("Notify on waiting gates"));
-    await waitFor(() => expect(window.orca.preferences.read().alerts.gate).toBe(true));
+    await waitFor(() => expect(window.orrery.preferences.read().alerts.gate).toBe(true));
     expect(tier("Notify on waiting gates").textContent).toBe("On");
     fireEvent.click(tier("Notify on permission asks"));
-    await waitFor(() => expect(window.orca.preferences.read().alerts.permission).toBe(false));
-    expect(window.orca.preferences.read().alerts.failure).toBe(false);
+    await waitFor(() => expect(window.orrery.preferences.read().alerts.permission).toBe(false));
+    expect(window.orrery.preferences.read().alerts.failure).toBe(false);
     expect(setsOf()).toEqual([]);
   });
 
   it("switches automatic updates through the updater's own state, as the palette row does", async () => {
     let state: UpdateSnapshot = { phase: "idle", current: "0.8.2", automatic: true };
     const listeners = new Set<(next: UpdateSnapshot) => void>();
-    const write = window.orca.preferences.write;
-    window.orca.updates = {
-      ...window.orca.updates,
+    const write = window.orrery.preferences.write;
+    window.orrery.updates = {
+      ...window.orrery.updates,
       read: () => state,
       subscribe: (listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
     };
-    window.orca.preferences.write = async (patch) => {
+    window.orrery.preferences.write = async (patch) => {
       const result = await write(patch);
       if (patch.updates?.automatic !== undefined) {
         state = { ...state, automatic: patch.updates.automatic };
@@ -215,7 +215,7 @@ describe("app preferences are a short list (#1359)", () => {
     expect(toggle().getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(toggle());
     await waitFor(() => expect(toggle().getAttribute("aria-pressed")).toBe("false"));
-    expect(window.orca.preferences.read().updates.automatic).toBe(false);
+    expect(window.orrery.preferences.read().updates.automatic).toBe(false);
     // Turned back on from elsewhere (the palette writes the same preference): the toggle follows.
     act(() => {
       state = { ...state, automatic: true };

@@ -1,6 +1,6 @@
 /**
- * The #1165 evidence harness's own view of what ORCA and a Codex app-server process send each
- * other (`tapStdio`), and how each ask Codex sent is correlated with ORCA's policy decision and
+ * The #1165 evidence harness's own view of what Orrery and a Codex app-server process send each
+ * other (`tapStdio`), and how each ask Codex sent is correlated with Orrery's policy decision and
  * the answer that went back (`correlate`). Methods, ids and outcomes only: no params, config or
  * values are kept.
  *
@@ -10,16 +10,16 @@
  */
 import { createHash } from "node:crypto";
 import { PassThrough, type Readable } from "node:stream";
-import type { AgentProcessHandle } from "@orca/agents";
+import type { AgentProcessHandle } from "@orrery/agents";
 
-/** ORCA's policy decision for one call, as its `onPermission` callback reported it. */
+/** Orrery's policy decision for one call, as its `onPermission` callback reported it. */
 export interface Decision {
   toolCallId?: string;
   title: string;
   decision: string;
 }
 
-/** The asks ORCA's driver answers through its policy, as Codex sends them. */
+/** The asks Orrery's driver answers through its policy, as Codex sends them. */
 export const ASK_METHODS = new Set([
   "item/commandExecution/requestApproval",
   "item/fileChange/requestApproval",
@@ -40,12 +40,12 @@ export interface WireAsk {
    * null when there was none or more than one.
    */
   matchedItem?: string | null;
-  /** ORCA's answer as it went back: the decision or action only; null until one is seen. */
+  /** Orrery's answer as it went back: the decision or action only; null until one is seen. */
   answer: string | null;
 }
 
 /**
- * What passed between ORCA and one Codex process, read by the harness at the process's stdio.
+ * What passed between Orrery and one Codex process, read by the harness at the process's stdio.
  * `attached` is set only once the session took the tapped stdio; `seen` counts the messages
  * read each way, so an empty record from a tap that saw nothing is told apart from one that saw
  * an exchange with no asks.
@@ -96,7 +96,7 @@ export function eachMessage(stream: Readable, on: (m: Record<string, unknown>) =
 
 /**
  * Reads one message each way into `wire`: `fromCodex` is what Codex wrote, the rest is what
- * ORCA wrote. Exported for the harness's own unit tests.
+ * Orrery wrote. Exported for the harness's own unit tests.
  */
 export function wireReader(wire: Wire) {
   const threadIds = new Map<string | number, number>();
@@ -175,34 +175,34 @@ export function wireReader(wire: Wire) {
   };
 }
 
-/** Taps a process handle's stdio so the harness reads what ORCA and Codex send each other, unchanged. */
+/** Taps a process handle's stdio so the harness reads what Orrery and Codex send each other, unchanged. */
 export function tapStdio(handle: AgentProcessHandle, wire: Wire): void {
   const stdio = handle.stdio?.bind(handle);
   // No stdio to tap: `attached` stays false, and the record says the exchange was not observed.
   if (!stdio) return;
   handle.stdio = () => {
     const { stdin, stdout } = stdio();
-    const toOrca = new PassThrough();
+    const toOrrery = new PassThrough();
     const toCodex = new PassThrough();
     const read = wireReader(wire);
     eachMessage(stdout, (m) => read.fromCodex(m));
     eachMessage(toCodex, (m) => read.toCodex(m));
-    stdout.pipe(toOrca);
+    stdout.pipe(toOrrery);
     toCodex.pipe(stdin);
     wire.attached = true;
-    return { stdin: toCodex, stdout: toOrca };
+    return { stdin: toCodex, stdout: toOrrery };
   };
 }
 
-/** The one answer that carries out each ORCA decision, and the one that contradicts it. */
+/** The one answer that carries out each Orrery decision, and the one that contradicts it. */
 const EXPECTED: Record<string, { carries: string; contradicts: string[] }> = {
   allow: { carries: "accept", contradicts: ["decline", "cancel"] },
   deny: { carries: "decline", contradicts: ["accept"] },
 };
 
 /**
- * Each ask the wires show, with ORCA's policy decision for it and the answer that went back.
- * `failures` are known contradictions (an answer opposite to ORCA's decision); `unverified` is
+ * Each ask the wires show, with Orrery's policy decision for it and the answer that went back.
+ * `failures` are known contradictions (an answer opposite to Orrery's decision); `unverified` is
  * every gap: a process whose exchange the tap did not observe, an ask with no single decision,
  * an answer not seen or not readable, a decision with no ask on the wire.
  */
@@ -217,26 +217,26 @@ export function correlate(wires: readonly Wire[], decisions: readonly Decision[]
   const rows = asks.map((a) => {
     const key = keyOf(a);
     const found = decided.filter((d) => key !== null && d.toolCallId === key).map((d) => d.decision);
-    const orcaDecision = found.length === 1 ? found[0]! : "unverified";
+    const orreryDecision = found.length === 1 ? found[0]! : "unverified";
     let verdict: "carried out" | "contradicted" | "unverified" = "unverified";
-    const expected = EXPECTED[orcaDecision];
+    const expected = EXPECTED[orreryDecision];
     if (found.length !== 1)
-      unverified.push(`no single ORCA decision correlates with the ask ${String(a.id)} (${a.method})`);
+      unverified.push(`no single Orrery decision correlates with the ask ${String(a.id)} (${a.method})`);
     else if (!expected)
-      unverified.push(`ORCA's decision ${orcaDecision} for the ask ${String(a.id)} is not an allow or deny`);
+      unverified.push(`Orrery's decision ${orreryDecision} for the ask ${String(a.id)} is not an allow or deny`);
     else if (a.answer === expected.carries) verdict = "carried out";
     else if (a.answer !== null && expected.contradicts.includes(a.answer)) {
       verdict = "contradicted";
-      failures.push(`ORCA decided ${orcaDecision} for ${a.method}, but ${a.answer} went back`);
+      failures.push(`Orrery decided ${orreryDecision} for ${a.method}, but ${a.answer} went back`);
     } else
       unverified.push(
         `the answer to the ask ${String(a.id)} was ${a.answer === null ? "not seen" : a.answer}, not ${expected.carries}`,
       );
-    return { ask: a, orcaDecision, verdict };
+    return { ask: a, orreryDecision, verdict };
   });
   for (const d of decided)
     if (!asks.some((a) => keyOf(a) === d.toolCallId))
-      unverified.push(`ORCA decided ${d.decision} for ${d.toolCallId ?? "a call"} with no ask seen on the wire`);
+      unverified.push(`Orrery decided ${d.decision} for ${d.toolCallId ?? "a call"} with no ask seen on the wire`);
   return {
     rows,
     failures,

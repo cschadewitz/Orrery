@@ -2,13 +2,13 @@
  * The deliverables block.
  *
  * Every rendered prompt ends with a machine-readable list of the artifacts the
- * step must produce. Agents (and humans) can read it; ORCA's watcher uses the
+ * step must produce. Agents (and humans) can read it; Orrery's watcher uses the
  * same list to know which files to wait for. The scripted test agent parses it
  * to know what to write.
  *
- *   <!-- orca:deliverables
+ *   <!-- orrery:deliverables
  *   - kind: spec
- *     path: /abs/workspace/.orca/work/auth-api/spec.md
+ *     path: /abs/workspace/.orrery/work/auth-api/spec.md
  *     required: true
  *   -->
  */
@@ -27,7 +27,7 @@ export const DeliverableSchema = z.object({
 });
 export type Deliverable = z.infer<typeof DeliverableSchema>;
 
-const OPEN = "<!-- orca:deliverables";
+const OPEN = "<!-- orrery:deliverables";
 const CLOSE = "-->";
 
 export function renderDeliverablesBlock(items: Deliverable[]): string {
@@ -41,7 +41,7 @@ export function renderDeliverablesBlock(items: Deliverable[]): string {
       return `- ${bits.join("; ")}`;
     })
     .join("\n");
-  return `## Deliverables\n\nWhen you are done, make sure these files exist with the described content. ORCA reads them to continue the workflow.\n\n${human}\n\n${OPEN}\n${stringifyYaml(items).trimEnd()}\n${CLOSE}\n`;
+  return `## Deliverables\n\nWhen you are done, make sure these files exist with the described content. Orrery reads them to continue the workflow.\n\n${human}\n\n${OPEN}\n${stringifyYaml(items).trimEnd()}\n${CLOSE}\n`;
 }
 
 /**
@@ -52,8 +52,8 @@ export function renderDeliverablesBlock(items: Deliverable[]): string {
 export function composeAgentPrompt(task: string, deliverables: Deliverable[]): string {
   return (
     task +
-    "\n\nUse only the explicitly supplied input artifacts as prior workflow context. Files in .orca/work, " +
-    ".orca/program or .orca-attempts from other runs or attempts are not inputs; do not explore or copy them. " +
+    "\n\nUse only the explicitly supplied input artifacts as prior workflow context. Files in .orrery/work, " +
+    ".orrery/program or .orrery-attempts from other runs or attempts are not inputs; do not explore or copy them. " +
     "Write this attempt's outputs only to the exact deliverable paths below.\n\n" +
     renderDeliverablesBlock(deliverables)
   );

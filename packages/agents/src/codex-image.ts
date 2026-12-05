@@ -1,5 +1,5 @@
 /**
- * The Codex builds ORCA has verified, and ORCA's own evidence for the image a process runs
+ * The Codex builds Orrery has verified, and Orrery's own evidence for the image a process runs
  * (#1162). Both routes read the same pins: the ACP route's verified pairs name an adapter on
  * top of one of these, and the app-server route, which starts Codex itself, attests its own
  * child against them directly.
@@ -83,7 +83,7 @@ export async function procImageSha256(pid: number): Promise<{ sha256: string } |
   }
 }
 
-/** How long one image check may take before ORCA refuses rather than wait (#1162). */
+/** How long one image check may take before Orrery refuses rather than wait (#1162). */
 export const CODEX_IMAGE_CHECK_TIMEOUT_MS = 30_000;
 
 /**
@@ -102,7 +102,7 @@ export async function fileImageIdentity(
   const deadline = signal ? AbortSignal.any([timeout, signal]) : timeout;
   let onAbort = () => undefined as void;
   const expired = new Promise<{ error: string }>((resolve) => {
-    onAbort = () => resolve({ error: `ORCA's check did not finish within ${timeoutMs} ms` });
+    onAbort = () => resolve({ error: `Orrery's check did not finish within ${timeoutMs} ms` });
     if (deadline.aborted) onAbort();
     else deadline.addEventListener("abort", onAbort, { once: true });
   });
@@ -125,7 +125,7 @@ async function readIdentity(path: string, deadline: AbortSignal): Promise<ImageI
     if (!before.isFile()) return { error: "it is not a regular file" };
     const hash = createHash("sha256");
     for await (const chunk of handle.createReadStream({ autoClose: false, start: 0 })) {
-      if (deadline.aborted) return { error: "ORCA's check did not finish in time" };
+      if (deadline.aborted) return { error: "Orrery's check did not finish in time" };
       hash.update(chunk as Buffer);
     }
     const after = await handle.stat();
@@ -136,7 +136,7 @@ async function readIdentity(path: string, deadline: AbortSignal): Promise<ImageI
       after.mtimeMs !== before.mtimeMs ||
       after.ctimeMs !== before.ctimeMs
     )
-      return { error: "it changed while ORCA read it" };
+      return { error: "it changed while Orrery read it" };
     return { sha256: hash.digest("hex"), dev: before.dev, ino: before.ino };
   } catch (error) {
     return { error: `it cannot be read (${error instanceof Error ? error.message : String(error)})` };
@@ -146,7 +146,7 @@ async function readIdentity(path: string, deadline: AbortSignal): Promise<ImageI
 }
 
 /**
- * ORCA's own evidence for the image of a process ORCA itself started (Linux): `pid` must be a
+ * Orrery's own evidence for the image of a process Orrery itself started (Linux): `pid` must be a
  * live child of this process, and the same process (same parent and start time) before and
  * after its image is read. The image is opened once through `/proc/<pid>/exe`, the file the
  * kernel is running for it, wherever that is now and whatever is at its old path, and its
@@ -160,7 +160,7 @@ export async function ownChildImageDigest(
   if (pid === undefined || !Number.isInteger(pid) || pid <= 1) return { error: "its process id is unknown" };
   const before = await procStat(pid);
   if (before === undefined || before.ppid !== process.pid)
-    return { error: `process ${pid} is not running as a child ORCA started` };
+    return { error: `process ${pid} is not running as a child Orrery started` };
   const image = await fileImageIdentity(`/proc/${pid}/exe`, timeoutMs);
   if ("error" in image) return { error: image.error.replace(/^it /, "its image ") };
   const after = await procStat(pid);
@@ -180,7 +180,7 @@ export async function boundedCheck(
   timeoutMs: number,
   work: (signal: AbortSignal) => Promise<string | undefined>,
 ): Promise<string | undefined> {
-  const late = `ORCA's check of the Codex package did not finish within ${timeoutMs} ms`;
+  const late = `Orrery's check of the Codex package did not finish within ${timeoutMs} ms`;
   // A deadline already passed is passed now: the check is not started at all.
   if (timeoutMs <= 0) return late;
   const deadline = AbortSignal.timeout(timeoutMs);
@@ -202,7 +202,7 @@ export async function boundedCheck(
 class CheckAborted extends Error {}
 /** Throws once `signal` fired: every await of a check is followed by this. */
 const live = <T>(signal: AbortSignal | undefined, value: T): T => {
-  if (signal?.aborted) throw new CheckAborted("ORCA's check was stopped");
+  if (signal?.aborted) throw new CheckAborted("Orrery's check was stopped");
   return value;
 };
 
@@ -225,7 +225,7 @@ export async function checkCodexPackage(
 ): Promise<string | undefined> {
   live(signal, undefined);
   const files = pins[version]?.[target];
-  if (!files) return `ORCA has no pinned package files for Codex ${version} on ${target}`;
+  if (!files) return `Orrery has no pinned package files for Codex ${version} on ${target}`;
   if (basename(dirname(entrypoint)) !== "bin") return "its command is not the bin/codex of a Codex package";
   const root = dirname(dirname(entrypoint));
   for (const [file, sha256] of Object.entries(files)) {
@@ -245,7 +245,7 @@ export async function checkCodexPackage(
     }
     const identity = live(signal, await fileImageIdentity(join(root, file), CODEX_IMAGE_CHECK_TIMEOUT_MS, signal));
     if ("error" in identity) return `the package's ${file}: ${identity.error.replace(/^it /, "")}`;
-    if (identity.sha256 !== sha256) return `the package's ${file} is not the file ORCA verified for Codex ${version}`;
+    if (identity.sha256 !== sha256) return `the package's ${file} is not the file Orrery verified for Codex ${version}`;
   }
   return undefined;
 }
@@ -259,7 +259,7 @@ export async function checkCodexPackage(
  * that is not root's alone: every hop of the lookup is checked. Returns why not, or undefined. Stops once `signal`
  * fires.
  *
- * ORCA checks the very path the child looks up, never a normalized one: `..` after a link
+ * Orrery checks the very path the child looks up, never a normalized one: `..` after a link
  * resolves in the filesystem, not in the string. An entry whose meaning depends on how it is
  * resolved (empty, relative, or with a `.` or `..` component) is refused rather than guessed.
  * No `PATH` at all searches nothing.
@@ -271,7 +271,7 @@ export async function checkSystemBwrap(
   live(signal, undefined);
   for (const entry of new Set(path === undefined ? [] : path.split(delimiter))) {
     if (!isAbsolute(entry) || entry.split("/").some((part) => part === "." || part === ".."))
-      return `Codex's PATH has the entry ${JSON.stringify(entry)}, which ORCA cannot check as Codex would look it up (an empty, relative, "." or ".." entry). Give Codex a PATH of absolute directories`;
+      return `Codex's PATH has the entry ${JSON.stringify(entry)}, which Orrery cannot check as Codex would look it up (an empty, relative, "." or ".." entry). Give Codex a PATH of absolute directories`;
     // Exactly the path the child looks up: no component is collapsed.
     let end = entry.length;
     while (end > 0 && entry[end - 1] === "/") end--;
@@ -280,7 +280,7 @@ export async function checkSystemBwrap(
     if (unsafe === "missing") continue;
     if (unsafe !== undefined)
       return unsafe.at === undefined
-        ? `ORCA could not check the bubblewrap at ${candidate} on Codex's PATH (${unsafe.why})`
+        ? `Orrery could not check the bubblewrap at ${candidate} on Codex's PATH (${unsafe.why})`
         : `Codex would run the bubblewrap at ${candidate} on its PATH instead of its own, and ${unsafe.at} ${unsafe.why}`;
   }
   return undefined;

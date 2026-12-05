@@ -2,10 +2,10 @@
  * The engine's end of the hook telemetry channel (#1000): turning validated spool lines into
  * stored, run- and session-scoped records.
  *
- * The spool (`@orca/agents` `hook-telemetry.ts`) has already dropped every line that is not a
+ * The spool (`@orrery/agents` `hook-telemetry.ts`) has already dropped every line that is not a
  * valid v1 line. Here, for each one:
  *
- * - **Where it belongs comes from ORCA**: run, session, step, agent, sequence, receipt time
+ * - **Where it belongs comes from Orrery**: run, session, step, agent, sequence, receipt time
  *   and expiry are stamped from the session the spool belongs to. Nothing in the line can
  *   name another run or session.
  * - **Secret values are redacted** (#336): every text field, and the call's input before and
@@ -33,9 +33,9 @@ import {
   type TelemetryOmitted,
   type TelemetryText,
   type ToolCallTelemetry,
-} from "@orca/core";
-import type { AgentReportInput, AgentSession, HookTelemetrySource } from "@orca/agents";
-import type { ToolTelemetryStore } from "@orca/store";
+} from "@orrery/core";
+import type { AgentReportInput, AgentSession, HookTelemetrySource } from "@orrery/agents";
+import type { ToolTelemetryStore } from "@orrery/store";
 
 /** How often a running session's spool is drained. */
 export const HOOK_TELEMETRY_DRAIN_MS = 5_000;
@@ -156,7 +156,7 @@ export function attachHookTelemetry(options: AttachHookTelemetryOptions): () => 
 
 /**
  * Build the stored records for what an agent reported itself (#1182): hook runs and applied
- * file diffs. As with tool calls, where a record belongs comes from ORCA, and it is marked
+ * file diffs. As with tool calls, where a record belongs comes from Orrery, and it is marked
  * `agent-reported`. Every text the agent supplied, its turn id included, is redacted of the
  * run's secret values and then cut to its bound, so the stored text never exceeds the bound.
  */

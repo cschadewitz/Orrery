@@ -8,7 +8,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, HostSpecSchema, OrcaError, type Logger, type SecretsConfig } from "@orca/core";
+import { AgentSpecSchema, HostSpecSchema, OrreryError, type Logger, type SecretsConfig } from "@orrery/core";
 import {
   LocalHost,
   openAcpSession,
@@ -21,7 +21,7 @@ import {
   type AgentHost,
   type AgentProcessHandle,
   type AgentSession,
-} from "@orca/agents";
+} from "@orrery/agents";
 
 const dirs: string[] = [];
 const sessions: AgentSession[] = [];
@@ -33,7 +33,7 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
 });
 const tempDir = async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-secrets-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-secrets-"));
   dirs.push(dir);
   return dir;
 };
@@ -69,10 +69,10 @@ async function firstMessage(proc: AgentProcessHandle): Promise<unknown> {
 
 describe("planSessionSecrets", () => {
   const secrets: SecretsConfig = {
-    token: { host: "local", provider: "env", name: "ORCA_TEST_TOKEN" },
-    other: { host: "local", provider: "env", name: "ORCA_OTHER_TOKEN" },
-    file: { host: "local", provider: "file", path: "/etc/orca/file" },
-    remote: { host: "build-box", provider: "env", name: "ORCA_REMOTE_TOKEN" },
+    token: { host: "local", provider: "env", name: "ORRERY_TEST_TOKEN" },
+    other: { host: "local", provider: "env", name: "ORRERY_OTHER_TOKEN" },
+    file: { host: "local", provider: "file", path: "/etc/orrery/file" },
+    remote: { host: "build-box", provider: "env", name: "ORRERY_REMOTE_TOKEN" },
   };
 
   it("splits literals from references, plans one read per secret, and withholds every env source on this host", () => {
@@ -86,12 +86,12 @@ describe("planSessionSecrets", () => {
     expect(plan.agent.env).toEqual({ PLAIN: "1" });
     expect(plan.agent.mcpServers[0]!.env).toEqual({ MODE: "ro" });
     expect(plan.deliveries).toEqual([
-      { id: "token", source: { provider: "env", name: "ORCA_TEST_TOKEN" }, env: ["TOKEN", "AGAIN"] },
-      { id: "file", source: { provider: "file", path: "/etc/orca/file" }, env: [] },
+      { id: "token", source: { provider: "env", name: "ORRERY_TEST_TOKEN" }, env: ["TOKEN", "AGAIN"] },
+      { id: "file", source: { provider: "file", path: "/etc/orrery/file" }, env: [] },
     ]);
     expect(plan.mcpSecrets).toEqual([{ server: 0, name: "GH", secret: "file" }]);
     // `other` is not referenced and still withheld; `remote` belongs to another host's environment.
-    expect(plan.withheldEnv).toEqual(["ORCA_TEST_TOKEN", "ORCA_OTHER_TOKEN"]);
+    expect(plan.withheldEnv).toEqual(["ORRERY_TEST_TOKEN", "ORRERY_OTHER_TOKEN"]);
   });
 
   it("refuses a reference bound to another host, an undefined one, and a host that cannot deliver", () => {
@@ -114,20 +114,20 @@ describe("planSessionSecrets", () => {
 
 describe("LocalHost delivery", () => {
   it("delivers a value only under the variables that reference it, and withholds its source", async () => {
-    vi.stubEnv("ORCA_TEST_TOKEN", "tok-1234567890");
-    vi.stubEnv("ORCA_UNRELATED", "kept");
+    vi.stubEnv("ORRERY_TEST_TOKEN", "tok-1234567890");
+    vi.stubEnv("ORRERY_UNRELATED", "kept");
     const dir = await tempDir();
     const out = join(dir, "seen");
     const proc = await local().spawnAgent(
       AgentSpecSchema.parse({
         id: "a",
         command: process.execPath,
-        args: ["-e", envReporter(out, ["TOKEN", "ORCA_TEST_TOKEN", "ORCA_UNRELATED"])],
+        args: ["-e", envReporter(out, ["TOKEN", "ORRERY_TEST_TOKEN", "ORRERY_UNRELATED"])],
       }),
       {
         cwd: dir,
-        secrets: [{ id: "token", source: { provider: "env", name: "ORCA_TEST_TOKEN" }, env: ["TOKEN"] }],
-        withheldEnv: ["ORCA_TEST_TOKEN"],
+        secrets: [{ id: "token", source: { provider: "env", name: "ORRERY_TEST_TOKEN" }, env: ["TOKEN"] }],
+        withheldEnv: ["ORRERY_TEST_TOKEN"],
       },
     );
     procs.push(proc);
@@ -135,8 +135,8 @@ describe("LocalHost delivery", () => {
     await waitFor(out);
     expect(JSON.parse(await readFile(out, "utf8"))).toEqual({
       TOKEN: "tok-1234567890",
-      ORCA_TEST_TOKEN: null,
-      ORCA_UNRELATED: "kept",
+      ORRERY_TEST_TOKEN: null,
+      ORRERY_UNRELATED: "kept",
     });
   });
 
@@ -156,14 +156,14 @@ describe("LocalHost delivery", () => {
       message: `secret 't' is unavailable: file ${join(dir, "absent")} does not exist or cannot be read on host 'local'`,
       details: { reason: "missing" },
     });
-    vi.stubEnv("ORCA_TEST_TOKEN", "");
+    vi.stubEnv("ORRERY_TEST_TOKEN", "");
     await expect(
       local().spawnAgent(spec, {
         cwd: dir,
-        secrets: [{ id: "t", source: { provider: "env", name: "ORCA_TEST_TOKEN" }, env: ["T"] }],
+        secrets: [{ id: "t", source: { provider: "env", name: "ORRERY_TEST_TOKEN" }, env: ["T"] }],
       }),
     ).rejects.toMatchObject({
-      message: "secret 't' is unavailable: environment variable ORCA_TEST_TOKEN is not set on host 'local'",
+      message: "secret 't' is unavailable: environment variable ORRERY_TEST_TOKEN is not set on host 'local'",
     });
     await new Promise((r) => setTimeout(r, 100));
     expect(await exists(out)).toBe(false);
@@ -208,23 +208,23 @@ describe("SshHost delivery", () => {
     const value = "s3cr3t 'quoted' $(not-run) \\ end";
     await writeFile(join(dir, "file-secret"), "from a file\r\n");
     const out = join(dir, "seen");
-    vi.stubEnv("ORCA_REMOTE_TOKEN", value);
-    vi.stubEnv("ORCA_REMOTE_OTHER", "withheld-value");
+    vi.stubEnv("ORRERY_REMOTE_TOKEN", value);
+    vi.stubEnv("ORRERY_REMOTE_OTHER", "withheld-value");
     const proc = await host.spawnAgent(
       AgentSpecSchema.parse({
         id: "a",
         command: process.execPath,
-        args: ["-e", envReporter(out, ["TOKEN", "FROM_FILE", "PLAIN", "ORCA_REMOTE_TOKEN", "ORCA_REMOTE_OTHER"])],
+        args: ["-e", envReporter(out, ["TOKEN", "FROM_FILE", "PLAIN", "ORRERY_REMOTE_TOKEN", "ORRERY_REMOTE_OTHER"])],
         env: { PLAIN: "p" },
       }),
       {
         cwd: dir,
         secrets: [
-          { id: "token", source: { provider: "env", name: "ORCA_REMOTE_TOKEN" }, env: ["TOKEN"] },
+          { id: "token", source: { provider: "env", name: "ORRERY_REMOTE_TOKEN" }, env: ["TOKEN"] },
           { id: "file", source: { provider: "file", path: join(dir, "file-secret") }, env: ["FROM_FILE"] },
           { id: "mcp-only", source: { provider: "file", path: join(dir, "file-secret") }, env: [] },
         ],
-        withheldEnv: ["ORCA_REMOTE_TOKEN", "ORCA_REMOTE_OTHER"],
+        withheldEnv: ["ORRERY_REMOTE_TOKEN", "ORRERY_REMOTE_OTHER"],
       },
     );
     procs.push(proc);
@@ -243,8 +243,8 @@ describe("SshHost delivery", () => {
       TOKEN: value,
       FROM_FILE: "from a file",
       PLAIN: "p",
-      ORCA_REMOTE_TOKEN: null,
-      ORCA_REMOTE_OTHER: null,
+      ORRERY_REMOTE_TOKEN: null,
+      ORRERY_REMOTE_OTHER: null,
     });
     const argv = await readFile(join(dir, "argv"), "utf8");
     for (const needle of ["s3cr3t", Buffer.from(value).toString("base64"), "from a file", "withheld-value"])
@@ -271,10 +271,10 @@ describe("SshHost delivery", () => {
     await expect(
       host.spawnAgent(spec, {
         cwd: dir,
-        secrets: [{ id: "t", source: { provider: "env", name: "ORCA_UNSET_REMOTE" }, env: ["T"] }],
+        secrets: [{ id: "t", source: { provider: "env", name: "ORRERY_UNSET_REMOTE" }, env: ["T"] }],
       }),
     ).rejects.toMatchObject({
-      message: "secret 't' is unavailable: environment variable ORCA_UNSET_REMOTE is not set on host 'build-box'",
+      message: "secret 't' is unavailable: environment variable ORRERY_UNSET_REMOTE is not set on host 'build-box'",
       details: { reason: "missing", hostId: "build-box" },
     });
     await expect(
@@ -288,7 +288,7 @@ describe("SshHost delivery", () => {
 
   it("refuses a variable name that is not one before connecting, and a connection that ends early", async () => {
     await expect(
-      sshHost("orca-no-such-ssh-binary").spawnAgent(AgentSpecSchema.parse({ id: "a", command: "x" }), {
+      sshHost("orrery-no-such-ssh-binary").spawnAgent(AgentSpecSchema.parse({ id: "a", command: "x" }), {
         cwd: "/",
         secrets: [{ id: "t", source: { provider: "env", name: "OK" }, env: ["A;rm"] }],
       }),
@@ -333,16 +333,16 @@ const SHELLS = ["/bin/sh", "bash", "dash"].filter(
 describe("SshHost launch boundary", () => {
   const value = "boundary-value-0123456789";
   const encoded = Buffer.from(value).toString("base64");
-  const secrets = [{ id: "token", source: { provider: "env" as const, name: "ORCA_REMOTE_TOKEN" }, env: ["TOKEN"] }];
+  const secrets = [{ id: "token", source: { provider: "env" as const, name: "ORRERY_REMOTE_TOKEN" }, env: ["TOKEN"] }];
 
   it.each(SHELLS)("keeps values and their encoding out of a tracing shell's diagnostics (%s)", async (shell) => {
     const dir = await tempDir();
     const host = sshHost(await tracingSsh(dir, shell));
-    vi.stubEnv("ORCA_REMOTE_TOKEN", value);
+    vi.stubEnv("ORRERY_REMOTE_TOKEN", value);
     const out = join(dir, "seen");
     const proc = await host.spawnAgent(
       AgentSpecSchema.parse({ id: "a", command: process.execPath, args: ["-e", envReporter(out, ["TOKEN"])] }),
-      { cwd: dir, secrets, withheldEnv: ["ORCA_REMOTE_TOKEN"] },
+      { cwd: dir, secrets, withheldEnv: ["ORRERY_REMOTE_TOKEN"] },
     );
     procs.push(proc);
     await waitFor(out);
@@ -356,16 +356,16 @@ describe("SshHost launch boundary", () => {
   it.each(SHELLS)(
     "stops before the agent starts when the environment cannot be set or withheld (%s)",
     async (shell) => {
-      for (const setup of ["readonly TOKEN; ", "readonly ORCA_REMOTE_OTHER; "]) {
+      for (const setup of ["readonly TOKEN; ", "readonly ORRERY_REMOTE_OTHER; "]) {
         const dir = await tempDir();
         const host = sshHost(await tracingSsh(dir, shell, setup));
-        vi.stubEnv("ORCA_REMOTE_TOKEN", value);
-        vi.stubEnv("ORCA_REMOTE_OTHER", value);
+        vi.stubEnv("ORRERY_REMOTE_TOKEN", value);
+        vi.stubEnv("ORRERY_REMOTE_OTHER", value);
         const out = join(dir, "seen");
         const error = await host
           .spawnAgent(
             AgentSpecSchema.parse({ id: "a", command: process.execPath, args: ["-e", envReporter(out, ["TOKEN"])] }),
-            { cwd: dir, secrets, withheldEnv: ["ORCA_REMOTE_TOKEN", "ORCA_REMOTE_OTHER"] },
+            { cwd: dir, secrets, withheldEnv: ["ORRERY_REMOTE_TOKEN", "ORRERY_REMOTE_OTHER"] },
           )
           .then(
             () => undefined,
@@ -375,7 +375,7 @@ describe("SshHost launch boundary", () => {
         // bash reports the failed builtin; dash exits on it, which is fail-closed too.
         if (shell === "bash") expect(error, setup).toMatchObject({ details: { reason: "environment" } });
         expect(
-          JSON.stringify({ message: (error as Error).message, details: (error as OrcaError).details }),
+          JSON.stringify({ message: (error as Error).message, details: (error as OrreryError).details }),
         ).not.toContain(value);
         expect(await exists(out), setup).toBe(false);
         const stderr = await readFile(join(dir, "stderr"), "utf8").catch(() => "");
@@ -388,7 +388,7 @@ describe("SshHost launch boundary", () => {
 
 describe("SshHost secret reports", () => {
   const value = "report-value-0123456789";
-  const secrets = [{ id: "token", source: { provider: "env" as const, name: "ORCA_REMOTE_TOKEN" }, env: ["TOKEN"] }];
+  const secrets = [{ id: "token", source: { provider: "env" as const, name: "ORRERY_REMOTE_TOKEN" }, env: ["TOKEN"] }];
 
   /** A remote `base64` that prints `output` instead of encoding, and exits with `status`. */
   async function brokenEncoder(dir: string, output: string, status = 0): Promise<string> {
@@ -405,12 +405,12 @@ describe("SshHost secret reports", () => {
   ])("does not start the agent when the encoder %s", async (_what, output, reason) => {
     const dir = await tempDir();
     const host = sshHost(await tracingSsh(dir, "/bin/sh", await brokenEncoder(dir, output)));
-    vi.stubEnv("ORCA_REMOTE_TOKEN", value);
+    vi.stubEnv("ORRERY_REMOTE_TOKEN", value);
     const out = join(dir, "seen");
     await expect(
       host.spawnAgent(
         AgentSpecSchema.parse({ id: "a", command: process.execPath, args: ["-e", envReporter(out, ["TOKEN"])] }),
-        { cwd: dir, secrets, withheldEnv: ["ORCA_REMOTE_TOKEN"] },
+        { cwd: dir, secrets, withheldEnv: ["ORRERY_REMOTE_TOKEN"] },
       ),
     ).rejects.toMatchObject({ code: "AGENT_TRANSPORT", details: { reason } });
     await new Promise((r) => setTimeout(r, 100));
@@ -423,12 +423,12 @@ describe("SshHost secret reports", () => {
     const host = sshHost(
       await tracingSsh(dir, "/bin/sh", await brokenEncoder(dir, Buffer.from(value).toString("base64"), 1)),
     );
-    vi.stubEnv("ORCA_REMOTE_TOKEN", value);
+    vi.stubEnv("ORRERY_REMOTE_TOKEN", value);
     const out = join(dir, "seen");
     await expect(
       host.spawnAgent(
         AgentSpecSchema.parse({ id: "a", command: process.execPath, args: ["-e", envReporter(out, ["TOKEN"])] }),
-        { cwd: dir, secrets, withheldEnv: ["ORCA_REMOTE_TOKEN"] },
+        { cwd: dir, secrets, withheldEnv: ["ORRERY_REMOTE_TOKEN"] },
       ),
     ).rejects.toMatchObject({ code: "AGENT_TRANSPORT", details: { reason: "environment" } });
     await new Promise((r) => setTimeout(r, 100));
@@ -462,11 +462,11 @@ describe("SshHost secret reports", () => {
   it("accepts only a complete, canonical report and starts the agent after it", async () => {
     const dir = await tempDir();
     const host = sshHost(await tracingSsh(dir, "/bin/sh"));
-    vi.stubEnv("ORCA_REMOTE_TOKEN", value);
+    vi.stubEnv("ORRERY_REMOTE_TOKEN", value);
     const out = join(dir, "seen");
     const proc = await host.spawnAgent(
       AgentSpecSchema.parse({ id: "a", command: process.execPath, args: ["-e", envReporter(out, ["TOKEN"])] }),
-      { cwd: dir, secrets, withheldEnv: ["ORCA_REMOTE_TOKEN"] },
+      { cwd: dir, secrets, withheldEnv: ["ORRERY_REMOTE_TOKEN"] },
     );
     procs.push(proc);
     expect(proc.secretValues?.get("token")).toBe(value);
@@ -563,16 +563,16 @@ describe("openAcpSession with secret references", () => {
       authorizeSecretUse: allow,
     }).then(
       () => undefined,
-      (e: unknown) => e as OrcaError,
+      (e: unknown) => e as OrreryError,
     );
-    expect(error).toBeInstanceOf(OrcaError);
+    expect(error).toBeInstanceOf(OrreryError);
     const shown = JSON.stringify({ ...error!.toJSON(), stack: error!.stack, cause: String(error!.cause) });
     expect(shown).toContain("[REDACTED]");
     expect(shown).not.toContain("leaky-value-333");
   });
 
   it("keeps a configured env secret out of an agent that does not reference it (the ping path included)", async () => {
-    vi.stubEnv("ORCA_TEST_TOKEN", "daemon-held-444");
+    vi.stubEnv("ORRERY_TEST_TOKEN", "daemon-held-444");
     const dir = await tempDir();
     const out = join(dir, "seen");
     const opened = openAcpSession({
@@ -580,14 +580,14 @@ describe("openAcpSession with secret references", () => {
       agent: AgentSpecSchema.parse({
         id: "plain",
         command: process.execPath,
-        args: ["-e", envReporter(out, ["ORCA_TEST_TOKEN"])],
+        args: ["-e", envReporter(out, ["ORRERY_TEST_TOKEN"])],
       }),
       cwd: dir,
-      secrets: { token: { host: "local", provider: "env", name: "ORCA_TEST_TOKEN" } },
+      secrets: { token: { host: "local", provider: "env", name: "ORRERY_TEST_TOKEN" } },
       handshakeTimeoutMs: 300,
     });
     await waitFor(out);
-    expect(JSON.parse(await readFile(out, "utf8"))).toEqual({ ORCA_TEST_TOKEN: null });
+    expect(JSON.parse(await readFile(out, "utf8"))).toEqual({ ORRERY_TEST_TOKEN: null });
     await opened.then(
       (s) => s.close(),
       () => undefined,
@@ -625,7 +625,7 @@ describe("openAcpSession with secret references", () => {
     const asked: unknown[] = [];
     const check = async (uses: unknown[]) => {
       asked.push(uses);
-      if (!granted) throw new OrcaError("CONFIG_INVALID", "use of secret 'token' was revoked");
+      if (!granted) throw new OrreryError("CONFIG_INVALID", "use of secret 'token' was revoked");
     };
     sessions.push(await open(check));
     expect(asked).toEqual([
@@ -658,7 +658,7 @@ describe("openAcpSession with secret references", () => {
         host: local(),
         agent: AgentSpecSchema.parse({ id: "r", command: "never", env: { TOKEN: { secret: "token" } } }),
         cwd: process.cwd(),
-        secrets: { token: { host: "local", provider: "file", path: "/nonexistent/orca/token" } },
+        secrets: { token: { host: "local", provider: "file", path: "/nonexistent/orrery/token" } },
         authorizeSecretUse: allow,
       }),
     ).rejects.toMatchObject({ code: "CONFIG_INVALID", details: { secret: "token", reason: "missing" } });
@@ -720,7 +720,7 @@ describe("redaction helpers", () => {
 
   it("redactError rewrites message, stack, details and the cause chain in place", () => {
     const cause = new Error("inner pw-123");
-    const error = new OrcaError("AGENT_PROTOCOL", "outer pw-123", { stderr: "pw-123\n" }, { cause });
+    const error = new OrreryError("AGENT_PROTOCOL", "outer pw-123", { stderr: "pw-123\n" }, { cause });
     expect(redactError(error, ["pw-123"])).toBe(error);
     expect(error.message).toBe("outer [REDACTED]");
     expect(error.details).toEqual({ stderr: "[REDACTED]\n" });

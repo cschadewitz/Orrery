@@ -9,7 +9,7 @@ import type {
   CoverageV1,
   StrictPermissionSource,
   StrictPermissionState,
-} from "@orca/core";
+} from "@orrery/core";
 import type { SyntheticReadExecutor, SyntheticReadOwner, SyntheticReadOwnerSnapshot } from "./synthetic-read-fence.js";
 
 function immutable<T>(input: T): T {
@@ -115,7 +115,7 @@ export class DisposableMemoryReadOwner implements SyntheticReadOwner {
     this.#qualification = immutable({
       version: 1,
       coverageId: `${this.#ownerRef}:qualification/v1`,
-      boundaryId: "orca-disposable-memory-read-v1",
+      boundaryId: "orrery-disposable-memory-read-v1",
       provider: "disposable-memory",
       providerVersion: "1",
       adapterVersion: "1",
@@ -156,7 +156,7 @@ export class DisposableMemoryReadOwner implements SyntheticReadOwner {
       return entry;
     };
     this.executor = Object.freeze({
-      codecVersion: "orca-disposable-memory-read-v1",
+      codecVersion: "orrery-disposable-memory-read-v1",
       capture: (parameters: MemoryReadParameters): object => {
         const descriptor = parameters && Object.getOwnPropertyDescriptor(parameters, "resourceRef");
         if (
@@ -172,7 +172,7 @@ export class DisposableMemoryReadOwner implements SyntheticReadOwner {
         this.signal.throwIfAborted();
         const handle = Object.freeze({});
         const bytes = JSON.stringify({
-          codec: "orca-disposable-memory-read-v1",
+          codec: "orrery-disposable-memory-read-v1",
           ownerRef: this.#ownerRef,
           generation: String(this.#generation),
           resourceRef: this.#memory.resourceRef,
@@ -204,7 +204,7 @@ export class DisposableMemoryReadOwner implements SyntheticReadOwner {
         retained(capture);
         return immutable({
           operation: "memory.readText",
-          profileRef: "orca-disposable-memory-read-v1",
+          profileRef: "orrery-disposable-memory-read-v1",
           resources: { state: "complete", value: [this.resource()] },
           rawDuplicateKeyValidation: {
             state: "absent",

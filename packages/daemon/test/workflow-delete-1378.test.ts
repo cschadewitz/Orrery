@@ -8,8 +8,8 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseWorkflow, sha256 } from "@orca/core";
-import { WorkflowDeleteParamsSchema, type ConfigApplyResult } from "@orca/protocol";
+import { parseWorkflow, sha256 } from "@orrery/core";
+import { WorkflowDeleteParamsSchema, type ConfigApplyResult } from "@orrery/protocol";
 import { ConfigModel } from "../src/config-model.js";
 import { WorkflowDraftService, workflowRefs, type DraftCaller } from "../src/workflow-drafts.js";
 
@@ -34,11 +34,11 @@ const caller: DraftCaller = { principalId: "casey", read: async () => {}, write:
 async function fixture(
   options: { activation?: "invalid"; config?: string; editOnRead?: { call: number; text: string } } = {},
 ) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-workflow-delete-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-workflow-delete-"));
   dirs.push(dir);
   await mkdir(join(dir, "workflows", ".layout"), { recursive: true });
   await writeFile(
-    join(dir, "orca.config.yaml"),
+    join(dir, "orrery.config.yaml"),
     options.config ??
       "workflows: ['workflows/*.yaml']\ntemplates: []\nprogram: { workflow: keep, itemWorkflow: keep }\n",
   );

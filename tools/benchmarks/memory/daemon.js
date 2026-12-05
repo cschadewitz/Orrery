@@ -1,12 +1,12 @@
 /**
- * One ORCA daemon for one benchmark run (#1388): `orca serve` in its own process, on its own
+ * One Orrery daemon for one benchmark run (#1388): `orrery serve` in its own process, on its own
  * port, with its own store, token and home directory, driven over the same authenticated RPC the
  * desktop app and the CLI use. Requests are submitted with `requests.submit`, gates answered with
- * `inputs.answer` and corrections sent with `inputs.revise`, so a benchmark run is ORCA as a
+ * `inputs.answer` and corrections sent with `inputs.revise`, so a benchmark run is Orrery as a
  * person uses it and not a test harness reaching into the engine.
  *
  * The daemon's environment is small on purpose: `PATH`, `LANG`, the run's `HOME` and what the
- * arm asks for. No ambient ORCA endpoint, token, `NODE_OPTIONS` or provider key reaches it, and
+ * arm asks for. No ambient Orrery endpoint, token, `NODE_OPTIONS` or provider key reaches it, and
  * agents inherit the daemon's environment.
  *
  * The daemon is a process of the agents' side (side.js): it is started there, and its token is
@@ -71,8 +71,8 @@ function rpc(url, token, method, params, timeoutMs) {
 }
 
 /**
- * Start `orca serve` for the workspace config in `cwd` and wait until it listens.
- * `command` is how the ORCA CLI is launched (`[node, packages/cli/dist/main.js]`), and `side`
+ * Start `orrery serve` for the workspace config in `cwd` and wait until it listens.
+ * `command` is how the Orrery CLI is launched (`[node, packages/cli/dist/main.js]`), and `side`
  * where (the harness's own account unless given).
  */
 export async function startDaemon({ command, cwd, env, log, side = sameAccount() }) {
@@ -99,7 +99,7 @@ export async function startDaemon({ command, cwd, env, log, side = sameAccount()
     for (let waited = 0; !exited && waited < STOP_MS; waited += 50) await delay(50);
     if (!exited) child.kill("SIGKILL");
     for (let waited = 0; !exited && waited < STOP_MS; waited += 50) await delay(50);
-    if (!exited) throw new Error(`the ORCA daemon (pid ${child.pid}) did not stop`);
+    if (!exited) throw new Error(`the Orrery daemon (pid ${child.pid}) did not stop`);
   };
   /** Stop the child on the way out of a failed start, keeping the failure that caused it. */
   const abandon = async (message) => {
@@ -117,7 +117,7 @@ ${output.slice(-4000).trim()}`.trim(),
   let url;
   let tokenFile;
   for (let waited = 0; ; waited += 50) {
-    // The two lines `orca serve` prints once it is ready: its address, then where its token is.
+    // The two lines `orrery serve` prints once it is ready: its address, then where its token is.
     url = / listening on (http:\/\/127\.0\.0\.1:\d+) /.exec(output)?.[1];
     tokenFile = /^authentication: token; local token file: (.+)$/m.exec(output)?.[1]?.trim();
     if (url && tokenFile) break;
@@ -127,7 +127,7 @@ ${output.slice(-4000).trim()}`.trim(),
         : exited
           ? `it exited with ${exited.code ?? exited.signal}`
           : "it never listened";
-      throw await abandon(`the ORCA daemon did not start: ${why}`);
+      throw await abandon(`the Orrery daemon did not start: ${why}`);
     }
     await delay(50);
   }
@@ -139,7 +139,7 @@ ${output.slice(-4000).trim()}`.trim(),
     token = token.trim();
     if (!token) throw new Error("the file is empty");
   } catch (error) {
-    throw await abandon(`the ORCA daemon started, and its token file could not be read: ${error.message}`);
+    throw await abandon(`the Orrery daemon started, and its token file could not be read: ${error.message}`);
   }
   return {
     url,

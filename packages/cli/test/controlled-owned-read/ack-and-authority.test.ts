@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { fileStores } from "@orca/store";
+import { fileStores } from "@orrery/store";
 import { runControlledOwnedReadTest } from "./producer.js";
 import { bootstrap, supervisor } from "./fixture.js";
 
@@ -33,7 +33,7 @@ it.each([false, true])(
         throw new Error("Completed before deferred ack");
       }),
     ]);
-    const stores = fileStores(join(c.base, "workspace/.orca"));
+    const stores = fileStores(join(c.base, "workspace/.orrery"));
     expect(await stores.events.readTypes("controlled", ["human.answered"])).toHaveLength(1);
     expect(c.observed).toEqual([]);
     let settled = false;
@@ -64,7 +64,7 @@ it.each(["root", "lifetime"] as const)(
     c.options.phase = async (name, work) => {
       if (name === "human-read") {
         if (fault === "root") {
-          const path = join(c.base, "workspace/.orca/workspace-identity/id"),
+          const path = join(c.base, "workspace/.orrery/workspace-identity/id"),
             bytes = await readFile(path);
           await fs.promises.rename(path, `${path}.old`);
           await writeFile(path, bytes, { mode: 0o600 });
@@ -91,7 +91,7 @@ it.each(["reviewer", "proof", "standing-proof", "actor"] as const)(
       original(name, async () => {
         await work();
         if (name !== "save") return;
-        const storeDir = join(c.base, "workspace/.orca"),
+        const storeDir = join(c.base, "workspace/.orrery"),
           stores = fileStores(storeDir);
         if (fault === "proof" || fault === "standing-proof") {
           const saved = (await stores.events.readTypes("controlled", ["agent.permission"]))[0]!;

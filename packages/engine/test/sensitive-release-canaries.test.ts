@@ -1,25 +1,25 @@
 /**
  * Release canary audit (#363). Synthetic sensitive launch values must not reach a public
- * reader through ORCA's own rendering, provenance, errors, logs or terminal formatting.
+ * reader through Orrery's own rendering, provenance, errors, logs or terminal formatting.
  * Agents and executors are the authorized execution boundary and still get exact values.
  * Every canary here is synthetic; no real credential, path or account data is involved.
  */
 import { rm } from "node:fs/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentRegistry } from "@orca/agents";
+import { AgentRegistry } from "@orrery/agents";
 import {
   consoleLogger,
-  OrcaError,
-  parseOrcaConfig,
+  OrreryError,
+  parseOrreryConfig,
   parseWorkflow,
   sha256,
   TemplateRegistry,
   WorkflowRegistry,
-  type OrcaEvent,
-} from "@orca/core";
-import { builtinExecutors, completed, Orchestrator, PausingHumanInput, type StepContext } from "@orca/engine";
-import { executionEvents, memoryStores, type Stores } from "@orca/store";
-import { notificationsFor, ReadModel } from "@orca/daemon";
+  type OrreryEvent,
+} from "@orrery/core";
+import { builtinExecutors, completed, Orchestrator, PausingHumanInput, type StepContext } from "@orrery/engine";
+import { executionEvents, memoryStores, type Stores } from "@orrery/store";
+import { notificationsFor, ReadModel } from "@orrery/daemon";
 import { formatEvent, formatPaused, formatRunState } from "../../cli/src/format.js";
 import { ConfigurationGenerations } from "../src/configuration-generation.js";
 import { harness } from "./helpers.js";
@@ -130,7 +130,7 @@ edges: [{ from: s, to: cut }, { from: cut, to: e }]
     return { ...h, prompts };
   }
 
-  const turns = (events: OrcaEvent[]) =>
+  const turns = (events: OrreryEvent[]) =>
     events.flatMap((event) => (event.type === "agent.turn.started" ? [event] : []));
 
   it("withholds them for sensitive runs: truncation cuts, YAML objects, function output and inherited children", async () => {
@@ -234,12 +234,12 @@ edges: [{ from: s, to: e }]
       },
       validateCustomNode: (node) => executors.validateNode(node),
     });
-    await generations.initialize(parseOrcaConfig({}), "saved");
+    await generations.initialize(parseOrreryConfig({}), "saved");
     orc.generations = generations;
     return { stores, orc, captured: await generations.captureLaunch({ purpose: "workflow", workflowId: "dispatch" }) };
   }
 
-  const provenanceOf = (events: OrcaEvent[]) =>
+  const provenanceOf = (events: OrreryEvent[]) =>
     events[0]?.type === "run.created" ? events[0].payload.provenance : undefined;
 
   it("withholds a sensitive itemWorkflow input value and keeps its source and the private original", async () => {
@@ -303,8 +303,8 @@ edges: [{ from: s, to: call }, { from: call, to: e }]
     "a provider error quoting the request as JSON": async (_ctx, token) => {
       throw new Error(`provider refused ${JSON.stringify({ authorization: token, [KEY]: [token] })}`);
     },
-    "an OrcaError with secret-bearing details keys and arrays": async (_ctx, token) => {
-      throw new OrcaError("INTERNAL", `refused ${token}`, { nested: { [KEY]: { token } }, list: [token, KEY] });
+    "an OrreryError with secret-bearing details keys and arrays": async (_ctx, token) => {
+      throw new OrreryError("INTERNAL", `refused ${token}`, { nested: { [KEY]: { token } }, list: [token, KEY] });
     },
     "an error whose cause holds the value": async (_ctx, token) => {
       throw new Error("provider call failed", { cause: new Error(token) });
@@ -353,7 +353,7 @@ edges: [{ from: s, to: call }, { from: call, to: e }]
       ctx.logger.error(`calling provider with ${token}`, { request: { [KEY]: token } });
       return failures[name]!(ctx, token);
     });
-    const events: OrcaEvent[] = [];
+    const events: OrreryEvent[] = [];
     orc.subscribe((event) => events.push(event));
     const state = await orc.startAndRun({ workflowId: "provider", vars: { token: TOKEN, secrets: { key: KEY } } });
     const step = state.steps[state.stepOrder[1]!]!;
@@ -384,7 +384,7 @@ edges: [{ from: s, to: call }, { from: call, to: e }]
       })();
       throw new Error(`late failure ${token}`);
     });
-    const events: OrcaEvent[] = [];
+    const events: OrreryEvent[] = [];
     orc.subscribe((event) => events.push(event));
     const runId = await orc.startRun({ workflowId: "provider", vars: { token: TOKEN, secrets: { key: KEY } } });
     const running = orc.run(runId);
@@ -444,7 +444,7 @@ edges: [{ from: s, to: e }]
     ]) {
       const refused = await orc.startRun({ workflowId: "strict", vars }).catch((error: unknown) => error);
       expect(refused).toMatchObject({ code: "WORKFLOW_INPUT_INVALID" });
-      const { code, message, details } = refused as OrcaError;
+      const { code, message, details } = refused as OrreryError;
       expect(exposed({ code, message, details })).toEqual([]);
     }
     expect(await stores.events.listRuns()).toEqual([]);

@@ -2,16 +2,16 @@
  * The desktop app's switch of its own workspace's store to SQLite (#339), in place, by the
  * daemon the app launches, on the start the app asks for it.
  *
- * In a workspace in general, an in-place switch cannot keep out a released ORCA that is already
+ * In a workspace in general, an in-place switch cannot keep out a released Orrery that is already
  * running (an idle daemon, a command between two writes), so the CLI never offers one and
- * converts into a new store instead (`orca store sqlite convert`). The app's own workspaces are
- * different: every supported ORCA that may write one (0.7.0 and later, the versions that know app
+ * converts into a new store instead (`orrery store sqlite convert`). The app's own workspaces are
+ * different: every supported Orrery that may write one (0.7.0 and later, the versions that know app
  * workspaces) must first hold the workspace's kernel-lifetime writer fence with a launch the app
  * granted, and only one writer holds it at a time. So the daemon holding that fence knows no
- * other supported ORCA writes the store, and the switch runs under it, checked throughout. An
- * ORCA from before 0.7 pointed at an app workspace by hand is outside what is supported: the
+ * other supported Orrery writes the store, and the switch runs under it, checked throughout. An
+ * Orrery from before 0.7 pointed at an app workspace by hand is outside what is supported: the
  * legacy fence turns it away if it starts after the switch, but one already running is not seen. The app's
- * layout (its store is always `.orca`, its config is pinned by its ownership claim) stays as it
+ * layout (its store is always `.orrery`, its config is pinned by its ownership claim) stays as it
  * is. Windows stays refused (#947).
  */
 import {
@@ -20,8 +20,8 @@ import {
   switchStoreToSqlite,
   type SwitchToFilesOptions,
   type SwitchToSqliteOptions,
-} from "@orca/store";
-import type { FirstRunWriterHold } from "@orca/protocol/first-run-fence";
+} from "@orrery/store";
+import type { FirstRunWriterHold } from "@orrery/protocol/first-run-fence";
 import { storePrivacy } from "./store-privacy.js";
 
 /**
@@ -29,7 +29,7 @@ import { storePrivacy } from "./store-privacy.js";
  * `sqlite:<claim hash>`, or `files:<claim hash>` for the switch back, naming the first-run claim
  * of the daemon the app stopped exactly for it.
  */
-export const STORE_SWITCH_ENV = "ORCA_STORE_SWITCH";
+export const STORE_SWITCH_ENV = "ORRERY_STORE_SWITCH";
 
 /** Which way a store is switched: to SQLite, or back to files. */
 export type StoreSwitchTarget = "sqlite" | "files";
@@ -78,14 +78,14 @@ export async function desktopSqliteSwitch(
       reason: "SWITCH_REFUSED",
       message:
         to === "sqlite"
-          ? `${storeDir} is not one of the desktop app's own workspaces, so it is not switched in place. Use \`orca store sqlite convert\`, which converts into a new store and leaves this one as it is.`
+          ? `${storeDir} is not one of the desktop app's own workspaces, so it is not switched in place. Use \`orrery store sqlite convert\`, which converts into a new store and leaves this one as it is.`
           : `${storeDir} is not one of the desktop app's own workspaces, so it is not switched back to files in place.`,
     };
   // A launch that no longer holds the fence must not open the store at all, whatever it was asked.
   if (!writer.check())
     throw new StoreFormatError(
       "FENCE_LOST",
-      `This ORCA no longer provably holds the only write access to ${storeDir}, so it does not open the store. The switch to ${target} was not started and the store stays on ${stays}. Start ORCA again.`,
+      `This Orrery no longer provably holds the only write access to ${storeDir}, so it does not open the store. The switch to ${target} was not started and the store stays on ${stays}. Start Orrery again.`,
       storeDir,
     );
   // Only the launch directly after the exact stop the app made for the switch: a request that
@@ -118,7 +118,7 @@ export async function desktopSqliteSwitch(
     if (!writer.check())
       throw new StoreFormatError(
         "FENCE_LOST",
-        `This ORCA no longer provably holds the only write access to ${storeDir}, so it does not open the store. The switch to ${target} was refused (${error.reason}) and the store stays on ${stays}. Start ORCA again.`,
+        `This Orrery no longer provably holds the only write access to ${storeDir}, so it does not open the store. The switch to ${target} was refused (${error.reason}) and the store stays on ${stays}. Start Orrery again.`,
         storeDir,
       );
     return { to, status: "refused", reason: error.reason, message: error.message };

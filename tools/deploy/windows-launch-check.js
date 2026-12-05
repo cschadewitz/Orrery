@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Start an installed Windows ORCA as a person would and wait until its window reports a live
+ * Start an installed Windows Orrery as a person would and wait until its window reports a live
  * connection to the bundled daemon, then end it (Release (accept Windows arm64), #889).
  *
  *   node tools/deploy/windows-launch-check.js EXECUTABLE
  *
  * The app runs with a throwaway profile and workspace and is driven over the renderer's
  * DevTools protocol with Node's own WebSocket, so the check needs no dependency installed:
- * the same `window.orca.connection.read().state === "live"` that the Windows update test waits
+ * the same `window.orrery.connection.read().state === "live"` that the Windows update test waits
  * for (packages/app/test/windows-update/update.spec.ts). That proves the installed main
  * process, renderer, preload and bundled daemon (with its native addons) start on this
  * machine's architecture. Exits 0 when live, 1 otherwise.
@@ -64,12 +64,15 @@ export async function until(probe, ms, message, interval = 1_000) {
 }
 
 async function main(executable) {
-  const root = mkdtempSync(join(tmpdir(), "orca-launch-check-"));
+  const root = mkdtempSync(join(tmpdir(), "orrery-launch-check-"));
   const workspace = join(root, "workspace");
   mkdirSync(workspace, { recursive: true });
-  const env = { ...process.env, ORCA_WORKSPACE: workspace };
-  for (const name of ["ELECTRON_RUN_AS_NODE", "ORCA_UPDATE_URL", "ORCA_UPDATE_TOKEN_FILE", "ORCA_UPDATE_PRERELEASE"])
-    delete env[name];
+  const env = { ...process.env, ORRERY_WORKSPACE: workspace };
+  // The app adopts a variable set under the name from before the rename (core's adoptLegacyEnv),
+  // so the update settings are cleared under both names.
+  for (const setting of ["UPDATE_URL", "UPDATE_TOKEN_FILE", "UPDATE_PRERELEASE"])
+    for (const prefix of ["ORCA_", "ORRERY_"]) delete env[prefix + setting]; // rename-keep: both prefixes
+  delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(executable, [`--user-data-dir=${join(root, "profile")}`, `--remote-debugging-port=${PORT}`], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -95,7 +98,7 @@ async function main(executable) {
     const state = await until(
       async () => {
         if (exited) throw new Error("the app exited before its connection was live");
-        const value = await evaluate(page.webSocketDebuggerUrl, "window.orca?.connection.read().state ?? null");
+        const value = await evaluate(page.webSocketDebuggerUrl, "window.orrery?.connection.read().state ?? null");
         console.log(`connection: ${value}`);
         return value === "live" ? value : undefined;
       },

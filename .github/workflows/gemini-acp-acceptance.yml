@@ -1,14 +1,14 @@
-# ORCA driving the real Gemini CLI over ACP (#705, tiers A and B), pinned below. A scripted
+# Orrery driving the real Gemini CLI over ACP (#705, tiers A and B), pinned below. A scripted
 # local stand-in answers for the Gemini API, so the run needs no account, key or secret and
-# costs nothing. It observes on the installed CLI what the unit tests cannot: an ORCA session
-# opens, streams and is cancelled; an ORCA allow runs a call once and the next call asks again;
+# costs nothing. It observes on the installed CLI what the unit tests cannot: an Orrery session
+# opens, streams and is cancelled; an Orrery allow runs a call once and the next call asks again;
 # a deny, a refusal or a cancelled ask does not run; and the calls Gemini runs without asking
-# ORCA (read-only tools, its own session and saved grants, YOLO in a trusted workspace).
+# Orrery (read-only tools, its own session and saved grants, YOLO in a trusted workspace).
 #
 # GEMINI_CLI_VERSION must be listed in GEMINI_CLI_SUPPORT
 # (packages/agents/src/agent-profiles/gemini-cli.ts); the suite fails if it is not. Moving to
 # another version is a reviewed change to both. A weekly run sees a change in behaviour behind
-# the pin. ORCA installs no hook in Gemini; nativeToolHook stays refused for it.
+# the pin. Orrery installs no hook in Gemini; nativeToolHook stays refused for it.
 name: Gemini ACP acceptance
 
 on:
@@ -64,7 +64,7 @@ jobs:
           test "$(node -p 'require("@google/gemini-cli/package.json").version')" = "$GEMINI_CLI_VERSION"
           entry="$d/node_modules/@google/gemini-cli/bundle/gemini.js"
           test -f "$entry"
-          echo "ORCA_GEMINI_CLI=$entry" >> "$GITHUB_ENV"
+          echo "ORRERY_GEMINI_CLI=$entry" >> "$GITHUB_ENV"
 
       - name: Run the acceptance tests
         shell: bash

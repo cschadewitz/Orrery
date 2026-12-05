@@ -4,7 +4,7 @@
  * and `subworkflow` vars do.
  */
 import { rm } from "node:fs/promises";
-import { parseWorkflow, WorkflowRegistry } from "@orca/core";
+import { parseWorkflow, WorkflowRegistry } from "@orrery/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { harness } from "./helpers.js";
 
@@ -30,7 +30,7 @@ nodes:
       label: "plain-text"
       shout: "=upper(vars.workItem.slug)"
     produces:
-      - { kind: note, path: ".orca/{{ vars.slug }}/note.md" }
+      - { kind: note, path: ".orrery/{{ vars.slug }}/note.md" }
   done: { type: end, outcome: success }
 edges:
   - { from: start, to: build }
@@ -53,7 +53,7 @@ describe("agent node vars", () => {
 
     const note = Object.values(state.artifacts).find((a) => a.kind === "note")!;
     expect(note.path?.replaceAll("\\", "/")).toContain(
-      `.orca/login-form/.orca-attempts/${state.run.id}/${note.producedBy.stepRunId}/note.md`,
+      `.orrery/login-form/.orrery-attempts/${state.run.id}/${note.producedBy.stepRunId}/note.md`,
     );
   });
 });

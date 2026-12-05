@@ -28,8 +28,8 @@ def module(name, path):
     return value
 
 
-delivery = module("orca_candidate_delivery", Path(__file__).with_name("native-mac-verify.py"))
-containment = module("orca_native_containment", Path(__file__).resolve().parents[1] / "packaged-mac/native-containment.py")
+delivery = module("orrery_candidate_delivery", Path(__file__).with_name("native-mac-verify.py"))
+containment = module("orrery_native_containment", Path(__file__).resolve().parents[1] / "packaged-mac/native-containment.py")
 require = delivery.require
 MAX_METADATA = 1024 * 1024
 MAX_OUTPUT = 16 * 1024
@@ -104,17 +104,17 @@ def validate_policy(policy):
         "stapling": {target: {"status": "passed", "reportPath": "evidence/staple.txt"}
                      for target in ("appInDmg", "appInZip", "dmg")}})
     code = policy["code"]
-    require(isinstance(code, dict) and "ORCA.app" in code and 1 <= len(code) <= MAX_COMMANDS // 12,
+    require(isinstance(code, dict) and "Orrery.app" in code and 1 <= len(code) <= MAX_COMMANDS // 12,
             "trusted code policy required/limit")
     for path, record in code.items():
         delivery.relative_path(path)
-        require(path == "ORCA.app" or path.startswith("ORCA.app/"), "trusted code path outside app")
+        require(path == "Orrery.app" or path.startswith("Orrery.app/"), "trusted code path outside app")
         delivery.object_fields(record, "identifier entitlements hardenedRuntime", "trusted code record")
         delivery.string(record["identifier"], "trusted code identifier")
         require(isinstance(record["entitlements"], dict) and type(record["hardenedRuntime"]) is bool,
                 "trusted entitlement/runtime policy")
-    require(code["ORCA.app"]["identifier"] == "com.schadewitz.orca"
-            and code["ORCA.app"]["hardenedRuntime"] is True, "trusted root code identity/runtime")
+    require(code["Orrery.app"]["identifier"] == "com.schadewitz.orrery"
+            and code["Orrery.app"]["hardenedRuntime"] is True, "trusted root code identity/runtime")
 
 
 def pin_manifest(directory, policy):
@@ -199,7 +199,7 @@ def verify_signature(path, record, signing, scratch, runner, dmg=False):
 
 
 def code_inventory(app, inventory, runner):
-    selected = {"ORCA.app"}
+    selected = {"Orrery.app"}
     for name, record in inventory.items():
         path = app.joinpath(*name.split("/")[1:])
         if record["kind"] == "directory" and name.endswith((".app", ".framework", ".xpc", ".appex", ".bundle")):
@@ -213,7 +213,7 @@ def code_inventory(app, inventory, runner):
                 selected.add(name)
             else:
                 require(not name.endswith((".node", ".dylib")), "native code magic mismatch")
-    require("ORCA.app/Contents/MacOS/ORCA" in selected, "native main executable missing")
+    require("Orrery.app/Contents/MacOS/Orrery" in selected, "native main executable missing")
     return selected
 
 
@@ -223,7 +223,7 @@ def verify_app_image(app, manifest, policy, scratch, runner, saved_root=False):
     require(code_inventory(app, inventory, runner) == set(policy["code"]), "native code policy coverage mismatch")
     delivery.validate_app(app, manifest)
     app_plist = plistlib.loads(containment.read_bounded(app / "Contents/Info.plist", MAX_METADATA))
-    require(app_plist.get("CFBundleExecutable") == "ORCA", "native plist executable mismatch")
+    require(app_plist.get("CFBundleExecutable") == "Orrery", "native plist executable mismatch")
     package = containment.read_asar_package(app)
     require(isinstance(package, dict) and package.get("version") == manifest["identity"]["appVersion"],
             "native packaged app version mismatch")
@@ -238,8 +238,8 @@ def verify_app_image(app, manifest, policy, scratch, runner, saved_root=False):
     runner.run("/usr/bin/syspolicy_check", ["distribution", str(app)])
     require(containment.inventory_tree(app, saved_root=saved_root) == inventory, "native validation changed app bytes")
     return {"identityBase64": base64.b64encode(containment.read_bounded(
-                app / "Contents/Resources/orca-build.json", MAX_METADATA)).decode("ascii"),
-            "daemonSha256": delivery.file_digest(app / "Contents/Resources/daemon/orca-daemon.mjs")[0]}
+                app / "Contents/Resources/orrery-build.json", MAX_METADATA)).decode("ascii"),
+            "daemonSha256": delivery.file_digest(app / "Contents/Resources/daemon/orrery-daemon.mjs")[0]}
 
 
 def verify_candidate(directory, policy, parent, runner=None):

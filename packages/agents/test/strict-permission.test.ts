@@ -8,7 +8,7 @@ import {
   type JudgeResultV1,
   type PendingReviewV1,
   type StrictPermissionState,
-} from "@orca/core";
+} from "@orrery/core";
 import { createStrictPolicyPort, decidePermission, resolvePermission, type StrictPolicyOptions } from "../src/index.js";
 import {
   actionFixture,
