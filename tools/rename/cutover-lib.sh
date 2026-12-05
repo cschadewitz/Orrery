@@ -28,6 +28,10 @@ PAGES_PROJECT="orrery-docs"
 # example `<infra app id>=Project_Orca_Infra:production,<signing app id>=Project_Orca:windows-signing`.
 # The ids come from the operator at run time and are never committed.
 AZURE_TARGETS="${CUTOVER_AZURE_TARGETS:-}"
+# The workflow identities that sign in to Azure, each of which must be a target: the infra
+# repository's Terraform (environment production) and this repository's Windows signing
+# (windows-signed.yml, environment windows-signing). A plan missing one is incomplete.
+REQUIRED_AZURE_IDENTITIES="$OLD_INFRA:production $OLD_REPO:windows-signing"
 OIDC_ISSUER="https://token.actions.githubusercontent.com"
 OIDC_AUDIENCE="api://AzureADTokenExchange"
 CF_API="${CLOUDFLARE_API_BASE:-https://api.cloudflare.com/client/v4}"
@@ -114,7 +118,9 @@ account_id() {
 #                   update parameters (tab-separated)
 #   AZURE_DONE      credentials that already name the new repository
 #   AZURE_PROBLEMS  why the plan cannot be trusted; any entry means stop before the first write
-#   AZURE_SUBJECTS  every old and new subject a target expects (preflight's inventory skips them)
+#   AZURE_SUBJECTS  "<application id> <subject>" for every old and new subject a target expects
+#                   (preflight's inventory skips exactly those)
+# Every identity in REQUIRED_AZURE_IDENTITIES must be covered by a target.
 # A target is the credential on exactly that application whose subject is exactly
 # repo:OWNER@<owner id>/<repository>@<repository id>:environment:<environment> (the ids read from
 # GitHub), issued by GitHub Actions for the token-exchange audience. Every other credential is
@@ -133,6 +139,7 @@ azure_plan() {
     return 0
   fi
   local entries entry app repo environment renamed info owner_id repo_id before after shown credentials matches count credential seen=" "
+  local identity covered=" "
   IFS=',' read -r -a entries <<<"$AZURE_TARGETS"
   for entry in "${entries[@]}"; do
     entry="${entry//[[:space:]]/}"
@@ -157,6 +164,7 @@ azure_plan() {
       continue
     fi
     seen+="$app=$repo:$environment "
+    covered+="$repo:$environment "
     # The old name keeps resolving to the same repository after the rename (GitHub redirects).
     if ! info=$(ghq "repos/$OWNER/$repo") || [[ "$(jq -r '.owner.login // empty' <<<"$info" | tr '[:upper:]' '[:lower:]')" != "$(tr '[:upper:]' '[:lower:]' <<<"$OWNER")" ]]; then
       AZURE_PROBLEMS+=("$OWNER/$repo is not readable as $OWNER's repository")
@@ -170,7 +178,7 @@ azure_plan() {
     fi
     before="repo:$OWNER@$owner_id/$repo@$repo_id:environment:$environment"
     after="repo:$OWNER@$owner_id/$renamed@$repo_id:environment:$environment"
-    AZURE_SUBJECTS+=("$before" "$after")
+    AZURE_SUBJECTS+=("$app $before" "$app $after")
     if ! shown=$(az ad app show --id "$app" --query appId -o tsv 2>/dev/null) || [[ "${shown,,}" != "$app" ]]; then
       AZURE_PROBLEMS+=("Entra application $app is not readable (az login to the right tenant?)")
       continue
@@ -198,5 +206,9 @@ azure_plan() {
     fi
     AZURE_PLAN+=("$(printf '%s\t%s\t%s\t%s\t%s' "$app" "$(jq -r .id <<<"$credential")" "$before" "$after" \
       "$(jq -c --arg subject "$after" '{name, issuer, subject: $subject, audiences, description} | with_entries(select(.value != null))' <<<"$credential")")")
+  done
+  for identity in $REQUIRED_AZURE_IDENTITIES; do
+    [[ "$covered" == *" $identity "* ]] ||
+      AZURE_PROBLEMS+=("no target for $identity: every workflow that signs in to Azure must be listed in CUTOVER_AZURE_TARGETS")
   done
 }

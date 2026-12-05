@@ -169,7 +169,7 @@ if ((${#AZURE_PROBLEMS[@]} == 0)); then
       while IFS= read -r stray; do
         [[ -n "$stray" ]] && bad "$app: credential subject $stray names an old repository but is not in CUTOVER_AZURE_TARGETS"
       done < <(jq -r --argjson expected "$expected" --arg re "^repo:$OWNER(@[0-9]+)?/($OLD_REPO|$OLD_INFRA)(@[0-9]+)?:" \
-        '.[] | .subject | select(test($re; "i")) | select(. as $s | $expected | index($s) | not)' <<<"$credentials")
+        --arg app "$app" '.[] | .subject | select(test($re; "i")) | select(($app + " " + .) as $s | $expected | index($s) | not)' <<<"$credentials")
     done <<<"$apps"
   fi
 fi

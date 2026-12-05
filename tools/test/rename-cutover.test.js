@@ -13,6 +13,15 @@ const CF = "https://cf.invalid/client/v4";
 const INFRA_APP = "11111111-1111-1111-1111-111111111111";
 const SIGN_APP = "22222222-2222-2222-2222-222222222222";
 const INFRA_TARGET = `${INFRA_APP}=Project_Orca_Infra:production`;
+const BOTH = `${INFRA_TARGET},${SIGN_APP}=Project_Orca:windows-signing`;
+const SIGN_SUBJECT = "repo:cschadewitz@7377200/Project_Orca@1:environment:windows-signing";
+const signingCredential = (subject) => ({
+  id: "cred-7",
+  name: "windows-signing",
+  issuer: "https://token.actions.githubusercontent.com",
+  subject,
+  audiences: ["api://AzureADTokenExchange"],
+});
 const OWNER = { login: "cschadewitz", id: 7377200 };
 let dir;
 
@@ -42,7 +51,7 @@ function run(script, args, world, env = {}) {
       CLOUDFLARE_API_TOKEN: "test-token",
       CLOUDFLARE_ACCOUNT_ID: "acct",
       VERIFY_POLL_SECONDS: "0",
-      CUTOVER_AZURE_TARGETS: INFRA_TARGET,
+      CUTOVER_AZURE_TARGETS: BOTH,
       ...env,
     },
   });
@@ -83,6 +92,12 @@ const preCutover = () => ({
       },
       { id: "cred-8", name: "other", issuer: "x", subject: "repo:someone/else:ref:refs/heads/main", audiences: [] },
     ]),
+    [`ad app show --id ${SIGN_APP}`]: `${SIGN_APP}\n`,
+    [`ad app federated-credential list --id ${SIGN_APP}`]: JSON.stringify([
+      signingCredential(SIGN_SUBJECT),
+      // The same repository name under another owner: never matched, never changed.
+      { ...signingCredential("repo:someone@42/Project_Orca@77:environment:windows-signing"), id: "cred-6" },
+    ]),
   },
 });
 const postCutover = () => ({
@@ -102,6 +117,10 @@ const postCutover = () => ({
         subject: SUBJECT.replace("Project_Orca_Infra", "Orrery-Infra"),
         audiences: ["api://AzureADTokenExchange"],
       },
+    ]),
+    [`ad app show --id ${SIGN_APP}`]: `${SIGN_APP}\n`,
+    [`ad app federated-credential list --id ${SIGN_APP}`]: JSON.stringify([
+      signingCredential(SIGN_SUBJECT.replace("/Project_Orca@", "/Orrery@")),
     ]),
   },
 });
@@ -167,36 +186,12 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
         ["repo-rename", "Orrery-Infra", "Orrery-Infra-placeholder"],
         ["repo-rename", "Project_Orca_Infra", "Orrery-Infra"],
         ["azure-subject", SUBJECT, "repo:cschadewitz@7377200/Orrery-Infra@2:environment:production"],
+        ["azure-subject", SIGN_SUBJECT, "repo:cschadewitz@7377200/Orrery@1:environment:windows-signing"],
       ]);
     });
 
-    // The Windows signing app signs in as Project_Orca; both targets are named by application id.
-    const withSigningApp = (subject = "repo:cschadewitz@7377200/Project_Orca@1:environment:windows-signing") => {
-      const w = preCutover();
-      w.az[`ad app show --id ${SIGN_APP}`] = `${SIGN_APP}\n`;
-      w.az[`ad app federated-credential list --id ${SIGN_APP}`] = JSON.stringify([
-        {
-          id: "cred-7",
-          name: "windows-signing",
-          issuer: "https://token.actions.githubusercontent.com",
-          subject,
-          audiences: ["api://AzureADTokenExchange"],
-        },
-        // The same repository name under another owner: never matched, never changed.
-        {
-          id: "cred-6",
-          name: "lookalike",
-          issuer: "https://token.actions.githubusercontent.com",
-          subject: "repo:someone@42/Project_Orca@77:environment:windows-signing",
-          audiences: ["api://AzureADTokenExchange"],
-        },
-      ]);
-      return w;
-    };
-    const BOTH = `${INFRA_TARGET},${SIGN_APP}=Project_Orca:windows-signing`;
-
     it("updates every listed target, the signing app too, and leaves every other credential alone", () => {
-      const r = run("github.sh", ["--repos", "--apply-azure"], withSigningApp(), { CUTOVER_AZURE_TARGETS: BOTH });
+      const r = run("github.sh", ["--repos", "--apply-azure"], preCutover());
       expect(r.status, r.stderr + r.stdout).toBe(0);
       const updates = r.writes.filter((c) => c[0] === "az").map((c) => [c[6], c[8], JSON.parse(c[10]).subject]);
       expect(updates).toEqual([
@@ -244,7 +239,7 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
         "Other is not Project_Orca or Project_Orca_Infra",
       ],
     ])("renames nothing when %s", (_label, change, targets, message) => {
-      const r = run("github.sh", ["--repos", "--apply-azure"], change(withSigningApp()), {
+      const r = run("github.sh", ["--repos", "--apply-azure"], change(preCutover()), {
         CUTOVER_AZURE_TARGETS: targets,
       });
       expect(r.status).not.toBe(0);
@@ -559,38 +554,37 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
       expect(r.stdout).toContain("preflight: NOT ready");
     });
 
-    // The Windows signing app also signs in as Project_Orca: preflight finds it so it is listed.
-    const withSigningApp = () => {
-      const w = world();
-      w.az["ad app list --show-mine"] = JSON.stringify([INFRA_APP, SIGN_APP]);
-      w.az[`ad app show --id ${SIGN_APP}`] = `${SIGN_APP}\n`;
-      w.az[`ad app federated-credential list --id ${SIGN_APP}`] = JSON.stringify([
-        {
-          id: "cred-7",
-          name: "windows-signing",
-          issuer: "https://token.actions.githubusercontent.com",
-          subject: "repo:cschadewitz@7377200/Project_Orca@1:environment:windows-signing",
-          audiences: ["api://AzureADTokenExchange"],
-        },
-      ]);
-      return w;
-    };
-
-    it("is not ready when another credential signs in as an old repository name", () => {
-      const r = run("preflight.sh", ["--rings", rings("0.8.1")], withSigningApp());
-      expect(r.status).toBe(1);
-      expect(r.stdout).toContain(
-        `${SIGN_APP}: credential subject repo:cschadewitz@7377200/Project_Orca@1:environment:windows-signing names an old repository but is not in CUTOVER_AZURE_TARGETS`,
-      );
+    it("positively resolves both workflow identities", () => {
+      const r = run("preflight.sh", ["--rings", rings("0.8.1")], world());
+      expect(r.status, r.stdout).toBe(0);
+      expect(r.stdout).toContain(`ok    ${SIGN_APP} credential cred-7: ${SIGN_SUBJECT}`);
+      expect(r.stdout).toContain(`ok    ${INFRA_APP} credential cred-9: ${SUBJECT}`);
     });
 
-    it("is ready once that credential is a target, and positively resolves each", () => {
-      const r = run("preflight.sh", ["--rings", rings("0.8.1")], withSigningApp(), {
-        CUTOVER_AZURE_TARGETS: `${INFRA_TARGET},${SIGN_APP}=Project_Orca:windows-signing`,
-      });
-      expect(r.status, r.stdout).toBe(0);
-      expect(r.stdout).toContain(`ok    ${SIGN_APP} credential cred-7: repo:cschadewitz@7377200/Project_Orca@1`);
-      expect(r.stdout).toContain(`ok    ${INFRA_APP} credential cred-9:`);
+    // Only the infra app is given and the signing app is not among your own applications: the
+    // inventory cannot see it, so the plan itself must refuse.
+    it("is not ready, and github.sh renames nothing, with the infra target alone", () => {
+      const env = { CUTOVER_AZURE_TARGETS: INFRA_TARGET };
+      const r = run("preflight.sh", ["--rings", rings("0.8.1")], world(), env);
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain("no target for Project_Orca:windows-signing");
+      const g = run("github.sh", ["--repos", "--apply-azure"], preCutover(), env);
+      expect(g.status).not.toBe(0);
+      expect(g.writes).toEqual([]);
+      expect(g.log).toEqual([]);
+    });
+
+    it("is not ready when another credential of a target application still names an old repository", () => {
+      const w = world();
+      const list = JSON.parse(w.az[`ad app federated-credential list --id ${SIGN_APP}`]);
+      // The infra subject on the signing app: expected for the infra app only, so still a stray here.
+      list.push({ ...signingCredential(SUBJECT), id: "cred-5" });
+      w.az[`ad app federated-credential list --id ${SIGN_APP}`] = JSON.stringify(list);
+      const r = run("preflight.sh", ["--rings", rings("0.8.1")], w);
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain(
+        `${SIGN_APP}: credential subject ${SUBJECT} names an old repository but is not in CUTOVER_AZURE_TARGETS`,
+      );
     });
 
     it.each([
@@ -692,7 +686,7 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
   describe("rollback.sh", () => {
     it("undoes the log newest first, once", () => {
       const forward = run("github.sh", ["--repos", "--apply-azure"], preCutover());
-      expect(forward.log).toHaveLength(5);
+      expect(forward.log).toHaveLength(6);
       const dry = run("rollback.sh", ["--dry-run"], postCutover());
       expect(dry.writes).toEqual([]);
       expect(dry.stdout.indexOf("federated credential cred-9 back")).toBeLessThan(
@@ -706,10 +700,10 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
         "repos/cschadewitz/Orrery name=Project_Orca",
         "repos/cschadewitz/Orrery-placeholder name=Orrery",
       ]);
-      const az = back.writes.find((c) => c[0] === "az");
-      expect(JSON.parse(az[az.length - 1]).subject).toBe(SUBJECT);
+      const subjects = back.writes.filter((c) => c[0] === "az").map((c) => JSON.parse(c[c.length - 1]).subject);
+      expect(subjects).toEqual([SIGN_SUBJECT, SUBJECT]);
       expect(readFileSync(join(dir, "cutover-log.json"), "utf8").trim()).toBe("");
-      expect(readFileSync(join(dir, "cutover-log.json.undone"), "utf8").trim().split("\n")).toHaveLength(5);
+      expect(readFileSync(join(dir, "cutover-log.json.undone"), "utf8").trim().split("\n")).toHaveLength(6);
       expect(run("rollback.sh", [], postCutover()).writes).toEqual([]);
     });
   });
