@@ -25,7 +25,7 @@ import {
   type Workspace,
 } from "./flows.js";
 
-const SAMPLE = "orrery-beta-local-check";
+const SAMPLE = "orca-beta-local-check"; // rename-keep: the first-run sample's id, kept so existing workspaces still match
 
 test.describe.configure({ mode: "serial" });
 
