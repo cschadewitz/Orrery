@@ -13,6 +13,8 @@
 # 3. Both zones (orrery-control.dev, orrery-control.com) are Active in Cloudflare.
 # 4. The Cloudflare token is active and can read what cloudflare.sh changes: Pages, DNS of both
 #    zones, the redirect ruleset, Workers domains. gh can administer both repositories.
+# 5. Every CUTOVER_AZURE_TARGETS credential resolves (cutover-lib.sh azure_plan), and no other
+#    credential of your Entra applications names an old repository.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=cutover-lib.sh
 . "$here/cutover-lib.sh"
@@ -140,30 +142,36 @@ else
   fi
 fi
 
-step "Azure: Entra apps whose sign-in names the repositories"
-if command -v az >/dev/null && az account show >/dev/null 2>&1; then
-  for display in $ENTRA_APPS; do
-    if app=$(az ad app list --display-name "$display" --query '[0].appId' -o tsv 2>/dev/null) && [[ -n "$app" ]]; then
-      ok "az can read $display ($app): github.sh --repos --apply-azure can update its subjects"
-    else
-      bad "az cannot read $display (CUTOVER_ENTRA_APPS lists it)"
-    fi
-  done
-  # Any other app of yours with a subject naming an old repository would stop signing in to
-  # Azure after the rename (the Windows signing app, for one): list it in CUTOVER_ENTRA_APPS.
-  mine=$(az ad app list --show-mine --query '[].{appId: appId, name: displayName}' -o json 2>/dev/null) &&
-    jq -e 'type == "array"' >/dev/null 2>&1 <<<"$mine" || mine="[]"
-  for ((i = 0; i < $(jq length <<<"$mine"); i++)); do
-    app=$(jq -r ".[$i].appId" <<<"$mine")
-    display=$(jq -r ".[$i].name" <<<"$mine")
-    [[ " $ENTRA_APPS " == *" $display "* ]] && continue
-    subjects=$(az ad app federated-credential list --id "$app" --query '[].subject' -o tsv 2>/dev/null) || subjects=""
-    if grep -Eq "/($OLD_REPO|$OLD_INFRA)[@:]" <<<"$subjects"; then
-      bad "$display ($app) signs in as an old repository name: add it, CUTOVER_ENTRA_APPS=\"$ENTRA_APPS $display\""
-    fi
-  done
-else
-  todo "az is not signed in here: github.sh --repos prints the az commands to run elsewhere"
+step "Azure: the federated credentials the rename re-points"
+azure_plan
+for problem in "${AZURE_PROBLEMS[@]+"${AZURE_PROBLEMS[@]}"}"; do bad "$problem"; done
+for line in "${AZURE_DONE[@]+"${AZURE_DONE[@]}"}"; do ok "already $line"; done
+for line in "${AZURE_PLAN[@]+"${AZURE_PLAN[@]}"}"; do
+  IFS=$'\t' read -r app id before after _ <<<"$line"
+  ok "$app credential $id: $before, github.sh --repos --apply-azure points it at $after"
+done
+# Any other credential of your applications (or of a target's) whose subject names an old
+# repository would stop signing in to Azure after the rename: it must be a target too.
+if ((${#AZURE_PROBLEMS[@]} == 0)); then
+  if ! mine=$(az ad app list --show-mine --query '[].appId' -o json 2>/dev/null) ||
+    ! jq -e 'type == "array"' >/dev/null 2>&1 <<<"$mine"; then
+    bad "cannot list your Entra applications (az ad app list --show-mine)"
+  else
+    expected=$(printf '%s\n' "${AZURE_SUBJECTS[@]}" | jq -R . | jq -sc .)
+    apps=$( (jq -r '.[]' <<<"$mine"; IFS=','; for entry in $AZURE_TARGETS; do entry="${entry//[[:space:]]/}"; [[ -n "$entry" ]] && printf '%s\n' "${entry%%=*}"; done) | tr '[:upper:]' '[:lower:]' | sort -u)
+    while IFS= read -r app; do
+      [[ -z "$app" ]] && continue
+      if ! credentials=$(az ad app federated-credential list --id "$app" -o json 2>/dev/null) ||
+        ! jq -e 'type == "array"' >/dev/null 2>&1 <<<"$credentials"; then
+        bad "cannot list the federated credentials of $app"
+        continue
+      fi
+      while IFS= read -r stray; do
+        [[ -n "$stray" ]] && bad "$app: credential subject $stray names an old repository but is not in CUTOVER_AZURE_TARGETS"
+      done < <(jq -r --argjson expected "$expected" --arg re "^repo:$OWNER(@[0-9]+)?/($OLD_REPO|$OLD_INFRA)(@[0-9]+)?:" \
+        '.[] | .subject | select(test($re; "i")) | select(. as $s | $expected | index($s) | not)' <<<"$credentials")
+    done <<<"$apps"
+  fi
 fi
 
 if ((FAILED)); then say $'\npreflight: NOT ready'; else say $'\npreflight: ready'; fi

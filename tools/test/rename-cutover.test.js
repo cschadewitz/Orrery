@@ -10,6 +10,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 const SCRIPTS = resolve("tools/rename");
 const MOCK = resolve("tools/test/fixtures/rename-cutover/mock.mjs");
 const CF = "https://cf.invalid/client/v4";
+const INFRA_APP = "11111111-1111-1111-1111-111111111111";
+const SIGN_APP = "22222222-2222-2222-2222-222222222222";
+const INFRA_TARGET = `${INFRA_APP}=Project_Orca_Infra:production`;
+const OWNER = { login: "cschadewitz", id: 7377200 };
 let dir;
 
 beforeEach(() => {
@@ -38,6 +42,7 @@ function run(script, args, world, env = {}) {
       CLOUDFLARE_API_TOKEN: "test-token",
       CLOUDFLARE_ACCOUNT_ID: "acct",
       VERIFY_POLL_SECONDS: "0",
+      CUTOVER_AZURE_TARGETS: INFRA_TARGET,
       ...env,
     },
   });
@@ -58,17 +63,17 @@ const isWrite = (call) =>
   (["gh", "curl"].includes(call[0]) && call.includes("-X") && call[call.indexOf("-X") + 1] !== "GET") ||
   (call[0] === "az" && call.includes("update"));
 
-const SUBJECT = "repo:cschadewitz@7377200/Project_Orca_Infra@901:environment:production";
+const SUBJECT = "repo:cschadewitz@7377200/Project_Orca_Infra@2:environment:production";
 const preCutover = () => ({
   gh: {
-    "GET repos/cschadewitz/Project_Orca": { id: 1, name: "Project_Orca", private: false },
-    "GET repos/cschadewitz/Project_Orca_Infra": { id: 2, name: "Project_Orca_Infra", private: true },
-    "GET repos/cschadewitz/Orrery": { id: 11, name: "Orrery", private: true },
-    "GET repos/cschadewitz/Orrery-Infra": { id: 12, name: "Orrery-Infra", private: true },
+    "GET repos/cschadewitz/Project_Orca": { id: 1, name: "Project_Orca", private: false, owner: OWNER },
+    "GET repos/cschadewitz/Project_Orca_Infra": { id: 2, name: "Project_Orca_Infra", private: true, owner: OWNER },
+    "GET repos/cschadewitz/Orrery": { id: 11, name: "Orrery", private: true, owner: OWNER },
+    "GET repos/cschadewitz/Orrery-Infra": { id: 12, name: "Orrery-Infra", private: true, owner: OWNER },
   },
   az: {
-    "ad app list": "app-123\n",
-    "ad app federated-credential list": JSON.stringify([
+    [`ad app show --id ${INFRA_APP}`]: `${INFRA_APP}\n`,
+    [`ad app federated-credential list --id ${INFRA_APP}`]: JSON.stringify([
       {
         id: "cred-9",
         name: "production",
@@ -82,20 +87,20 @@ const preCutover = () => ({
 });
 const postCutover = () => ({
   gh: {
-    "GET repos/cschadewitz/Project_Orca": { id: 1, name: "Orrery", private: false },
-    "GET repos/cschadewitz/Project_Orca_Infra": { id: 2, name: "Orrery-Infra", private: true },
-    "GET repos/cschadewitz/Orrery": { id: 1, name: "Orrery", private: false },
-    "GET repos/cschadewitz/Orrery-Infra": { id: 2, name: "Orrery-Infra", private: true },
+    "GET repos/cschadewitz/Project_Orca": { id: 1, name: "Orrery", private: false, owner: OWNER },
+    "GET repos/cschadewitz/Project_Orca_Infra": { id: 2, name: "Orrery-Infra", private: true, owner: OWNER },
+    "GET repos/cschadewitz/Orrery": { id: 1, name: "Orrery", private: false, owner: OWNER },
+    "GET repos/cschadewitz/Orrery-Infra": { id: 2, name: "Orrery-Infra", private: true, owner: OWNER },
   },
   az: {
-    "ad app list": "app-123\n",
-    "ad app federated-credential list": JSON.stringify([
+    [`ad app show --id ${INFRA_APP}`]: `${INFRA_APP}\n`,
+    [`ad app federated-credential list --id ${INFRA_APP}`]: JSON.stringify([
       {
         id: "cred-9",
         name: "production",
-        issuer: "i",
+        issuer: "https://token.actions.githubusercontent.com",
         subject: SUBJECT.replace("Project_Orca_Infra", "Orrery-Infra"),
-        audiences: [],
+        audiences: ["api://AzureADTokenExchange"],
       },
     ]),
   },
@@ -125,9 +130,12 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
       ].map((line) => r.stdout.indexOf(line));
       expect(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]))).toBe(true);
       // The federated credential is looked up and printed, not changed, without --apply-azure.
-      expect(r.stdout).toContain("az ad app federated-credential update --id app-123 --federated-credential-id cred-9");
-      expect(r.stdout).toContain("repo:cschadewitz@7377200/Orrery-Infra@901:environment:production");
-      expect(r.stdout).toContain("ok    other: repo:someone/else");
+      expect(r.stdout).toContain(
+        `az ad app federated-credential update --id ${INFRA_APP} --federated-credential-id cred-9`,
+      );
+      expect(r.stdout).toContain("repo:cschadewitz@7377200/Orrery-Infra@2:environment:production");
+      // An unrelated credential on the same application is never touched or planned.
+      expect(r.stdout).not.toContain("cred-8");
     });
 
     it("renames placeholders first, never deletes, logs each rename, and updates the subject with --apply-azure", () => {
@@ -148,39 +156,101 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
         "federated-credential",
         "update",
         "--id",
-        "app-123",
+        INFRA_APP,
         "--federated-credential-id",
         "cred-9",
       ]);
-      expect(JSON.parse(az[10]).subject).toBe("repo:cschadewitz@7377200/Orrery-Infra@901:environment:production");
+      expect(JSON.parse(az[10]).subject).toBe("repo:cschadewitz@7377200/Orrery-Infra@2:environment:production");
       expect(r.log.map((e) => [e.kind, e.from ?? e.before, e.to ?? e.after])).toEqual([
         ["repo-rename", "Orrery", "Orrery-placeholder"],
         ["repo-rename", "Project_Orca", "Orrery"],
         ["repo-rename", "Orrery-Infra", "Orrery-Infra-placeholder"],
         ["repo-rename", "Project_Orca_Infra", "Orrery-Infra"],
-        ["azure-subject", SUBJECT, "repo:cschadewitz@7377200/Orrery-Infra@901:environment:production"],
+        ["azure-subject", SUBJECT, "repo:cschadewitz@7377200/Orrery-Infra@2:environment:production"],
       ]);
     });
 
-    it("updates every app CUTOVER_ENTRA_APPS lists, the signing app too", () => {
+    // The Windows signing app signs in as Project_Orca; both targets are named by application id.
+    const withSigningApp = (subject = "repo:cschadewitz@7377200/Project_Orca@1:environment:windows-signing") => {
       const w = preCutover();
-      w.az["ad app list --display-name orca-signing"] = "app-456\n";
-      w.az["ad app federated-credential list --id app-456"] = JSON.stringify([
+      w.az[`ad app show --id ${SIGN_APP}`] = `${SIGN_APP}\n`;
+      w.az[`ad app federated-credential list --id ${SIGN_APP}`] = JSON.stringify([
         {
           id: "cred-7",
           name: "windows-signing",
           issuer: "https://token.actions.githubusercontent.com",
-          subject: "repo:cschadewitz@7377200/Project_Orca@1:environment:windows-signing",
+          subject,
+          audiences: ["api://AzureADTokenExchange"],
+        },
+        // The same repository name under another owner: never matched, never changed.
+        {
+          id: "cred-6",
+          name: "lookalike",
+          issuer: "https://token.actions.githubusercontent.com",
+          subject: "repo:someone@42/Project_Orca@77:environment:windows-signing",
           audiences: ["api://AzureADTokenExchange"],
         },
       ]);
-      const r = run("github.sh", ["--repos", "--apply-azure"], w, { CUTOVER_ENTRA_APPS: "orca-infra-ci orca-signing" });
+      return w;
+    };
+    const BOTH = `${INFRA_TARGET},${SIGN_APP}=Project_Orca:windows-signing`;
+
+    it("updates every listed target, the signing app too, and leaves every other credential alone", () => {
+      const r = run("github.sh", ["--repos", "--apply-azure"], withSigningApp(), { CUTOVER_AZURE_TARGETS: BOTH });
       expect(r.status, r.stderr + r.stdout).toBe(0);
       const updates = r.writes.filter((c) => c[0] === "az").map((c) => [c[6], c[8], JSON.parse(c[10]).subject]);
       expect(updates).toEqual([
-        ["app-123", "cred-9", "repo:cschadewitz@7377200/Orrery-Infra@901:environment:production"],
-        ["app-456", "cred-7", "repo:cschadewitz@7377200/Orrery@1:environment:windows-signing"],
+        [INFRA_APP, "cred-9", "repo:cschadewitz@7377200/Orrery-Infra@2:environment:production"],
+        [SIGN_APP, "cred-7", "repo:cschadewitz@7377200/Orrery@1:environment:windows-signing"],
       ]);
+    });
+
+    it.each([
+      ["no targets are given", (w) => w, "", "CUTOVER_AZURE_TARGETS is not set"],
+      [
+        "a target is not an application id",
+        (w) => w,
+        `${INFRA_TARGET},orca-signing=Project_Orca:windows-signing`,
+        "is not <application id>",
+      ],
+      [
+        "the second application is not readable",
+        (w) => (delete w.az[`ad app show --id ${SIGN_APP}`], w),
+        BOTH,
+        `Entra application ${SIGN_APP} is not readable`,
+      ],
+      [
+        "the second application's credentials cannot be listed",
+        (w) => ((w.az[`ad app federated-credential list --id ${SIGN_APP}`] = { $status: 1 }), w),
+        BOTH,
+        `cannot list the federated credentials of ${SIGN_APP}`,
+      ],
+      ["the expected credential is missing", (w) => w, `${INFRA_TARGET},${SIGN_APP}=Project_Orca:release`, "found 0"],
+      [
+        "the credential is not issued by GitHub Actions",
+        (w) => {
+          const list = JSON.parse(w.az[`ad app federated-credential list --id ${SIGN_APP}`]);
+          list[0].issuer = "https://elsewhere.invalid";
+          w.az[`ad app federated-credential list --id ${SIGN_APP}`] = JSON.stringify(list);
+          return w;
+        },
+        BOTH,
+        "issuer or audience",
+      ],
+      [
+        "a target names a repository outside the rename",
+        (w) => w,
+        `${INFRA_TARGET},${SIGN_APP}=Other:windows-signing`,
+        "Other is not Project_Orca or Project_Orca_Infra",
+      ],
+    ])("renames nothing when %s", (_label, change, targets, message) => {
+      const r = run("github.sh", ["--repos", "--apply-azure"], change(withSigningApp()), {
+        CUTOVER_AZURE_TARGETS: targets,
+      });
+      expect(r.status).not.toBe(0);
+      expect(r.stdout).toContain(message);
+      expect(r.writes).toEqual([]);
+      expect(r.log).toEqual([]);
     });
 
     it("changes nothing when it already ran", () => {
@@ -418,8 +488,8 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
   describe("preflight.sh", () => {
     const world = () => ({
       gh: {
-        "GET repos/cschadewitz/Project_Orca": { id: 1, permissions: { admin: true } },
-        "GET repos/cschadewitz/Project_Orca_Infra": { id: 2, permissions: { admin: true } },
+        "GET repos/cschadewitz/Project_Orca": { id: 1, owner: OWNER, permissions: { admin: true } },
+        "GET repos/cschadewitz/Project_Orca_Infra": { id: 2, owner: OWNER, permissions: { admin: true } },
         "GET repos/cschadewitz/Project_Orca/compare/Rename-Migration...main": { ahead_by: 0 },
         "GET repos/cschadewitz/Project_Orca_Infra/compare/Rename-Migration...main": { ahead_by: 0 },
         "GET repos/cschadewitz/Orrery": { private: true },
@@ -433,7 +503,10 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
         "GET /accounts/acct/pages/projects": { success: true, result: [] },
         "GET /accounts/acct/workers/domains": { success: true, result: [] },
       },
-      az: { "ad app list": "app-123\n" },
+      az: {
+        ...preCutover().az,
+        "ad app list --show-mine": JSON.stringify([INFRA_APP]),
+      },
     });
     const rings = (stable, server = stable) => {
       const file = join(dir, "rings.json");
@@ -486,32 +559,65 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
       expect(r.stdout).toContain("preflight: NOT ready");
     });
 
-    // The Windows signing app also signs in as Project_Orca: preflight finds it so github.sh is told.
+    // The Windows signing app also signs in as Project_Orca: preflight finds it so it is listed.
     const withSigningApp = () => {
       const w = world();
-      w.az["ad app list --show-mine"] = JSON.stringify([
-        { appId: "app-123", name: "orca-infra-ci" },
-        { appId: "app-456", name: "orca-signing" },
+      w.az["ad app list --show-mine"] = JSON.stringify([INFRA_APP, SIGN_APP]);
+      w.az[`ad app show --id ${SIGN_APP}`] = `${SIGN_APP}\n`;
+      w.az[`ad app federated-credential list --id ${SIGN_APP}`] = JSON.stringify([
+        {
+          id: "cred-7",
+          name: "windows-signing",
+          issuer: "https://token.actions.githubusercontent.com",
+          subject: "repo:cschadewitz@7377200/Project_Orca@1:environment:windows-signing",
+          audiences: ["api://AzureADTokenExchange"],
+        },
       ]);
-      w.az["ad app federated-credential list --id app-456"] =
-        "repo:cschadewitz@7377200/Project_Orca@1:environment:windows-signing\n";
       return w;
     };
 
-    it("is not ready when another Entra app signs in as an old repository name", () => {
+    it("is not ready when another credential signs in as an old repository name", () => {
       const r = run("preflight.sh", ["--rings", rings("0.8.1")], withSigningApp());
       expect(r.status).toBe(1);
       expect(r.stdout).toContain(
-        'orca-signing (app-456) signs in as an old repository name: add it, CUTOVER_ENTRA_APPS="orca-infra-ci orca-signing"',
+        `${SIGN_APP}: credential subject repo:cschadewitz@7377200/Project_Orca@1:environment:windows-signing names an old repository but is not in CUTOVER_AZURE_TARGETS`,
       );
     });
 
-    it("is ready once that app is listed in CUTOVER_ENTRA_APPS", () => {
+    it("is ready once that credential is a target, and positively resolves each", () => {
       const r = run("preflight.sh", ["--rings", rings("0.8.1")], withSigningApp(), {
-        CUTOVER_ENTRA_APPS: "orca-infra-ci orca-signing",
+        CUTOVER_AZURE_TARGETS: `${INFRA_TARGET},${SIGN_APP}=Project_Orca:windows-signing`,
       });
       expect(r.status, r.stdout).toBe(0);
-      expect(r.stdout).toContain("ok    az can read orca-signing");
+      expect(r.stdout).toContain(`ok    ${SIGN_APP} credential cred-7: repo:cschadewitz@7377200/Project_Orca@1`);
+      expect(r.stdout).toContain(`ok    ${INFRA_APP} credential cred-9:`);
+    });
+
+    it.each([
+      ["no targets are given", (w) => w, { CUTOVER_AZURE_TARGETS: "" }, "CUTOVER_AZURE_TARGETS is not set"],
+      [
+        "your applications cannot be listed",
+        (w) => (delete w.az["ad app list --show-mine"], w),
+        {},
+        "cannot list your Entra applications",
+      ],
+      [
+        "a target's credentials cannot be listed",
+        (w) => ((w.az[`ad app federated-credential list --id ${INFRA_APP}`] = { $status: 1 }), w),
+        {},
+        `cannot list the federated credentials of ${INFRA_APP}`,
+      ],
+      [
+        "the expected credential is missing",
+        (w) => w,
+        { CUTOVER_AZURE_TARGETS: `${INFRA_APP}=Project_Orca_Infra:staging` },
+        "found 0",
+      ],
+    ])("is not ready when %s", (_label, change, env, message) => {
+      const r = run("preflight.sh", ["--rings", rings("0.8.1")], change(world()), env);
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain(message);
+      expect(r.stdout).toContain("preflight: NOT ready");
     });
 
     it("checks every ring that offers a version, not only stable", () => {
