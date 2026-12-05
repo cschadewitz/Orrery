@@ -85,6 +85,8 @@ if [[ -n "$rings" ]]; then
       const rings = JSON.parse(process.argv[2]);
       const [channel, bridge] = [process.argv[3], process.argv[4]];
       const table = (channel === "desktop" ? rings.rings : rings.server) ?? {};
+      // A stopped server channel answers 503 to every server, whatever its rings offer.
+      if (channel === "server" && rings.serverStop === true) console.log("low server channel is stopped (serverStop): servers get no update at all");
       for (const name of ["internal", "preview", "stable"]) {
         const ring = table[name] ?? {};
         const full = ring.version;

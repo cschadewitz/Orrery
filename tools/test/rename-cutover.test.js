@@ -664,6 +664,15 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
         },
         "stable server: only a partial rollout (0.8.2); installs outside it get no 0.8.1 baseline",
       ],
+      [
+        "the server channel is stopped",
+        {
+          rings: { stable: { version: "0.8.2" } },
+          server: { stable: { version: "0.8.2" } },
+          serverStop: true,
+        },
+        "server channel is stopped (serverStop)",
+      ],
     ])("is not ready when %s", (_label, state, message) => {
       const r = run("preflight.sh", ["--rings", ringFile(state)], world());
       expect(r.status).toBe(1);
