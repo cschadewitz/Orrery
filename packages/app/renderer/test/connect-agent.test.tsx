@@ -333,7 +333,42 @@ describe("Connect an agent", () => {
     );
   });
 
-  it("does not look for Claude Code when the adapter was found, or on the daemon's machine", async () => {
+  it("does not look for Claude Code when the adapter is found on this computer", async () => {
+    studio.current = fakeStudio().port;
+    const { detects } = mount();
+    await open();
+    next();
+    await within(panel()).findByText("Found at /usr/local/bin/claude-agent-acp");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(detects).toEqual(["claude-agent-acp"]);
+    expect(panel().textContent).not.toContain("itself is installed here");
+  });
+
+  it("gives no install diagnosis for a command the person typed, even with Claude Code found", async () => {
+    studio.current = fakeStudio().port;
+    const asked: string[] = [];
+    mount({
+      detect: async ({ command }) => {
+        asked.push(command);
+        return command === "claude"
+          ? { ok: true, result: { state: "found", path: "/usr/bin/claude" } }
+          : { ok: true, result: { state: "missing" } };
+      },
+    });
+    await open();
+    next();
+    await within(panel()).findByText("Not found on this computer.");
+    fireEvent.change(within(panel()).getByLabelText(/^Command/), { target: { value: "/opt/claude/claude-agent-acp" } });
+    fireEvent.click(within(panel()).getByRole("button", { name: /Look for it|Recheck/ }));
+    await waitFor(() => expect(asked).toContain("/opt/claude/claude-agent-acp"));
+    await within(panel()).findByText("Not found on this computer.");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked.slice(asked.indexOf("/opt/claude/claude-agent-acp"))).toEqual(["/opt/claude/claude-agent-acp"]);
+    expect(panel().textContent).not.toContain("itself is installed here");
+    expect(panel().textContent).not.toContain("was not found here either");
+  });
+
+  it("does not look for Claude Code on the daemon's machine", async () => {
     studio.current = fakeStudio().port;
     const { detects } = mount({ daemon: "missing" });
     await open();

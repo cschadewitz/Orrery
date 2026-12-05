@@ -141,9 +141,12 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
       found = { state: "error", message: "The app could not look for the command." };
     }
     settle(found);
-    /* Only on this computer: the app's own look-up answers for no other machine. */
+    /* Only on this computer (the app's own look-up answers for no other machine), and only for
+       the preset's own adapter command: the install below cannot put the adapter at a path or
+       wrapper the person typed, so for those the line about the command is all that is said. */
     const program = preset.adapterFor;
-    if (!program || where.on !== "computer" || found === "checking" || found.state !== "missing") return;
+    if (!program || command.trim() !== preset.command || where.on !== "computer") return;
+    if (found === "checking" || found.state !== "missing") return;
     try {
       const other = await lookUp(where, program.command);
       if (request === lookupFor.current && other !== "checking" && other.state !== "error")
