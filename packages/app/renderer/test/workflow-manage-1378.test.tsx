@@ -96,6 +96,9 @@ async function openList(options: {
       options.methods === false ? base : [...base, "workflowDrafts.deleteWorkflow", "workflowDrafts.renameWorkflow"],
   });
   draftBridge(fake);
+  // draftBridge adds every workflowDrafts method to the connection, Rename's and Delete's
+  // included, so a daemon that does not serve them is the list above, connected again (#1729).
+  if (options.methods === false) fake.connect({ ...fake.connection, methods: base });
   const inner = fake.bridge.workflowDrafts!.call.bind(fake.bridge.workflowDrafts);
   fake.bridge.workflowDrafts = {
     call: vi.fn(async (method: string, params: unknown) =>
@@ -159,12 +162,17 @@ describe("the Workflows list's Rename and Delete", () => {
   it("are absent where the daemon does not serve them, or main cannot bind a review", async () => {
     await openList({ methods: false });
     let r = await row("ai-sdlc");
+    // Edit shows once the daemon's facts for the row have arrived: before then neither act
+    // would show even where it is served, so absence only means something after it (#1729).
+    await within(r).findByRole("button", { name: "Edit" });
     expect(within(r).queryByRole("button", { name: "Delete" })).toBeNull();
     expect(within(r).queryByRole("button", { name: "Rename" })).toBeNull();
     cleanup();
     await openList({ seam: false });
     r = await row("ai-sdlc");
+    await within(r).findByRole("button", { name: "Edit" });
     expect(within(r).queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(within(r).queryByRole("button", { name: "Rename" })).toBeNull();
   });
 
   it("deletes by naming only the review main holds", async () => {
