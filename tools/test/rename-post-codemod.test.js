@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { nativeMacFixture } from "../rename/post-codemod.mjs";
+import { cliBinNames, nativeMacFixture } from "../rename/post-codemod.mjs";
 
 const FIXTURE = resolve("tools/deploy/tests/native-mac/fixtures/valid");
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -85,4 +85,48 @@ it("refuses when a SHA256SUMS line other than the manifest's no longer matches",
   const line = text.split("\n").find((entry) => entry && !entry.endsWith("  native-mac-artifact.json"));
   writeFileSync(paths.sums, text.replace(line, `${"0".repeat(64)}${line.slice(64)}`));
   expect(() => nativeMacFixture(dir)).toThrow(/SHA256SUMS: .* no longer matches/);
+});
+
+// The rename turns the CLI's `orca` and `orca-cli` into two `orrery` keys: the raw manifest keeps one.
+const manifest = (bin) =>
+  `{\n  "name": "@orrery/cli",\n  "bin": {\n${bin.map(([k, v]) => `    "${k}": "${v}"`).join(",\n")}\n  }\n}\n`;
+const binKeys = (text) => [...text.matchAll(/^ {4}"([^"]+)":/gm)].map((m) => m[1]);
+
+it("keeps one of each bin name the rename duplicated, and a rerun changes nothing", () => {
+  const path = join(dir, "package.json");
+  writeFileSync(
+    path,
+    manifest([
+      ["orrery", "./dist/main.js"],
+      ["orrery", "./dist/main.js"],
+    ]),
+  );
+  cliBinNames(path);
+  const text = readFileSync(path, "utf8");
+  expect(binKeys(text)).toEqual(["orrery"]);
+  expect(JSON.parse(text).bin).toEqual({ orrery: "./dist/main.js" });
+  cliBinNames(path);
+  expect(readFileSync(path, "utf8")).toBe(text);
+});
+
+it("leaves distinct bin names alone (the pre-rename aliases)", () => {
+  const path = join(dir, "package.json");
+  const text = manifest([
+    ["orca", "./dist/main.js"],
+    ["orca-cli", "./dist/main.js"],
+  ]);
+  writeFileSync(path, text);
+  cliBinNames(path);
+  expect(readFileSync(path, "utf8")).toBe(text);
+});
+
+it("refuses a duplicated bin name whose copies name different targets", () => {
+  const path = join(dir, "package.json");
+  const text = manifest([
+    ["orrery", "./dist/main.js"],
+    ["orrery", "./dist/other.js"],
+  ]);
+  writeFileSync(path, text);
+  expect(() => cliBinNames(path)).toThrow(/bin orrery names both/);
+  expect(readFileSync(path, "utf8")).toBe(text);
 });
