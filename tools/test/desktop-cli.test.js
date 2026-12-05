@@ -1,8 +1,11 @@
 /**
- * #1207: desktop installs ship ORCA's command line as `orca-cli`, never plain `orca` (on
- * Ubuntu Desktop that is the GNOME screen reader). These checks hold the packaging, the
- * launchers and the Windows installer's PATH edit to that; the desktop workflow installs the
- * real .deb and NSIS installer on GitHub-hosted runners and runs the command from them.
+ * #1207: desktop installs put the command line on PATH under the product's own CLI name, and
+ * rename-keep-start: the GNOME screen reader's name, which the rename does not change
+ * never as plain `orca` (on Ubuntu Desktop that is the GNOME screen reader).
+ * rename-keep-end
+ * These checks hold the packaging, the launchers and the Windows installer's PATH edit to that;
+ * the desktop workflow installs the real .deb and NSIS installer on GitHub-hosted runners and
+ * runs the command from them.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -43,11 +46,13 @@ describe("packaging", () => {
     expect(config.nsis.include).toBe("build/installer.nsh");
   });
 
+  // rename-keep-start: plain `orca` is the GNOME screen reader on Ubuntu Desktop, whatever this product is called
   it("never names a command, link or package plain `orca`", () => {
     for (const entry of [...config.linux.extraResources, ...config.win.extraResources])
       expect(String(entry.to)).not.toMatch(/(^|\/)orca(\.cmd)?$/);
     expect(config.deb.fpm.join(" ")).not.toMatch(/\/usr\/bin\/orca(\s|$)/);
   });
+  // rename-keep-end
 });
 
 describe("the Linux launcher", () => {
