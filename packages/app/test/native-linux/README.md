@@ -1,18 +1,18 @@
 # Native Linux acceptance
 
-Scripted checks of the **installed** `orca-desktop` package in a disposable Linux desktop
+Scripted checks of the **installed** `orrery-desktop` package in a disposable Linux desktop
 session. They cover the bug classes that only showed up on a real Ubuntu 24.04 desktop and
 that the other Playwright projects cannot see:
 
 | Spec | Covers | What it asserts |
 |---|---|---|
-| `reopen-cycles.spec.ts` | #858 | On X11 (Xvfb) and on Wayland (headless Weston), `ORCA_NATIVE_CYCLES` (default 5) quit/reopen cycles each show the window within 8 s (`BrowserWindow.isVisible()`, and on X11 a mapped window named ORCA), connect to the bundled daemon, render the shell, and leave no ORCA or daemon process after quit. |
-| `release-notice.spec.ts` | #888 | Against a local release-list stub (`ORCA_RELEASES_URL`): an install older than the newest stable release with an amd64 `.deb` shows the title-bar notice, with the `apt` command and **Open release page**; a current install shows nothing; an unreachable list is silent and the window is still visible within the usual budget. |
-| `package-restart.spec.ts` | #905 | With first-run setup done, `sudo apt-get install` upgrades to a second package of the same build stamped higher (`ORCA_NATIVE_NEXT_DEB`) beneath the running app. **Restart to finish update to X** appears; clicking it writes `update-handoff.json.<claim>` (from the running version, to the installed one, drained), the old app exits, the installed one starts by itself and its daemon spends the record. A second launch with no app workspace follows the offer as apt moves up, back and up again, then clicks it: the handoff is refused after the stop, nothing new starts, the app stays, and its message names the recovery. Then `ORCA_NATIVE_CURRENT_DEB` is reinstalled. Defined only when both are set. |
-| `sqlite-switch.spec.ts` | #339 | Started with `ORCA_SQLITE_SWITCH=1` (the switch is off otherwise): first-run setup and one sample run on files, then **Switch to SQLite** in Config's Workspace storage. The app exits, the installed one starts by itself, and its daemon switches the store (marker on SQLite, `metadata.sqlite` there, no switch journal left). Reopened, Config says SQLite, the run is still listed and a second sample runs. Then **Switch back to files** the same way: marker on files, database gone, both runs listed, and a third sample runs on files. |
+| `reopen-cycles.spec.ts` | #858 | On X11 (Xvfb) and on Wayland (headless Weston), `ORRERY_NATIVE_CYCLES` (default 5) quit/reopen cycles each show the window within 8 s (`BrowserWindow.isVisible()`, and on X11 a mapped window named Orrery), connect to the bundled daemon, render the shell, and leave no Orrery or daemon process after quit. |
+| `release-notice.spec.ts` | #888 | Against a local release-list stub (`ORRERY_RELEASES_URL`): an install older than the newest stable release with an amd64 `.deb` shows the title-bar notice, with the `apt` command and **Open release page**; a current install shows nothing; an unreachable list is silent and the window is still visible within the usual budget. |
+| `package-restart.spec.ts` | #905 | With first-run setup done, `sudo apt-get install` upgrades to a second package of the same build stamped higher (`ORRERY_NATIVE_NEXT_DEB`) beneath the running app. **Restart to finish update to X** appears; clicking it writes `update-handoff.json.<claim>` (from the running version, to the installed one, drained), the old app exits, the installed one starts by itself and its daemon spends the record. A second launch with no app workspace follows the offer as apt moves up, back and up again, then clicks it: the handoff is refused after the stop, nothing new starts, the app stays, and its message names the recovery. Then `ORRERY_NATIVE_CURRENT_DEB` is reinstalled. Defined only when both are set. |
+| `sqlite-switch.spec.ts` | #339 | Started with `ORRERY_SQLITE_SWITCH=1` (the switch is off otherwise): first-run setup and one sample run on files, then **Switch to SQLite** in Config's Workspace storage. The app exits, the installed one starts by itself, and its daemon switches the store (marker on SQLite, `metadata.sqlite` there, no switch journal left). Reopened, Config says SQLite, the run is still listed and a second sample runs. Then **Switch back to files** the same way: marker on files, database gone, both runs listed, and a third sample runs on files. |
 | `config-reopen.spec.ts` | #1192 | After first-run setup, an agent added in Config > Raw (Validate and review, then Save and apply) is bound for reopening by the save itself. Quit and reopen connects to the bundled daemon with no setup step, and the agent is on Agents (screenshot attached). |
 | `agent-restart.spec.ts` | #1368 | After first-run setup, an agent added in Config > Raw and applied reports `restart-required`. **Restart daemon now** in Config's Daemon restart section restarts the bundled daemon (a new process, the same app) and reconnects, and the agent is on Agents with no quit (screenshot attached). |
-| `connect-agent.spec.ts` | #1371 | From a first-run workspace with no agents, **Connect an agent** on the Agents surface connects Claude Code, then Gemini CLI (arguments and a path), through the four steps, with each command given as a stand-in launcher for ORCA's scripted ACP agent. The daemon restarts for each, the panel ends "connected and ready", both cards read ok, and the saved file holds exactly the documented entries (screenshot attached). |
+| `connect-agent.spec.ts` | #1371 | From a first-run workspace with no agents, **Connect an agent** on the Agents surface connects Claude Code, then Gemini CLI (arguments and a path), through the four steps, with each command given as a stand-in launcher for Orrery's scripted ACP agent. The daemon restarts for each, the panel ends "connected and ready", both cards read ok, and the saved file holds exactly the documented entries (screenshot attached). |
 | `agent-sign-in.spec.ts` | #1372 | In **Connect an agent**, a stand-in `copilot` (not the pinned build) is refused when **Sign in to GitHub Copilot CLI** is pressed: no confirmation dialog is shown and the stand-in never runs. Codex offers no in-app sign-in (its command is there to copy), and the connection test with the stand-in `codex-acp` then passes (screenshot attached). The sign-in that does run is unit-tested against real processes. |
 | `remote-enroll.spec.ts` | #1206 | After first-run setup, a remote and an agent that delegates to it are added in Config > Raw (saved, applied and bound for reopening), and the app is quit and reopened so its daemon starts on them. Config's Remote daemons section then enrolls it with the fingerprint typed in: the record lands in the app's own workspace, with the key pinned and the credential issued by the worker over a loopback sshd. A delegated run then runs exactly once on a real worker daemon and succeeds in the app (screenshots attached). Needs `/usr/sbin/sshd`. |
 | `relaunch-sample.spec.ts` | #1019 | After first-run setup, the harmless sample runs and succeeds, then Launch work launches it again in the same window after Start explicit new work, with no abandon prompt (a second run that succeeds, with no "unavailable" refusal), and after quit and reopen once more (a third run). The earlier runs stay listed and nothing is admitted twice. |
@@ -24,9 +24,9 @@ that the other Playwright projects cannot see:
 ```sh
 # Ubuntu 24.04, as an unprivileged user (Chromium's sandbox refuses root)
 sudo apt-get install xvfb dbus dbus-bin gnome-keyring gcr libsecret-tools xdotool weston openssh-server
-pnpm run build && pnpm --filter @orca/app run build:daemon
-pnpm --filter @orca/app exec electron-builder --linux deb --x64 --publish never
-sudo apt-get install ./packages/app/dist/release/ORCA-*-linux-amd64.deb
+pnpm run build && pnpm --filter @orrery/app run build:daemon
+pnpm --filter @orrery/app exec electron-builder --linux deb --x64 --publish never
+sudo apt-get install ./packages/app/dist/release/Orrery-*-linux-amd64.deb
 pnpm run app:linux-native
 ```
 
@@ -34,17 +34,17 @@ For `package-restart.spec.ts`, also build the same tree stamped higher and name 
 (it runs `sudo apt-get install`, so sudo must not prompt):
 
 ```sh
-pnpm --filter @orca/app exec electron-builder --linux deb --x64 --publish never \
+pnpm --filter @orrery/app exec electron-builder --linux deb --x64 --publish never \
   -c.extraMetadata.version=99.0.0 -c.directories.output=dist/release-next
-ORCA_NATIVE_CURRENT_DEB=$(readlink -f packages/app/dist/release/ORCA-*-linux-amd64.deb) \
-ORCA_NATIVE_NEXT_DEB=$(readlink -f packages/app/dist/release-next/ORCA-99.0.0-linux-amd64.deb) \
+ORRERY_NATIVE_CURRENT_DEB=$(readlink -f packages/app/dist/release/Orrery-*-linux-amd64.deb) \
+ORRERY_NATIVE_NEXT_DEB=$(readlink -f packages/app/dist/release-next/Orrery-99.0.0-linux-amd64.deb) \
 pnpm run app:linux-native
 ```
 
 No `xvfb-run`: the specs start their own display, bus, keyring and compositor, with a clean
 environment, so nothing from the desktop you run them on (your keyring above all) is touched.
-`ORCA_NATIVE_EXECUTABLE` points them at another build, such as
-`packages/app/dist/release/linux-unpacked/orca-desktop`; the default is `/opt/ORCA/orca-desktop`.
+`ORRERY_NATIVE_EXECUTABLE` points them at another build, such as
+`packages/app/dist/release/linux-unpacked/orrery-desktop`; the default is `/opt/Orrery/orrery-desktop`.
 
 The package these specs install is a **regression build of the ref under test**, stamped with
 the root `package.json` version and checked like Desktop's before the privileged install. It
@@ -66,7 +66,7 @@ publishing.
   to cancel, or the password and Return to unlock. Input goes through XTEST to the focused
   window; `xdotool --window` sends synthetic events, which GTK and Chromium ignore.
   The watcher follows each prompt by its X window id. One ask of the app's is several prompts
-  in a row (two when cancelled on a fresh keyring, three once ORCA's key is stored), each a
+  in a row (two when cancelled on a fresh keyring, three once Orrery's key is stored), each a
   new window about 25 ms after the last one closed, so "is a prompt showing" cannot tell an
   answered prompt from the next one (#1177). A window still up a second after its answer is
   answered again.

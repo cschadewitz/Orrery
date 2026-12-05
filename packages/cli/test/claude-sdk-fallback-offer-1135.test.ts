@@ -11,7 +11,7 @@ import { FALLBACK_OFFER_FILE, claudeSdkFallbackOfferSetting } from "../src/claud
 
 let storeDir: string;
 beforeEach(async () => {
-  storeDir = await mkdtemp(join(tmpdir(), "orca-fallback-offer-"));
+  storeDir = await mkdtemp(join(tmpdir(), "orrery-fallback-offer-"));
 });
 afterEach(async () => {
   await rm(storeDir, { recursive: true, force: true });

@@ -31,13 +31,13 @@ class OperatorCompatibilityTests(unittest.TestCase):
         self.deployment = fixture.deployment
         self.contract = json.loads((REPO / "release-compatibility.json").read_text())
         # Edit the raw records: metadata() resolves runtime paths, which a record must not hold.
-        old_metadata = json.loads((self.old / ".orca-release.json").read_text())
+        old_metadata = json.loads((self.old / ".orrery-release.json").read_text())
         old_metadata["compatibility"]["storeEpoch"] = "config-generations-v3"
         old_metadata["compatibility"]["protocol"] = {"major": 1, "minor": 10}
-        release.write_json(self.old / ".orca-release.json", old_metadata)
-        new_metadata = json.loads((self.new / ".orca-release.json").read_text())
+        release.write_json(self.old / ".orrery-release.json", old_metadata)
+        new_metadata = json.loads((self.new / ".orrery-release.json").read_text())
         new_metadata["compatibility"] = self.contract
-        release.write_json(self.new / ".orca-release.json", new_metadata)
+        release.write_json(self.new / ".orrery-release.json", new_metadata)
 
     def test_operator_epoch_blocks_activation_and_recovery_before_service_changes(self):
         # The epoch is the boundary under test; the protocol is whatever this release speaks.

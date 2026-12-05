@@ -2,14 +2,14 @@
  * Adding the memory journal (#1394, incubating flag `project-memory`) changes no store format:
  * the journal is a new directory of JSONL files, `memory/`, on the file and the SQLite backend
  * alike, so the store format epoch, the format marker and the SQLite schema stay exactly as a
- * released ORCA wrote them, and a store holding memory data opens and works as before. Nothing
+ * released Orrery wrote them, and a store holding memory data opens and works as before. Nothing
  * creates `memory/` until something writes memory.
  */
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { RequestSchema, type MemoryEventInput } from "@orca/core";
+import { RequestSchema, type MemoryEventInput } from "@orrery/core";
 import {
   convertedStoreDir,
   convertStoreToSqlite,
@@ -21,7 +21,7 @@ import {
   sqliteStores,
   STORE_FORMAT_EPOCH,
   STORE_FORMAT_FILE,
-} from "@orca/store";
+} from "@orrery/store";
 import { expectedSchemaObjects, schemaObjects, SQLITE_MIGRATIONS } from "../src/sqlite/schema.js";
 import { populated, store } from "./fixtures/sqlite-store-fixture.js";
 

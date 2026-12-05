@@ -18,7 +18,7 @@ typedef struct {
 } key_job;
 static LONG key_jobs;
 /* Public domain separator, not a password or independently stored key authority. */
-static const unsigned char domain[] = "ORCA diagnostics key v1";
+static const unsigned char domain[] = "Orrery diagnostics key v1";
 
 static napi_value key_failure(napi_env env) {
   napi_value text, error;
@@ -84,7 +84,7 @@ static napi_value key_dispatch(napi_env env,napi_callback_info info) {
   if (napi_create_promise(env,&job->deferred,&promise)!=napi_ok) { key_cleanup(env,job); return NULL; }
   job->protecting=protecting; job->length=length;
   memcpy(job->input,bytes,length);
-  if (napi_create_string_utf8(env,"orca-diagnostics-dpapi",NAPI_AUTO_LENGTH,&resource)!=napi_ok ||
+  if (napi_create_string_utf8(env,"orrery-diagnostics-dpapi",NAPI_AUTO_LENGTH,&resource)!=napi_ok ||
       napi_create_async_work(env,NULL,resource,key_execute,key_complete,job,&job->work)!=napi_ok ||
       napi_queue_async_work(env,job->work)!=napi_ok) {
     napi_value error=key_failure(env);

@@ -1,10 +1,10 @@
-# ORCA UI rules
+# Orrery UI rules
 
 Short enough to keep in context on every task. The reasoning is in `README.md`; the
 non-negotiables are here.
 
 1. **No literal colours, sizes, radii, durations or z-values in component code.** Reference a
-   token: `var(--status-failed)` in CSS, `v('status-failed')` from `@orca/design` in TypeScript.
+   token: `var(--status-failed)` in CSS, `v('status-failed')` from `@orrery/design` in TypeScript.
    If no token names what you need, add one to `packages/design/tokens.json` and rebuild — do
    not inline it.
 2. **`css/tokens.css` and `src/tokens.ts` in `packages/design` are generated.** Edit
@@ -26,14 +26,14 @@ non-negotiables are here.
 7. **Both themes, every time.** Check a new colour against `surface-canvas`, `surface-base`,
    `surface-raised` and `surface-sunken` in light *and* dark, and give it a `usage` note naming
    the grounds it sits on. `pnpm exec vitest run packages/design/test/contrast.test.ts` enforces the floors.
-8. **Mono means ORCA produced it.** Ids, step and node names, variable and config key names,
+8. **Mono means Orrery produced it.** Ids, step and node names, variable and config key names,
    paths, expressions, tool names, agent output, artifact bodies. Sans is for prose a person
    wrote. The distinction is load-bearing. An id in a row or a header goes through `ObjectId` —
    the name, then the kind glyph and the last six characters — and is never printed or sliced
    raw. A machine string that does not fit is cut at its end, never in the middle.
 9. **Rows are fixed height and never wrap.** Row height comes from `--row-h`, which
    `data-density` rebinds. Anything needing two lines is a declared two-line variant, not a row
-   that grew. A run of chips in a card or a panel is `.orca-chips`, which wraps between whole
+   that grew. A run of chips in a card or a panel is `.orrery-chips`, which wraps between whole
    chips; a row gives a chip a column instead.
 10. **Focus is never suppressed, and never dropped.** 2px `--border-focus`, 1px offset, drawn
     with `outline`. Selection (`--surface-selected` + accent rail) and focus (the ring) are
@@ -43,7 +43,7 @@ non-negotiables are here.
     person moved elsewhere stays where they put it.
 11. **Streaming output is not an `aria-live` region.** Announce step transitions and terminal
     states only. Gates and permission asks announce assertively.
-12. **Never invent data ORCA does not have.** No completion percentage, no ETA, no token cost.
+12. **Never invent data Orrery does not have.** No completion percentage, no ETA, no token cost.
     If a screen needs a number the runtime cannot supply, say so in the PR instead of
     approximating it.
 13. **Sentence case everywhere. No emoji. No exclamation marks.** Subject first, so a truncated
@@ -61,7 +61,7 @@ non-negotiables are here.
        (`ui/count.ts`): the noun agrees ("1 edge") and a no-break space holds the two together,
        so a run of counts wraps only between them, at the ` · `.
     3. *A bar stays one line.* Title bar, object header, status bar, draft bar: the controls and
-       counts keep their width, and the lowest-priority sentence (`.orca-truncate`) is cut at its
+       counts keep their width, and the lowest-priority sentence (`.orrery-truncate`) is cut at its
        end with its whole in `title`.
 16. **Every popover is a `Menu`, and it stands on `surface-raised`** with `shadow-popover` —
     never on `surface-overlay`, which is a modal's scrim and carries no text. A `danger` item

@@ -1,6 +1,6 @@
 /**
- * `@orca/agents/review-judge`: what the daemon and CLI need from the plain-rule review judge (#701), kept off the
- * general `@orca/agents` barrel so that importing agents never pulls the inactive judge in. Nothing exported here
+ * `@orrery/agents/review-judge`: what the daemon and CLI need from the plain-rule review judge (#701), kept off the
+ * general `@orrery/agents` barrel so that importing agents never pulls the inactive judge in. Nothing exported here
  * turns a judge on.
  */
 export {

@@ -13,7 +13,7 @@
  * is left to the YAML rather than rewritten.
  */
 import { useEffect, useState, type JSX } from "react";
-import type { DraftIssue, DraftOperation } from "@orca/protocol";
+import type { DraftIssue, DraftOperation } from "@orrery/protocol";
 import { Button, ConfigField, Menu, Text, textClass } from "../../ui/index.js";
 import { CommitInput, display } from "./commit-input.js";
 import { SEVERITY_GLYPH, SEVERITY_WORD } from "./issue-words.js";
@@ -62,7 +62,7 @@ export function LaunchInputsEditor({ workflow, issues, readOnly, onApply }: Laun
   const vars = readVars(workflow ?? {});
   return (
     <>
-      <div className="orca-inspector__group">Launch inputs</div>
+      <div className="orrery-inspector__group">Launch inputs</div>
       {model === undefined ? (
         <Text style="caption">
           The launch inputs use a form this editor cannot show. Edit inputSchema and inputs in the YAML.
@@ -70,7 +70,7 @@ export function LaunchInputsEditor({ workflow, issues, readOnly, onApply }: Laun
       ) : (
         <LaunchInputs model={model} issues={issues} readOnly={readOnly} onApply={onApply} />
       )}
-      <div className="orca-inspector__group">Variables</div>
+      <div className="orrery-inspector__group">Variables</div>
       {vars === undefined ? (
         <Text style="caption">The variables are not a list of names and values. Edit vars in the YAML.</Text>
       ) : (
@@ -110,7 +110,7 @@ function LaunchInputs({
         />
       ))}
       {model.describedOnly.map(({ name, description }) => (
-        <div key={name} className="orca-wfedit__row" role="group" aria-label={`Described input ${name}`}>
+        <div key={name} className="orrery-wfedit__row" role="group" aria-label={`Described input ${name}`}>
           <span className={textClass("mono-body")}>{name}</span>
           <Text style="caption">{`${description} — described, but Launch work does not ask for it.`}</Text>
           {!readOnly && (
@@ -122,7 +122,7 @@ function LaunchInputs({
       ))}
       <IssueList issues={loose} label="Problems with the launch inputs" />
       {!readOnly && (
-        <div className="orca-wfedit__row">
+        <div className="orrery-wfedit__row">
           <Button size="sm" onClick={() => void onApply(addInput(model, freshInputName(model)))}>
             Add launch input
           </Button>
@@ -149,7 +149,7 @@ function LaunchInputs({
                     setUnknownPolicy(model, item.id === "allow" && model.unknown === undefined ? undefined : item.id),
                   )
                 }
-                triggerClassName={`orca-input ${textClass("body")}`}
+                triggerClassName={`orrery-input ${textClass("body")}`}
                 triggerProps={control}
               >
                 {UNKNOWN_WORDS[model.unknown ?? "allow"] ?? model.unknown}
@@ -191,10 +191,10 @@ function LaunchInputFields({
   const helpError = shown(undefined, found.byField.description);
 
   return (
-    <div className="orca-wfedit__launch-input" role="group" aria-label={`Launch input ${name}`}>
+    <div className="orrery-wfedit__launch-input" role="group" aria-label={`Launch input ${name}`}>
       <ConfigField label="Name" path={at} {...(nameError ? { error: nameError } : {})}>
         {(control) => (
-          <span className="orca-wfedit__row">
+          <span className="orrery-wfedit__row">
             <CommitInput
               control={control}
               value={name}
@@ -234,7 +234,7 @@ function LaunchInputFields({
               label={`Type of ${name}`}
               items={LAUNCH_INPUT_TYPES.map((t) => ({ id: t, label: t }))}
               onChoose={(item) => item.id !== type && void onApply(updateInput(model, name, { type: item.id }))}
-              triggerClassName={`orca-input ${textClass("mono-body")}`}
+              triggerClassName={`orrery-input ${textClass("mono-body")}`}
               triggerProps={control}
             >
               {type || "Choose"}
@@ -265,7 +265,7 @@ function LaunchInputFields({
                 if (required !== (declaration.required === true))
                   void onApply(updateInput(model, name, { required: required ? true : undefined }));
               }}
-              triggerClassName={`orca-input ${textClass("mono-body")}`}
+              triggerClassName={`orrery-input ${textClass("mono-body")}`}
               triggerProps={control}
             >
               {declaration.required === true ? "yes" : "no"}
@@ -291,7 +291,7 @@ function LaunchInputFields({
               onChoose={(item) =>
                 void onApply(updateInput(model, name, { default: item.id === "" ? undefined : item.id === "true" }))
               }
-              triggerClassName={`orca-input ${textClass("mono-body")}`}
+              triggerClassName={`orrery-input ${textClass("mono-body")}`}
               triggerProps={control}
             >
               {declaration.default === undefined ? "(not set)" : display(declaration.default)}
@@ -360,7 +360,7 @@ function Variables({
         label="Problems with the variables"
       />
       {!readOnly && (
-        <div className="orca-wfedit__row">
+        <div className="orrery-wfedit__row">
           <Button size="sm" onClick={() => void onApply([setVars(vars, { to: freshVarName(vars), value: "" })])}>
             Add variable
           </Button>
@@ -390,10 +390,10 @@ function VariableFields({
   const issue = issues.find((i) => i.path === `vars.${name}` && i.severity === "error");
   const valueShown = valueError ?? issue?.message;
   return (
-    <div className="orca-wfedit__launch-input" role="group" aria-label={`Variable ${name}`}>
+    <div className="orrery-wfedit__launch-input" role="group" aria-label={`Variable ${name}`}>
       <ConfigField label="Name" path={`vars.${name}`} {...(nameError ? { error: nameError } : {})}>
         {(control) => (
-          <span className="orca-wfedit__row">
+          <span className="orrery-wfedit__row">
             <CommitInput
               control={control}
               value={name}
@@ -441,7 +441,7 @@ function VariableFields({
 function IssueList({ issues, label }: { issues: readonly DraftIssue[]; label: string }): JSX.Element | null {
   if (issues.length === 0) return null;
   return (
-    <ul className="orca-wfedit__issues" aria-label={label}>
+    <ul className="orrery-wfedit__issues" aria-label={label}>
       {issues.map((issue, index) => (
         <li key={index} className={textClass("caption")}>
           <span aria-hidden="true">{SEVERITY_GLYPH[issue.severity]}</span> {SEVERITY_WORD[issue.severity]}:{" "}

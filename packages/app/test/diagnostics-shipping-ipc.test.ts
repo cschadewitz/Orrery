@@ -65,7 +65,7 @@ function fixture(enabled: boolean) {
     },
   });
   const call = (method: string, params?: unknown) => {
-    const handler = handlers.get(`orca:diagnostics.${method}`);
+    const handler = handlers.get(`orrery:diagnostics.${method}`);
     if (!handler) throw new Error(`Missing actual IPC method ${method}`);
     return handler(event, params, 0);
   };

@@ -17,11 +17,11 @@ function requireResult(result, name, daemon = false) {
 }
 /** Point a disposable copy's config at its own store. Refuses anything but the one demo line. */
 async function retarget(copy, original) {
-  const file = join(copy, "orca.config.yaml");
+  const file = join(copy, "orrery.config.yaml");
   const text = await readFile(file, "utf8");
-  const from = `storeDir: ${join(original, ".orca")}\n`;
+  const from = `storeDir: ${join(original, ".orrery")}\n`;
   if (text.split(from).length !== 2) throw new Error(`refusing to retarget ${file}: unexpected storeDir`);
-  await writeFile(file, text.replace(from, `storeDir: ${join(copy, ".orca")}\n`));
+  await writeFile(file, text.replace(from, `storeDir: ${join(copy, ".orrery")}\n`));
 }
 
 export async function rehearse({ work, entry, checkouts, describe, run, schemaRead }) {
@@ -101,8 +101,8 @@ export async function rehearse({ work, entry, checkouts, describe, run, schemaRe
     requireResult(upgraded, "candidate upgrade");
 
     // 5. Attempted downgrade, measured without the prior binary: its schemas over the new records.
-    step("prior schemas over upgraded store", schemaRead("old", join(live, ".orca")));
-    step("candidate schemas over upgraded store (control)", schemaRead("new", join(live, ".orca")));
+    step("prior schemas over upgraded store", schemaRead("old", join(live, ".orrery")));
+    step("candidate schemas over upgraded store (control)", schemaRead("new", join(live, ".orrery")));
 
     // 6. Rollback = keep the upgraded state aside, restore the whole backup to the original path.
     const retained = join(work, "upgraded-retained", "workspace");
@@ -145,9 +145,9 @@ export async function rehearse({ work, entry, checkouts, describe, run, schemaRe
       await mkdir(dirname(path));
       await copyToNew(backup, path);
     }
-    const firstRun = readdirSync(join(partial, ".orca", "runs")).sort()[0];
-    await rename(join(partial, ".orca", "runs", firstRun), join(work, "negative-partial", `withheld-${firstRun}`));
-    await copyFile(join(retained, ".orca", "requests.json"), join(mixed, ".orca", "requests.json"));
+    const firstRun = readdirSync(join(partial, ".orrery", "runs")).sort()[0];
+    await rename(join(partial, ".orrery", "runs", firstRun), join(work, "negative-partial", `withheld-${firstRun}`));
+    await copyFile(join(retained, ".orrery", "requests.json"), join(mixed, ".orrery", "requests.json"));
     step("negative restores", {
       partial: summarize(compareSnapshots(pre, await snapshotRoots({ workspace: partial }))),
       mixed: summarize(compareSnapshots(pre, await snapshotRoots({ workspace: mixed }))),

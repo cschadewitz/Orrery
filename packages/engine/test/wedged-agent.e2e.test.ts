@@ -5,7 +5,7 @@
  */
 import { rm } from "node:fs/promises";
 import { afterAll, describe, expect, it } from "vitest";
-import { parseWorkflow, WorkflowRegistry } from "@orca/core";
+import { parseWorkflow, WorkflowRegistry } from "@orrery/core";
 import { harness } from "./helpers.js";
 
 const dirs: string[] = [];
@@ -25,7 +25,7 @@ nodes:
     agent: scripted
     prompt: "Do the work."
     completion: { maxFollowUps: 0, maxAttempts: 1 }
-    produces: [{ kind: plan, path: .orca/plan.md }]
+    produces: [{ kind: plan, path: .orrery/plan.md }]
   e: { type: end }
 edges: [{ from: s, to: work }, { from: work, to: e }]
 `),

@@ -1,6 +1,6 @@
 /** Single-slot corrective input and conservative handoff accounting. A claimed prompt is never replayed automatically. */
 import { randomUUID } from "node:crypto";
-import type { OrcaError } from "@orca/core";
+import type { OrreryError } from "@orrery/core";
 import type {
   PendingRevisionTarget,
   RevisionPayload,
@@ -33,7 +33,7 @@ export class RevisionDelivery {
       journal: RevisionJournal;
       /** Current execution, run/resource and revision-content authority, rechecked on every operation. */
       authorize: (runId: string) => Promise<void>;
-      stale: () => OrcaError;
+      stale: () => OrreryError;
     },
   ) {}
 

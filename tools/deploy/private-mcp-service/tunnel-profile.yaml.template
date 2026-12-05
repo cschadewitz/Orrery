@@ -14,4 +14,4 @@ log:
 mcp:
   commands:
     - channel: main
-      command: @NODE@ @LAUNCHER@ --profile @SERVICE_PROFILE@ --token-file @ORCA_TOKEN_FILE@ --credential-store @ORCA_CREDENTIAL_STORE@
+      command: @NODE@ @LAUNCHER@ --profile @SERVICE_PROFILE@ --token-file @ORRERY_TOKEN_FILE@ --credential-store @ORRERY_CREDENTIAL_STORE@

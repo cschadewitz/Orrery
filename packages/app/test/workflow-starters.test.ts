@@ -56,7 +56,7 @@ describe("the starters", () => {
       copyFiles: (...args: unknown[]) => Promise<void>;
     };
     const config = load(readFileSync(join(appRoot, "electron-builder.yml"), "utf8"));
-    const resources = mkdtempSync(join(tmpdir(), "orca-starters-package-"));
+    const resources = mkdtempSync(join(tmpdir(), "orrery-starters-package-"));
     scratch.push(resources);
     const matchers = getFileMatchers(config, "extraResources", resources, {
       defaultSrc: appRoot,

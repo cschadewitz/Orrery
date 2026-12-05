@@ -13,7 +13,7 @@
  * docs/design/70-workflow-editing.md, and it is deliberate — a fixture where every run is on
  * the newest version is a fixture in which the pinned chip can never be tested.
  */
-import type { WorkflowSummaryView, WorkflowView } from "@orca/protocol";
+import type { WorkflowSummaryView, WorkflowView } from "@orrery/protocol";
 
 /** The branches of `sdlc`'s `parallel` node, as inline graphs with the engine's own ids. */
 const FANOUT_BRANCHES: readonly WorkflowView[] = [
@@ -78,7 +78,7 @@ const SDLC: WorkflowView = {
         role: "builder",
         template: "sdlc/build",
         inputs: [],
-        produces: [{ kind: "spec", path: ".orca/work/spec.md" }],
+        produces: [{ kind: "spec", path: ".orrery/work/spec.md" }],
         completion: { mode: "turn-end", maxFollowUps: 2, maxAttempts: 3 },
       },
     },
@@ -173,7 +173,7 @@ const NIGHTLY: WorkflowView = {
  * around the *file*, because the issue's "done when" is about that file: sixteen nodes — the
  * eleven working ones plus `start`, two `set`s and three `end`s — and a review verdict that
  * returns to the build, which is the back edge the canvas has to draw. It is a copy rather
- * than a read of the YAML on purpose: the renderer's tests know about `window.orca` and
+ * than a read of the YAML on purpose: the renderer's tests know about `window.orrery` and
  * nothing else, and a test that parsed a workflow file would be testing the loader.
  *
  * It appears in `workflows.list` and in `workflows.get` and no run fixture is started

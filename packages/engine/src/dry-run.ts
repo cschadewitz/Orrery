@@ -5,7 +5,7 @@
  *
  * A dry run is a real run tree in the run store, every run of it tagged `dryRun` on its
  * `run.created` (see `DryRunSchema`), driven by an orchestrator of its own that is built to stay
- * inside ORCA:
+ * inside Orrery:
  *
  * - **No agent.** An agent step resolves its inputs and renders its prompt as it would live, then
  *   records the fixture artifacts it was given, or the documented placeholder (below), instead
@@ -41,13 +41,13 @@
  * is no evidence that a live agent will produce those artifacts, that a tool or an
  * integration is available, or that a person would choose as the fixtures did.
  */
-import type { AgentSession } from "@orca/agents";
+import type { AgentSession } from "@orrery/agents";
 import {
   capabilityManifestKey,
   composeAgentPrompt,
   extractStructuredData,
   evaluateVars,
-  OrcaError,
+  OrreryError,
   parseFrontMatter,
   redactCapabilityManifest,
   sha256,
@@ -67,15 +67,15 @@ import {
   type GateNode,
   type MutationActor,
   type NodeDef,
-  type OrcaEvent,
+  type OrreryEvent,
   type ParallelNode,
   type RunOverrides,
   type RunState,
   type WorkflowDefinition,
   type WorkflowGraph,
   type Workspace,
-} from "@orca/core";
-import { memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { memoryStores } from "@orrery/store";
 import { agentInstructions, resolveNodeCapabilities } from "./capabilities.js";
 import { planDeliverables, validateArtifact } from "./executors/agent-step.js";
 import { decisionExecutor, endExecutor, setExecutor, startExecutor } from "./executors/basic.js";
@@ -102,7 +102,7 @@ export const DRY_RUN_MAX_STEPS = 5_000;
 /** The version suffix a simulated definition is kept under, so it never collides with a real one. */
 export const DRY_RUN_VERSION_MARK = "+dryrun.";
 
-export { DryRunFixturesSchema, type DryRunAgentFixture, type DryRunFixtures, type DryRunReport } from "@orca/core";
+export { DryRunFixturesSchema, type DryRunAgentFixture, type DryRunFixtures, type DryRunReport } from "@orrery/core";
 
 export interface DryRunRequest {
   /** The exact definition to simulate: a draft's, or a published one. */
@@ -149,8 +149,8 @@ export function dryRunUnsupported(nodeId: string, type: string, why: string): St
   );
 }
 
-function fixtureInvalid(message: string, details?: Record<string, unknown>): OrcaError {
-  return new OrcaError("DRY_RUN_FIXTURE_INVALID", message, details);
+function fixtureInvalid(message: string, details?: Record<string, unknown>): OrreryError {
+  return new OrreryError("DRY_RUN_FIXTURE_INVALID", message, details);
 }
 
 /** Every node of a definition, nested inline graphs included, under its qualified id. */
@@ -505,7 +505,7 @@ function simulationExecutors(live: NodeExecutorRegistry, sim: Simulation): NodeE
               type === "custom:materialize-work-items" ||
               type === "custom:decision-matrix"
               ? "it acts on the plan or on real work items"
-              : "a plugin's node runs code a dry run cannot keep from acting outside ORCA",
+              : "a plugin's node runs code a dry run cannot keep from acting outside Orrery",
           ),
         ),
       ),
@@ -517,12 +517,12 @@ function simulationExecutors(live: NodeExecutorRegistry, sim: Simulation): NodeE
 function refusingProvider(): WorkspaceProvider {
   return {
     name: "dry-run",
-    provision: () => Promise.reject(new OrcaError("NOT_SUPPORTED", "a dry run provisions no workspace")),
+    provision: () => Promise.reject(new OrreryError("NOT_SUPPORTED", "a dry run provisions no workspace")),
   };
 }
 
 const refusingHumanInput: HumanInputPort = {
-  ask: () => Promise.reject(new OrcaError("NOT_SUPPORTED", "a dry run asks nobody; its choices are simulated")),
+  ask: () => Promise.reject(new OrreryError("NOT_SUPPORTED", "a dry run asks nobody; its choices are simulated")),
 };
 
 /** The placeholder workspace a dry run's runs carry: it names no directory anything may use. */
@@ -544,7 +544,7 @@ export async function startDryRun(base: Orchestrator, request: DryRunRequest): P
     throw fixtureInvalid(`maxSteps must be a whole number from 1 to ${DRY_RUN_MAX_STEPS}`);
   const draft = request.definition;
   if (draft.id.includes(INLINE_SEP) || draft.version.includes(DRY_RUN_VERSION_MARK))
-    throw new OrcaError("WORKFLOW_INVALID", "a dry run takes a root workflow definition");
+    throw new OrreryError("WORKFLOW_INVALID", "a dry run takes a root workflow definition");
   checkFixtures(draft, fixtures.data);
 
   const generation = base.generations?.current;
@@ -585,7 +585,7 @@ export async function startDryRun(base: Orchestrator, request: DryRunRequest): P
 
   const sim = new Simulation(fixtures.data, maxSteps);
   const refuseSession = (): Promise<AgentSession> =>
-    Promise.reject(new OrcaError("NOT_SUPPORTED", "a dry run opens no agent session"));
+    Promise.reject(new OrreryError("NOT_SUPPORTED", "a dry run opens no agent session"));
   const orchestrator = new Orchestrator({
     stores: base.stores,
     agents: generation?.agents ?? base.agents,
@@ -596,7 +596,7 @@ export async function startDryRun(base: Orchestrator, request: DryRunRequest): P
     workspaceProvider: refusingProvider(),
     sessionFactory: refuseSession,
     // Set, so a step using a secret reference is not refused at launch; never satisfied.
-    secretUse: () => Promise.reject(new OrcaError("NOT_SUPPORTED", "a dry run resolves no secret")),
+    secretUse: () => Promise.reject(new OrreryError("NOT_SUPPORTED", "a dry run resolves no secret")),
     plan: new PlanService({
       stores: memoryStores(),
       clock: base.clock,
@@ -669,7 +669,7 @@ export const DRY_RUN_LIMITS =
  */
 export async function dryRunReport(orchestrator: Orchestrator, runId: string): Promise<DryRunReport> {
   const root = await orchestrator.getState(runId);
-  if (!root.run.dryRun) throw new OrcaError("RUN_STATE", `run ${runId} is not a dry run`, { runId });
+  if (!root.run.dryRun) throw new OrreryError("RUN_STATE", `run ${runId} is not a dry run`, { runId });
   const report: DryRunReport = {
     runId,
     status: root.run.status,
@@ -689,7 +689,7 @@ export async function dryRunReport(orchestrator: Orchestrator, runId: string): P
     const state = queue[i]!;
     const id = state.run.id;
     report.runs.push({ runId: id, workflowId: state.run.workflowId, status: state.run.status });
-    const events: OrcaEvent[] = await orchestrator.stores.events.read(id);
+    const events: OrreryEvent[] = await orchestrator.stores.events.read(id);
     const stepNode = new Map(Object.values(state.steps).map((s) => [s.id, s.nodeId]));
     const chosen = new Map<string, Set<string>>();
     for (const e of events)

@@ -1,6 +1,6 @@
 /** Retry budget and run termination are node-type agnostic: custom node types get both. */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost } from "@orca/agents";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
 import {
   FakeClock,
   needsEffectReview,
@@ -8,9 +8,9 @@ import {
   TemplateRegistry,
   WorkflowRegistry,
   validateWorkflow,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, builtinExecutors, completed, failed } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, builtinExecutors, completed, failed } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 /** Attempts each `custom:flaky` node has taken, by node id. */
 const attempts = new Map<string, number>();
@@ -27,7 +27,7 @@ function make(yaml: string) {
         attempts.set(ctx.nodeId, n);
         const node = ctx.node as unknown as { succeedOn?: number; mayAct?: boolean | "repeatable" };
         const succeedOn = node.succeedOn ?? 1;
-        // Unless told otherwise, it states that a failed attempt did nothing outside ORCA.
+        // Unless told otherwise, it states that a failed attempt did nothing outside Orrery.
         return n >= succeedOn
           ? completed()
           : failed(
@@ -112,7 +112,7 @@ describe("node-agnostic retry and termination", () => {
     expect(attempts.get("work")).toBe(1);
   });
 
-  it("never repeats an attempt that may have acted outside ORCA, whatever its budget (#357)", async () => {
+  it("never repeats an attempt that may have acted outside Orrery, whatever its budget (#357)", async () => {
     const { orchestrator } = make(flaky({ succeedOn: 2, maxAttempts: 3, mayAct: true }));
     const state = await orchestrator.startAndRun({ workflowId: "flaky" });
     expect(state.run.status).toBe("failed");

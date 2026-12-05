@@ -9,13 +9,13 @@
     "CODEX_CONFIG": {
       "json": {
         "model": "{model}",
-        "model_provider": "orca-memory-bench",
+        "model_provider": "orrery-memory-bench",
         "model_providers": {
-          "orca-memory-bench": {
-            "name": "ORCA memory benchmark gateway",
+          "orrery-memory-bench": {
+            "name": "Orrery memory benchmark gateway",
             "base_url": "{gatewayUrl}/v1",
             "wire_api": "responses",
-            "env_key": "ORCA_BENCH_MODEL_TOKEN"
+            "env_key": "ORRERY_BENCH_MODEL_TOKEN"
           }
         },
         "sandbox_mode": "danger-full-access",
@@ -23,7 +23,7 @@
       }
     },
     "INITIAL_AGENT_MODE": "agent-full-access",
-    "ORCA_BENCH_MODEL_TOKEN": "{gatewayToken}",
+    "ORRERY_BENCH_MODEL_TOKEN": "{gatewayToken}",
     "NO_PROXY": "127.0.0.1",
     "no_proxy": "127.0.0.1"
   },

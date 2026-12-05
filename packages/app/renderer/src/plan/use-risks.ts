@@ -8,7 +8,7 @@
  * does, so a risk's history is re-read when something was written to it and not before.
  */
 import { useCallback, useEffect, useState } from "react";
-import type { PlanJournalEntryView, ProtocolError, RiskMatrixView, RiskView } from "@orca/protocol";
+import type { PlanJournalEntryView, ProtocolError, RiskMatrixView, RiskView } from "@orrery/protocol";
 import type { RiskLevel } from "../ui/index.js";
 import { journalAbout } from "./risk-model.js";
 
@@ -25,7 +25,7 @@ export function usePlanRisks(planId: string | undefined, revision: number): { st
   useEffect(() => {
     if (planId === undefined) return;
     let live = true;
-    void window.orca.plan.risks({ planId }).then((result) => {
+    void window.orrery.plan.risks({ planId }).then((result) => {
       if (!live) return;
       setState(
         result.ok
@@ -68,7 +68,7 @@ export function useRiskJournal(
       return;
     }
     let live = true;
-    void window.orca.plan.journal({ planId, before: journalSeq + 1, limit: JOURNAL_WINDOW }).then((result) => {
+    void window.orrery.plan.journal({ planId, before: journalSeq + 1, limit: JOURNAL_WINDOW }).then((result) => {
       if (!live) return;
       setEntries(result.ok ? journalAbout(result.result.entries, { id, key }) : []);
     });

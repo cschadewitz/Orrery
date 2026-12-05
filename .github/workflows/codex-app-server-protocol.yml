@@ -1,18 +1,18 @@
-# The Codex app-server protocol ORCA's client is pinned to (#1156), checked against the real
-# pinned Codex. ORCA checks in the types `codex app-server generate-ts` generates for each
+# The Codex app-server protocol Orrery's client is pinned to (#1156), checked against the real
+# pinned Codex. Orrery checks in the types `codex app-server generate-ts` generates for each
 # pinned version (packages/agents/src/codex-protocol/<version>/, by tools/codex-protocol.mjs);
-# this regenerates them from the pinned Codex and fails on any byte of drift, then runs ORCA's
+# this regenerates them from the pinned Codex and fails on any byte of drift, then runs Orrery's
 # client against that Codex's app-server in an empty CODEX_HOME (handshake, no login refused,
-# a removed method refused), and runs ORCA's session driver (#1157) through one turn against the
+# a removed method refused), and runs Orrery's session driver (#1157) through one turn against the
 # model stand-in, comparing it with the same turn over the ACP adapter (codex-acp
 # CODEX_ACP_VERSION), and through an app-server killed mid-turn and a thread resumed in a new
-# session (#1158), and through Codex's asks answered by ORCA's policy, one call at a time
+# session (#1158), and through Codex's asks answered by Orrery's policy, one call at a time
 # (#1159), through the approval policy Codex still supports (#1269), and with the session
-# factory's options and ORCA's files bound as it binds them (#1154), with Codex subagents under
+# factory's options and Orrery's files bound as it binds them (#1154), with Codex subagents under
 # the step (#1183), and through Codex's own code review in a read-only session that starts none
 # of the agent's MCP servers while an ordinary session does (#1176), with Codex's questions
 # and an MCP server's form put to a person (#1170), and through command steps run in the
-# thread's sandbox once ORCA's policy allows them (#1180). It needs no account, key or secret. A weekly run sees a change
+# thread's sandbox once Orrery's policy allows them (#1180). It needs no account, key or secret. A weekly run sees a change
 # behind the pin.
 #
 # CODEX_VERSION is the version in CODEX_APP_SERVER_PINNED (packages/agents/src/
@@ -33,7 +33,7 @@ on:
       - packages/agents/src/codex-app-server-asks.ts
       - packages/agents/src/codex-app-server-mcp.ts
       - packages/agents/src/codex-app-server-questions.ts
-      - packages/agents/src/codex-app-server-orca-tools.ts
+      - packages/agents/src/codex-app-server-orrery-tools.ts
       - packages/agents/src/owned-fs-io.ts
       - packages/agents/src/codex-app-server-exec-gate.ts
       - packages/agents/src/codex-exec-gate.ts
@@ -57,7 +57,7 @@ on:
       - packages/cli/test/codex-app-server-review-real-1176.test.ts
       - packages/cli/test/codex-app-server-command-real-1180.test.ts
       - packages/cli/test/codex-app-server-questions-real-1170.test.ts
-      - packages/cli/test/codex-app-server-orca-tools-real-1173.test.ts
+      - packages/cli/test/codex-app-server-orrery-tools-real-1173.test.ts
       - packages/cli/test/codex-app-server-exec-gate-real-1171.test.ts
       - packages/cli/src/codex-app-server-factory.ts
       - packages/cli/test/codex-model-stand-in.ts
@@ -113,38 +113,38 @@ jobs:
           test "$("$bin" --version)" = "codex-cli ${CODEX_VERSION}"
           adapter="$d/node_modules/@agentclientprotocol/codex-acp/dist/index.js"
           test -f "$adapter"
-          echo "ORCA_CODEX_BIN=$bin" >> "$GITHUB_ENV"
-          echo "ORCA_CODEX_ADAPTER=$adapter" >> "$GITHUB_ENV"
+          echo "ORRERY_CODEX_BIN=$bin" >> "$GITHUB_ENV"
+          echo "ORRERY_CODEX_ADAPTER=$adapter" >> "$GITHUB_ENV"
 
       # Codex runs the turn's commands in its bubblewrap sandbox (workspace-write, no network),
       # with the system's bwrap when there is one and its own bundled copy otherwise. Where
       # the runner withholds user namespaces from a plain process through AppArmor, bwrap
       # cannot set up the sandbox's loopback and every command fails. The exception is given
       # to those two bwrap binaries alone, as codex-exec-gate-acceptance.yml does. This is a
-      # fixture of this test run, not something ORCA does on a host; nothing else is loosened.
+      # fixture of this test run, not something Orrery does on a host; nothing else is loosened.
       - name: Let Codex's bubblewrap make its sandbox
         shell: bash
         run: |
           set -euo pipefail
           command -v bwrap || { sudo apt-get update -q && sudo apt-get install -y -q bubblewrap; }
           system=$(readlink -f /usr/bin/bwrap)
-          bundled=$(readlink -f "$(dirname "$ORCA_CODEX_BIN")/../codex-resources/bwrap")
+          bundled=$(readlink -f "$(dirname "$ORRERY_CODEX_BIN")/../codex-resources/bwrap")
           test -x "$bundled"
           try() { "$1" --unshare-user --unshare-pid --unshare-net --dev-bind / / --proc /proc /bin/true; }
           if ! try "$system" || ! try "$bundled"; then
             printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
-              "profile orca-codex-bwrap-system \"$system\" flags=(unconfined) {" '  userns,' '}' \
-              "profile orca-codex-bwrap-bundled \"$bundled\" flags=(unconfined) {" '  userns,' '}' \
-              | sudo tee /etc/apparmor.d/orca-codex-bwrap > /dev/null
-            sudo apparmor_parser -r /etc/apparmor.d/orca-codex-bwrap
+              "profile orrery-codex-bwrap-system \"$system\" flags=(unconfined) {" '  userns,' '}' \
+              "profile orrery-codex-bwrap-bundled \"$bundled\" flags=(unconfined) {" '  userns,' '}' \
+              | sudo tee /etc/apparmor.d/orrery-codex-bwrap > /dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/orrery-codex-bwrap
             try "$system"
             try "$bundled"
-            echo "user namespaces: allowed for $system and $bundled by the profiles orca-codex-bwrap-*"
+            echo "user namespaces: allowed for $system and $bundled by the profiles orrery-codex-bwrap-*"
           fi
           echo "apparmor_restrict_unprivileged_userns=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo absent)"
 
       - name: Compare the checked-in protocol with the pinned Codex's
-        run: node tools/codex-protocol.mjs check --codex "$ORCA_CODEX_BIN"
+        run: node tools/codex-protocol.mjs check --codex "$ORRERY_CODEX_BIN"
 
       - name: Build the workspace
         run: pnpm exec tsc -b tsconfig.build.json
@@ -168,10 +168,10 @@ jobs:
             packages/cli/test/codex-app-server-review-real-1176.test.ts \
             packages/cli/test/codex-app-server-command-real-1180.test.ts \
             packages/cli/test/codex-app-server-questions-real-1170.test.ts \
-            packages/cli/test/codex-app-server-orca-tools-real-1173.test.ts \
+            packages/cli/test/codex-app-server-orrery-tools-real-1173.test.ts \
             packages/cli/test/codex-app-server-exec-gate-real-1171.test.ts \
             --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/protocol.json"
-          # The suites skip their Codex tests without ORCA_CODEX_BIN; here every test has to have run.
+          # The suites skip their Codex tests without ORRERY_CODEX_BIN; here every test has to have run.
           node -e '
             const r = require(process.argv[1]);
             if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)

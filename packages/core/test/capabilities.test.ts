@@ -1,7 +1,7 @@
 /** Scoped capabilities (#335): the one resolver, table-driven over every scope. */
 import { describe, expect, it } from "vitest";
 import {
-  parseOrcaConfig,
+  parseOrreryConfig,
   parseWorkflow,
   resolveCapabilities,
   validateWorkflow,
@@ -254,7 +254,7 @@ describe("resolveCapabilities", () => {
 
 describe("capabilities in config and workflows", () => {
   it("parses the catalog, scopes and legacy servers together", () => {
-    const config = parseOrcaConfig({
+    const config = parseOrreryConfig({
       capabilities: {
         mcpServers: { github: { command: "gh-mcp" } },
         skills: { review: { path: "skills/review" } },
@@ -270,7 +270,7 @@ describe("capabilities in config and workflows", () => {
 
   it("refuses a config whose own scopes name an unknown entry", () => {
     expect(() =>
-      parseOrcaConfig({
+      parseOrreryConfig({
         capabilities: { workspace: { mcpServers: { enable: ["github"] } } },
         agents: [{ id: "claude", command: "x", capabilities: { skills: { enable: ["nope"] } } }],
       }),
@@ -279,7 +279,7 @@ describe("capabilities in config and workflows", () => {
 
   it("refuses unknown keys in a selection rather than ignoring them", () => {
     expect(() =>
-      parseOrcaConfig({ agents: [{ id: "claude", command: "x", capabilities: { mcpServers: { enabled: [] } } }] }),
+      parseOrreryConfig({ agents: [{ id: "claude", command: "x", capabilities: { mcpServers: { enabled: [] } } }] }),
     ).toThrow();
     expect(() =>
       parseWorkflow(`

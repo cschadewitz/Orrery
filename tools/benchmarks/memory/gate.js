@@ -2,7 +2,7 @@
  * The memory benchmark's gate (#1391): the thresholds file and the verdict computed from it.
  *
  * `gate.json` holds the numbers that decide whether project memory may stop being off by
- * default, committed before any ORCA arm has produced a number so a result cannot shape them.
+ * default, committed before any Orrery arm has produced a number so a result cannot shape them.
  * The reasoning is in docs/performance/memory-benchmark/GATE.md; this file is the arithmetic,
  * so the verdict is computed and never read off a table.
  *
@@ -283,7 +283,7 @@ function compare(gate, report, configuration, rule, arm) {
  * the baseline), a task and a seed; its pins are the task's revision and digest and every agent's
  * version, adapter version and answering models. Two reports with the same tasks, seeds and
  * versions overall, held by other rows, are not the same comparison and do not share this.
- * ORCA's own commit is not a pin: it is what the scheduled runs follow.
+ * Orrery's own commit is not a pin: it is what the scheduled runs follow.
  */
 function pinsOf(gate, report, arm) {
   const configurations = [...gate.configurations.mustPass, ...gate.configurations.noRegression];

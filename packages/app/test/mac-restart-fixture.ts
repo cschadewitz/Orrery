@@ -12,7 +12,7 @@ import {
   RuntimeMaintenanceResultSchema,
   PROTOCOL_VERSION,
   type RuntimeMaintenanceParams,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import { LocalDaemonToken } from "../src/client/auth.js";
 import { readMacManifest, sha256 } from "../src/main/mac-candidate-manifest.js";
@@ -116,7 +116,7 @@ export class RestartChild {
   }
 }
 export async function restartFixture(options: { ignoreOldTerm?: boolean } = {}) {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "orca-mac-restart-test-")));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "orrery-mac-restart-test-")));
   const children: RestartChild[] = [];
   try {
     const workspace = join(root, "workspace");
@@ -146,8 +146,8 @@ export async function restartFixture(options: { ignoreOldTerm?: boolean } = {}) 
     };
     const resources = join(root, "synthetic-app-resources");
     await mkdir(resources, { mode: 0o700 });
-    const identityPath = join(resources, "orca-build.json");
-    const daemonPath = join(resources, "orca-daemon.mjs");
+    const identityPath = join(resources, "orrery-build.json");
+    const daemonPath = join(resources, "orrery-daemon.mjs");
     const appPath = join(resources, "app-image.fixture");
     const appBytes = Buffer.from(
       `Synthetic app/build image: ${manifest.identity.releaseVersion} ${manifest.identity.buildId}\n`,
@@ -224,7 +224,7 @@ export async function restartFixture(options: { ignoreOldTerm?: boolean } = {}) 
       check: () => heldReservation,
       startClosed: async (binding, signal) => {
         calls.push("start");
-        if (signal.aborted || binding.storeDir !== join(workspace, ".orca")) return { outcome: "refused" };
+        if (signal.aborted || binding.storeDir !== join(workspace, ".orrery")) return { outcome: "refused" };
         replacement = await launch(true);
         const next = replacement;
         if (!next.ready.admissionClosedFromBootstrap || !next.token) return { outcome: "unknown" };
@@ -262,7 +262,7 @@ export async function restartFixture(options: { ignoreOldTerm?: boolean } = {}) 
             return {
               outcome: "observed",
               target,
-              directory: await realpath(join(workspace, ".orca")),
+              directory: await realpath(join(workspace, ".orrery")),
               epoch: await readFile(storeEpochPath, "utf8"),
               work: "empty",
             };
@@ -309,7 +309,7 @@ export async function restartFixture(options: { ignoreOldTerm?: boolean } = {}) 
         stopped,
         candidate,
         manifestBytes,
-        storeDir: join(workspace, ".orca"),
+        storeDir: join(workspace, ".orrery"),
         capabilities: ["runs.read", "runs.control"],
         methods: ["hello", "maintenance", "maintenance.runtime", "runs.start"],
       }),

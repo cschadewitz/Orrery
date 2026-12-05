@@ -8,10 +8,10 @@
  * output pane already reads. That is why this is a fold over the log and not a second call.
  *
  * The header has room for exactly one more metric beside these, and it stays empty:
- * **cost is absent on purpose**. ACP does not necessarily carry token usage and the ORCA
+ * **cost is absent on purpose**. ACP does not necessarily carry token usage and the Orrery
  * model does not mention it, so there is no number to show and approximating one is what
- * rule 12 forbids (docs/design/60-implementation.md, "What the design assumes ORCA can
- * provide", item 3). When ORCA can supply it, it goes in that slot.
+ * rule 12 forbids (docs/design/60-implementation.md, "What the design assumes Orrery can
+ * provide", item 3). When Orrery can supply it, it goes in that slot.
  */
 import type { LogEvent } from "./line-buffer.js";
 

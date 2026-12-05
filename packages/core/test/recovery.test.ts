@@ -5,7 +5,7 @@ import {
   mayHaveActed,
   needsEffectReview,
   reduceRun,
-  type OrcaEvent,
+  type OrreryEvent,
   RECOVERY_BLOCKER_TEXT,
   RECOVERY_UNVERIFIED_TEXT,
   RecoveryBlockerSchema,
@@ -208,7 +208,7 @@ describe("assessRecovery", () => {
     // A decision step answered on the run's pooled session: a turn, but no session.opened.
     let seq = 0;
     const ev = (type: string, payload: unknown) =>
-      ({ seq: ++seq, id: `e${seq}`, runId: "run", at, type, payload }) as unknown as OrcaEvent;
+      ({ seq: ++seq, id: `e${seq}`, runId: "run", at, type, payload }) as unknown as OrreryEvent;
     const log = [
       ev("run.created", { workflowId: "wf", workflowVersion: "1", workspace: { hostId: "h", cwd: "/" }, vars: {} }),
       ev("run.started", {}),
@@ -230,7 +230,7 @@ describe("assessRecovery", () => {
     const after = reduceRun(log).steps.d!;
     expect(after.dispatched).toBe(true);
     expect(needsEffectReview(after)).toBe(true);
-    // A non-agent node that states it did nothing outside ORCA is not uncertain.
+    // A non-agent node that states it did nothing outside Orrery is not uncertain.
     const quiet = stepRun("q", "deploy", "failed", { nodeType: "custom:deploy", noEffect: true });
     expect(mayHaveActed(quiet)).toBe(false);
     expect(mayHaveActed({ ...quiet, noEffect: undefined })).toBe(true);

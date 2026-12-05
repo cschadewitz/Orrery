@@ -1,7 +1,7 @@
 /**
  * Launch-input validation (#330): a workflow's `inputSchema` applied to the vars a run would
  * start with. Pure and node-free - it is re-exported through `model/workflow.ts`, so it reaches
- * `@orca/core/schemas` and every client, and the engine's admission and a daemon's preflight
+ * `@orrery/core/schemas` and every client, and the engine's admission and a daemon's preflight
  * run exactly this function rather than two copies of it.
  *
  * Resolution is declaration defaults, then the workflow's `vars`, then the supplied launch

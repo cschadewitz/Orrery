@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createServer, request as httpRequest, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { HostSpec } from "@orca/core";
+import type { HostSpec } from "@orrery/core";
 import type { HttpsRequestFn } from "../src/review-judge/https-sender.js";
 import {
   preparePlainRuleJudge,
@@ -42,7 +42,7 @@ const signal = () => new AbortController().signal;
 beforeEach(async () => {
   seen = [];
   verdict = "covered";
-  envName = `ORCA_TEST_JUDGE_KEY_${randomUUID().replace(/-/g, "")}`;
+  envName = `ORRERY_TEST_JUDGE_KEY_${randomUUID().replace(/-/g, "")}`;
   keyValue = `sk-test-${randomUUID()}`;
   process.env[envName] = keyValue;
   server = createServer((req, res) => {
@@ -208,7 +208,7 @@ describe("#701 plain-rule judge from config", () => {
         purpose: "review-judge",
         destination,
         providerVersion: expect.stringMatching(/^plain-rule-provider\/v1:sha256:/) as unknown,
-        requestSchema: "orca-plain-rule-request/v1",
+        requestSchema: "orca-plain-rule-request/v1", // rename-keep: the judge's wire format keeps its pre-rename name
       },
     ]);
     await made.judge(input, signal());
@@ -319,7 +319,7 @@ describe("#701 plain-rule judge from config", () => {
   });
 
   it("the daemon budget is shared by every judge on the same key and destination, across preparations", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "orca-701-shared-budget-"));
+    const dir = mkdtempSync(join(tmpdir(), "orrery-701-shared-budget-"));
     try {
       let now = Date.parse("2026-11-22T10:00:00Z");
       const daemon = () =>

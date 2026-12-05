@@ -25,7 +25,7 @@ import { agree } from "../benchmarks/memory/stand-in/agree.js";
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
 const workflow = readFileSync(join(repo, ".github/workflows/memory-benchmark-stand-in.yml"), "utf8");
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-stand-in-job-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-stand-in-job-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** The named steps, in the job's order: `[name, text]`, with the lines a backslash continues joined. */
@@ -110,7 +110,7 @@ describe("memory benchmark: the job that takes a scheduled run's way with a stan
     // Made there, of the shape a stand-in proxy takes, and exported to what the step starts.
     expect(start).toMatch(
       new RegExp(
-        `^ {10}${STAND_IN_CANARY_ENV}="orca-canary-\\$\\(openssl rand -hex 16\\)"\\n {10}export ${STAND_IN_CANARY_ENV}$`,
+        `^ {10}${STAND_IN_CANARY_ENV}="orrery-canary-\\$\\(openssl rand -hex 16\\)"\\n {10}export ${STAND_IN_CANARY_ENV}$`,
         "m",
       ),
     );
@@ -142,14 +142,14 @@ describe("memory benchmark: the job that takes a scheduled run's way with a stan
     // A real agent, in the sandbox, with the work as an account of its own. Which
     // configuration and which arms is the plan's to say (below).
     expect(run).toContain(' --task smoke,preference-changelog --configuration "$configurations" --arm "$arms" ');
-    expect(run).toContain(" --sandbox '{state}' --sandbox-account orca-bench --work-account orca-work ");
+    expect(run).toContain(" --sandbox '{state}' --sandbox-account orrery-bench --work-account orrery-work ");
     // The time the scheduled job gives the command to start runs in, so that the command is
     // asked with the option here as it is there.
     expect(run.match(/ --stop-after-minutes \S+ --request-timeout-ms \S+ /g)).toEqual([
       " --stop-after-minutes 165 --request-timeout-ms 1800000 ",
     ]);
     expect(run.match(/--(?:stop-after-minutes|request-timeout-ms)/g)).toHaveLength(2);
-    expect(run).toContain(' --agents "$ORCA_MEMORY_BENCH_AGENTS" ');
+    expect(run).toContain(' --agents "$ORRERY_MEMORY_BENCH_AGENTS" ');
   });
 
   it("asks the registry about the agents' packages before any of them is installed, and ends as the program does", () => {

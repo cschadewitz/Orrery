@@ -1,4 +1,4 @@
-/** @orca/agents - hosts (local, ssh), ACP sessions, permission policies. */
+/** @orrery/agents - hosts (local, ssh), ACP sessions, permission policies. */
 export * from "./host.js";
 export * from "./hosts/local-host.js";
 export * from "./hosts/ssh-host.js";
@@ -10,7 +10,7 @@ export * from "./strict-permission-source.js";
 export * from "./session.js";
 export * from "./config-options.js";
 export * from "./acp-session.js";
-export { isOrcaMemoryTool, ORCA_MEMORY_SEARCH, ORCA_MEMORY_SERVER, ORCA_MEMORY_TOOLS } from "./mcp-relay.js";
+export { isOrreryMemoryTool, ORRERY_MEMORY_SEARCH, ORRERY_MEMORY_SERVER, ORRERY_MEMORY_TOOLS } from "./mcp-relay.js";
 export type { LocalMcpServer, LocalMcpTool, LocalMcpToolResult } from "./mcp-relay.js";
 export * from "./owned-fs-gate.js";
 export * from "./secrets.js";
@@ -43,15 +43,15 @@ export * from "./live-controls.js";
 export * from "./codex-app-server-remote.js";
 // Named, not `*`: the Claude SDK route's tools (#1142) use the same tool names.
 export {
-  answerCodexOrcaTool,
-  codexOrcaToolSpecs,
-  CODEX_ORCA_NAMESPACE,
-  ORCA_READ_REFUSALS as CODEX_ORCA_READ_REFUSALS,
-  ORCA_STEP_REFUSALS as CODEX_ORCA_STEP_REFUSALS,
-  ORCA_TOOL_REFUSALS as CODEX_ORCA_TOOL_REFUSALS,
-  type CodexOrcaToolsOptions,
-  type CodexOrcaTurn,
-} from "./codex-app-server-orca-tools.js";
+  answerCodexOrreryTool,
+  codexOrreryToolSpecs,
+  CODEX_ORRERY_NAMESPACE,
+  ORRERY_READ_REFUSALS as CODEX_ORRERY_READ_REFUSALS,
+  ORRERY_STEP_REFUSALS as CODEX_ORRERY_STEP_REFUSALS,
+  ORRERY_TOOL_REFUSALS as CODEX_ORRERY_TOOL_REFUSALS,
+  type CodexOrreryToolsOptions,
+  type CodexOrreryTurn,
+} from "./codex-app-server-orrery-tools.js";
 export * from "./host-ipc-inventory.js";
 export * from "./providers/index.js";
 export * from "./claude-sdk/launch.js";
@@ -67,7 +67,7 @@ export * from "./claude-sdk/questions.js";
 export * from "./claude-sdk/refusal-fallback.js";
 export * from "./claude-sdk/secrets.js";
 export * from "./claude-sdk/mcp-servers.js";
-export * from "./claude-sdk/orca-tools.js";
+export * from "./claude-sdk/orrery-tools.js";
 export * from "./claude-sdk/tool-telemetry.js";
 export * from "./claude-sdk/audit-hooks.js";
 export * from "./claude-sdk/attestation.js";

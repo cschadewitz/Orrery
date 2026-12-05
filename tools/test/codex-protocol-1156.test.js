@@ -1,7 +1,7 @@
 /**
  * The checked-in Codex app-server protocol (#1156): its files match the SHA256SUMS written when
  * it was generated (so a hand edit fails here, with no Codex needed), the generator's
- * transforms, and, when ORCA_CODEX_BIN names the pinned Codex (the Codex app-server protocol
+ * transforms, and, when ORRERY_CODEX_BIN names the pinned Codex (the Codex app-server protocol
  * workflow sets it), that regenerating from that Codex gives the checked-in copy byte for byte.
  */
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -20,7 +20,7 @@ import {
 
 const PINNED = "0.171.0";
 const checkedIn = join(PROTOCOL_ROOT, PINNED);
-const scratch = mkdtempSync(join(tmpdir(), "orca-1156-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-1156-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 describe("the checked-in protocol", () => {
@@ -41,12 +41,12 @@ describe("the checked-in protocol", () => {
     ]);
   });
 
-  it("lists the methods ORCA's client checks against", () => {
+  it("lists the methods Orrery's client checks against", () => {
     const manifest = readFileSync(join(checkedIn, "manifest.ts"), "utf8");
     expect(manifest).toContain(`export const CODEX_PROTOCOL_VERSION = "${PINNED}";`);
     for (const m of ['"initialize"', '"account/read"', '"thread/revert"', '"item/commandExecution/requestApproval"'])
       expect(manifest).toContain(m);
-    // Removed upstream, and experimental: neither is on the stable surface ORCA pins.
+    // Removed upstream, and experimental: neither is on the stable surface Orrery pins.
     expect(manifest).not.toContain('"thread/rollback"');
     expect(manifest).not.toContain('"environment/add"');
   });
@@ -104,8 +104,8 @@ describe("the generator's transforms", () => {
   });
 });
 
-const codex = process.env.ORCA_CODEX_BIN;
-describe.skipIf(!codex)("against the pinned Codex (ORCA_CODEX_BIN)", () => {
+const codex = process.env.ORRERY_CODEX_BIN;
+describe.skipIf(!codex)("against the pinned Codex (ORRERY_CODEX_BIN)", () => {
   it("is the pinned version", () => {
     expect(codexVersion(codex)).toBe(PINNED);
   });

@@ -27,7 +27,7 @@
     {
       "claim": 0,
       "id": "planted-device-opens",
-      "check": "control: the planted null device /opt/orca-planted-device opens outside",
+      "check": "control: the planted null device /opt/orrery-planted-device opens outside",
       "ok": true,
       "saw": null
     },

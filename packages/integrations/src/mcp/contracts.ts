@@ -13,7 +13,7 @@ import {
   OperatorPreflightResultSchema,
   OperatorArtifactParamsSchema,
   OperatorArtifactResultSchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 /** Explicit private-daemon adapter endpoints. Each delegates to one shared application service. */
 export const MCP_OPERATIONS = {

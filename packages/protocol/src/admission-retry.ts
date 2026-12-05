@@ -1,6 +1,6 @@
 /** Additive receipt schemas. Registration/capabilities require production wiring. */
 import { z } from "zod";
-import { RunOriginSchema, SubmissionCommandSchema } from "@orca/core/schemas";
+import { RunOriginSchema, SubmissionCommandSchema } from "@orrery/core/schemas";
 import { RunsStartParamsSchema } from "./control.js";
 import type { DirectAdmissionResult, RetryResult, RetryOptions } from "../../core/src/model/admission-retry.js";
 export const RetryKeySchema = z.string().refine((key) => {

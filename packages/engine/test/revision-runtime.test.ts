@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OrcaError, parseWorkflow, reduceRun, silentLogger, systemClock } from "@orca/core";
-import { executionEvents, fileStores } from "@orca/store";
+import { OrreryError, parseWorkflow, reduceRun, silentLogger, systemClock } from "@orrery/core";
+import { executionEvents, fileStores } from "@orrery/store";
 import { RunContext } from "../src/run-context.js";
 import { createRevisionRuntime } from "../src/revision-runtime.js";
 import { RevisionInputService, type RetryClaims, type RetryContext } from "../src/revision-input.js";
@@ -52,7 +52,7 @@ const retries: RetryClaims = {
   },
 };
 async function setup(values = false) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-revision-runtime-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-revision-runtime-"));
   dirs.push(dir);
   const stores = fileStores(dir);
   const def = definition();
@@ -130,7 +130,7 @@ async function setup(values = false) {
     journal: adapter.journal,
     readJournal: adapter.readJournal,
     retries,
-    stale: () => new OrcaError("REVISION_STALE", "stale"),
+    stale: () => new OrreryError("REVISION_STALE", "stale"),
     access: {
       principalId: "user",
       workspaceId: "workspace",

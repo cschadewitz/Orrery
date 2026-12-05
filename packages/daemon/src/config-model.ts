@@ -2,13 +2,13 @@
  * The configuration model: `config.get`, `config.set` and the `config.changed` push, over
  * the workspace's two configuration documents (#174, #266).
  *
- * **Two documents, one method.** `orca.config.yaml` is hand-written and full of comments;
- * `orca.permissions.json` is the ADR 0009 sidecar, machine-written, and the only place a
+ * **Two documents, one method.** `orrery.config.yaml` is hand-written and full of comments;
+ * `orrery.permissions.json` is the ADR 0009 sidecar, machine-written, and the only place a
  * standing grant lives. A screen that showed one without the other could not show the
  * effective permission policy at all, so `config.get` returns both and `config.set` names
  * which one it writes.
  *
- * **A YAML write never re-serialises the parsed config.** `stringify(OrcaConfigSchema.parse(x))`
+ * **A YAML write never re-serialises the parsed config.** `stringify(OrreryConfigSchema.parse(x))`
  * would be one line of code and would destroy the file: every default in the schema would
  * materialise into the text, and every comment in it would vanish. So a `patch` edits the
  * `yaml` package's `Document` - the comment-preserving representation - with `setIn` and
@@ -17,7 +17,7 @@
  * leaves the old file exactly as it was.
  *
  * **The sidecar is the exception, deliberately.** Both of its modes go through
- * `replacePermissionPolicyFile` in `@orca/agents`, which takes the `link()` lock and writes
+ * `replacePermissionPolicyFile` in `@orrery/agents`, which takes the `link()` lock and writes
  * the fixed key order a machine write uses. That means a `text` write of the sidecar is
  * *canonicalised* rather than stored verbatim - reformatting is lost, though nothing else
  * is. It is the right trade for that file: it is generated, its whole reason for being JSON
@@ -41,16 +41,18 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parse as parseYaml, parseDocument, stringify as stringifyYaml } from "yaml";
-import { permissionOverlayFor, replacePermissionPolicyFile, saveJudgedRule } from "@orca/agents";
+import { permissionOverlayFor, replacePermissionPolicyFile, saveJudgedRule } from "@orrery/agents";
 import {
   effectivePermissionPolicy,
   isJudgedPermissionRule,
-  isOrcaError,
+  isOrreryError,
   isSidecarJudgedRule,
   isWildcardPermissionRule,
   permissionRuleExpired,
-  OrcaError,
-  OrcaConfigSchema,
+  OrreryError,
+  OrreryConfigSchema,
+  LEGACY_PERMISSION_POLICY_FILENAME,
+  legacyFallbackPath,
   PERMISSION_POLICY_FILENAME,
   PermissionPolicyFileSchema,
   systemClock,
@@ -59,7 +61,7 @@ import {
   type ValidationContext,
   type PermissionPolicyFile,
   type RecordedPermissionRule,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   ProtocolFault,
   type ConfigApplyParams,
@@ -76,8 +78,8 @@ import {
   type EffectivePermissionRule,
   type PermissionsSaveJudgedRuleParams,
   type PermissionsSaveJudgedRuleResult,
-} from "@orca/protocol";
-import { CONFIG_FILE_LOCK, withFileLock } from "@orca/store";
+} from "@orrery/protocol";
+import { CONFIG_FILE_LOCK, withFileLock } from "@orrery/store";
 import { describeConfigSchema, validationErrors } from "./config-schema.js";
 import { describeConfigFormSchema } from "./config-form-schema.js";
 import { effectiveCapabilities } from "./config-capabilities.js";
@@ -87,7 +89,7 @@ import { TemplateAuthoringService } from "./template-authoring.js";
 import { WorkflowDraftService } from "./workflow-drafts.js";
 
 /** The default name a `config.set` creates when the workspace has no config file yet. */
-export const DEFAULT_CONFIG_FILENAME = "orca.config.yaml";
+export const DEFAULT_CONFIG_FILENAME = "orrery.config.yaml";
 
 /** Structural seam: the engine provider is injected at bootstrap, never fabricated here. */
 export interface ConfigGenerationProvider {
@@ -110,16 +112,20 @@ export interface ConfigGenerationProvider {
 }
 
 export interface ConfigModelOptions {
-  /** The directory the two documents live in - `OrcaApp.configDir`. */
+  /** The directory the two documents live in - `OrreryApp.configDir`. */
   configDir: string;
   generations?: ConfigGenerationProvider;
   /**
    * The config file discovery actually found, when it found one. Absent means the workspace
    * is running on schema defaults; `config.get` reports `exists: false` at the path a
-   * `config.set` would create, which is `<configDir>/orca.config.yaml`.
+   * `config.set` would create, which is `<configDir>/orrery.config.yaml`.
    */
   configFile?: string | undefined;
-  /** The sidecar. Defaults to `orca.permissions.json` in `configDir`, which is where it is. */
+  /**
+   * The sidecar. Defaults to `orrery.permissions.json` in `configDir`, which is where it is; until
+   * 0.10, a workspace that has only the sidecar's name from before the rename is read and edited
+   * under that name, and one that has neither gets the current name.
+   */
   permissionsFile?: string | undefined;
   /** Injectable so a test can pin `asOf` and the notification's `at`. */
   clock?: Clock | undefined;
@@ -155,7 +161,9 @@ export class ConfigModel {
 
   constructor(opts: ConfigModelOptions) {
     this.configFile = opts.configFile ?? join(opts.configDir, DEFAULT_CONFIG_FILENAME);
-    this.permissionsFile = opts.permissionsFile ?? join(opts.configDir, PERMISSION_POLICY_FILENAME);
+    this.permissionsFile =
+      opts.permissionsFile ??
+      legacyFallbackPath(opts.configDir, PERMISSION_POLICY_FILENAME, LEGACY_PERMISSION_POLICY_FILENAME);
     this.clock = opts.clock ?? systemClock;
     this.generations = opts.generations;
     this.templates = new TemplateAuthoringService({
@@ -212,7 +220,7 @@ export class ConfigModel {
     });
   }
 
-  /** Where each document is. Public so `orca serve` can say what it is serving. */
+  /** Where each document is. Public so `orrery serve` can say what it is serving. */
   pathOf(document: ConfigDocument): string {
     return document === "config" ? this.configFile : this.permissionsFile;
   }
@@ -229,7 +237,7 @@ export class ConfigModel {
   /**
    * Announce a document somebody else wrote. `inputs.answer` with `always` appends to the
    * sidecar through `recordAlwaysDecision`, which knows nothing about subscriptions, so the
-   * control model calls this afterwards - a config screen has to see ORCA's own writes, not
+   * control model calls this afterwards - a config screen has to see Orrery's own writes, not
    * only the operator's (ADR 0009: the sidecar is meant to be read).
    */
   async announce(document: ConfigDocument): Promise<void> {
@@ -247,7 +255,7 @@ export class ConfigModel {
    */
   /** Allowlisted operator projection: never constructs the raw config editor response. */
   async operatorStatus(): Promise<ConfigGenerationStatus> {
-    if (!this.generations) throw new OrcaError("NOT_SUPPORTED", "configuration generations are unavailable");
+    if (!this.generations) throw new OrreryError("NOT_SUPPORTED", "configuration generations are unavailable");
     const config = await this.read("config");
     return this.generations.status(configurationValue(config), config.revision);
   }
@@ -352,13 +360,13 @@ export class ConfigModel {
   ): Promise<PermissionsSaveJudgedRuleResult> {
     await authorize?.();
     const config = await this.read("config");
-    const active = OrcaConfigSchema.safeParse(
+    const active = OrreryConfigSchema.safeParse(
       this.generations ? this.generations.effectiveConfig() : configurationValue(config),
     );
     if (!active.success)
-      throw new OrcaError("CONFIG_INVALID", "the configuration does not parse: fix it before saving a rule");
+      throw new OrreryError("CONFIG_INVALID", "the configuration does not parse: fix it before saving a rule");
     if (!active.data.agents.some((agent) => agent.id === params.agentId))
-      throw new OrcaError("AGENT_NOT_FOUND", `no agent '${params.agentId}' in the active configuration`, {
+      throw new OrreryError("AGENT_NOT_FOUND", `no agent '${params.agentId}' in the active configuration`, {
         agentId: params.agentId,
       });
     const at = this.clock.now();
@@ -397,7 +405,7 @@ export class ConfigModel {
   private async applyLocked(params: ConfigApplyParams, catalogCheck?: () => Promise<void>): Promise<ConfigApplyResult> {
     await catalogCheck?.();
     const generations = this.generations;
-    if (!generations) throw new OrcaError("NOT_SUPPORTED", "configuration activation is not wired");
+    if (!generations) throw new OrreryError("NOT_SUPPORTED", "configuration activation is not wired");
     const current = await this.read("config");
     await catalogCheck?.();
     if (current.revision !== params.expectedRevision)
@@ -419,10 +427,10 @@ export class ConfigModel {
   }
 
   /**
-   * `orca.config.yaml`, under `<configFile>.lock`.
+   * `orrery.config.yaml`, under `<configFile>.lock`.
    *
-   * `withFileLock` is the store's, and the daemon already depends on `@orca/store` for the
-   * stores it serves. The layering rule ADR 0009 states is about `@orca/agents`, which sits
+   * `withFileLock` is the store's, and the daemon already depends on `@orrery/store` for the
+   * stores it serves. The layering rule ADR 0009 states is about `@orrery/agents`, which sits
    * to the *right* of `store` and so writes the sidecar with its own `link()` idiom; nothing
    * stops the daemon reusing the fuller version. Everything between the read and the rename
    * happens in here: patching a YAML document is read-modify-write, and a compare made
@@ -445,7 +453,7 @@ export class ConfigModel {
         const text = this.nextConfigText(current, params);
         const errors = this.validate("config", text);
         if (errors.length)
-          throw new OrcaError("CONFIG_INVALID", `${path}: ${errors[0]?.message ?? "invalid"}`, { errors });
+          throw new OrreryError("CONFIG_INVALID", `${path}: ${errors[0]?.message ?? "invalid"}`, { errors });
         // The commit fence (#701 review), run now and again just before the rename: this writer
         // still holds the lock, the file is still the bytes this edit was made against, and the
         // authority is decided by what those bytes and the new ones say about judged rules. A
@@ -470,7 +478,7 @@ export class ConfigModel {
   }
 
   /**
-   * `orca.permissions.json`, through the sidecar's own writer and under the sidecar's own
+   * `orrery.permissions.json`, through the sidecar's own writer and under the sidecar's own
    * lock - a `link()` lock is only a lock if every writer takes it, and `recordAlwaysDecision`
    * takes that one. `expectedRevision` travels with the document so that the compare happens
    * in there, beside the write, rather than out here where a grant can land between the two.
@@ -486,7 +494,7 @@ export class ConfigModel {
     const text = this.nextSidecarText(current, params);
     const errors = this.validate("permissions", text);
     if (errors.length)
-      throw new OrcaError("CONFIG_INVALID", `${current.path}: ${errors[0]?.message ?? "invalid"}`, { errors });
+      throw new OrreryError("CONFIG_INVALID", `${current.path}: ${errors[0]?.message ?? "invalid"}`, { errors });
     const judged = authorizeJudged ?? authorize;
     // Refused early when the edit as read changes judged rules; decided again under the lock.
     if (changesJudgedRules("permissions", current, text)) await judged?.();
@@ -505,7 +513,7 @@ export class ConfigModel {
       });
     } catch (e) {
       // The writer's stable code, in the wire's words. `details` already carries both hashes.
-      if (isOrcaError(e, "CONFIG_STALE"))
+      if (isOrreryError(e, "CONFIG_STALE"))
         throw new ProtocolFault("CONFIG_STALE", e.message, { document: "permissions", ...(e.details ?? {}) });
       throw e;
     }
@@ -545,7 +553,7 @@ export class ConfigModel {
   }
 
   /**
-   * The new bytes of `orca.config.yaml`.
+   * The new bytes of `orrery.config.yaml`.
    *
    * `text` is stored as sent. `patch` edits the parsed `Document`, which is the whole reason
    * the `yaml` package is used here rather than `parse`/`stringify`: `setIn` rewrites one
@@ -594,10 +602,10 @@ export class ConfigModel {
       // it above the fields rather than beside one of them.
       return [{ path: "", message: (e as Error).message }];
     }
-    const schema = document === "config" ? OrcaConfigSchema : WritablePermissionPolicyFileSchema;
+    const schema = document === "config" ? OrreryConfigSchema : WritablePermissionPolicyFileSchema;
     const parsed = schema.safeParse(raw ?? {});
     if (!parsed.success) return validationErrors(parsed.error);
-    return document === "config" ? configReferenceErrors(OrcaConfigSchema.parse(raw ?? {})) : [];
+    return document === "config" ? configReferenceErrors(OrreryConfigSchema.parse(raw ?? {})) : [];
   }
 
   /**
@@ -612,7 +620,7 @@ export class ConfigModel {
    *
    * The third layer is the reason `source` has a `default` case. Until #140 the defaults were
    * folded into the parsed config, so `configured` counted them and every one of them was
-   * reported as something the operator had written into `orca.config.yaml`. An agent whose
+   * reported as something the operator had written into `orrery.config.yaml`. An agent whose
    * config sets `default:` has no third layer at all, and `sidecarEnd` is then the end of the
    * list - which is why this counts rather than assuming. What it counts is the sidecar rules
    * that are evaluated: a wildcard `allow` is ignored by `permissionOverlayFor` (C4-01), so
@@ -621,7 +629,7 @@ export class ConfigModel {
    * longer part of what is evaluated (#702).
    */
   private effective(config: ConfigDocumentView, permissions: ConfigDocumentView): ConfigEffectivePolicy {
-    const parsed = OrcaConfigSchema.safeParse(config.parsed ?? {});
+    const parsed = OrreryConfigSchema.safeParse(config.parsed ?? {});
     if (!parsed.success) return { agents: {} };
     const sidecar = WritablePermissionPolicyFileSchema.safeParse(permissions.parsed ?? {});
     const doc: PermissionPolicyFile = sidecar.success
@@ -717,9 +725,9 @@ function hash(text: string): string {
 
 /** `parsed` is best-effort: a file that does not parse still has `text`, which is what an editor shows. */
 /**
- * The judged (plain-language) rules a document gives ORCA, as one comparable string (#701 review):
+ * The judged (plain-language) rules a document gives Orrery, as one comparable string (#701 review):
  * the rules the authoritative reader accepts, each agent's in order, as that reader parses them -
- * `PermissionPolicyFileSchema` for the sidecar, `OrcaConfigSchema` for the config. A document the
+ * `PermissionPolicyFileSchema` for the sidecar, `OrreryConfigSchema` for the config. A document the
  * reader refuses gives no judged rules at all, whatever rows its text holds, so repairing one
  * into a readable document that has judged rules is a change to them.
  */
@@ -733,7 +741,7 @@ function judgedRulesKey(document: ConfigDocument, text: string | undefined): str
     if (!parsed.success) return "[]";
     entries = Object.entries(parsed.data.agents).map(([id, agent]) => [id, agent.rules.filter(isSidecarJudgedRule)]);
   } else {
-    const parsed = OrcaConfigSchema.safeParse(raw ?? {});
+    const parsed = OrreryConfigSchema.safeParse(raw ?? {});
     if (!parsed.success) return "[]";
     entries = parsed.data.agents.map((agent) => [
       agent.id,
@@ -752,7 +760,7 @@ function judgedRulesKey(document: ConfigDocument, text: string | undefined): str
 }
 
 /**
- * Whether writing `next` over `current` changes the judged rules ORCA reads (an add, edit, removal or move) or, in the
+ * Whether writing `next` over `current` changes the judged rules Orrery reads (an add, edit, removal or move) or, in the
  * config, the judge's settings under `review.plainRules` (#701).
  */
 function changesJudgedRules(document: ConfigDocument, current: ConfigDocumentView, next: string): boolean {
@@ -778,7 +786,7 @@ export function splitPath(path: string): (string | number)[] {
     if (segment === "") continue;
     out.push(/^\d+$/.test(segment) ? Number(segment) : segment);
   }
-  if (out.length === 0) throw new OrcaError("CONFIG_INVALID", `'${path}' is not a field path`, { path });
+  if (out.length === 0) throw new OrreryError("CONFIG_INVALID", `'${path}' is not a field path`, { path });
   return out;
 }
 

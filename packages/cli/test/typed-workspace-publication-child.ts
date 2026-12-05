@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { strictPermissionRuleRevision, type ScopedRuleGrantAuthority } from "@orca/agents";
+import { strictPermissionRuleRevision, type ScopedRuleGrantAuthority } from "@orrery/agents";
 import { ruleFixture } from "../../agents/test/strict-permission-fixtures.js";
 import { createManagedTypedWorkspace, resolveManagedRootBinding } from "../src/typed-workspace-gate.js";
 
@@ -13,8 +13,8 @@ const ambient = process.umask(Number.parseInt(requested, 8));
 const config = join(base, "workspace"),
   control = join(base, "control"),
   releases = join(base, "releases");
-const storeDir = join(config, ".orca"),
-  sidecar = join(config, "orca.permissions.json");
+const storeDir = join(config, ".orrery"),
+  sidecar = join(config, "orrery.permissions.json");
 for (const directory of [config, control, releases, storeDir, join(storeDir, "workspace-identity")])
   await mkdir(directory, { mode: 0o700 });
 const identity = randomUUID() + "\n",

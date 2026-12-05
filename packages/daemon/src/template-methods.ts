@@ -1,10 +1,10 @@
 /** Optional authoring dispatch uses existing config authority and generation availability. */
-import { OrcaError } from "@orca/core";
-import { TEMPLATE_METHOD_CONTRACTS } from "@orca/protocol";
+import { OrreryError } from "@orrery/core";
+import { TEMPLATE_METHOD_CONTRACTS } from "@orrery/protocol";
 import type { MethodContext, MethodTable } from "./methods.js";
 function service(ctx: MethodContext) {
   if (!ctx.config?.canApply || !ctx.identity)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
       "Template authoring requires a workspace identity and configuration generations.",
     );
@@ -119,5 +119,5 @@ function checkTarget(
   b: { workspaceId: string; instanceId: string },
 ): void {
   if (a.workspaceId !== b.workspaceId || a.instanceId !== b.instanceId)
-    throw new OrcaError("CONFIG_STALE", "Template target changed.");
+    throw new OrreryError("CONFIG_STALE", "Template target changed.");
 }

@@ -1,5 +1,5 @@
 /**
- * The hook telemetry spool (#1000): ORCA makes it, the hook only appends to it, and ORCA
+ * The hook telemetry spool (#1000): Orrery makes it, the hook only appends to it, and Orrery
  * reads it back as untrusted input.
  */
 import {
@@ -19,7 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { HOOK_TELEMETRY_LINE_LIMIT, type HookTelemetryLine } from "@orca/core";
+import { HOOK_TELEMETRY_LINE_LIMIT, type HookTelemetryLine } from "@orrery/core";
 import {
   HOOK_TELEMETRY_SPOOL_LIMIT,
   openHookTelemetrySpool,
@@ -28,7 +28,7 @@ import {
   sweepHookTelemetrySpools,
   type HookTelemetryDrainReport,
   type ProtectedPaths,
-} from "@orca/agents";
+} from "@orrery/agents";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -38,9 +38,9 @@ afterEach(async () => {
 const posix = process.platform !== "win32";
 const guarded = new Map<string, ProtectedPaths>();
 
-/** A spool directory as ORCA keeps one: owner-only, inside an agent-denied path. */
+/** A spool directory as Orrery keeps one: owner-only, inside an agent-denied path. */
 async function tmp(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), "orca-spool-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-spool-"));
   dirs.push(root);
   const dir = join(root, "private-execution", "tool-hooks");
   await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -48,7 +48,7 @@ async function tmp(): Promise<string> {
   return dir;
 }
 const protectedPaths = (dir: string) => guarded.get(dir)!;
-/** A target with no identity ORCA recorded: no file can match it. */
+/** A target with no identity Orrery recorded: no file can match it. */
 const at = (file: string) => ({ file, dev: "0", ino: "0" });
 
 const line = (over: Partial<HookTelemetryLine> = {}): HookTelemetryLine => ({
@@ -72,7 +72,7 @@ async function collecting(dir: string, onReport?: (r: HookTelemetryDrainReport) 
 }
 
 describe.runIf(process.platform !== "win32")("hook telemetry spool", () => {
-  it("is made empty and owner-only by ORCA, and hands the hook's lines over in order", async () => {
+  it("is made empty and owner-only by Orrery, and hands the hook's lines over in order", async () => {
     const dir = await tmp();
     const { spool, got } = await collecting(dir);
     expect(spool.file.startsWith(dir)).toBe(true);
@@ -129,7 +129,7 @@ describe.runIf(process.platform !== "win32")("hook telemetry spool", () => {
     const bad = [
       "not json",
       JSON.stringify({ ...line(), v: 2 }),
-      // Where a record belongs is ORCA's to say: a line that tries is not a line.
+      // Where a record belongs is Orrery's to say: a line that tries is not a line.
       JSON.stringify({ ...line(), runId: "run_other", sessionId: "sess_other" }),
       JSON.stringify({ ...line(), decision: "approve" }),
       JSON.stringify({ ...line(), latencyMs: -1 }),
@@ -166,7 +166,7 @@ describe.runIf(process.platform !== "win32")("hook telemetry spool", () => {
     expect(got.map((l) => l.tool)).toEqual(["After"]);
   });
 
-  it("stops reading a spool that is no longer the file ORCA made", async () => {
+  it("stops reading a spool that is no longer the file Orrery made", async () => {
     const dir = await tmp();
     const { spool, got } = await collecting(dir);
     recordHookTelemetry(spool.target, line());
@@ -174,9 +174,9 @@ describe.runIf(process.platform !== "win32")("hook telemetry spool", () => {
     await writeFile(other, `${JSON.stringify(line({ tool: "Forged" }))}\n`);
     await rename(other, spool.file);
     const report = await spool.drain();
-    expect(report.refused).toMatch(/not the file ORCA made/);
+    expect(report.refused).toMatch(/not the file Orrery made/);
     expect(got).toEqual([]);
-    // Refused for good, and not removed: it is not ORCA's file.
+    // Refused for good, and not removed: it is not Orrery's file.
     expect((await spool.drain()).refused).toBeDefined();
     await spool.finish();
     expect((await lstat(spool.file)).isFile()).toBe(true);
@@ -278,7 +278,7 @@ describe.runIf(process.platform !== "win32")("hook telemetry spool", () => {
     expect(await sweepHookTelemetrySpools({ dir, protectedPaths: protectedPaths(dir), alive: () => true })).toBe(0);
   });
 
-  it("hook side: writes only to the very file ORCA made, owner-only, with one name, without blocking", async () => {
+  it("hook side: writes only to the very file Orrery made, owner-only, with one name, without blocking", async () => {
     const dir = await tmp();
     const { spool, got } = await collecting(dir);
     // Replaced by another file at the same path.
@@ -318,6 +318,6 @@ describe.runIf(process.platform !== "win32")("hook telemetry spool", () => {
     const { execFileSync } = await import("node:child_process");
     execFileSync("mkfifo", [spool.file]);
     const report = await spool.drain();
-    expect(report.refused).toMatch(/not the file ORCA made/);
+    expect(report.refused).toMatch(/not the file Orrery made/);
   });
 });

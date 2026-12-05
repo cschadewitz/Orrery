@@ -1,5 +1,5 @@
 /** Validated authoring RPC caller for main's pinned IPC handoff; accepts only the closed method inventory. */
-import { TEMPLATE_METHOD_CONTRACTS } from "@orca/protocol";
+import { TEMPLATE_METHOD_CONTRACTS } from "@orrery/protocol";
 import type { TemplateMethod } from "../template-bridge.js";
 import type { DaemonClient } from "./daemon-client.js";
 export async function callTemplate(

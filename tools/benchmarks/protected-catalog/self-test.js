@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { installProbe } from "./probe.js";
 
 test("transparent observers count I/O and authentication without retaining data", async () => {
-  const root = await mkdtemp(join(tmpdir(), "orca-c3-probe-test-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-c3-probe-test-"));
   const original = fs.open;
   const probe = installProbe();
   try {
@@ -43,7 +43,7 @@ test("transparent observers count I/O and authentication without retaining data"
 });
 
 test("compiled runtime count oracle and uninstrumented positive oracle", async () => {
-  const root = await mkdtemp(join(tmpdir(), "orca-c3-worker-test-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-c3-worker-test-"));
   const worker = fileURLToPath(new URL("./worker.js", import.meta.url));
   const source = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
   function run(action, path, observer) {

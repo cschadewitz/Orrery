@@ -20,7 +20,7 @@ const KINDS: readonly { kind: CapabilityKind; noun: string }[] = [
 
 /**
  * What a scope does with one entry, on two separate axes, as the resolver reads them
- * (`resolveCapabilities` in `@orca/core`): whether the scope turns it on or off (`replace`,
+ * (`resolveCapabilities` in `@orrery/core`): whether the scope turns it on or off (`replace`,
  * `enable`, `disable`), and whether it lets a workflow turn it on (`available`). They combine:
  * an entry can be on and also open to workflows, and an agent's `available` leaves an entry
  * the workspace turned on still on.
@@ -138,7 +138,7 @@ export function CapabilityChecklist({ form }: { form: StructuredFormProps }): JS
     if (form.access(edits).allowed) form.onEdit(edits);
   };
   return (
-    <div className="orca-config__section" role="group" aria-label={form.label}>
+    <div className="orrery-config__section" role="group" aria-label={form.label}>
       <Text style="label-strong">{form.label}</Text>
       {rows.length > 0 && (
         <Text style="caption">
@@ -158,7 +158,7 @@ export function CapabilityChecklist({ form }: { form: StructuredFormProps }): JS
           const replacing = isObject(scope[kind]) && Array.isArray(scope[kind].replace);
           const choices = (["inherit", "on", "off"] as const).filter((choice) => !(replacing && choice === "inherit"));
           return (
-            <div key={`${kind}:${id}`} className="orca-config__capability-row">
+            <div key={`${kind}:${id}`} className="orrery-config__capability-row">
               <ConfigField label={`${noun} ${id}`} path={pathLabel([...form.path, kind])}>
                 {(control) => (
                   <Menu

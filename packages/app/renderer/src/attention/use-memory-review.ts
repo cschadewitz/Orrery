@@ -10,7 +10,7 @@
  * that completes afterwards is dropped rather than said under the new grant.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { MemoryDigestResult } from "@orca/protocol";
+import type { MemoryDigestResult } from "@orrery/protocol";
 import { useAuthority, useConnection, useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 import { acceptParams, memoryReviewSupport } from "./memory-review.js";
@@ -49,7 +49,7 @@ export function useMemoryReview(): MemoryReview {
   const generation = useSubscriptionGeneration();
   const authority = useAuthority();
   const stream = useNotifications();
-  const bridge = window.orca.memory;
+  const bridge = window.orrery.memory;
   const support = memoryReviewSupport(connection.methods);
   const readable = support.read && bridge !== undefined;
   /** The grant and subscription everything below was read or answered under. */

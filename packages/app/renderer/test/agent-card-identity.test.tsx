@@ -2,11 +2,11 @@
 /**
  * #1369: an agent card says what the agent is (display name, kind, default model, command),
  * still renders against a daemon that sends none of it, leads "Command not found" to that
- * agent's entry in Settings, and `orca://agent/<id>` lands on its card.
+ * agent's entry in Settings, and `orrery://agent/<id>` lands on its card.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { AgentView } from "@orca/protocol";
+import type { AgentView } from "@orrery/protocol";
 import { AgentsSurface } from "../src/agents/agents-surface.js";
 import { agentSettingsUrl, resolveRoute } from "../src/route-table.js";
 import { AGENTS_LIST } from "./fixtures-agents.js";
@@ -65,7 +65,7 @@ function renderAgents(
   const result = render(view({}));
   return { rerender: (extra: typeof props) => result.rerender(view(extra)) };
 }
-const card = (id: string): HTMLElement => document.querySelector<HTMLElement>(`.orca-agent[data-agent-id="${id}"]`)!;
+const card = (id: string): HTMLElement => document.querySelector<HTMLElement>(`.orrery-agent[data-agent-id="${id}"]`)!;
 
 describe("agent cards (#1369)", () => {
   beforeEach(() => {
@@ -80,9 +80,9 @@ describe("agent cards (#1369)", () => {
     renderAgents();
     await waitFor(() => expect(card("claude-main")).toBeTruthy());
     const named = card("claude-main");
-    expect(named.querySelector(".orca-agent__name")?.textContent).toBe("Claude for builds");
-    expect(named.querySelector(".orca-agent__about")?.textContent).toBe("Claude Code · claude-main · model opus");
-    expect(named.querySelector(".orca-agent__command")?.textContent).toBe("/opt/acp/claude-agent-acp");
+    expect(named.querySelector(".orrery-agent__name")?.textContent).toBe("Claude for builds");
+    expect(named.querySelector(".orrery-agent__about")?.textContent).toBe("Claude Code · claude-main · model opus");
+    expect(named.querySelector(".orrery-agent__command")?.textContent).toBe("/opt/acp/claude-agent-acp");
     expect(named.getAttribute("aria-label")).toBe("unknown, Claude for builds (claude-main), Claude Code");
   });
 
@@ -90,9 +90,9 @@ describe("agent cards (#1369)", () => {
     renderAgents();
     await waitFor(() => expect(card("older")).toBeTruthy());
     const older = card("older");
-    expect(older.querySelector(".orca-agent__name")?.textContent).toBe("older");
-    expect(older.querySelector(".orca-agent__about")).toBeNull();
-    expect(older.querySelector(".orca-agent__command")).toBeNull();
+    expect(older.querySelector(".orrery-agent__name")?.textContent).toBe("older");
+    expect(older.querySelector(".orrery-agent__about")).toBeNull();
+    expect(older.querySelector(".orrery-agent__command")).toBeNull();
     expect(older.getAttribute("aria-label")).toBe("unknown, older");
   });
 
@@ -104,7 +104,7 @@ describe("agent cards (#1369)", () => {
     );
     await waitFor(() => expect(card("odd-0")).toBeTruthy());
     odd.forEach((_, i) => {
-      expect(card(`odd-${i}`).querySelector(".orca-agent__about")?.textContent).toBe("Custom command");
+      expect(card(`odd-${i}`).querySelector(".orrery-agent__about")?.textContent).toBe("Custom command");
       expect(card(`odd-${i}`).getAttribute("aria-label")).toBe(`unknown, odd-${i}, Custom command`);
     });
   });
@@ -119,13 +119,13 @@ describe("agent cards (#1369)", () => {
     expect(resolveRoute(opened[0]!)).toEqual({ kind: "agent-settings", surface: "config", agentId: "gone" });
   });
 
-  it("land orca://agent/<id> on its card: focused and selected, and again for a second link", async () => {
-    const first = resolveRoute("orca://agent/older");
+  it("land orrery://agent/<id> on its card: focused and selected, and again for a second link", async () => {
+    const first = resolveRoute("orrery://agent/older");
     expect(first).toEqual({ kind: "agent", surface: "agents", agentId: "older" });
     const { rerender } = renderAgents({ focus: { agentId: "older" } });
     await waitFor(() => expect(document.activeElement).toBe(card("older")));
-    expect(card("older").classList.contains("orca-agent--selected")).toBe(true);
-    expect(card("claude-main").classList.contains("orca-agent--selected")).toBe(false);
+    expect(card("older").classList.contains("orrery-agent--selected")).toBe(true);
+    expect(card("claude-main").classList.contains("orrery-agent--selected")).toBe(false);
 
     (document.activeElement as HTMLElement).blur();
     rerender({ focus: { agentId: "older" } });
@@ -133,6 +133,6 @@ describe("agent cards (#1369)", () => {
 
     rerender({ focus: { agentId: "claude-main" } });
     await waitFor(() => expect(document.activeElement).toBe(card("claude-main")));
-    expect(card("older").classList.contains("orca-agent--selected")).toBe(false);
+    expect(card("older").classList.contains("orrery-agent--selected")).toBe(false);
   });
 });

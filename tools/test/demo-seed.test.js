@@ -38,7 +38,7 @@ function workspace() {
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "auth"));
   writeFileSync(join(dir, "auth", "local-client.token"), `${TOKEN}\n`);
-  writeFileSync(join(dir, "orca.config.yaml"), "{}\n");
+  writeFileSync(join(dir, "orrery.config.yaml"), "{}\n");
   return dir;
 }
 
@@ -93,7 +93,7 @@ for (const phase of ["prepare", "populate"]) {
   it(`refuses the ${phase} phase when the daemon serves a different workspace`, async () => {
     const selected = workspace();
     const other = workspace();
-    const daemon = await fakeDaemon({ "config.get": { config: { path: join(other, "orca.config.yaml") } } });
+    const daemon = await fakeDaemon({ "config.get": { config: { path: join(other, "orrery.config.yaml") } } });
     const { code, output } = await seed(["--workspace", selected, "--url", daemon.url, "--phase", phase]);
     expect(code).not.toBe(0);
     expect(output).toMatch(/refusing: the daemon serves/);
@@ -120,7 +120,7 @@ it("refuses a daemon that is not on loopback, before sending the token anywhere"
 
 it("does not follow a redirect with the token", async () => {
   const selected = workspace();
-  const elsewhere = await fakeDaemon({ "config.get": { config: { path: join(selected, "orca.config.yaml") } } });
+  const elsewhere = await fakeDaemon({ "config.get": { config: { path: join(selected, "orrery.config.yaml") } } });
   const redirecting = await fakeDaemon({}, (req, res) => {
     res.statusCode = 307;
     res.setHeader("location", `${elsewhere.url}/rpc`);
@@ -145,7 +145,7 @@ it("never submits a program into an existing plan, and writes only to plans it m
   const programs = new Map(); // title -> { requestId, planKey }
   let plansListed = 0;
   const daemon = await fakeDaemon({
-    "config.get": { config: { path: join(selected, "orca.config.yaml") } },
+    "config.get": { config: { path: join(selected, "orrery.config.yaml") } },
     "requests.submit": (params) => {
       const requestId = `req-${++n}`;
       if (params.vars?.plan) programs.set(params.title, { requestId, planKey: params.vars.plan });
@@ -205,7 +205,7 @@ it("sends a submission the store refused under contention again, with the same k
   let refusals = 2;
   let n = 0;
   const handlers = {
-    "config.get": { config: { path: join(selected, "orca.config.yaml") } },
+    "config.get": { config: { path: join(selected, "orrery.config.yaml") } },
     "requests.submit": () => {
       if (refusals-- > 0)
         return { refuse: { code: "STORE_LOCK_TIMEOUT", message: "lock catalog.lock still held after 100ms" } };
@@ -232,7 +232,7 @@ it("sends a submission the store refused under contention again, with the same k
   const other = workspace();
   const refusing = await fakeDaemon({
     ...handlers,
-    "config.get": { config: { path: join(other, "orca.config.yaml") } },
+    "config.get": { config: { path: join(other, "orrery.config.yaml") } },
     "requests.submit": () => ({ refuse: { code: "RUN_STATE", message: "no" } }),
   });
   const failed = await seed(["--workspace", other, "--url", refusing.url, "--phase", "populate", "--settle", "11"]);
@@ -246,7 +246,7 @@ it("with --config-out, prepare writes the config to the file and saves nothing t
   const daemon = await fakeDaemon({
     "config.get": {
       config: {
-        path: join(selected, "orca.config.yaml"),
+        path: join(selected, "orrery.config.yaml"),
         revision: "r1",
         parsed: { agents: [], workflows: ["first-run/workflow.yaml"], templates: [] },
       },
@@ -272,7 +272,7 @@ it("with --config-out, prepare writes the config to the file and saves nothing t
 
 it("--config-out creates a new private file and refuses an existing file or link", async () => {
   const selected = workspace();
-  const config = { path: join(selected, "orca.config.yaml"), revision: "r1", parsed: { agents: [] } };
+  const config = { path: join(selected, "orrery.config.yaml"), revision: "r1", parsed: { agents: [] } };
   const daemon = await fakeDaemon({ "config.get": { config }, "agents.list": { agents: [] } });
   const run = (out) => seed(["--workspace", selected, "--url", daemon.url, "--phase", "prepare", "--config-out", out]);
 
@@ -298,7 +298,7 @@ it("--config-out creates a new private file and refuses an existing file or link
 
 /**
  * A stand-in for the desktop app's bundled daemon: a process whose command line has the shape
- * the app spawns (`orca-daemon.mjs --cwd <ws> --config <config> serve --host <h> --port <p>`),
+ * the app spawns (`orrery-daemon.mjs --cwd <ws> --config <config> serve --host <h> --port <p>`),
  * an HTTP listener on --port and a second listener that is not HTTP, as the real daemon holds.
  * Every connection and request is appended to `log`, with the authorization it carried.
  */
@@ -342,12 +342,12 @@ async function bundledDaemon({ cwd, config, host = "127.0.0.1", port: wanted }) 
   const dir = mkdtempSync(join(tmpdir(), "demo-seed-daemon-"));
   const log = join(dir, "requests.log");
   writeFileSync(log, "");
-  writeFileSync(join(dir, "orca-daemon.mjs"), FAKE_DAEMON);
+  writeFileSync(join(dir, "orrery-daemon.mjs"), FAKE_DAEMON);
   const port = wanted ?? (await freePort(host));
   const urlHost = host.includes(":") ? `[${host}]` : host;
   const child = spawn(
     process.execPath,
-    [join(dir, "orca-daemon.mjs"), "--cwd", cwd, "--config", config, "serve", "--host", host, "--port", String(port)],
+    [join(dir, "orrery-daemon.mjs"), "--cwd", cwd, "--config", config, "serve", "--host", host, "--port", String(port)],
     { env: { PATH: process.env.PATH, FAKE_LOG: log }, stdio: ["ignore", "pipe", "inherit"] },
   );
   cleanup.push(async () => {
@@ -380,7 +380,7 @@ describe.skipIf(process.platform !== "linux")("finding the daemon without --url 
 
   it("talks only to the --port listener of the daemon that names this workspace's config", async () => {
     const selected = workspace();
-    const daemon = await bundledDaemon({ cwd: selected, config: join(selected, "orca.config.yaml") });
+    const daemon = await bundledDaemon({ cwd: selected, config: join(selected, "orrery.config.yaml") });
     const { code, output } = await prepare(selected);
     expect(code, output).toBe(0);
     expect(output).toContain(`daemon ${daemon.url}`);
@@ -410,7 +410,7 @@ describe.skipIf(process.platform !== "linux")("finding the daemon without --url 
         const { port } = decoy.address();
         daemon = await bundledDaemon({
           cwd: selected,
-          config: join(selected, "orca.config.yaml"),
+          config: join(selected, "orrery.config.yaml"),
           host: "::1",
           port,
         }).catch(() => undefined);
@@ -429,8 +429,8 @@ describe.skipIf(process.platform !== "linux")("finding the daemon without --url 
     const sibling = `${selected}-other`;
     mkdirSync(sibling);
     cleanup.push(() => rmSync(sibling, { recursive: true, force: true }));
-    writeFileSync(join(sibling, "orca.config.yaml"), "{}\n");
-    const daemon = await bundledDaemon({ cwd: sibling, config: join(sibling, "orca.config.yaml") });
+    writeFileSync(join(sibling, "orrery.config.yaml"), "{}\n");
+    const daemon = await bundledDaemon({ cwd: sibling, config: join(sibling, "orrery.config.yaml") });
     const { code, output } = await prepare(selected);
     expect(code).not.toBe(0);
     expect(output).toMatch(/could not find the daemon for this workspace/);
@@ -439,7 +439,7 @@ describe.skipIf(process.platform !== "linux")("finding the daemon without --url 
 
   it("refuses two daemons for one workspace and sends neither a bearer", async () => {
     const selected = workspace();
-    const config = join(selected, "orca.config.yaml");
+    const config = join(selected, "orrery.config.yaml");
     const first = await bundledDaemon({ cwd: selected, config });
     const second = await bundledDaemon({ cwd: selected, config });
     const { code, output } = await prepare(selected);

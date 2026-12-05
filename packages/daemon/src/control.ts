@@ -2,7 +2,7 @@
  * The control model: the methods that write without needing a plan, and the one function the
  * CLI and the daemon both answer a gate through.
  *
- * **One implementation of "answer a gate", not two.** `orca answer <requestId> <option>` has
+ * **One implementation of "answer a gate", not two.** `orrery answer <requestId> <option>` has
  * always been `Orchestrator.answer()` followed by `Orchestrator.resume()`, in that order,
  * with the second skipped by `--no-resume`. `inputs.answer` is the same two calls, and the
  * moment they were written twice they would drift - one of them would forget that a parent
@@ -22,20 +22,20 @@
  * restart, and it is why `inputs.answer` is a write to a log and a re-drive rather than the
  * resolution of a promise.
  */
-import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orca/engine";
+import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orrery/engine";
 import {
-  OrcaError,
+  OrreryError,
   elicitationOf,
-  isOrcaError,
+  isOrreryError,
   type HumanInputRequest,
   type RunState,
   type Clock,
   type MutationActor,
   type WorkflowDefinition,
-} from "@orca/core";
-import { recordAlwaysDecision, type RecordAlwaysResult } from "@orca/agents";
+} from "@orrery/core";
+import { recordAlwaysDecision, type RecordAlwaysResult } from "@orrery/agents";
 import { chosenStandingRules, standingRulePreview } from "./standing-preview.js";
-import { dryRunReport, startDryRun, type Orchestrator } from "@orca/engine";
+import { dryRunReport, startDryRun, type Orchestrator } from "@orrery/engine";
 import {
   ProtocolFault,
   type ClaimsReleaseParams,
@@ -61,7 +61,7 @@ import {
   type RunSummaryView,
   type WorkflowDraftDryRunParams,
   type WorkflowDraftDryRunResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { agentSessionsByStep, type ReadModel } from "./read-model.js";
 
 export interface AnswerAndResumeOptions {
@@ -82,7 +82,7 @@ export interface AnswerAndResumeOptions {
   /** Re-drive afterwards and return once the run is parked again or finished. Default true. */
   resume?: boolean | undefined;
   /**
-   * How to continue. Defaults to `Orchestrator.resume`; `orca answer` passes
+   * How to continue. Defaults to `Orchestrator.resume`; `orrery answer` passes
    * `ProgramService.resume`, which additionally mirrors a finished program run onto its
    * Request *document*.
    *
@@ -104,7 +104,7 @@ export interface AnswerAndResumeResult {
 
 /**
  * Answer an open human-input request and continue the run - the one implementation, called
- * by `orca answer` and by the daemon's `inputs.answer`.
+ * by `orrery answer` and by the daemon's `inputs.answer`.
  *
  * The refusals are classified here rather than left as the engine's one `RUN_STATE`, because
  * a screen has to tell them apart: "somebody answered this a second before you did" hides
@@ -132,7 +132,7 @@ export async function answerAndResume(orc: Orchestrator, opts: AnswerAndResumeOp
   const runId = found.request.runId;
   if (found.request.kind === "permission" || elicitationOf(found.request.context)) {
     const held = (await orc.listLeases()).some((lease) => lease.runId === runId && !lease.lapsed);
-    throw new OrcaError(
+    throw new OrreryError(
       "RUN_STATE",
       "answer a live permission or agent question at its owning daemon with its exact identity",
       {
@@ -176,7 +176,7 @@ async function findInput(
     } catch (e) {
       // A child a parent still points at, whose own log is gone. One missing log must not
       // take down the lookup for every other run - `pendingInputs` is tolerant the same way.
-      if (isOrcaError(e, "RUN_NOT_FOUND")) continue;
+      if (isOrreryError(e, "RUN_NOT_FOUND")) continue;
       throw e;
     }
     const request = state.humanInputs[requestId];
@@ -186,7 +186,7 @@ async function findInput(
       for (const step of Object.values(state.steps)) for (const child of step.childRunIds) ids.push(child);
     }
   }
-  throw new OrcaError("RUN_STATE", `no human input '${requestId}' in this store`, { requestId, runId });
+  throw new OrreryError("RUN_STATE", `no human input '${requestId}' in this store`, { requestId, runId });
 }
 
 /**
@@ -202,7 +202,7 @@ async function refuseIfLeasedElsewhere(orc: Orchestrator, runId: string): Promis
   if (!held || held.lapsed || held.holder === orc.leaseHolder) return;
   throw new ProtocolFault(
     "RUN_LEASED_ELSEWHERE",
-    `run ${runId} is being interpreted by pid ${held.pid} on ${held.host}: do it there, or take the lease with 'orca leases break ${runId} --force'`,
+    `run ${runId} is being interpreted by pid ${held.pid} on ${held.host}: do it there, or take the lease with 'orrery leases break ${runId} --force'`,
     { runId, holder: held.holder, pid: held.pid, host: held.host, renewedAt: held.renewedAt },
   );
 }
@@ -222,7 +222,7 @@ async function leased<T>(runId: string, drive: () => Promise<T>): Promise<T> {
   try {
     return await drive();
   } catch (e) {
-    if (isOrcaError(e, "RUN_LEASED"))
+    if (isOrreryError(e, "RUN_LEASED"))
       throw new ProtocolFault("RUN_LEASED_ELSEWHERE", e.message, { runId, ...(e.details ?? {}) });
     throw e;
   }
@@ -241,7 +241,7 @@ export interface ControlModelOptions {
   /**
    * Where an "always" answer's sidecar write is announced (#266). `recordAlwaysDecision`
    * knows nothing about subscriptions, so the push is made here: a config screen watching
-   * the sidecar has to see ORCA's own writes and not only the operator's, or it shows a
+   * the sidecar has to see Orrery's own writes and not only the operator's, or it shows a
    * policy that was true a moment ago. `ConfigModel` is what satisfies this.
    */
   config?: ConfigAnnouncer | undefined;
@@ -291,7 +291,7 @@ export class ControlModel {
    *
    * `always` additionally appends the standing rule the answer justifies to the workspace
    * permission sidecar (ADR 0009), and the result carries `recordAlwaysDecision`'s own
-   * `added` / `alreadyPresent` / `refused` verbatim - a button that promises "ORCA will not
+   * `added` / `alreadyPresent` / `refused` verbatim - a button that promises "Orrery will not
    * ask again" has to be able to check whether that is true, and `refused` is the case where
    * it is not: nothing generalised, so the answer held for this one call.
    */
@@ -312,12 +312,12 @@ export class ControlModel {
           ? candidate.request.kind !== "permission" && !elicitationOf(candidate.request.context)
           : candidate.request.kind !== expected.kind))
     )
-      throw new OrcaError("RUN_STATE", "The exact decision is no longer available");
+      throw new OrreryError("RUN_STATE", "The exact decision is no longer available");
     // A permission ask and an agent's question (#1133) are both answered into the live turn.
     if (candidate.request.kind === "permission" || elicitationOf(candidate.request.context)) {
       return this.answerLive(params, candidate.request, candidate.state, authority);
     }
-    if (params.live) throw new OrcaError("RUN_STATE", "a durable gate has no live callback");
+    if (params.live) throw new OrreryError("RUN_STATE", "a durable gate has no live callback");
     let permission: RecordAlwaysResult | undefined;
     // Resolve the standing grant without writing; invalid grant prerequisites must not
     // consume even the one-time answer. The engine rechecks the exact gate under its lease.
@@ -338,8 +338,8 @@ export class ControlModel {
             ? await this.orc.liveInput.withResumeAuthority(runId, undefined, () => this.orc.resume(runId))
             : await this.orc.resume(runId);
         } catch (error) {
-          if (isOrcaError(error, "RUN_STATE") && error.details?.executionResumeRequired)
-            throw new OrcaError(
+          if (isOrreryError(error, "RUN_STATE") && error.details?.executionResumeRequired)
+            throw new OrreryError(
               "RUN_STATE",
               "answer recorded; resume the run explicitly with current launch authority",
               {
@@ -358,7 +358,7 @@ export class ControlModel {
               try {
                 permission = await recordAlwaysDecision(await this.prepareAlways(params, request, state));
               } catch {
-                throw new OrcaError(
+                throw new OrreryError(
                   "INTERNAL",
                   "the one-time answer was recorded, but its standing permission could not be saved; the run remains paused",
                   { runId: request.runId, requestId: request.id, answerRecorded: true },
@@ -385,23 +385,23 @@ export class ControlModel {
     state: RunState,
     authority?: LiveAnswerAuthority,
   ): Promise<InputsAnswerResult> {
-    if (!authority) throw new OrcaError("NOT_SUPPORTED", "live answers require current server-bound authority");
+    if (!authority) throw new OrreryError("NOT_SUPPORTED", "live answers require current server-bound authority");
     if (
       !params.live ||
       params.live.runId !== request.runId ||
       params.live.stepRunId !== request.stepRunId ||
       params.live.requestId !== request.id
     )
-      throw new OrcaError("RUN_STATE", "the exact live decision identity is required");
+      throw new OrreryError("RUN_STATE", "the exact live decision identity is required");
     await authority.authorize(params.live, Boolean(params.always));
     if (!this.orc.liveInput) {
       const held = (await this.orc.listLeases()).find((lease) => lease.runId === request.runId && !lease.lapsed);
-      throw new OrcaError("RUN_STATE", "live permission callback cannot be delivered here", {
+      throw new OrreryError("RUN_STATE", "live permission callback cannot be delivered here", {
         liveInputState: held ? "owner-unavailable" : "expired",
       });
     }
     if (!params.resume)
-      throw new OrcaError("NOT_SUPPORTED", "a live answer delivers to the original turn; no-resume is not supported");
+      throw new OrreryError("NOT_SUPPORTED", "a live answer delivers to the original turn; no-resume is not supported");
     const always = params.always ? await this.prepareAlways(params, request, state) : undefined;
     let permission: RecordAlwaysResult | undefined;
     await this.orc.liveInput.port.answer(
@@ -495,7 +495,7 @@ export class ControlModel {
 
   /**
    * `runs.reviewEffect` (#357): record an operator's review of a step attempt that may have
-   * acted outside ORCA and never finished. The engine takes the run's lease and appends one
+   * acted outside Orrery and never finished. The engine takes the run's lease and appends one
    * `step.effect.reviewed`; `abandon` also ends the run there. It drives nothing: resuming or
    * starting a checkpoint attempt is a separate call.
    */
@@ -565,7 +565,7 @@ export class ControlModel {
         ...(params.expectedConfigGeneration ? { expectedConfigGeneration: params.expectedConfigGeneration } : {}),
       });
       if (params.expectedConfigGeneration && !captured)
-        throw new OrcaError("NOT_SUPPORTED", "configuration generations are unavailable");
+        throw new OrreryError("NOT_SUPPORTED", "configuration generations are unavailable");
       const start = captured ? captured.startRun.bind(captured) : this.orc.startRun.bind(this.orc);
       const runId = await start({
         ...(actor ? { actor } : {}),
@@ -592,7 +592,7 @@ export class ControlModel {
   /**
    * `workflowDrafts.dryRun` (#183): simulate one exact draft definition with fixtures and answer
    * once the tree has stopped. Bounded by the dry run's step budget, so it waits like
-   * `runs.start` does. Nothing outside ORCA is touched; see the engine's dry-run.ts.
+   * `runs.start` does. Nothing outside Orrery is touched; see the engine's dry-run.ts.
    */
   async dryRun(
     definition: WorkflowDefinition,
@@ -660,7 +660,7 @@ export class ControlModel {
         await this.orc.cancel(runId, "interrupted: the daemon stopped while this dry run was running");
         settled.push(runId);
       } catch (error) {
-        if (error instanceof OrcaError && error.code === "RUN_LEASED") leased.push(runId);
+        if (error instanceof OrreryError && error.code === "RUN_LEASED") leased.push(runId);
       }
     }
     if (leased.length && retryAfterMs > 0)
@@ -692,7 +692,7 @@ export class ControlModel {
    * `Orchestrator.releaseClaim` is the whole of the rule - it refuses while the owner could
    * still resume unless `force`, and it compares and deletes against the incumbent it
    * inspected, so a claim another run took in the meantime survives. What is added here is
-   * the `ClaimView` the wire speaks and the note `orca claims release` prints: the claim
+   * the `ClaimView` the wire speaks and the note `orrery claims release` prints: the claim
    * decides who may *launch* the item, and an item left `in-progress` by a dead run's log is
    * still treated as running by the scheduler until that status changes.
    */
@@ -731,13 +731,13 @@ export class ControlModel {
     state: RunState,
   ): Promise<Parameters<typeof recordAlwaysDecision>[0]> {
     if (!this.permissionsFile)
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
         "this daemon serves no workspace configuration: there is nowhere to record a standing permission",
         { requestId: params.requestId },
       );
     if (request.kind !== "permission")
-      throw new OrcaError("NOT_SUPPORTED", `'${params.requestId}' is a ${request.kind}, not a permission ask`, {
+      throw new OrreryError("NOT_SUPPORTED", `'${params.requestId}' is a ${request.kind}, not a permission ask`, {
         requestId: params.requestId,
         kind: request.kind,
       });
@@ -750,14 +750,14 @@ export class ControlModel {
     const marked = request.options.some((option) => option.destructive === true);
     const decision = params.always!.decision;
     if (decision === "allow" ? chosen?.destructive === true : marked && chosen?.destructive !== true)
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
         `an "always ${decision}" must answer with ${decision === "deny" ? "a deny" : "an allow"} option; '${params.optionId}' goes the other way`,
         { requestId: params.requestId, optionId: params.optionId },
       );
     const toolCall = request.context["toolCall"];
     if (!toolCall || typeof toolCall !== "object")
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
         `'${params.requestId}' recorded no tool call: there is nothing to derive a rule from`,
         { requestId: params.requestId },
@@ -778,20 +778,20 @@ export class ControlModel {
     const agentId = await this.agentForStep(request.runId, request.stepRunId);
     const preview = standingRulePreview(request, state, agentId, decision);
     if (!preview || !("rules" in preview))
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
         `no standing rule can be saved for '${params.requestId}'${preview && "refused" in preview ? `: ${preview.refused.detail}` : ""}; answer it once instead`,
         { requestId: params.requestId },
       );
     if (params.always!.previewRef === undefined)
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
         "an always answer must name the standing rule preview it saves (protocol 2.8); review the rule and answer again",
         { requestId: params.requestId },
       );
     const saved = chosenStandingRules(preview, params.always!.previewRef);
     if (saved === undefined)
-      throw new OrcaError("CONFIG_STALE", "the standing rule changed since it was shown; review it again", {
+      throw new OrreryError("CONFIG_STALE", "the standing rule changed since it was shown; review it again", {
         requestId: params.requestId,
         previewRef: params.always!.previewRef,
       });
@@ -826,7 +826,7 @@ export class ControlModel {
   private async agentForStep(runId: string, stepRunId: string): Promise<string> {
     const session = (await agentSessionsByStep(this.orc, runId)).get(stepRunId);
     if (!session)
-      throw new OrcaError("AGENT_NOT_FOUND", `no agent session recorded for step ${stepRunId}`, { runId, stepRunId });
+      throw new OrreryError("AGENT_NOT_FOUND", `no agent session recorded for step ${stepRunId}`, { runId, stepRunId });
     return session.agentId;
   }
 }

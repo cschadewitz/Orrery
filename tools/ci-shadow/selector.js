@@ -6,7 +6,7 @@ import { consumers, graph, imports, MANIFEST_PATH, TOOL_PATHS, validateManifest 
 import { docsOnly, loadDocs } from "./docs.js";
 import { CI_NODES, INTENTIONAL_SKIPS, RUNNER_SKIPS, runnerSkipsReviewed } from "./evidence.js";
 
-export const ARTIFACT = "orca-ci-shadow-plan";
+export const ARTIFACT = "orrery-ci-shadow-plan";
 export const SCHEMA_VERSION = 1;
 export const SELECTOR_VERSION = "1.3.1";
 export const loadManifest = () =>

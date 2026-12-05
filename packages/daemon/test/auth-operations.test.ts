@@ -23,8 +23,8 @@ import {
   SUBSCRIPTION_METHODS,
   TEMPLATE_METHOD_CONTRACTS,
   WORKFLOW_DRAFT_METHOD_CONTRACTS,
-} from "@orca/protocol";
-import { methodsFor, type MethodContext, type MethodTable } from "@orca/daemon";
+} from "@orrery/protocol";
+import { methodsFor, type MethodContext, type MethodTable } from "@orrery/daemon";
 import { Maintenance } from "../src/maintenance.js";
 import {
   Authorizer,
@@ -42,7 +42,7 @@ import {
   type ResourceScope,
 } from "../src/auth/index.js";
 
-const ctx: MethodContext = { orcaVersion: "0.0.0", capabilities: [] };
+const ctx: MethodContext = { orreryVersion: "0.0.0", capabilities: [] };
 
 function principal(id: string, permissions: readonly string[], scope: ResourceScope): Principal {
   return { id, kind: "credential", credentialId: `cred-${id}`, permissions: new Set(permissions) as never, scope };
@@ -52,7 +52,7 @@ function principal(id: string, permissions: readonly string[], scope: ResourceSc
 function everyAnsweredMethod(): string[] {
   const present = {} as never;
   const full: MethodContext = {
-    orcaVersion: "0.0.0",
+    orreryVersion: "0.0.0",
     capabilities: [],
     identity: {
       workspaceId: "11111111-1111-4111-8111-111111111111",
@@ -75,13 +75,13 @@ function everyAnsweredMethod(): string[] {
     memory: present,
   };
   // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`).
-  const saved = process.env.ORCA_EXPERIMENTAL;
-  process.env.ORCA_EXPERIMENTAL = "tailnet-hosts";
+  const saved = process.env.ORRERY_EXPERIMENTAL;
+  process.env.ORRERY_EXPERIMENTAL = "tailnet-hosts";
   try {
     return Object.keys(methodsFor(full));
   } finally {
-    if (saved === undefined) delete process.env.ORCA_EXPERIMENTAL;
-    else process.env.ORCA_EXPERIMENTAL = saved;
+    if (saved === undefined) delete process.env.ORRERY_EXPERIMENTAL;
+    else process.env.ORRERY_EXPERIMENTAL = saved;
   }
 }
 

@@ -15,7 +15,7 @@
  * Values render as-is (markdown is the output). Objects/arrays render as YAML.
  */
 import { stringify as stringifyYaml } from "yaml";
-import { OrcaError } from "../errors.js";
+import { OrreryError } from "../errors.js";
 import { checkExpression, evaluateExpression, truthy, type EvalOptions } from "../expr/index.js";
 
 export interface RenderOptions extends EvalOptions {
@@ -163,24 +163,24 @@ function parseTemplate(src: string): Node[] {
       stack.push({ nodes: [], open: { kind: "if", cond: tag.slice(4).trim(), then: [], inElse: false } });
     } else if (tag === "else") {
       const o = top.open;
-      if (!o || o.kind !== "if" || o.inElse) throw new OrcaError("TEMPLATE_RENDER", "unexpected {{else}}");
+      if (!o || o.kind !== "if" || o.inElse) throw new OrreryError("TEMPLATE_RENDER", "unexpected {{else}}");
       o.then = top.nodes;
       top.nodes = [];
       o.inElse = true;
     } else if (tag === "/if") {
       const f = stack.pop();
-      if (!f?.open || f.open.kind !== "if") throw new OrcaError("TEMPLATE_RENDER", "unexpected {{/if}}");
+      if (!f?.open || f.open.kind !== "if") throw new OrreryError("TEMPLATE_RENDER", "unexpected {{/if}}");
       const node: Node = f.open.inElse
         ? { t: "if", cond: f.open.cond, then: f.open.then, else: f.nodes }
         : { t: "if", cond: f.open.cond, then: f.nodes, else: [] };
       stack[stack.length - 1]!.nodes.push(node);
     } else if (tag.startsWith("#each ")) {
       const each = parseEachTag(tag);
-      if (!each) throw new OrcaError("TEMPLATE_RENDER", `malformed each: {{${tag}}}`);
+      if (!each) throw new OrreryError("TEMPLATE_RENDER", `malformed each: {{${tag}}}`);
       stack.push({ nodes: [], open: { kind: "each", ...each } });
     } else if (tag === "/each") {
       const f = stack.pop();
-      if (!f?.open || f.open.kind !== "each") throw new OrcaError("TEMPLATE_RENDER", "unexpected {{/each}}");
+      if (!f?.open || f.open.kind !== "each") throw new OrreryError("TEMPLATE_RENDER", "unexpected {{/each}}");
       const o = f.open;
       stack[stack.length - 1]!.nodes.push({
         t: "each",
@@ -198,7 +198,7 @@ function parseTemplate(src: string): Node[] {
   const tail = src.slice(last);
   if (tail) stack[stack.length - 1]!.nodes.push({ t: "text", s: tail });
   if (stack.length !== 1)
-    throw new OrcaError("TEMPLATE_RENDER", `unclosed {{#${stack[stack.length - 1]!.open?.kind}}} block`);
+    throw new OrreryError("TEMPLATE_RENDER", `unclosed {{#${stack[stack.length - 1]!.open?.kind}}} block`);
   return root.nodes;
 }
 
@@ -218,11 +218,11 @@ function renderNodes(
 ): string {
   let out = "";
   const consume = () => {
-    if (--budget.remaining < 0) throw new OrcaError("TEMPLATE_RENDER", "preview operation bound exceeded");
+    if (--budget.remaining < 0) throw new OrreryError("TEMPLATE_RENDER", "preview operation bound exceeded");
   };
   const append = (value: string) => {
     if (opts.maxOutputLength !== undefined && out.length + value.length > opts.maxOutputLength)
-      throw new OrcaError("TEMPLATE_RENDER", "preview output bound exceeded");
+      throw new OrreryError("TEMPLATE_RENDER", "preview output bound exceeded");
     out += value;
   };
   for (const n of nodes) {
@@ -250,9 +250,9 @@ function renderNodes(
       }
       case "partial": {
         if (depth > (opts.maxDepth ?? 8))
-          throw new OrcaError("TEMPLATE_RENDER", `partial nesting too deep at ${n.name}`);
+          throw new OrreryError("TEMPLATE_RENDER", `partial nesting too deep at ${n.name}`);
         const body = opts.partials?.(n.name);
-        if (body === undefined) throw new OrcaError("TEMPLATE_NOT_FOUND", `partial '${n.name}' not found`);
+        if (body === undefined) throw new OrreryError("TEMPLATE_NOT_FOUND", `partial '${n.name}' not found`);
         append(renderNodes(parseTemplate(body), ctx, opts, depth + 1, budget));
         break;
       }
@@ -306,7 +306,7 @@ export function templateReferences(body: string): string[] {
       if (node.t === "partial") partials.add(node.name);
       const expression = node.t === "expr" || node.t === "each" ? node.src : node.t === "if" ? node.cond : undefined;
       if (expression !== undefined && checkExpression(expression))
-        throw new OrcaError("TEMPLATE_RENDER", "invalid template expression");
+        throw new OrreryError("TEMPLATE_RENDER", "invalid template expression");
       if (node.t === "if") {
         walk(node.then);
         walk(node.else);

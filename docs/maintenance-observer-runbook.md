@@ -1,7 +1,7 @@
 # Independent maintenance observer preparation
 
-This is the bounded M10 follow-up to [#483](https://github.com/cschadewitz/Project_Orca/issues/483)
-and merged [#485](https://github.com/cschadewitz/Project_Orca/pull/485).
+This is the bounded M10 follow-up to [#483](https://github.com/cschadewitz/Orrery/issues/483)
+and merged [#485](https://github.com/cschadewitz/Orrery/pull/485).
 It prepares code and unpopulated templates only. Do not close #483 on source merge.
 No host observation, real journal read, identity/key creation, installation, access
 change, activation or service control was performed during this slice.
@@ -33,7 +33,7 @@ selector and no arbitrary shell, unit, bus, journal-directory or control operati
 | Host health | Three fixed `/proc` files and root `statfs`; aggregate 16 KiB budget; strict typed projection; reject boot changes | Confirm runtime is agent-01, kernel/proc and root namespace are the approved host views, and reads are allowed for the separate unprivileged identity |
 | Service health | Prepared same-user `/usr/bin/systemctl --user show`; only fixed unit, Id/LoadState/ActiveState | Pin manager kind, positive numeric UID and exact fixed unit in reviewed source policy; shipped mappings are null |
 | Logs | Prepared current-user journal query, fixed UID/unit/boot/time/record/field filters; structured projection before backend | Same identity pin, narrow existing journal visibility and dedicated typed producer fields; ordinary MESSAGE text is excluded |
-| Foreground ORCA | Always `not_supervised`; no PID/process search | Do not invent a supervisor for it |
+| Foreground Orrery | Always `not_supervised`; no PID/process search | Do not invent a supervisor for it |
 | Work-route services under another UID | Unavailable; no other-user/system/root fallback | A separately reviewed narrow helper would be new work; no broad bus/journal grants |
 
 Each query shares its observation's one-second deadline and source byte allowance.
@@ -46,11 +46,11 @@ two fixed slots without accumulating orphan work. Supervisor limits remain requi
 Journal records must include kernel-supplied `_UID`, `_BOOT_ID` and `_SYSTEMD_USER_UNIT`,
 plus `__REALTIME_TIMESTAMP` in epoch microseconds and these dedicated producer fields:
 
-| `ORCA_MAINTENANCE_CATEGORY` | Approved producer fields and exact values |
+| `ORRERY_MAINTENANCE_CATEGORY` | Approved producer fields and exact values |
 | --- | --- |
-| `lifecycle` | `ORCA_MAINTENANCE_STATE`: `started`, `stopped`, `failed` |
-| `readiness` | `ORCA_MAINTENANCE_READY`: `true` or `false` |
-| `resource` | `ORCA_MAINTENANCE_RESOURCE`: `memory` or `root`; `ORCA_MAINTENANCE_USED_PERCENT`: decimal 0–100 |
+| `lifecycle` | `ORRERY_MAINTENANCE_STATE`: `started`, `stopped`, `failed` |
+| `readiness` | `ORRERY_MAINTENANCE_READY`: `true` or `false` |
+| `resource` | `ORRERY_MAINTENANCE_RESOURCE`: `memory` or `root`; `ORRERY_MAINTENANCE_USED_PERCENT`: decimal 0–100 |
 
 Unsupported/binary/multiple-value fields become omitted records, never strings hidden
 in safe fields. Unknown fields, MESSAGE, argv, PIDs, private paths and journal cursors
@@ -75,7 +75,7 @@ The unpopulated [template directory](../tools/deploy/maintenance-mcp/) contains:
 - `tunnel-profile.yaml.template`: one maintenance stdio command and dedicated association
   and key-file placeholders. There is no work-route/owner-token fallback.
 - `maintenance-tunnel.service.template`: a separate user unit, clean environment before
-  tunnel-client/Node startup, no ORCA dependency or restart propagation, no automatic
+  tunnel-client/Node startup, no Orrery dependency or restart propagation, no automatic
   restart, and candidate CPU/memory/task/shutdown limits. It has not been installed or
   verified against agent-01's user-manager hardening support.
 
@@ -146,13 +146,13 @@ authority. The package has no credential, end-user auth or tunnel revocation mec
 Bind observations to current boot/bridge/policy/build evidence during acceptance; no
 cursors or cached authorization are implemented. Owner-controlled rollback/removal must
 stop/disable only the dedicated maintenance tunnel, remove only its dedicated service/key
-association and verify both existing and fresh calls fail. Preserve ORCA state and the
+association and verify both existing and fresh calls fail. Preserve Orrery state and the
 work route. These actions are prerequisites, not commands executed here.
 
 ## Outage prerequisites — unrun
 
 With separately approved independent supervision, prove discovery and host diagnosis
-remain available when ORCA's daemon, admission/work route or protected store is down.
+remain available when Orrery's daemon, admission/work route or protected store is down.
 Do not dispatch work or invoke restart/repair controls to simulate this. Separately
 authorize service lifecycle checks, SSH logout, reboot and recovery acceptance; verify
 the actual parent/child model and host boot/policy/build changes on reconnect.

@@ -1,7 +1,7 @@
 /**
- * `ObjectId` — the one way an ORCA id reaches the screen in a row or a header.
+ * `ObjectId` — the one way an Orrery id reaches the screen in a row or a header.
  *
- * An id is ORCA's name for an object, not a person's, and printed whole it is 26 characters
+ * An id is Orrery's name for an object, not a person's, and printed whole it is 26 characters
  * of which the first ten are the same for every id minted that millisecond
  * (`object-id-model.ts` says why). So a row leads with what a person calls the object — a
  * work item's title, a run's name — and follows it with a faint **token**: the kind's glyph
@@ -24,11 +24,11 @@
  *
  * The glyph is `OBJECT_KIND_PRESENTATION`'s, from the bundled symbol face, and it is never a
  * status: ☰ and ⬡ are the Runs and Plan rail glyphs, on purpose. The tail is mono, because
- * an id is a thing ORCA produced (rule 8), at `mono-id`, which is tracked out so two tails
+ * an id is a thing Orrery produced (rule 8), at `mono-id`, which is tracked out so two tails
  * can be compared by eye.
  */
 import { useMemo, type JSX } from "react";
-import { OBJECT_KIND_PRESENTATION, type ObjectKind } from "@orca/design";
+import { OBJECT_KIND_PRESENTATION, type ObjectKind } from "@orrery/design";
 import { kindOf, parseId, parseIdText, uniqueTails } from "./object-id-model.js";
 import { textClass } from "./text.js";
 
@@ -50,7 +50,7 @@ export interface ObjectIdProps {
   variant?: "row" | "header" | "full";
   /**
    * What a person calls the object. It leads, takes the room there is and is cut at its end;
-   * the token follows it, faint, and is never cut. Sans: a name is not ORCA's string.
+   * the token follows it, faint, and is never cut. Sans: a name is not Orrery's string.
    */
   name?: string;
   /** The tail to draw, from `useIdTails` over the whole list; six characters otherwise. */
@@ -66,9 +66,11 @@ export function ObjectId({ id, kind, variant = "row", name, tail, className }: O
     /* A tail longer than the id it came from is not this id's: draw the id whole. */
     const head = id.endsWith(shown) ? id.slice(0, id.length - shown.length) : id;
     return (
-      <span className={["orca-objid", "orca-objid--full", textClass("mono-id"), className].filter(Boolean).join(" ")}>
-        <span className="orca-objid__head">{head}</span>
-        {head === id ? null : <span className="orca-objid__tail">{shown}</span>}
+      <span
+        className={["orrery-objid", "orrery-objid--full", textClass("mono-id"), className].filter(Boolean).join(" ")}
+      >
+        <span className="orrery-objid__head">{head}</span>
+        {head === id ? null : <span className="orrery-objid__tail">{shown}</span>}
       </span>
     );
   }
@@ -81,8 +83,8 @@ export function ObjectId({ id, kind, variant = "row", name, tail, className }: O
     return className === undefined ? token : <span className={className}>{token}</span>;
   }
   return (
-    <span className={["orca-objid-named", className].filter(Boolean).join(" ")}>
-      <span className="orca-objid-named__name">{name}</span>
+    <span className={["orrery-objid-named", className].filter(Boolean).join(" ")}>
+      <span className="orrery-objid-named__name">{name}</span>
       {token}
     </span>
   );
@@ -111,18 +113,18 @@ export function IdToken({
   const presentation = kind === undefined ? undefined : OBJECT_KIND_PRESENTATION[kind];
   return (
     <span
-      className={["orca-objid", faint ? "orca-objid--faint" : "", textClass("mono-id")].filter(Boolean).join(" ")}
+      className={["orrery-objid", faint ? "orrery-objid--faint" : "", textClass("mono-id")].filter(Boolean).join(" ")}
       {...(id === undefined ? {} : { title: id })}
     >
       {presentation === undefined ? null : (
         <>
-          <span className="orca-objid__kind" aria-hidden="true">
+          <span className="orrery-objid__kind" aria-hidden="true">
             {presentation.glyph}
           </span>
-          {sayKind && <span className="orca-visually-hidden">{`${presentation.word} `}</span>}
+          {sayKind && <span className="orrery-visually-hidden">{`${presentation.word} `}</span>}
         </>
       )}
-      <span className="orca-objid__tail">{tail}</span>
+      <span className="orrery-objid__tail">{tail}</span>
     </span>
   );
 }
@@ -137,14 +139,14 @@ export function MachineText({ text, className }: { text: string; className?: str
   const token = parseIdText(text);
   if (token !== undefined) {
     /* The wrapper takes the caller's class and the type that class is noted with, as the
-       plain string below does: a menu's `.orca-menu__machine` expects `mono-id`. */
+       plain string below does: a menu's `.orrery-menu__machine` expects `mono-id`. */
     return (
       <span className={[textClass("mono-id"), className].filter(Boolean).join(" ")}>
         <IdToken kind={token.kind} tail={token.tail} faint />
       </span>
     );
   }
-  return <span className={["orca-mono", textClass("mono-id"), className].filter(Boolean).join(" ")}>{text}</span>;
+  return <span className={["orrery-mono", textClass("mono-id"), className].filter(Boolean).join(" ")}>{text}</span>;
 }
 
 /**

@@ -10,8 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { isOrcaError } from "@orca/core";
-import { documentVersion, JsonFileDocumentStore } from "@orca/store";
+import { isOrreryError } from "@orrery/core";
+import { documentVersion, JsonFileDocumentStore } from "@orrery/store";
 
 type Fault = { op: "open" | "rename" | "stat" | "unlink"; when: (path: string) => boolean; after?: boolean };
 const faults: Fault[] = [];
@@ -49,7 +49,7 @@ afterEach(async () => {
 });
 
 async function store(): Promise<{ store: JsonFileDocumentStore<Doc>; file: string }> {
-  const dir = await mkdtemp(join(tmpdir(), "orca-commit-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-commit-"));
   dirs.push(dir);
   const file = join(dir, "docs.json");
   const s = new JsonFileDocumentStore<Doc>(file, DocSchema);
@@ -68,7 +68,7 @@ describe("file document store: outcome around the commit point", () => {
     faults.push({ op: "open", when: isTmp });
     const error = await s.putIfVersion({ id: "x", n: 1 }, v0).catch((e: unknown) => e);
     expect(error).toMatchObject({ message: "injected open fault" });
-    expect(isOrcaError(error, "STORE_WRITE")).toBe(false);
+    expect(isOrreryError(error, "STORE_WRITE")).toBe(false);
     expect(onDisk(file)).toEqual([{ id: "x", n: 0 }]);
     expect(await s.putIfVersion({ id: "x", n: 1 }, v0)).toMatchObject({ ok: true });
   });
@@ -77,7 +77,7 @@ describe("file document store: outcome around the commit point", () => {
     const { store: s, file } = await store();
     faults.push({ op: "rename", when: isTmp });
     const error = await s.put({ id: "x", n: 1 }).catch((e: unknown) => e);
-    expect(isOrcaError(error, "STORE_WRITE")).toBe(true);
+    expect(isOrreryError(error, "STORE_WRITE")).toBe(true);
     expect((error as { details?: unknown }).details).toEqual({ file, outcome: "uncertain" });
     expect(onDisk(file)).toEqual([{ id: "x", n: 0 }]);
     expect(await s.get("x")).toEqual({ id: "x", n: 0 });

@@ -67,7 +67,7 @@ a legitimate alternative; it is not a thing to reach for without adding it to
 
 ## Artifact bodies are raw
 
-An artifact body is shown as the text ORCA stored, in `mono-log`, with no rendered view and
+An artifact body is shown as the text Orrery stored, in `mono-log`, with no rendered view and
 no toggle (#245, decided in v0.5.0). Three reasons, any one of which would do: the body is
 machine output (rule 8), so a rendered page of prose would misstate what it is; agents write
 the bodies, so a renderer would be rendering untrusted input inside the app's own process
@@ -100,8 +100,8 @@ line height until the glyphs meet would trade the reason for the line height aga
 appearance of a guide, on every surface that uses `mono-log`.
 
 So neither: **the structure is drawn with CSS borders.** A guide down a nested subtree is a
-hairline `border-left` (`orca-tree-guide`), the seam either side of a timeline marker is a
-hairline `border-top` on a pseudo-element (`orca-timeline-rule`), and a step frame is a
+hairline `border-left` (`orrery-tree-guide`), the seam either side of a timeline marker is a
+hairline `border-top` on a pseudo-element (`orrery-timeline-rule`), and a step frame is a
 bordered box. The system already draws every other separator that way — a hairline in
 `border-hairline` — so the guides are not a special case, they were the exception. A border
 is continuous by construction, scales with the pane rather than the glyph, and can be

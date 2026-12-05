@@ -1,7 +1,7 @@
 # The memory benchmark's one-agent workflow (#1388): an agent does the request, then the person
 # accepts the change, sends it back with a correction, or gives up. The correction travels as a
 # revision, the way "Request changes" does in the app, so it reaches the agent's next attempt as
-# ORCA delivers one and not as something the harness slipped into a prompt.
+# Orrery delivers one and not as something the harness slipped into a prompt.
 id: memory-bench-single
 name: Memory benchmark, one agent
 version: "1"
@@ -19,7 +19,7 @@ nodes:
     template: memory-bench/work
     produces:
       - kind: report
-        path: ".orca/memory-bench/{{ request.id }}/report.md"
+        path: ".orrery/memory-bench/{{ request.id }}/report.md"
 
   accept:
     type: gate

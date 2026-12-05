@@ -7,7 +7,7 @@ StartLimitBurst=3
 [Service]
 Type=exec
 WorkingDirectory=@INDEPENDENT_RUNTIME@
-# Clear ambient overrides before tunnel-client or its Node child starts. No ORCA environment/config.
+# Clear ambient overrides before tunnel-client or its Node child starts. No Orrery environment/config.
 ExecStart=/usr/bin/env -i HOME=@MAINTENANCE_HOME@ PATH=@REVIEWED_PATH@ LANG=C TMPDIR=@PRIVATE_TMPDIR@ @PINNED_TUNNEL_CLIENT_0_0_15@ run --profile-file @PRIVATE_MAINTENANCE_PROFILE@
 UMask=0077
 Restart=no

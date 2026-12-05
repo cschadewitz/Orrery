@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ConfiguredPermissionPolicy } from "@orca/core";
+import type { ConfiguredPermissionPolicy } from "@orrery/core";
 import {
   fileDigest,
   openClaudeSdkSession,
@@ -36,7 +36,7 @@ let claude: string;
 let log: string;
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-checkpoints-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-checkpoints-")));
   claude = join(dir, "claude");
   log = join(dir, "stand-in.log");
   await writeFile(claude, `#!/bin/sh\nexec "${process.execPath}" "${STAND_IN}" "$@"\n`);
@@ -195,7 +195,7 @@ describe("Claude Code's file checkpoints on the SDK route (#1139)", () => {
   });
 
   it("takes a secret value out of the files a preview names", async () => {
-    const secret = "orca-secret-1139";
+    const secret = "orrery-secret-1139";
     const edited = join(dir, `${secret}.txt`);
     await writeFile(edited, "a\n");
     const session = await open({ fileCheckpoints: true, secretValues: [secret] });

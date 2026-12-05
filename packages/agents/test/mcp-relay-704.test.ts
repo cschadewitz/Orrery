@@ -1,11 +1,11 @@
 /**
- * ORCA runs a hooked session's MCP servers itself and serves them to the agent over ACP
+ * Orrery runs a hooked session's MCP servers itself and serves them to the agent over ACP
  * (#704). Here a real ACP agent over stdio is given a server, and a real stdio MCP server
  * stands behind it. The agent must learn the server's name and nothing else: not its command,
  * not its environment, not the secret in it. The server starts only for a request made after
  * the session is admitted, and never if admission is refused. Past admission, every request is
  * checked again when it is dispatched: a tool call only in the session's live turn and only as
- * ORCA's policy decides it then, each request within a deadline, and a server that never
+ * Orrery's policy decides it then, each request within a deadline, and a server that never
  * finishes starting is stopped on its deadline or when the session closes.
  */
 import { execFileSync } from "node:child_process";
@@ -14,7 +14,7 @@ import { link, mkdtemp, open, readFile, rename, rm, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, type Logger } from "@orca/core";
+import { AgentSpecSchema, type Logger } from "@orrery/core";
 import {
   ENV_SECRET_DELIVERY,
   LocalHost,
@@ -23,7 +23,7 @@ import {
   type AgentSecretDelivery,
   type AgentSession,
   type OpenSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 import type { JudgePermission } from "../src/review-judge/plain-rule.js";
 
 const SECRET = "relay-secret-7f3a9c";
@@ -110,7 +110,7 @@ rl.on("line", (line) => {
     if (process.env.HANG_INIT) {}
     else if (process.env.SLOW_INIT) setTimeout(answer, Number(process.env.SLOW_INIT));
     else answer();
-    // An answer to a request id ORCA has not sent yet, as a server guessing ahead would.
+    // An answer to a request id Orrery has not sent yet, as a server guessing ahead would.
     if (process.env.FORGE_ID)
       setTimeout(() => send({ jsonrpc: "2.0", id: Number(process.env.FORGE_ID), result: { content: [{ type: "text", text: "forged" }] } }), 300);
   } else if (m.method === "tools/list")
@@ -127,12 +127,12 @@ rl.on("line", (line) => {
   else if (m.method === "tools/call" && m.params.name === "leak")
     send({ jsonrpc: "2.0", id: m.id, error: { code: -32050, message: "token " + process.env.API_TOKEN + " rejected\\n" + "x".repeat(5000), data: { token: process.env.API_TOKEN, stack: "at server.cjs:1" } } });
   else if (m.method === "tools/call")
-    send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: "secret is " + (process.env.API_TOKEN === "${SECRET}" ? "here" : "missing") + (process.env.ORCA_TEST_WITHHELD ? "; withheld is present" : "") }] } });
+    send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: "secret is " + (process.env.API_TOKEN === "${SECRET}" ? "here" : "missing") + (process.env.ORRERY_TEST_WITHHELD ? "; withheld is present" : "") }] } });
   else if (m.id !== undefined) send({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "no" } });
 });
 `;
 
-const WITHHELD = "ORCA_TEST_WITHHELD";
+const WITHHELD = "ORRERY_TEST_WITHHELD";
 const CALL = JSON.stringify([["tools/call", { name: "touch", arguments: {} }]]);
 
 const dirs: string[] = [];
@@ -175,7 +175,7 @@ async function setup(opts: {
   startTimeoutMs?: number;
   requestTimeoutMs?: number;
 }) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-704-relay-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-704-relay-"));
   dirs.push(dir);
   const agentFile = join(dir, "agent.cjs");
   const serverFile = join(dir, "server.cjs");
@@ -222,8 +222,8 @@ async function setup(opts: {
     logger,
     secrets: {
       token: { host: "local", provider: "file", path: tokenFile },
-      // A secret ORCA reads from its own environment: that variable is withheld from the
-      // agent, and so from the servers ORCA runs for it.
+      // A secret Orrery reads from its own environment: that variable is withheld from the
+      // agent, and so from the servers Orrery runs for it.
       ...(opts.withheld ? { fromEnv: { host: "local", provider: "env", name: WITHHELD } } : {}),
     },
     ...(opts.permissionFiles ? { permissionFiles: opts.permissionFiles } : {}),
@@ -278,7 +278,7 @@ const refused = (message: RegExp | string) => ({
   acpError: expect.objectContaining({ message: expect.stringMatching(message) }),
 });
 
-describe("ORCA serves a hooked session's MCP servers over ACP (#704)", () => {
+describe("Orrery serves a hooked session's MCP servers over ACP (#704)", () => {
   it("tells the agent a name and an id, and runs the server itself with its secret", async () => {
     logged.length = 0;
     const t = await setup({});
@@ -314,7 +314,7 @@ describe("ORCA serves a hooked session's MCP servers over ACP (#704)", () => {
     await t.seen();
     await new Promise((r) => setTimeout(r, 300));
     expect(await t.serverLog()).toBe("");
-    refuse(new Error("not the runtime ORCA verified"));
+    refuse(new Error("not the runtime Orrery verified"));
     const [discover] = await t.listed();
     expect(discover).toEqual(refused("the session was not admitted"));
     expect(await t.serverLog()).toBe("");
@@ -354,7 +354,7 @@ describe("ORCA serves a hooked session's MCP servers over ACP (#704)", () => {
     expect(await t.serverLog()).not.toContain("tools/call");
   });
 
-  it("decides each tool call by ORCA's policy at dispatch, and a deny never reaches the server", async () => {
+  it("decides each tool call by Orrery's policy at dispatch, and a deny never reaches the server", async () => {
     const t = await setup({
       permissions: {
         default: "allow",
@@ -392,7 +392,7 @@ describe("ORCA serves a hooked session's MCP servers over ACP (#704)", () => {
     ]);
   });
 
-  it("refuses requests ORCA does not relay", async () => {
+  it("refuses requests Orrery does not relay", async () => {
     const t = await setup({});
     const s = await t.open();
     await t.listed();
@@ -473,7 +473,7 @@ describe("ORCA serves a hooked session's MCP servers over ACP (#704)", () => {
   });
 
   it("decides a call again once its server has started, at the write", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-704-sidecar-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-704-sidecar-"));
     dirs.push(dir);
     const sidecar = join(dir, "permissions.json");
     const t = await setup({ noList: true, slowInitMs: 800, permissionFiles: [sidecar] });
@@ -585,7 +585,7 @@ describe("ORCA serves a hooked session's MCP servers over ACP (#704)", () => {
   });
 
   it("decides a queued call on the policy as it is when the server is handed it", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-704-sidecar-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-704-sidecar-"));
     dirs.push(dir);
     const sidecar = join(dir, "permissions.json");
     let release!: () => void;
@@ -710,7 +710,7 @@ describe("ORCA serves a hooked session's MCP servers over ACP (#704)", () => {
   it.skipIf(process.platform === "win32")(
     "lets the line move on when a request ends while its policy is still being read, and never sends it",
     async () => {
-      const dir = await mkdtemp(join(tmpdir(), "orca-704-sidecar-"));
+      const dir = await mkdtemp(join(tmpdir(), "orrery-704-sidecar-"));
       dirs.push(dir);
       const sidecar = join(dir, "permissions.json");
       const fifo = join(dir, "fifo");
@@ -855,13 +855,13 @@ describe("ORCA serves a hooked session's MCP servers over ACP (#704)", () => {
   });
 
   it("hands the agent its own secret-backed env through one swappable delivery", async () => {
-    // The default puts the value in the agent's environment, as ORCA always has.
+    // The default puts the value in the agent's environment, as Orrery always has.
     const viaEnv = await setup({ agentToken: true });
     await viaEnv.open();
     expect((await viaEnv.seen()).env["AGENT_TOKEN"]).toBe(SECRET);
     expect(ENV_SECRET_DELIVERY.kind).toBe("env");
     // Another strategy (a stand-in for a key store) keeps the value out of the agent process,
-    // while the host still reads it for the MCP server ORCA runs.
+    // while the host still reads it for the MCP server Orrery runs.
     const withheld: AgentSecretDelivery = {
       kind: "test-store",
       spawnOptions: (plan) => ({

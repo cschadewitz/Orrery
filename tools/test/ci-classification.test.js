@@ -20,7 +20,7 @@ const input = () => {
   return { repo, base, head, candidate: head };
 };
 beforeAll(() => {
-  fixture = createGitFixture({ prefix: "orca-ci-docs-", message: "classification fixture" });
+  fixture = createGitFixture({ prefix: "orrery-ci-docs-", message: "classification fixture" });
   repo = fixture.directory;
   for (const path of [DOCS_PATH, "tools/ci-shadow/docs.js", "tools/ci-shadow/git.js"])
     write(path, readFileSync(join(root, path)));

@@ -6,8 +6,8 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { parseWorkflow, type WorkflowDefinition } from "@orca/core";
-import { FileWorkflowVersionStore, InMemoryWorkflowVersionStore, type WorkflowVersionStore } from "@orca/store";
+import { parseWorkflow, type WorkflowDefinition } from "@orrery/core";
+import { FileWorkflowVersionStore, InMemoryWorkflowVersionStore, type WorkflowVersionStore } from "@orrery/store";
 
 const dirs: string[] = [];
 afterAll(async () => {
@@ -34,7 +34,7 @@ describe("workflow-version store", () => {
       let store: WorkflowVersionStore;
       let dir: string | undefined;
       if (kind === "file") {
-        dir = await mkdtemp(join(tmpdir(), "orca-wf-"));
+        dir = await mkdtemp(join(tmpdir(), "orrery-wf-"));
         dirs.push(dir);
         store = new FileWorkflowVersionStore(dir);
       } else store = new InMemoryWorkflowVersionStore();
@@ -58,7 +58,7 @@ describe("workflow-version store", () => {
   }
 
   it("file: two concurrent puts of a new version write it exactly once", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-wf-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-wf-"));
     dirs.push(dir);
     const a = new FileWorkflowVersionStore(dir);
     const b = new FileWorkflowVersionStore(dir);

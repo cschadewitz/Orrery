@@ -25,21 +25,21 @@ import {
   type HelloParams,
   type ProtocolVersion,
   type ProtocolWindow,
-} from "@orca/protocol";
-import { dispatch, methodsFor, type MethodContext } from "@orca/daemon";
+} from "@orrery/protocol";
+import { dispatch, methodsFor, type MethodContext } from "@orrery/daemon";
 
 const v = (major: number, minor: number): ProtocolVersion => ({ major, minor });
 const N = v(PROTOCOL_VERSION.major + 1, 0);
 const NEXT_WINDOW = windowOf(N, PROTOCOL_VERSION);
 
 /** What a client of this build sends, and what one a major older and newer would send. */
-const N1_CLIENT: HelloParams = { client: "orca-app/n-1", protocol: PROTOCOL_VERSION };
-const N_CLIENT: HelloParams = { client: "orca-app/n", protocol: N, fallback: CLIENT_PROTOCOL };
-const N2_CLIENT: HelloParams = { client: "orca-app/n-2", protocol: v(PROTOCOL_VERSION.major - 1, 10) };
+const N1_CLIENT: HelloParams = { client: "orrery-app/n-1", protocol: PROTOCOL_VERSION };
+const N_CLIENT: HelloParams = { client: "orrery-app/n", protocol: N, fallback: CLIENT_PROTOCOL };
+const N2_CLIENT: HelloParams = { client: "orrery-app/n-2", protocol: v(PROTOCOL_VERSION.major - 1, 10) };
 
 const handshake = (params: HelloParams, window?: ProtocolWindow) => {
   const ctx: MethodContext = {
-    orcaVersion: "protocol-window-test",
+    orreryVersion: "protocol-window-test",
     capabilities: ["runs.read"],
     ...(window ? { protocolWindow: window } : {}),
   };
@@ -144,7 +144,7 @@ describe("this build's daemon as the N-1 daemon an N app falls back to", () => {
   });
 
   it("still refuses an N client that offers no fallback", async () => {
-    const response = await handshake({ client: "orca-app/n", protocol: N });
+    const response = await handshake({ client: "orrery-app/n", protocol: N });
     expect(response).toMatchObject({ ok: false, error: { code: "NOT_SUPPORTED" } });
   });
 });

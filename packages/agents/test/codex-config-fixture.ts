@@ -1,6 +1,6 @@
 import { CODEX_VERIFIED_IMAGES } from "../src/codex-image.js";
 
-/** What a stock Codex 0.171.0 answers for ORCA's config checks (#1160), as the real one did. */
+/** What a stock Codex 0.171.0 answers for Orrery's config checks (#1160), as the real one did. */
 export const WRITE_SANDBOX = {
   type: "workspaceWrite",
   writableRoots: [],
@@ -11,7 +11,7 @@ export const WRITE_SANDBOX = {
 
 const SESSION_FLAGS = { name: { type: "sessionFlags" }, version: "sha256:flags" };
 
-/** `config/read` with ORCA's session flags in force and nothing else set. */
+/** `config/read` with Orrery's session flags in force and nothing else set. */
 export const configRead = (
   policy: { approval_policy?: unknown; approvals_reviewer?: unknown; sandbox_mode?: unknown } = {},
   more: { config?: Record<string, unknown>; origins?: Record<string, unknown>; layers?: unknown[] } = {},
@@ -59,7 +59,7 @@ export const CONFIG_ANSWERS = {
 
 /**
  * The image checks a fake app-server passes (#1162): this "machine" is linux-x64, and the file
- * ORCA starts, and the process it then runs, are the verified Codex 0.171.0 build.
+ * Orrery starts, and the process it then runs, are the verified Codex 0.171.0 build.
  */
 export const PINNED_IMAGE = { sha256: CODEX_VERIFIED_IMAGES["0.171.0"]!["linux-x64"]!, dev: 64769, ino: 1162 };
 export const VERIFIED_IMAGE = {
@@ -69,10 +69,10 @@ export const VERIFIED_IMAGE = {
   packageCheck: async () => undefined,
 };
 
-/** The command a fake app-server lists for ORCA's hook (#1161). */
-export const HOOK_COMMAND = "orca-hook-command";
-/** `hooks/list` showing exactly ORCA's hook, trusted, from its session flags (#1161). */
-export const ORCA_HOOK_LISTED = {
+/** The command a fake app-server lists for Orrery's hook (#1161). */
+export const HOOK_COMMAND = "orrery-hook-command";
+/** `hooks/list` showing exactly Orrery's hook, trusted, from its session flags (#1161). */
+export const ORRERY_HOOK_LISTED = {
   data: [
     {
       cwd: "/",
@@ -95,10 +95,10 @@ export const ORCA_HOOK_LISTED = {
     },
   ],
 };
-/** Config answers of a Codex running ORCA's hook (#1161): web search off, ORCA's hook listed. */
+/** Config answers of a Codex running Orrery's hook (#1161): web search off, Orrery's hook listed. */
 export const HOOKED_CONFIG_ANSWERS = {
   "config/read": () => configRead({}, { config: { web_search: "disabled" } }),
   "configRequirements/read": () => NO_REQUIREMENTS,
-  "hooks/list": () => ORCA_HOOK_LISTED,
+  "hooks/list": () => ORRERY_HOOK_LISTED,
   "mcpServerStatus/list": () => NO_MCP_SERVERS,
 };

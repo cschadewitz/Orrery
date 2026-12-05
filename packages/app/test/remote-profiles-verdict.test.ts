@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { openAuthDirectory, startDaemon, type DaemonHandle } from "@orca/daemon";
+import { openAuthDirectory, startDaemon, type DaemonHandle } from "@orrery/daemon";
 import { helloVerdict } from "../src/main/remote-profiles.js";
 
 const resolver = {
@@ -27,16 +27,16 @@ describe("a credential is accepted only on credential-authenticated proof", () =
   });
 
   const setup = async (mode: "token" | "loopback") => {
-    const dir = mkdtempSync(join(tmpdir(), "orca-verdict-"));
+    const dir = mkdtempSync(join(tmpdir(), "orrery-verdict-"));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
     const auth = openAuthDirectory(join(dir, "auth"));
     const workspaceId = randomUUID();
     const daemon: DaemonHandle = await startDaemon({
-      orcaVersion: "verdict",
+      orreryVersion: "verdict",
       workspaceId,
       capabilities: ["runs.read", "runs.subscribe"],
       source: { subscribe: () => () => {}, eventsRange: async () => [] },
-      // What `orca serve` mounts: the operator reads, discovery among them.
+      // What `orrery serve` mounts: the operator reads, discovery among them.
       operatorSources: { events: {} as never },
       auth:
         mode === "token"

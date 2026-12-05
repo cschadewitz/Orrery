@@ -134,11 +134,11 @@ describe("streamTransport.socket", () => {
         onMessage: (text) => messages.push(text),
         onClose,
       },
-      ["orca.v1"],
+      ["orrery.v1"],
     );
     await vi.waitFor(() => expect(onOpen).toHaveBeenCalled());
     socket.send("ping");
-    await vi.waitFor(() => expect(messages).toEqual(["hello orca.v1", "echo ping"]));
+    await vi.waitFor(() => expect(messages).toEqual(["hello orrery.v1", "echo ping"]));
     socket.close();
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(connect).toHaveBeenCalledTimes(1);
@@ -151,7 +151,7 @@ describe("streamTransport.socket", () => {
     });
     const onOpen = vi.fn();
     const onClose = vi.fn();
-    transport.socket("ws://127.0.0.1:9/socket", { onOpen, onMessage: () => {}, onClose }, ["orca.v1"]);
+    transport.socket("ws://127.0.0.1:9/socket", { onOpen, onMessage: () => {}, onClose }, ["orrery.v1"]);
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(onClose).toHaveBeenCalledTimes(1);

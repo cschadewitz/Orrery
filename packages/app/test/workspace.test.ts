@@ -30,7 +30,7 @@ function rig(options: { bundled?: boolean; explicitUrl?: string; startFails?: bo
   let startFails = options.startFails === true;
 
   const deps: WorkspaceDeps = {
-    findEntry: () => (options.bundled === false ? undefined : "/resources/daemon/orca-daemon.mjs"),
+    findEntry: () => (options.bundled === false ? undefined : "/resources/daemon/orrery-daemon.mjs"),
     start: ({ cwd, readOnly }) => {
       if (startFails) {
         steps.push(`start ${cwd}${readOnly ? " --read-only" : ""} (fails)`);
@@ -106,7 +106,7 @@ describe("Workspace", () => {
     const { workspace, steps } = rig({ explicitUrl: "http://remote:6722" });
     await workspace.connect();
 
-    // No `start`: ORCA_DAEMON_URL is a person saying which store is on screen.
+    // No `start`: ORRERY_DAEMON_URL is a person saying which store is on screen.
     expect(steps.some((step) => step.startsWith("start"))).toBe(false);
     expect(workspace.client.url).toBe("http://remote:6722");
     expect(workspace.snapshot.source).toBe("env");
@@ -163,7 +163,7 @@ describe("Workspace", () => {
     const { workspace } = rig({ bundled: false });
     await expect(workspace.open("/work/other")).rejects.toBeInstanceOf(NoBundledDaemonError);
     // And says what to do instead, rather than leaving a window that did nothing.
-    await expect(workspace.open("/work/other")).rejects.toThrow("orca serve --read-only --cwd /work/other");
+    await expect(workspace.open("/work/other")).rejects.toThrow("orrery serve --read-only --cwd /work/other");
   });
 
   it("stays open on a daemon that would not start, and says so", async () => {
@@ -220,7 +220,7 @@ describe("Workspace", () => {
       onChange: () => {},
     });
     const workspace = new Workspace({
-      findEntry: () => "/resources/daemon/orca-daemon.mjs",
+      findEntry: () => "/resources/daemon/orrery-daemon.mjs",
       start: () => Promise.reject(new Error("the lock file is not writable")),
       client: (url) => ({ url }) as DaemonClient,
       subscribe: () => ({ close: () => {} }) as unknown as DaemonSubscription,
@@ -253,14 +253,14 @@ describe("Workspace", () => {
 
 describe("storeRoot", () => {
   it("takes the workspace above a store a person pointed at directly", () => {
-    expect(storeRoot("/work/project/.orca")).toBe("/work/project");
-    expect(storeRoot("/work/project/.orca/")).toBe("/work/project");
-    expect(storeRoot("C:\\work\\project\\.orca")).toBe("C:\\work\\project");
+    expect(storeRoot("/work/project/.orrery")).toBe("/work/project");
+    expect(storeRoot("/work/project/.orrery/")).toBe("/work/project");
+    expect(storeRoot("C:\\work\\project\\.orrery")).toBe("C:\\work\\project");
   });
 
   it("leaves an ordinary workspace alone", () => {
     expect(storeRoot("/work/project")).toBe("/work/project");
-    expect(storeRoot("/work/.orca-backup")).toBe("/work/.orca-backup");
+    expect(storeRoot("/work/.orrery-backup")).toBe("/work/.orrery-backup");
   });
 });
 

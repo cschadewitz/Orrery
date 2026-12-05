@@ -1,14 +1,14 @@
 /**
- * The daemon the smoke test points the app at: a real `orca demo` store, served by a real
- * `orca serve`, over HTTP, on a port nothing else is using.
+ * The daemon the smoke test points the app at: a real `orrery demo` store, served by a real
+ * `orrery serve`, over HTTP, on a port nothing else is using.
  *
  * It runs the *built* CLI (`packages/cli/dist/main.js`) rather than the sources through
  * tsx, for the same reason the smoke test runs the built app: what ships is what is being
  * smoke-tested. `pnpm run build` is a prerequisite of both.
  *
- * ## Why `orca demo` is not enough on its own (#167)
+ * ## Why `orrery demo` is not enough on its own (#167)
  *
- * `orca demo` drives the program workflow **to completion** with scripted agents, and a
+ * `orrery demo` drives the program workflow **to completion** with scripted agents, and a
  * finished workspace is the wrong fixture for an accessibility audit. Measured against the
  * store it leaves behind:
  *
@@ -21,8 +21,8 @@
  * - `agents.list` answers one agent on one host, so the Agents surface renders one group
  *   heading. That is a real card and a real audit, but it never exercises a second group.
  *
- * Fixing that is this fixture's business and **not `orca demo`'s** — the demo is a person's
- * first look at ORCA and has its own users, and a demo that parked on a gate or left a
+ * Fixing that is this fixture's business and **not `orrery demo`'s** — the demo is a person's
+ * first look at Orrery and has its own users, and a demo that parked on a gate or left a
  * failed run behind would be a worse demo to make a better test. So the fixture takes the
  * finished workspace and adds three things to it, through the daemon's own public surface:
  *
@@ -34,7 +34,7 @@
  * `runs.start`. Nothing is written into the store by hand: a fixture that forged event-log
  * lines would be asserting against a shape the daemon does not produce.
  *
- * The gate parks because `orca serve` installs `PausingHumanInput` whatever the config's
+ * The gate parks because `orrery serve` installs `PausingHumanInput` whatever the config's
  * `humanInput` says (packages/cli/src/commands/index.ts) — unless `--read-only`, which this
  * fixture must not pass and which would take `runs.start` away with it. So a gate with no
  * `autoApproveWhen` lands on `inputs.list` and stays there until somebody answers it.
@@ -54,7 +54,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
-import { PROTOCOL_VERSION, InputsListResultSchema, type OpenInputView } from "@orca/protocol";
+import { PROTOCOL_VERSION, InputsListResultSchema, type OpenInputView } from "@orrery/protocol";
 
 const run = promisify(execFile);
 
@@ -64,13 +64,13 @@ const cli = join(repoRoot, "packages", "cli", "dist", "main.js");
 
 /**
  * `yaml`, resolved from the CLI whose config file this reads rather than added as a
- * dependency of `@orca/app`.
+ * dependency of `@orrery/app`.
  *
- * The app may import only `@orca/protocol` and `@orca/design` from the workspace (ADR
+ * The app may import only `@orrery/protocol` and `@orrery/design` from the workspace (ADR
  * 0008) and that rule is worth keeping true of its `package.json` as well as its imports —
  * so rather than give the app a parser for a file only its test fixture reads, the fixture
  * borrows the one the CLI already installs to read the very same file. `createRequire`
- * anchored at `packages/cli/package.json` resolves exactly what `orca serve` would.
+ * anchored at `packages/cli/package.json` resolves exactly what `orrery serve` would.
  */
 const requireFromCli = createRequire(join(repoRoot, "packages", "cli", "package.json"));
 const { parse: parseYaml } = requireFromCli("yaml") as { parse: (text: string) => unknown };
@@ -98,7 +98,7 @@ export const FIXTURE = {
   gate: {
     workflowId: "smoke-gate",
     title: "Approve the release",
-    question: "Publish orca-daemon 0.4.0 to the internal registry?",
+    question: "Publish orrery-daemon 0.4.0 to the internal registry?",
     destructiveOption: "Publish",
     safeOption: "Hold for review",
   },
@@ -117,9 +117,9 @@ export const FIXTURE = {
 } as const;
 
 export interface Daemon {
-  /** What to put in `ORCA_DAEMON_URL`. */
+  /** What to put in `ORRERY_DAEMON_URL`. */
   url: string;
-  /** The workspace the demo wrote, `.orca` store and all. */
+  /** The workspace the demo wrote, `.orrery` store and all. */
   dir: string;
   /** The fixture-only credential path; the token stays in its private file. */
   tokenFile: string;
@@ -173,7 +173,7 @@ async function waitForHello(url: string, tokenFile: string, timeoutMs = 30_000):
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
-      await rpc(url, tokenFile, "hello", { client: "orca-smoke/0", protocol: PROTOCOL_VERSION });
+      await rpc(url, tokenFile, "hello", { client: "orrery-smoke/0", protocol: PROTOCOL_VERSION });
       return;
     } catch {
       // Not listening yet.
@@ -210,7 +210,7 @@ start: start
 nodes:
   start: { type: start }
 
-  # No autoApproveWhen, so 'orca serve' parks it on inputs.list and leaves it there.
+  # No autoApproveWhen, so 'orrery serve' parks it on inputs.list and leaves it there.
   release:
     type: gate
     name: "${FIXTURE.gate.title}"
@@ -268,19 +268,19 @@ edges:
 `;
 
 /**
- * The config `orca serve` is given: the demo's, plus a second host and the fixture's
+ * The config `orrery serve` is given: the demo's, plus a second host and the fixture's
  * workflows.
  *
  * Written as JSON beside the demo's YAML rather than over it. What makes that work is the
  * extension, not the name: `loadConfig` parses with `JSON.parse` when the path ends in
  * `.json` and with the YAML parser otherwise, and `--config` is explicit here, so this file
  * deliberately is *not* one of `CONFIG_FILENAMES` and nothing will discover it by accident.
- * The demo's own file is left exactly as `orca demo` wrote it, so the sentence it prints —
- * "the workspace also holds a ready-to-use orca.config.yaml" — stays true of a workspace a
+ * The demo's own file is left exactly as `orrery demo` wrote it, so the sentence it prints —
+ * "the workspace also holds a ready-to-use orrery.config.yaml" — stays true of a workspace a
  * person inspects after a failed smoke run.
  */
 async function writeSmokeConfig(dir: string): Promise<string> {
-  const demo = parseYaml(await readFile(join(dir, "orca.config.yaml"), "utf8")) as {
+  const demo = parseYaml(await readFile(join(dir, "orrery.config.yaml"), "utf8")) as {
     hosts: unknown[];
     agents: unknown[];
     workflows: string[];
@@ -301,7 +301,7 @@ async function writeSmokeConfig(dir: string): Promise<string> {
        reports the handshake health this process has *recorded*, which for an agent nobody
        has pinged is `unknown` — so an unreachable host costs nothing and buys the second
        group heading, the `ssh` branch of `transportLabel` and a second `AgentCard`. */
-    hosts: [...demo.hosts, { id: FIXTURE.host.id, type: "ssh", host: "builder-2.invalid", user: "orca" }],
+    hosts: [...demo.hosts, { id: FIXTURE.host.id, type: "ssh", host: "builder-2.invalid", user: "orrery" }],
     /* Appended, not prepended: role resolution falls back to the first agent listing a
        role, and the demo's scripted agent lists them all. Coming second leaves every run
        the demo already recorded — and anything a person starts afterwards — on the agent
@@ -322,7 +322,7 @@ async function writeSmokeConfig(dir: string): Promise<string> {
         args: [join(repoRoot, "packages/testing/dist/scripted-agent/main.js")],
         // This takes precedence over inherited playbook paths and test settings.
         env: {
-          ORCA_PLAYBOOK_JSON: JSON.stringify({
+          ORRERY_PLAYBOOK_JSON: JSON.stringify({
             default: { askPermission: true, permissionPath: FIXTURE.live.subject },
           }),
         },
@@ -340,7 +340,7 @@ async function writeSmokeConfig(dir: string): Promise<string> {
     templates: [...(demo.templates ?? []), join(dir, "smoke-templates", "**", "*.md").replaceAll("\\", "/")],
   };
 
-  const path = join(dir, "orca.smoke.config.json");
+  const path = join(dir, "orrery.smoke.config.json");
   await writeFile(path, JSON.stringify(config, null, 2), "utf8");
   return path;
 }
@@ -368,11 +368,11 @@ async function seedAttention(url: string, tokenFile: string): Promise<void> {
 
 /** Build a demo workspace, add what an audit needs to it, and serve it. Call `stop` however the test ends. */
 export async function startDemoDaemon(): Promise<Daemon> {
-  const dir = await mkdtemp(join(tmpdir(), "orca-smoke-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-smoke-"));
   /* `--keep` because the point is the store it leaves behind; without it demo cleans up.
      (`--dir` already implies it, but saying so is what stops the next reader deleting it.)
 
-     `orca demo` exits non-zero if the program run did not succeed, so `execFile` rejects and
+     `orrery demo` exits non-zero if the program run did not succeed, so `execFile` rejects and
      the smoke test never reaches the window — and it rejects with a `Command failed` whose
      output Node truncates to a couple of lines. The demo's own stdout is where it says what
      went wrong, so it is re-thrown here with the whole thing attached: a broken demo should
@@ -381,7 +381,7 @@ export async function startDemoDaemon(): Promise<Daemon> {
     await run(process.execPath, [cli, "demo", "--dir", dir, "--keep"], { cwd: dir, maxBuffer: 32 * 1024 * 1024 });
   } catch (e) {
     const { stdout = "", stderr = "" } = e as { stdout?: string; stderr?: string };
-    throw new Error(`\`orca demo\` failed, so there is no store to smoke-test\n${stdout}${stderr}`, { cause: e });
+    throw new Error(`\`orrery demo\` failed, so there is no store to smoke-test\n${stdout}${stderr}`, { cause: e });
   }
   const configPath = await writeSmokeConfig(dir);
   const tokenFile = join(dir, "auth", "local-client.token");
@@ -449,10 +449,10 @@ export async function startDemoDaemon(): Promise<Daemon> {
 }
 
 /**
- * The absolute directory `orca demo` ran in when a store fixture was made. Every path the
+ * The absolute directory `orrery demo` ran in when a store fixture was made. Every path the
  * demo recorded starts with it; see `packages/app/test/fixtures/store-v0.6.0/README.md`.
  */
-export const STORE_FIXTURE_ROOT = "/tmp/ORCA_FIXTURE_ROOT";
+export const STORE_FIXTURE_ROOT = "/tmp/ORRERY_FIXTURE_ROOT";
 
 /** What a store fixture daemon adds to the usual handle: the runs the old release wrote. */
 export interface StoreFixtureDaemon extends Omit<Daemon, "startLivePermission"> {
@@ -461,7 +461,7 @@ export interface StoreFixtureDaemon extends Omit<Daemon, "startLivePermission"> 
 }
 
 /**
- * Copy `fixture` (an old release's `.orca`) into a fresh workspace, rewriting the demo's
+ * Copy `fixture` (an old release's `.orrery`) into a fresh workspace, rewriting the demo's
  * recorded root to that workspace, and serve it with the CLI built from this checkout.
  *
  * Nothing is migrated or seeded here: whatever the current daemon does with an old store on
@@ -469,8 +469,8 @@ export interface StoreFixtureDaemon extends Omit<Daemon, "startLivePermission"> 
  * release's config named its own checkout's scripted agent and workflows.
  */
 export async function startStoreFixtureDaemon(fixture: string): Promise<StoreFixtureDaemon> {
-  const dir = await mkdtemp(join(tmpdir(), "orca-upgrade-"));
-  const storeDir = join(dir, ".orca");
+  const dir = await mkdtemp(join(tmpdir(), "orrery-upgrade-"));
+  const storeDir = join(dir, ".orrery");
   await cp(fixture, storeDir, { recursive: true });
 
   const escaped = JSON.stringify(dir).slice(1, -1);
@@ -504,21 +504,21 @@ export async function startStoreFixtureDaemon(fixture: string): Promise<StoreFix
     planning: { plan: "demo", planName: "Demo plan" },
     workspace: { provider: "local", root: dir, hostId: "local" },
   };
-  const configPath = join(dir, "orca.upgrade.config.json");
+  const configPath = join(dir, "orrery.upgrade.config.json");
   await writeFile(configPath, JSON.stringify(config, null, 2), "utf8");
   const tokenFile = join(dir, "auth", "local-client.token");
 
   // #566: ordinary startup refuses a pre-0.7 store unchanged; the supported upgrade is one
-  // explicit `orca store carry-forward`, then the daemon opens the converted store.
-  const orca = (...args: string[]) =>
+  // explicit `orrery store carry-forward`, then the daemon opens the converted store.
+  const orrery = (...args: string[]) =>
     promisify(execFile)(process.execPath, [cli, "--config", configPath, ...args], { cwd: dir, timeout: 120_000 });
-  const refused = await orca("runs").then(
+  const refused = await orrery("runs").then(
     () => undefined,
     (error: { stderr?: string }) => error.stderr ?? "",
   );
   if (refused === undefined || !refused.includes("CARRYOVER_REQUIRED"))
     throw new Error(`startup did not refuse the old store before carry-forward: ${refused ?? "it opened"}`);
-  const carried = await orca("store", "carry-forward");
+  const carried = await orrery("store", "carry-forward");
   if (!carried.stdout.startsWith("carried ")) throw new Error(`carry-forward did not convert: ${carried.stdout}`);
 
   const port = await freePort();

@@ -21,7 +21,7 @@ export function ConfigurationStudioProvider({
   const announce = useAnnounce();
   const lastMessage = useRef<string | undefined>(undefined);
   if (!owned.current && feed.state.phase === "ready" && feed.state.target)
-    owned.current = new ConfigurationStudio(feed.state.data, feed.state.target, window.orca, () => reload.current());
+    owned.current = new ConfigurationStudio(feed.state.data, feed.state.target, window.orrery, () => reload.current());
   const studio = owned.current;
   useUpdateDraft(studio?.retained ?? false);
   useEffect(() => {
@@ -32,10 +32,10 @@ export function ConfigurationStudioProvider({
       if (message && message !== lastMessage.current) announce(message);
       lastMessage.current = message;
     });
-    const targetOff = window.orca.daemonConnection?.subscribe(() => {
-      if (feed.state.phase === "ready") studio.observe(feed.state.data, currentEditorTarget(window.orca));
+    const targetOff = window.orrery.daemonConnection?.subscribe(() => {
+      if (feed.state.phase === "ready") studio.observe(feed.state.data, currentEditorTarget(window.orrery));
     });
-    const connectionOff = window.orca.connection.subscribe(() => change());
+    const connectionOff = window.orrery.connection.subscribe(() => change());
     return () => {
       unsubscribe();
       targetOff?.();

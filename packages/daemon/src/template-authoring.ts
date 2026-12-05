@@ -6,8 +6,9 @@ import { basename, dirname, extname, isAbsolute, join, matchesGlob, posix, relat
 import { isMap, isScalar, isSeq, parseDocument } from "yaml";
 import {
   expandPatterns,
-  OrcaError,
-  parseOrcaConfig,
+  OrreryError,
+  parseOrreryConfig,
+  legacyFallbackPath,
   parsePromptTemplate,
   parseWorkflow,
   releaseAssets,
@@ -17,12 +18,12 @@ import {
   templateReferences,
   TemplateRegistry,
   validateWorkflow,
-  type OrcaConfig,
+  type OrreryConfig,
   type PromptTemplate,
   type WorkflowDefinition,
   type WorkflowGraph,
   type SubworkflowRef,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   ProtocolFault,
   TemplateHistoryResultSchema,
@@ -41,7 +42,7 @@ import {
   type TemplateRenameResult,
   type TemplatePublicationParams,
   type TemplateAssignmentParams,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { coveredBy, nextWorkflowVersion, templateCreateTarget } from "./workflow-drafts.js";
 
 type Diagnostic = TemplateSourceReview["errors"][number];
@@ -69,7 +70,7 @@ function refuse(message: string): never {
   throw new ProtocolFault("CONFIG_STALE", message);
 }
 function invalid(message: string): never {
-  throw new OrcaError("CONFIG_INVALID", message);
+  throw new OrreryError("CONFIG_INVALID", message);
 }
 const assetKey = (path: string) => sha256(resolve(path));
 const EMPTY = sha256("");
@@ -225,21 +226,21 @@ export class TemplateAuthoringService {
   }
   /**
    * The catalog as configured. `read` (only `templates.get`, #1235) also reads a managed server's
-   * shipped assets: `${ORCA_RELEASE}` resolved exactly as the daemon resolved it when it loaded
+   * shipped assets: `${ORRERY_RELEASE}` resolved exactly as the daemon resolved it when it loaded
    * them (`releaseAssets`). Any other `${…}`, and every command that writes, still refuses.
    */
   private async loaded(target: TemplateSourceCandidate["target"], mode: "read" | "write" = "write"): Promise<Loaded> {
     const view = await this.options.readConfig();
-    if (!view.generation) throw new OrcaError("NOT_SUPPORTED", "Template authoring needs configuration generations.");
-    let config: Pick<OrcaConfig, "templates" | "workflows"> = parseOrcaConfig(view.config.parsed);
+    if (!view.generation) throw new OrreryError("NOT_SUPPORTED", "Template authoring needs configuration generations.");
+    let config: Pick<OrreryConfig, "templates" | "workflows"> = parseOrreryConfig(view.config.parsed);
     const patterns = [...config.templates, ...config.workflows];
     const unresolved = (pattern: string) =>
-      (mode === "read" ? pattern.replaceAll("${ORCA_RELEASE}", "") : pattern).includes("${");
+      (mode === "read" ? pattern.replaceAll("${ORRERY_RELEASE}", "") : pattern).includes("${");
     if (patterns.some(unresolved))
-      throw new OrcaError("NOT_SUPPORTED", "Managed release assets require concrete configured paths.");
-    if (mode === "read" && patterns.some((pattern) => pattern.includes("${ORCA_RELEASE}")))
+      throw new OrreryError("NOT_SUPPORTED", "Managed release assets require concrete configured paths.");
+    if (mode === "read" && patterns.some((pattern) => pattern.includes("${ORRERY_RELEASE}")))
       config = await releaseAssets(config).catch(() => {
-        throw new OrcaError("NOT_SUPPORTED", "Managed release assets require a concrete managed release.");
+        throw new OrreryError("NOT_SUPPORTED", "Managed release assets require a concrete managed release.");
       });
     const sources: Source[] = [],
       workflows: WorkflowSource[] = [];
@@ -479,7 +480,7 @@ export class TemplateAuthoringService {
       // bound it hit. It names template text and paths, never fixture values, and is redacted as the
       // rendered text is.
       const reason =
-        error instanceof OrcaError
+        error instanceof OrreryError
           ? redactPreview(error.message.slice(0, 500), loaded.view.config.parsed)
           : "the template could not be rendered";
       invalid(`Preview could not render: ${reason}`);
@@ -520,7 +521,7 @@ export class TemplateAuthoringService {
       })
     )
       invalid("Variant source filename is already in use. Choose another pack name.");
-    const config = parseOrcaConfig(loaded.view.config.parsed);
+    const config = parseOrreryConfig(loaded.view.config.parsed);
     if (!config.templates.some((pattern) => matchesGlob(path, resolve(this.options.baseDir, pattern))))
       invalid("Configured template patterns do not admit a sibling variant. Extend the pattern in Config first.");
     const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(source.text);
@@ -589,7 +590,7 @@ export class TemplateAuthoringService {
     const taken = loaded.sources.find((source) => source.template?.id === params.id);
     if (taken) invalid(`Template ID ${params.id} already exists in ${this.display(taken.path)}. Choose another ID.`);
     const rel = posix.join(target.folder, `${params.id}.md`);
-    const config = parseOrcaConfig(loaded.view.config.parsed);
+    const config = parseOrreryConfig(loaded.view.config.parsed);
     if (!coveredBy(config.templates, rel, this.options.baseDir))
       invalid(
         `${rel} is not in the configuration's templates paths: add ${target.pattern ?? `${target.folder === "." ? "" : `${target.folder}/`}**/*.md`} to the configuration first.`,
@@ -774,7 +775,7 @@ export class TemplateAuthoringService {
         }
         await this.options.changed().catch(() => {});
         if (left.length)
-          throw new OrcaError(
+          throw new OrreryError(
             "CONFIG_INVALID",
             `Renaming failed (${cause instanceof Error ? cause.message : String(cause)}) and could not put back ${left.join("; ")}. The other files were put back; reconcile ${left.length === 1 ? "that file" : "those files"} by hand.`,
           );
@@ -839,7 +840,7 @@ export class TemplateAuthoringService {
       if (apply.outcome === "invalid") {
         const first = apply.validation.errors[0];
         return restore(
-          new OrcaError(
+          new OrreryError(
             "CONFIG_INVALID",
             first
               ? `Activation refused the renamed template: ${first.path}: ${first.message}`
@@ -998,7 +999,7 @@ export class TemplateAuthoringService {
     if (!path.endsWith(`${sep}${named}`)) return path;
     const root = path.slice(0, path.length - named.length);
     const moveTo = join(root, ...newId.split("/")) + ext;
-    const config = parseOrcaConfig(loaded.view.config.parsed);
+    const config = parseOrreryConfig(loaded.view.config.parsed);
     if (!coveredBy(config.templates, this.display(moveTo), this.options.baseDir)) return path;
     const folder = await lstat(dirname(moveTo)).catch(() => undefined);
     if (!folder?.isDirectory() || folder.isSymbolicLink()) return path;
@@ -1140,8 +1141,13 @@ export class TemplateAuthoringService {
       return { written: true, candidateRevision, snapshot };
     });
   }
+  /** Until 0.10, a workspace with only the history's name from before the rename keeps using it. */
   private historyPath(): string {
-    return join(this.options.baseDir, ".orca-template-history.json");
+    return legacyFallbackPath(
+      this.options.baseDir,
+      ".orrery-template-history.json",
+      ".orca-template-history.json", // rename-keep: the history's name before the rename
+    );
   }
   private async historyEntries(): Promise<{ key: string; revision: string; at: string; generation?: string }[]> {
     try {

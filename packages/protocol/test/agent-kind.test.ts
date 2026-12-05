@@ -15,7 +15,7 @@ describe("agentKindOf", () => {
   });
 
   it("recognises an ACP adapter that Node starts, as a managed server's Codex and Claude Code run", () => {
-    const root = "/home/me/.local/share/orca-server";
+    const root = "/home/me/.local/share/orrery-server";
     for (const [id, kind] of [
       ["codex", "codex"],
       ["claude", "claude"],
@@ -53,7 +53,7 @@ describe("agentKindOf", () => {
     expect(agentKindOf("acp", "./bin/agent")).toBe("custom");
     expect(agentKindOf("acp", "")).toBe("custom");
     expect(agentKindOf("acp", "claude-agent-acp-wrapper")).toBe("custom");
-    expect(agentKindOf("orca-daemon", "")).toBe("orca-daemon");
+    expect(agentKindOf("orrery-daemon", "")).toBe("orrery-daemon");
   });
 
   it("never reads an inherited property: a command named like one is a custom command", () => {

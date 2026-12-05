@@ -6,69 +6,69 @@
    the facts they act on instead of running on from the prose around them. Values come from
    tokens only (rule 1); Config owns the only scroller. */
 
-.orca-first-run {
+.orrery-first-run {
   min-width: 0;
   gap: var(--space-4);
 }
 
-.orca-first-run p,
-.orca-first-run h2,
-.orca-first-run h3 {
+.orrery-first-run p,
+.orrery-first-run h2,
+.orrery-first-run h3 {
   margin: 0;
 }
 
-.orca-first-run__header,
-.orca-first-run__step,
-.orca-first-run__notes {
+.orrery-first-run__header,
+.orrery-first-run__step,
+.orrery-first-run__notes {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
 }
 
-.orca-first-run__header p,
-.orca-first-run__step p,
-.orca-first-run__notes p {
+.orrery-first-run__header p,
+.orrery-first-run__step p,
+.orrery-first-run__notes p {
   max-width: var(--measure-prose);
 }
 
-.orca-first-run__header p,
-.orca-first-run__notes p {
+.orrery-first-run__header p,
+.orrery-first-run__notes p {
   color: var(--ink-secondary);
 }
 
 /* Everything under the heading, so a finished setup folds to its heading on Config (#1356). */
-.orca-first-run__body {
+.orrery-first-run__body {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
 }
 
-.orca-first-run__body[hidden] {
+.orrery-first-run__body[hidden] {
   display: none;
 }
 
 /* As wide as its words, under the heading (rule 15). */
-.orca-first-run__toggle {
+.orrery-first-run__toggle {
   align-self: flex-start;
 }
 
-.orca-first-run__notes {
+.orrery-first-run__notes {
   border-top: var(--stroke-hairline) solid var(--border-hairline);
   padding-top: var(--space-3);
 }
 
 /* The step's next act first, then the rest, wrapping between whole buttons (rule 15). */
-.orca-first-run__actions {
+.orrery-first-run__actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
 
-/* A name and the value ORCA holds under it, on the sunken ground that says machine text. */
-.orca-first-run__facts {
+/* A name and the value Orrery holds under it, on the sunken ground that says machine text. */
+.orrery-first-run__facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   column-gap: var(--space-4);
@@ -79,37 +79,37 @@
   border-radius: var(--radius-sm);
 }
 
-.orca-first-run__fact {
+.orrery-first-run__fact {
   display: contents;
 }
 
 /* type: caption */
-.orca-first-run__fact dt {
+.orrery-first-run__fact dt {
   color: var(--ink-secondary);
 }
 
 /* type: mono-id */
-.orca-first-run__fact dd {
+.orrery-first-run__fact dd {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.orca-config[data-config-layout="stacked"] .orca-first-run__facts {
+.orrery-config[data-config-layout="stacked"] .orrery-first-run__facts {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.orca-config[data-config-layout="stacked"] .orca-first-run__fact dd {
+.orrery-config[data-config-layout="stacked"] .orrery-first-run__fact dd {
   margin-bottom: var(--space-1);
 }
 
 /* type: caption — success is quiet (rule 6). */
-.orca-first-run__done {
+.orrery-first-run__done {
   color: var(--ink-secondary);
 }
 
 /* A refusal: its words first, the failed colour only on the rail (rule 4). */
-.orca-first-run__refusal {
+.orrery-first-run__refusal {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -121,7 +121,7 @@
 }
 
 /* The reopening review's agent check (#1370): one line per configured agent. */
-.orca-first-run__checks {
+.orrery-first-run__checks {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -132,7 +132,7 @@
 }
 
 /* The agent choice (#1131): one option per row, its note under its label. */
-.orca-first-run__choice {
+.orrery-first-run__choice {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -142,14 +142,14 @@
   border: 0;
 }
 
-.orca-first-run__option {
+.orrery-first-run__option {
   display: flex;
   gap: var(--space-2);
   align-items: flex-start;
   min-width: 0;
 }
 
-.orca-first-run__option-text {
+.orrery-first-run__option-text {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -157,6 +157,6 @@
   max-width: var(--measure-prose);
 }
 
-.orca-first-run__option-text > :last-child {
+.orrery-first-run__option-text > :last-child {
   color: var(--ink-secondary);
 }

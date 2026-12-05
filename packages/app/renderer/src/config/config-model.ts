@@ -14,7 +14,7 @@ import type {
   EffectiveAgentPolicy,
   EffectiveJudgedRule,
   EffectivePermissionRule,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { counted } from "../ui/count.js";
 
 /* ---------------------------------------------------------------- paths -- */
@@ -39,7 +39,7 @@ export function segmentsOf(path: string): readonly (string | number)[] {
     const [name, ...indices] = part.split("[");
     if (name !== undefined && name !== "") segments.push(name);
     for (const index of indices) {
-      const digits = index.replace("]", "");
+      const digits = index.replaceAll("]", "");
       // `[]` is the schema's "one element of this array" and addresses nothing in a
       // document, so it contributes no segment.
       if (digits !== "") segments.push(Number(digits));
@@ -131,7 +131,7 @@ export const POLICY_LAYERS = [
   },
   {
     source: "default",
-    title: "ORCA's defaults",
+    title: "Orrery's defaults",
     /** No file behind them, so there is nowhere to link to and nothing to edit (#140). */
     editable: false,
   },
@@ -143,7 +143,7 @@ export interface PermissionRow {
   order: number;
   /**
    * `config`, `sidecar` or `default` — the word on the chip. The sidecar is not the YAML,
-   * and `default` is not a document at all: it is the floor `@orca/agents` appends last
+   * and `default` is not a document at all: it is the floor `@orrery/agents` appends last
    * (#140), with no file behind it and nothing `config.set` can address. That is the whole
    * reason the wire grew a third word, and a surface that folded it back into `config`
    * would be reporting rules nobody wrote as if a person had written them.
@@ -226,7 +226,7 @@ export function rowsFrom(policy: AgentPolicyView, source: PolicySource): readonl
  *
  * The order is not re-derived here and must not be: `layerPermissionPolicies` produced it
  * and `decidePermission` matches first-wins down it, so a second opinion in a renderer
- * would be a second answer to "why was this allowed" (`config.ts` in `@orca/protocol`).
+ * would be a second answer to "why was this allowed" (`config.ts` in `@orrery/protocol`).
  * What this does is number the rows and name the document each came from.
  */
 export function agentPolicies(effective: {
@@ -238,7 +238,7 @@ export function agentPolicies(effective: {
     rows: policy.rules.map((rule, index) => ({
       order: index + 1,
       // The wire says which *document*; the surface says "sidecar" because that is what the
-      // file is called everywhere else in ORCA (ADR 0009). `default` is not a document and
+      // file is called everywhere else in Orrery (ADR 0009). `default` is not a document and
       // keeps its own word, so a floor reads as a floor rather than as config (#140).
       source: policySource(rule.source),
       text: describeRule(rule),
@@ -291,4 +291,4 @@ export const PLAIN_RULES_SETUP_NOTE =
 
 /** Said where a daemon reports its judge switched off in its build. */
 export const PLAIN_RULES_INACTIVE_NOTE =
-  "Not active in this version of ORCA. Rules saved here are kept, but they do not change any permission decision yet: every call they would cover still goes to a person.";
+  "Not active in this version of Orrery. Rules saved here are kept, but they do not change any permission decision yet: every call they would cover still goes to a person.";

@@ -3,7 +3,7 @@
  * aliases onto the wrong artifact when rendering the prompt.
  */
 import { rm } from "node:fs/promises";
-import { parseWorkflow, WorkflowRegistry } from "@orca/core";
+import { parseWorkflow, WorkflowRegistry } from "@orrery/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { harness } from "./helpers.js";
 
@@ -24,8 +24,8 @@ nodes:
     agent: { role: builder }
     prompt: "Write the spec and the review."
     produces:
-      - { kind: spec, path: ".orca/work/spec.md" }
-      - { kind: review, path: ".orca/work/review.md" }
+      - { kind: spec, path: ".orrery/work/spec.md" }
+      - { kind: review, path: ".orrery/work/review.md" }
   consume:
     type: agent
     agent: { role: builder }
@@ -38,7 +38,7 @@ nodes:
       - { name: testReport, as: tests, required: false }
       - { kind: review, as: feedback, required: false }
     produces:
-      - { kind: note, path: ".orca/work/note.md" }
+      - { kind: note, path: ".orrery/work/note.md" }
   done: { type: end, outcome: success }
 edges:
   - { from: start, to: seed }

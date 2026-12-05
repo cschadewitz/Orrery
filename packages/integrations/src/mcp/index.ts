@@ -1,4 +1,4 @@
-/** Public entry points for the inbound ORCA MCP adapter. */
+/** Public entry points for the inbound Orrery MCP adapter. */
 export * from "./backend.js";
 export * from "./contracts.js";
 export * from "./server.js";

@@ -10,7 +10,7 @@
  */
 import { UpdateControl } from "./update-control.js";
 import type { JSX } from "react";
-import { STATUS_PRESENTATION } from "@orca/design";
+import { STATUS_PRESENTATION } from "@orrery/design";
 import { shortcutLabel } from "../keyboard-map.js";
 import { OPEN_PALETTE_KEY } from "../palette/use-command-palette.js";
 import { Button, textClass, unit } from "../ui/index.js";
@@ -29,12 +29,12 @@ export interface TitleBarProps {
 
 export function TitleBar({ platform, waitingCount, onOpenAttention, onOpenPalette }: TitleBarProps): JSX.Element {
   return (
-    <div className={`orca-titlebar ${textClass("label")}`} data-platform={platform}>
-      <span className={`orca-titlebar__brand ${textClass("label-strong")}`}>ORCA</span>
+    <div className={`orrery-titlebar ${textClass("label")}`} data-platform={platform}>
+      <span className={`orrery-titlebar__brand ${textClass("label-strong")}`}>Orrery</span>
       {waitingCount ? (
         <button
           type="button"
-          className={`orca-titlebar__attn ${textClass("caption")}`}
+          className={`orrery-titlebar__attn ${textClass("caption")}`}
           data-app-region="no-drag"
           onClick={onOpenAttention}
         >
@@ -42,7 +42,7 @@ export function TitleBar({ platform, waitingCount, onOpenAttention, onOpenPalett
           {unit(waitingCount, "waiting")}
         </button>
       ) : null}
-      <span className="orca-spacer" />
+      <span className="orrery-spacer" />
       <UpdateControl />
       {/* The palette is reachable by mouse as well as by ⌘K — "nothing is reachable by
           keyboard alone or by mouse alone" (docs/design/50-accessibility-and-keyboard.md). */}
@@ -54,8 +54,8 @@ export function TitleBar({ platform, waitingCount, onOpenAttention, onOpenPalett
         onClick={onOpenPalette}
       >
         {/* The word gives way in a narrow bar, the shortcut chip stays (#1559, components.css). */}
-        <span className="orca-titlebar__palette-word">Commands</span>
-        <kbd className={`orca-kbd ${textClass("mono-id")}`}>{shortcutLabel(OPEN_PALETTE_KEY, platform)}</kbd>
+        <span className="orrery-titlebar__palette-word">Commands</span>
+        <kbd className={`orrery-kbd ${textClass("mono-id")}`}>{shortcutLabel(OPEN_PALETTE_KEY, platform)}</kbd>
       </Button>
     </div>
   );

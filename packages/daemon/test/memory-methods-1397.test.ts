@@ -4,11 +4,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
-import { MEMORY_PROMOTION_DEFAULTS, repoIdentity, type MemoryEntry } from "@orca/core";
-import { MEMORY_SUGGESTIONS_UNKNOWN, MemoryService } from "@orca/engine";
-import { MEMORY_CHANGED, MEMORY_METHODS, MEMORY_READ_METHODS, PROTOCOL_VERSION } from "@orca/protocol";
-import { memoryStores } from "@orca/store";
-import { ControlModel, memoryModel, memoryPeople, ReadModel, startDaemon, Subscription } from "@orca/daemon";
+import { MEMORY_PROMOTION_DEFAULTS, repoIdentity, type MemoryEntry } from "@orrery/core";
+import { MEMORY_SUGGESTIONS_UNKNOWN, MemoryService } from "@orrery/engine";
+import { MEMORY_CHANGED, MEMORY_METHODS, MEMORY_READ_METHODS, PROTOCOL_VERSION } from "@orrery/protocol";
+import { memoryStores } from "@orrery/store";
+import { ControlModel, memoryModel, memoryPeople, ReadModel, startDaemon, Subscription } from "@orrery/daemon";
 import {
   Authorizer,
   CredentialStore,
@@ -30,7 +30,7 @@ type Answer = {
 };
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORCA_INCUBATING", "project-memory"));
+beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "project-memory"));
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -68,7 +68,7 @@ async function setup(options: { readOnly?: boolean; memory?: boolean; repo?: str
   closers.push(() => service.close());
   const daemon = await startDaemon({
     capabilities: ["runs.read", ...(options.readOnly ? [] : ["runs.control" as const])],
-    orcaVersion: "test",
+    orreryVersion: "test",
     reads,
     source: orc,
     ...(options.readOnly ? {} : { control: new ControlModel({ orchestrator: orc, reads }) }),
@@ -100,7 +100,7 @@ async function setup(options: { readOnly?: boolean; memory?: boolean; repo?: str
   };
   /** A store-wide socket subscription for `token`; its `memory.changed` frames, as they arrive. */
   const listen = async (token: string) => {
-    const socket = new WebSocket(daemon.socketUrl!, ["orca.v1"], { headers: { authorization: `Bearer ${token}` } });
+    const socket = new WebSocket(daemon.socketUrl!, ["orrery.v1"], { headers: { authorization: `Bearer ${token}` } });
     await new Promise<void>((resolve, reject) => {
       socket.once("open", resolve);
       socket.once("error", reject);
@@ -394,14 +394,14 @@ describe("admission's methods (#1403)", () => {
 
   it("says it cannot suggest when the counters cannot be read, in a sentence that names no daemon path", async () => {
     const { call, tokens, stores } = await setup();
-    const internal = "/srv/orca-internal-7f3a/store/memory/usage/ws.json";
+    const internal = "/srv/orrery-internal-7f3a/store/memory/usage/ws.json";
     vi.spyOn(stores.memory!.usage, "read").mockRejectedValue(
       new Error(`the memory read counters in ${internal} cannot be read`),
     );
     const digest = await call(tokens.owner, "memory.digest");
     expect(digest.result).toMatchObject({ suggestions: [], suggestionsUnknown: MEMORY_SUGGESTIONS_UNKNOWN });
     // Nothing of the daemon's own storage reaches the caller.
-    expect(JSON.stringify(digest)).not.toContain("orca-internal-7f3a");
+    expect(JSON.stringify(digest)).not.toContain("orrery-internal-7f3a");
   });
 
   it("undoes an admission the policy made, from the digest", async () => {

@@ -7,11 +7,11 @@
 import { PassThrough } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import { describe, expect, it, vi } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { parsePromptTemplate, parseWorkflow, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, ProgramService, builtinExecutors, paused } from "@orca/engine";
-import { OrcaAcpAgent, serveAcpFacade } from "@orca/integrations";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { parsePromptTemplate, parseWorkflow, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, ProgramService, builtinExecutors, paused } from "@orrery/engine";
+import { OrreryAcpAgent, serveAcpFacade } from "@orrery/integrations";
+import { memoryStores } from "@orrery/store";
 
 const WORKFLOWS = [
   `id: parked
@@ -107,11 +107,11 @@ async function withClient<T>(
   body: (ctx: ClientCtx, updates: acp.SessionUpdate[]) => Promise<T>,
 ): Promise<{ result: T; updates: acp.SessionUpdate[]; orchestrator: Orchestrator }> {
   const { orchestrator, program } = setup(opts.programWorkflow);
-  const agentApp = new OrcaAcpAgent({
+  const agentApp = new OrreryAcpAgent({
     orchestrator,
     program,
     ...(opts.useClientCwd === undefined ? {} : { useClientCwd: opts.useClientCwd }),
-  }).register(acp.agent({ name: "orca-under-test" }));
+  }).register(acp.agent({ name: "orrery-under-test" }));
   const updates: acp.SessionUpdate[] = [];
   const result = await acp
     .client({ name: "fake-kepler" })
@@ -261,7 +261,7 @@ describe("the facade's prompt grammar", () => {
     });
   });
 
-  it("leaves the workspace to ORCA's own provider when useClientCwd is off", async () => {
+  it("leaves the workspace to Orrery's own provider when useClientCwd is off", async () => {
     const { orchestrator } = await withClient({ useClientCwd: false }, async (ctx) =>
       prompt(ctx, await newSession(ctx), "/run mini"),
     );
@@ -271,7 +271,7 @@ describe("the facade's prompt grammar", () => {
 
   it("rejects a prompt for a session it never opened", async () => {
     // SDK 2.x refuses any session method before `initialize` (-32600), so initialize first
-    // to reach ORCA's own unknown-session check.
+    // to reach Orrery's own unknown-session check.
     const unopened = async (ctx: ClientCtx) => {
       await ctx.request(acp.methods.agent.initialize, {
         protocolVersion: acp.PROTOCOL_VERSION,
@@ -334,7 +334,7 @@ describe("serveAcpFacade", () => {
       }) + "\n",
     );
     await vi.waitFor(() => expect(lines.length).toBeGreaterThan(0));
-    expect(JSON.parse(lines[0]!)).toMatchObject({ id: 1, result: { agentInfo: { name: "orca" } } });
+    expect(JSON.parse(lines[0]!)).toMatchObject({ id: 1, result: { agentInfo: { name: "orrery" } } });
 
     stdin.end();
     await served;

@@ -1,6 +1,6 @@
 /** Builtin field failures agree at load time and runtime, before any context services are used. */
 import { describe, expect, it } from "vitest";
-import { parseWorkflow, validateWorkflow, type NodeDef } from "@orca/core";
+import { parseWorkflow, validateWorkflow, type NodeDef } from "@orrery/core";
 import { builtinExecutors, completed, type StepContext } from "../src/index.js";
 
 const executors = builtinExecutors();

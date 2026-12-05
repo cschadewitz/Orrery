@@ -17,7 +17,7 @@ beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "feed-local-"));
   const files = mkdtempSync(join(tmpdir(), "feed-files-"));
   for (const version of ["99.0.0", "99.0.1"]) {
-    const exe = join(files, `ORCA-${version}-win-x64.exe`);
+    const exe = join(files, `Orrery-${version}-win-x64.exe`);
     writeFileSync(exe, `installer ${version}`);
     writeFileSync(`${exe}.blockmap`, `map ${version}`);
     const yml = join(files, `latest-x64-${version}.yml`);
@@ -57,12 +57,12 @@ describe("local feed", () => {
   });
 
   it("serves installers and blockmaps whole and by range", async () => {
-    expect(await (await get("ORCA-99.0.1-win-x64.exe", "preview")).text()).toBe("installer 99.0.1");
-    const range = await get("ORCA-99.0.0-win-x64.exe", "internal", { Range: "bytes=0-8" });
+    expect(await (await get("Orrery-99.0.1-win-x64.exe", "preview")).text()).toBe("installer 99.0.1");
+    const range = await get("Orrery-99.0.0-win-x64.exe", "internal", { Range: "bytes=0-8" });
     expect(range.status).toBe(206);
     expect(range.headers.get("content-range")).toBe("bytes 0-8/16");
     expect(await range.text()).toBe("installer");
-    expect(await (await get("ORCA-99.0.0-win-x64.exe.blockmap", "internal")).text()).toBe("map 99.0.0");
+    expect(await (await get("Orrery-99.0.0-win-x64.exe.blockmap", "internal")).text()).toBe("map 99.0.0");
   });
 
   it("marks a snapshot complete the way feed-r2.sh does, and validates rings", () => {

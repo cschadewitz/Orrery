@@ -1,20 +1,20 @@
-/** `orca auth issue --mcp-server` writes a credential's catalog MCP server grant (#337). */
+/** `orrery auth issue --mcp-server` writes a credential's catalog MCP server grant (#337). */
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mcpServerDefinitionDigest, secretHostBinding } from "@orca/agents";
-import { HostSpecSchema } from "@orca/core";
-import { skillDigest } from "@orca/engine";
-import { openAuthDirectory } from "@orca/daemon";
+import { mcpServerDefinitionDigest, secretHostBinding } from "@orrery/agents";
+import { HostSpecSchema } from "@orrery/core";
+import { skillDigest } from "@orrery/engine";
+import { openAuthDirectory } from "@orrery/daemon";
 import { authCommand } from "../src/commands/auth.js";
 import type { CommandContext } from "../src/commands/index.js";
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "orca-auth-capability-"));
+  dir = await mkdtemp(join(tmpdir(), "orrery-auth-capability-"));
   await writeFile(
-    join(dir, "orca.config.yaml"),
+    join(dir, "orrery.config.yaml"),
     [
       "version: 1",
       "workflows: []",

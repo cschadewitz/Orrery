@@ -3,21 +3,21 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FakeClock, type OrcaEventInput } from "@orca/core";
-import { fileStores } from "@orca/store";
+import { FakeClock, type OrreryEventInput } from "@orrery/core";
+import { fileStores } from "@orrery/store";
 import {
   askHumanInput,
   HumanInputPending,
   LiveHumanInput,
   type HumanInputQuery,
   type LiveInputBinding,
-} from "@orca/engine";
+} from "@orrery/engine";
 import {
   bindInactiveTypedSidecarOwner,
   createInactiveTypedSidecarStore,
   strictPermissionRuleRevision,
   type CreateScopedRule,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   Authorizer,
   CredentialStore,
@@ -48,12 +48,12 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     },
     rename: async (...args: Parameters<typeof fs.rename>) => {
       await fs.rename(...args);
-      if (String(args[1]).endsWith("orca.permissions.json") && faults.afterDispatch) {
+      if (String(args[1]).endsWith("orrery.permissions.json") && faults.afterDispatch) {
         const hook = faults.afterDispatch;
         faults.afterDispatch = undefined;
         await hook();
       }
-      if (faults.publication && String(args[1]).endsWith("orca.permissions.json"))
+      if (faults.publication && String(args[1]).endsWith("orrery.permissions.json"))
         throw new Error("lost policy acknowledgement");
     },
   };
@@ -67,17 +67,17 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "orca-typed-live-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-typed-live-"));
   roots.push(root);
-  const file = join(root, "orca.permissions.json");
+  const file = join(root, "orrery.permissions.json");
   const stores = fileStores(join(root, "store"));
   const lease = await stores.leases.acquire({ resource: "run:run", holder: "owner" });
   const marker = {
     version: 1,
     workspaceRef: "synthetic:workspace",
     sidecarRef: "synthetic:sidecar",
-    format: "orca-permissions-v2",
-    minimumWriterContract: "orca-typed-sidecar-v1",
+    format: "orrery-permissions-v2",
+    minimumWriterContract: "orrery-typed-sidecar-v1",
     rootBindingRef: "synthetic:original-root-binding",
     enrollmentRef: "synthetic:enrollment",
     state: "enrolled",
@@ -165,8 +165,8 @@ async function fixture() {
   const abort = new AbortController();
   const order: string[] = [];
   let uncertainAppend = false;
-  const emit = async (event: Omit<OrcaEventInput, "runId">) => {
-    await stores.events.append({ ...event, runId: "run" } as OrcaEventInput);
+  const emit = async (event: Omit<OrreryEventInput, "runId">) => {
+    await stores.events.append({ ...event, runId: "run" } as OrreryEventInput);
     if (event.type === "human.answered") {
       order.push("record");
       if (uncertainAppend) throw new Error("lost answer acknowledgement");

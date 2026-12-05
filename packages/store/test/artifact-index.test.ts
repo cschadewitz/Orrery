@@ -3,8 +3,8 @@ import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { sha256, silentLogger, type Artifact } from "@orca/core";
-import { FileArtifactStore } from "@orca/store";
+import { sha256, silentLogger, type Artifact } from "@orrery/core";
+import { FileArtifactStore } from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -25,7 +25,7 @@ const artifact = (id: string): Artifact => ({
 });
 
 it("independent readers see all concurrent writes, recover torn bytes, and preserve the old index schema", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-artifact-index-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-artifact-index-"));
   dirs.push(dir);
   const warnings: string[] = [];
   const logger = {
@@ -58,7 +58,7 @@ it("independent readers see all concurrent writes, recover torn bytes, and prese
 });
 
 it("never exposes valid JSON from an append missing its commit newline", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-artifact-index-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-artifact-index-"));
   dirs.push(dir);
   const store = new FileArtifactStore(dir);
   await store.put(artifact("art_before"), "art_before");

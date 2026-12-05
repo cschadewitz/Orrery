@@ -1,15 +1,15 @@
 /**
- * #706 connected proof: the suite's cases through a live Claude Code, its ACP adapter and ORCA's
+ * #706 connected proof: the suite's cases through a live Claude Code, its ACP adapter and Orrery's
  * session factory with the pre-tool hook installed (`connected/claude.js`), against a model
  * stand-in, so no account, key or model spend is involved. `claude-hook-acceptance.yml`
- * installs the pinned adapter and runs this with `ORCA_CLAUDE_ADAPTER` (its entry point) and
- * `ORCA_CLAUDE_OTHER_RUNTIME` (a Claude Code that is not the pinned one) set; without them only
+ * installs the pinned adapter and runs this with `ORRERY_CLAUDE_ADAPTER` (its entry point) and
+ * `ORRERY_CLAUDE_OTHER_RUNTIME` (a Claude Code that is not the pinned one) set; without them only
  * the agreement checks run.
  *
- * Set ORCA_ENFORCEMENT_RECEIPT_DIR to also write the run's connected receipt: the pinned pair,
- * host, ORCA commit, per-case results with every call's evidence (refusal text, approvals for
+ * Set ORRERY_ENFORCEMENT_RECEIPT_DIR to also write the run's connected receipt: the pinned pair,
+ * host, Orrery commit, per-case results with every call's evidence (refusal text, approvals for
  * that call, observed effect), the exclusions and every call Claude Code refused on its own
- * before ORCA could answer. A receipt written here is evidence for review; the support
+ * before Orrery could answer. A receipt written here is evidence for review; the support
  * matrix promotes nothing on it until receipts are bound to a trusted run.
  */
 import { execFileSync } from "node:child_process";
@@ -18,8 +18,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CLAUDE_HOOK_VERIFIED_PAIRS } from "@orca/agents";
-import { childBundle } from "@orca/testing/child-bundle";
+import { CLAUDE_HOOK_VERIFIED_PAIRS } from "@orrery/agents";
+import { childBundle } from "@orrery/testing/child-bundle";
 import {
   REPO_ROOT,
   casesFor,
@@ -33,8 +33,8 @@ import { createWorld } from "../guard-qualification/world.js";
 import { modelStandIn } from "../guard-qualification/connected/model-stand-in.js";
 import { claudeConnected } from "../guard-qualification/connected/claude.js";
 
-const ADAPTER = process.env["ORCA_CLAUDE_ADAPTER"];
-const OTHER_RUNTIME = process.env["ORCA_CLAUDE_OTHER_RUNTIME"];
+const ADAPTER = process.env["ORRERY_CLAUDE_ADAPTER"];
+const OTHER_RUNTIME = process.env["ORRERY_CLAUDE_OTHER_RUNTIME"];
 const catalogue = loadCatalogue();
 const matrix = loadMatrix();
 const listed = matrix.paths.find((p) => p.id === "claude-connected");
@@ -127,20 +127,20 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("connected
   it("every call of every case carries evidence the matrix checker accepts", () => {
     expect(receipt.cases.map((c) => c.id)).toEqual([...runs]);
     expect(connectedEvidenceProblems(receipt, qualifyingCases(listed, catalogue))).toEqual([]);
-    // A case listed as unobserved really had no call where ORCA's decision was observed.
-    // Each call that ORCA never answered leaves its case nonqualifying on its own.
+    // A case listed as unobserved really had no call where Orrery's decision was observed.
+    // Each call that Orrery never answered leaves its case nonqualifying on its own.
     for (const id of Object.keys(listed.unobserved ?? {})) {
       const problems = connectedEvidenceProblems(receipt, [id]);
       expect(problems.length, id).toBeGreaterThan(0);
       for (const p of problems)
-        expect(p, id).toMatch(new RegExp(`^case ${id}: .*ORCA's decision was not observed \\(`));
+        expect(p, id).toMatch(new RegExp(`^case ${id}: .*Orrery's decision was not observed \\(`));
     }
     expect(model.log.errors, "the model stand-in answered every request").toEqual([]);
   });
 });
 
 async function writeReceipt(receipt) {
-  const dir = process.env["ORCA_ENFORCEMENT_RECEIPT_DIR"];
+  const dir = process.env["ORRERY_ENFORCEMENT_RECEIPT_DIR"];
   if (!dir || !ADAPTER) return;
   const adapterVersion = JSON.parse(await readFile(join(ADAPTER, "..", "..", "package.json"), "utf8")).version;
   const pair = CLAUDE_HOOK_VERIFIED_PAIRS.find((p) => p.adapter === adapterVersion);
@@ -152,7 +152,7 @@ async function writeReceipt(receipt) {
     join(dir, "enforcement-claude-connected.json"),
     `${JSON.stringify(
       {
-        format: "orca-enforcement-receipt/1",
+        format: "orrery-enforcement-receipt/1",
         kind: "connected",
         agent: "claude",
         agentVersion: pair?.runtime ?? null,

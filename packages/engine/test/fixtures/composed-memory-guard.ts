@@ -1,12 +1,12 @@
 /** Actual inactive policy + bounded judge + owned fence. Only records, transport and memory are synthetic. */
-import { lapsed } from "@orca/store";
+import { lapsed } from "@orrery/store";
 import type {
   ApprovedJudgePayloadV1,
   JudgeRequestV1,
   JudgeResultV1,
   PolicyVerdictV1,
   StrictPermissionState,
-} from "@orca/core";
+} from "@orrery/core";
 import { createStrictPolicyPort } from "../../../agents/src/strict-permission.js";
 import {
   createLocalReviewJudge,
@@ -81,7 +81,7 @@ export async function composedMemoryGuard(
         coverageAndState: complete(true),
         mandatoryHuman: complete(false),
         profile: complete({
-          profileRef: "orca-disposable-memory-read-v1",
+          profileRef: "orrery-disposable-memory-read-v1",
           minimumCoverage: "policy-per-ask",
           facts: {
             rawDuplicateKeyValidation: "complete-or-absent",
@@ -108,7 +108,7 @@ export async function composedMemoryGuard(
               hostId: snapshot.invocation.hostId,
               runnerId: snapshot.invocation.runnerId,
               operation: "memory.readText",
-              profileRef: "orca-disposable-memory-read-v1",
+              profileRef: "orrery-disposable-memory-read-v1",
               coverageId: snapshot.coverage.coverageId,
               effectiveCwd: snapshot.cwd,
               workspaceRef: snapshot.workspaceRef,

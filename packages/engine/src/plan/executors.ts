@@ -37,8 +37,8 @@ import {
   type Schedule,
   type SchedulingPolicy,
   type WorkItem,
-} from "@orca/core";
-import { ownsClaim } from "@orca/store";
+} from "@orrery/core";
+import { ownsClaim } from "@orrery/store";
 import type { PlanSnapshot } from "./service.js";
 import { invalidNode, parseNode, validateNode } from "./node-validation.js";
 import {

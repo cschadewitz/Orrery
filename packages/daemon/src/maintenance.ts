@@ -1,6 +1,11 @@
 /** Atomic admission boundary shared by HTTP and socket method dispatch. */
 import { statSync } from "node:fs";
-import { ProtocolFault, MaintenanceParamsSchema, type MaintenanceParams, type MaintenanceResult } from "@orca/protocol";
+import {
+  ProtocolFault,
+  MaintenanceParamsSchema,
+  type MaintenanceParams,
+  type MaintenanceResult,
+} from "@orrery/protocol";
 import {
   MAINTENANCE_RUNTIME_METHOD,
   RuntimeMaintenanceRequestSchema,
@@ -8,7 +13,7 @@ import {
   type RuntimeDrainResult,
   type RuntimeMaintenanceParams,
   type RuntimeMaintenanceResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { RuntimeActivity } from "./runtime-activity.js";
 import type { MethodTable } from "./methods.js";
 export class Maintenance {

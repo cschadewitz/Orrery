@@ -9,7 +9,7 @@
  * failure this feature would introduce rather than fix.
  */
 import { describe, expect, it } from "vitest";
-import { PANE_GEOMETRY } from "@orca/design";
+import { PANE_GEOMETRY } from "@orrery/design";
 import {
   PANE_BOUNDARIES,
   PANE_IDS,

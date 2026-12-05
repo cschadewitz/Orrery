@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { readPrivateFile, validateCredential, validateDiscovery, validateProfile } from "./credential-policy.js";
 
 export function childEnvironment(profile, token) {
-  return { LANG: "C", ...profile.childEnvironment, ORCA_MCP_TOKEN: token };
+  return { LANG: "C", ...profile.childEnvironment, ORRERY_MCP_TOKEN: token };
 }
 
 export async function probeDiscovery(profile, token, fetcher = fetch) {
@@ -38,7 +38,7 @@ export async function launch(paths, options = {}) {
   const { profile, token } = await checkProfile(paths, options);
   const child = (options.spawn ?? spawn)(
     profile.runtime.node,
-    [profile.runtime.cliEntry, "mcp", "--endpoint", profile.endpoint, "--token-env", "ORCA_MCP_TOKEN"],
+    [profile.runtime.cliEntry, "mcp", "--endpoint", profile.endpoint, "--token-env", "ORRERY_MCP_TOKEN"],
     { cwd: profile.runtime.workspaceDir, env: childEnvironment(profile, token), stdio: ["inherit", "pipe", "pipe"] },
   );
   child.stdout.pipe(options.stdout ?? process.stdout);

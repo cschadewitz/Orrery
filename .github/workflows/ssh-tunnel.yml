@@ -1,7 +1,7 @@
 # App-managed SSH tunnels to remote daemons (#874), against a real sshd on the runner's
 # loopback: the tunnel's refusals, host-key pinning and restart, and a profile connection
 # end to end through the app's Workspace to a loopback-only daemon, and automatic sign-in
-# (#875) with this checkout's own CLI as the server's ORCA command, and on Windows the Windows
+# (#875) with this checkout's own CLI as the server's Orrery command, and on Windows the Windows
 # server setup sent over it (#1238). Linux uses the distro
 # OpenSSH; Windows uses the built-in OpenSSH client against the Windows OpenSSH server.
 # The unit halves of the same tests run in the main CI job without an sshd.
@@ -15,7 +15,7 @@ on:
       - packages/protocol/test/remote-access.test.ts
       - packages/protocol/src/server-setup.ts
       - packages/protocol/test/server-setup-windows-live.test.ts
-      - tools/deploy/orca-server-setup.ps1
+      - tools/deploy/orrery-server-setup.ps1
       - packages/app/src/main/remote-profiles.ts
       - packages/app/src/main/remote-credentials.ts
       - packages/cli/src/commands/auth.ts
@@ -76,7 +76,7 @@ jobs:
           for i in $(seq 20); do nc -z 127.0.0.1 2222 && break; sleep 0.5; done
           ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i "$b/client" -p 2222 \
             "$USER@127.0.0.1" true
-          # A hostile user config and known-hosts file: ORCA's tunnels must not read either.
+          # A hostile user config and known-hosts file: Orrery's tunnels must not read either.
           # If they did, ProxyCommand would fail every connection and the forwards would differ.
           cat > ~/.ssh/config <<'CONF'
           Host *
@@ -89,8 +89,8 @@ jobs:
             LocalCommand false
             ForwardAgent yes
           CONF
-          echo "orca-live ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >> ~/.ssh/known_hosts
-          echo "ORCA_SSH_TUNNEL_TEST={\"destination\":\"$USER@127.0.0.1\",\"sshPort\":2222,\"identity\":\"$b/client\"}" >> "$GITHUB_ENV"
+          echo "orrery-live ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >> ~/.ssh/known_hosts
+          echo "ORRERY_SSH_TUNNEL_TEST={\"destination\":\"$USER@127.0.0.1\",\"sshPort\":2222,\"identity\":\"$b/client\"}" >> "$GITHUB_ENV"
 
       # The sign-in test runs the CLI on the server side over ssh: it needs the built CLI.
       - name: Build the CLI
@@ -157,7 +157,7 @@ jobs:
           }
           ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL -i "$b\client" -p 2222 "$env:USERNAME@127.0.0.1" "echo ok"
           if ($LASTEXITCODE -ne 0) { throw "ssh to the loopback sshd failed" }
-          # A hostile user config: ORCA's tunnels must not read it (ProxyCommand would fail them).
+          # A hostile user config: Orrery's tunnels must not read it (ProxyCommand would fail them).
           New-Item -ItemType Directory -Force "$env:USERPROFILE\.ssh" | Out-Null
           @(
             "Host *",
@@ -168,12 +168,12 @@ jobs:
             "  LocalCommand false"
           ) | Set-Content -Encoding ascii "$env:USERPROFILE\.ssh\config"
           $test = @{ destination = "$env:USERNAME@127.0.0.1"; sshPort = 2222; identity = "$b\client" } | ConvertTo-Json -Compress
-          "ORCA_SSH_TUNNEL_TEST=$test" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "ORRERY_SSH_TUNNEL_TEST=$test" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       # The sign-in test runs the CLI on the server side over ssh: it needs the built CLI.
       - name: Build the CLI
         run: pnpm exec tsc -b packages/cli
-      # One file at a time: the setup's inventory refuses a machine where an ORCA process runs,
+      # One file at a time: the setup's inventory refuses a machine where an Orrery process runs,
       # and the sign-in tests run the CLI on this same machine.
       - name: Tunnel and profile tests against the sshd
         run: pnpm exec vitest run --no-file-parallelism packages/protocol/test/remote-access.test.ts packages/protocol/test/server-setup-windows-live.test.ts packages/app/test/remote-profiles

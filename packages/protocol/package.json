@@ -1,5 +1,5 @@
 {
-  "name": "@orca/protocol",
+  "name": "@orrery/protocol",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -59,7 +59,7 @@
     "dist"
   ],
   "dependencies": {
-    "@orca/core": "workspace:*",
+    "@orrery/core": "workspace:*",
     "zod": "^4.6.7"
   }
 }

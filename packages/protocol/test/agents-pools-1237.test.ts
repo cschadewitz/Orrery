@@ -4,7 +4,7 @@
  * parses a 2.19 result and drops them, because neither object is strict.
  */
 import { describe, expect, it } from "vitest";
-import { AgentsListResultSchema, SessionSlotsViewSchema } from "@orca/protocol";
+import { AgentsListResultSchema, SessionSlotsViewSchema } from "@orrery/protocol";
 
 const OLD = {
   agents: [],

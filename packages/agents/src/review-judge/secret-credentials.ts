@@ -27,8 +27,8 @@
  *   sender trusted: a real network sender is separate work with its own review, and nothing here activates one. Every refusal is a fixed code, never a value or provider text.
  */
 import { inspect } from "node:util";
-import type { SecretDefinition, SecretSource, SecretsConfig } from "@orca/core";
-import { secretSource, sharesPinnedSource } from "@orca/core";
+import type { SecretDefinition, SecretSource, SecretsConfig } from "@orrery/core";
+import { secretSource, sharesPinnedSource } from "@orrery/core";
 import type { AgentHost } from "../host.js";
 import { readLocalSecret } from "../hosts/local-host.js";
 import { secretHostBinding, secretSourceBinding, type AuthorizeSecretUse, type SecretUse } from "../secrets.js";

@@ -3,19 +3,19 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promise
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
+import { AgentRegistry } from "@orrery/agents";
 import {
   consoleLogger,
-  OrcaEventSchema,
+  OrreryEventSchema,
   RunStateSchema,
   parseWorkflow,
   TemplateRegistry,
   WorkflowRegistry,
-  type OrcaEvent,
+  type OrreryEvent,
   type WorkflowDefinition,
-} from "@orca/core";
-import { builtinExecutors, completed, Orchestrator, PausingHumanInput, type StepContext } from "@orca/engine";
-import { fileStores, memoryStores, type Stores } from "@orca/store";
+} from "@orrery/core";
+import { builtinExecutors, completed, Orchestrator, PausingHumanInput, type StepContext } from "@orrery/engine";
+import { fileStores, memoryStores, type Stores } from "@orrery/store";
 import {
   notificationsFor,
   ReadModel,
@@ -23,7 +23,7 @@ import {
   OwnershipStore,
   orchestratorResolver,
   startDaemon,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 
 const TOKEN = "sensitive-launch-token-91a";
 const NESTED = "sensitive-nested-token-38b";
@@ -33,7 +33,7 @@ afterEach(async () => {
   for (const dir of directories.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 const directory = async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-protected-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-protected-"));
   directories.push(dir);
   return dir;
 };
@@ -102,7 +102,7 @@ function noSecrets(value: unknown) {
 describe("protected execution inputs", () => {
   it("keeps admission, live projections, agent payloads, diagnostics and both notification paths public", async () => {
     const stores = memoryStores();
-    const events: OrcaEvent[] = [];
+    const events: OrreryEvent[] = [];
     stores.events.subscribe((event) => events.push(event));
     const logs: string[] = [];
     let reached!: () => void;
@@ -253,7 +253,7 @@ describe("protected execution inputs", () => {
     expect(state.run.vars.copied).toBe("[REDACTED]");
     expect(state.run.vars.box).toEqual({ "[REDACTED]": "[REDACTED]" });
     expect(RunStateSchema.safeParse(state).success).toBe(true);
-    for (const event of await orc.events(state.run.id)) expect(OrcaEventSchema.safeParse(event).success).toBe(true);
+    for (const event of await orc.events(state.run.id)) expect(OrreryEventSchema.safeParse(event).success).toBe(true);
     expect((await orc.events(state.run.id)).find((event) => event.type === "step.scheduled")?.payload.attempt).toBe(1);
     const gate = Object.values(state.humanInputs)[0]!;
     expect(gate.options[0]).toMatchObject({ id: "ship", destructive: true });
@@ -324,7 +324,7 @@ edges: []`);
     const credentials = new CredentialStore();
     const token = (await credentials.issue({ principal: "parent-test", preset: "owner" })).token;
     const daemon = await startDaemon({
-      orcaVersion: "integration",
+      orreryVersion: "integration",
       reads,
       source: first,
       capabilities: ["runs.read"],

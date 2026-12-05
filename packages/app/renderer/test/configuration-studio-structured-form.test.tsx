@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState, type JSX } from "react";
-import { THEMES } from "@orca/design";
+import { THEMES } from "@orrery/design";
 import { StructuredForm, type StructuredFormProps } from "../src/config/structured-form/structured-form.js";
 import { ChangePreview } from "../src/config/structured-form/change-preview.js";
 import { projectEdits } from "../src/config/structured-form/collection-model.js";
@@ -473,7 +473,7 @@ describe("authority, redaction, validation and keyboard boundaries", () => {
   it("keeps a withheld field's name and note apart (#1560)", () => {
     const form = renderForm(object({ version: { ...scalar(), visibility: "withheld" } }), { version: 3 });
     const field = within(form.container).getByRole("group", { name: "version" });
-    expect(field.classList.contains("orca-config__section")).toBe(true);
+    expect(field.classList.contains("orrery-config__section")).toBe(true);
     const lines = [...field.children].map((child) => child.textContent);
     expect(lines).toEqual(["version", "Value withheld. Authorized raw editing is separate."]);
   });

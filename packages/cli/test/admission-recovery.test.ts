@@ -13,9 +13,9 @@ afterEach(async () => {
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 it("discovers, inspects and reconciles a file-backed prepared admission after restart", async () => {
-  const cwd = await mkdtemp(join(tmpdir(), "orca-cli-admission-"));
+  const cwd = await mkdtemp(join(tmpdir(), "orrery-admission-"));
   directories.push(cwd);
-  const configPath = join(cwd, "orca.config.json");
+  const configPath = join(cwd, "orrery.config.json");
   await writeFile(
     configPath,
     JSON.stringify({ workflows: ["flow.yaml"], templates: [], program: { workflow: "flow", itemWorkflow: "flow" } }),
@@ -59,7 +59,7 @@ it("discovers, inspects and reconciles a file-backed prepared admission after re
   const restarted = await bootstrap({ cwd, configPath, submissionAuthority: localSubmissionAuthority });
   expect(await restarted.orchestrator.listRuns()).toEqual([accepted.runId]);
   expect((await restarted.orchestrator.getState(accepted.runId)).run.status).toBe("created");
-  expect(errors.join(" ")).toContain(`orca resume ${accepted.runId}`);
+  expect(errors.join(" ")).toContain(`orrery resume ${accepted.runId}`);
   expect(await call("reconcile", prepared.admissionId)).toBe(0);
   expect(JSON.parse(lines[0]!)).toEqual(accepted);
   expect(await restarted.orchestrator.listRuns()).toEqual([accepted.runId]);

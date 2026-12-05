@@ -5,7 +5,7 @@
  * offers live controls (`AgentSession.liveControls`: the Claude Agent SDK and Codex app-server routes). A
  * daemon method finds it by run and step, reads its diagnostics, and applies a control; each
  * control that took effect is written to the run's log as `agent.session.controlled`, with the
- * verified actor and ORCA's own line for what changed.
+ * verified actor and Orrery's own line for what changed.
  *
  * Only the process driving the run holds its sessions: a run driven elsewhere, parked or
  * finished has none here, and a control for it is refused.
@@ -30,15 +30,15 @@ import type {
   LiveSessionControlKind,
   LiveSessionDiagnostics,
   LiveSettingsCheckpoint,
-} from "@orca/agents";
-import { OrcaError, publicActor, type MutationActor, type OrcaEventInput } from "@orca/core";
+} from "@orrery/agents";
+import { OrreryError, publicActor, type MutationActor, type OrreryEventInput } from "@orrery/core";
 
 export interface LiveSessionEntry {
   runId: string;
   stepRunId: string;
   session: AgentSession;
   /** Writes one event to the run's log, as the run's own driver. */
-  emit: (event: Omit<OrcaEventInput, "runId">) => Promise<unknown>;
+  emit: (event: Omit<OrreryEventInput, "runId">) => Promise<unknown>;
 }
 
 export interface LiveSessionView {
@@ -144,13 +144,13 @@ export class LiveSessions {
     const entry = hold?.entry;
     const controls = entry?.session.liveControls;
     if (!hold || !entry || !controls || entry.session.id !== sessionId)
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_STATE",
         `step ${stepRunId} of run ${runId} has no live session ${sessionId} that this daemon can control`,
         { runId, stepRunId, sessionId },
       );
     if (!controls.kinds.includes(control.kind))
-      throw new OrcaError("NOT_SUPPORTED", `the session of step ${stepRunId} does not take ${control.kind}`, {
+      throw new OrreryError("NOT_SUPPORTED", `the session of step ${stepRunId} does not take ${control.kind}`, {
         runId,
         stepRunId,
         kind: control.kind,

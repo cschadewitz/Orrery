@@ -1,6 +1,6 @@
 /**
  * Forking and rewinding a Codex thread (#1175) against the real pinned `codex app-server` and the
- * shared model stand-in, when ORCA_CODEX_BIN names the pinned Codex (skipped otherwise):
+ * shared model stand-in, when ORRERY_CODEX_BIN names the pinned Codex (skipped otherwise):
  *
  * - a fork keeps the source's turns up to its fork point, and the fork and the source go on
  *   independently of each other;
@@ -11,16 +11,16 @@ import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed } from "vitest";
-import { AgentSpecSchema, silentLogger } from "@orca/core";
-import { LocalHost, openCodexAppServerSession, type CodexFork } from "@orca/agents";
+import { AgentSpecSchema, silentLogger } from "@orrery/core";
+import { LocalHost, openCodexAppServerSession, type CodexFork } from "@orrery/agents";
 import { modelStandIn, script, type ModelStandIn, type Step } from "./codex-model-stand-in.js";
 
-const CODEX = process.env.ORCA_CODEX_BIN;
+const CODEX = process.env.ORRERY_CODEX_BIN;
 
-/** A command the model asks to run outside the sandbox, which ORCA's answerer allows. */
+/** A command the model asks to run outside the sandbox, which Orrery's answerer allows. */
 const escalated = (cmd: string): Step => ({
   tool: "exec_command",
-  args: { cmd, sandbox_permissions: "require_escalated", justification: "ORCA's fork test" },
+  args: { cmd, sandbox_permissions: "require_escalated", justification: "Orrery's fork test" },
 });
 
 describe.skipIf(!CODEX)("forking and rewinding a thread against the real pinned Codex", () => {
@@ -32,7 +32,7 @@ describe.skipIf(!CODEX)("forking and rewinding a thread against the real pinned 
   });
   afterAll(() => model?.server.close());
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "orca-1175-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1175-")));
     codexHome = join(root, "codex-home");
     await mkdir(codexHome);
     await mkdir(join(root, "work"));
@@ -46,7 +46,7 @@ describe.skipIf(!CODEX)("forking and rewinding a thread against the real pinned 
         `name = "standin"`,
         `base_url = "${model.url}"`,
         `wire_api = "responses"`,
-        `env_key = "ORCA_1175_KEY"`,
+        `env_key = "ORRERY_1175_KEY"`,
       ].join("\n") + "\n",
     );
     model.requests.length = 0;
@@ -63,7 +63,7 @@ describe.skipIf(!CODEX)("forking and rewinding a thread against the real pinned 
         driver: "codex-app-server",
         env: {
           CODEX_HOME: codexHome,
-          ORCA_1175_KEY: "sk-orca-1175-test",
+          ORRERY_1175_KEY: "sk-orrery-1175-test",
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },
@@ -108,9 +108,9 @@ describe.skipIf(!CODEX)("forking and rewinding a thread against the real pinned 
     const source = await open(join(root, "work"));
     let point: string | undefined;
     try {
-      await source.prompt(say("orca-1175-shared", escalated("true")), { timeoutMs: 60_000 });
+      await source.prompt(say("orrery-1175-shared", escalated("true")), { timeoutMs: 60_000 });
       point = source.forkPoint;
-      await source.prompt(say("orca-1175-source-only"), { timeoutMs: 60_000 });
+      await source.prompt(say("orrery-1175-source-only"), { timeoutMs: 60_000 });
       const fork = await open(join(root, "fork"), {
         sessionId: source.acpSessionId,
         at: point!,
@@ -122,17 +122,17 @@ describe.skipIf(!CODEX)("forking and rewinding a thread against the real pinned 
         expect(fork.acpSessionId).not.toBe(source.acpSessionId);
         expect(fork.forkedFrom).toEqual({ sessionId: source.acpSessionId, at: point });
         expect(fork.workspaceRoots).toEqual([join(root, "fork")]);
-        await fork.prompt(say("orca-1175-fork-only"), { timeoutMs: 60_000 });
+        await fork.prompt(say("orrery-1175-fork-only"), { timeoutMs: 60_000 });
         // The fork has the shared history up to its point, and not what the source did after it.
-        expect(lastRequest()).toContain("orca-1175-shared");
-        expect(lastRequest()).not.toContain("orca-1175-source-only");
+        expect(lastRequest()).toContain("orrery-1175-shared");
+        expect(lastRequest()).not.toContain("orrery-1175-source-only");
       } finally {
         await fork.close();
       }
-      await source.prompt(say("orca-1175-source-again"), { timeoutMs: 60_000 });
+      await source.prompt(say("orrery-1175-source-again"), { timeoutMs: 60_000 });
       // The source never sees the fork's turns.
-      expect(lastRequest()).toContain("orca-1175-source-only");
-      expect(lastRequest()).not.toContain("orca-1175-fork-only");
+      expect(lastRequest()).toContain("orrery-1175-source-only");
+      expect(lastRequest()).not.toContain("orrery-1175-fork-only");
     } finally {
       await source.close();
     }

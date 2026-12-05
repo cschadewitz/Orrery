@@ -8,7 +8,7 @@
  *   the artifact's data, the same path a decision's `field` reads with.
  */
 import { describe, expect, it } from "vitest";
-import { parseWorkflow, validateWorkflow, type ArtifactSpec } from "@orca/core";
+import { parseWorkflow, validateWorkflow, type ArtifactSpec } from "@orrery/core";
 import { builtinExecutors, completed, validateArtifact } from "../src/index.js";
 
 describe("NodeExecutorRegistry.validateNode", () => {

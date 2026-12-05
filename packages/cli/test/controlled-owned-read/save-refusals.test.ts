@@ -3,7 +3,7 @@
  */
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { fileStores } from "@orca/store";
+import { fileStores } from "@orrery/store";
 import * as daemonTransport from "../../../daemon/src/server.js";
 import { runControlledOwnedReadTest } from "./producer.js";
 import { bootstrap, supervisor } from "./fixture.js";
@@ -43,7 +43,7 @@ it.each(["missing", "refusing", "hanging"] as const)(
           expect(selected?.ok).toBe(true);
           if (selected?.ok) expect(selected.result).toMatchObject({ outcome: "answered" });
         }
-        const stores = fileStores(join(c.base, "workspace/.orca"));
+        const stores = fileStores(join(c.base, "workspace/.orrery"));
         const answers = await stores.events.readTypes("controlled", ["human.answered"]);
         expect(answers.filter((event) => event.type === "human.answered").map((event) => event.payload.answer)).toEqual(
           choice === "save" ? [] : [choice === "deny" ? "deny" : "once"],
@@ -68,7 +68,7 @@ it("the saved standing grant qualifies a fresh action after the original action 
   c.options.phase = (name, work) =>
     originalPhase(name, async () => {
       if (name === "rule-read") {
-        const stores = fileStores(join(c.base, "workspace/.orca"));
+        const stores = fileStores(join(c.base, "workspace/.orrery"));
         const approved = (await stores.events.readTypes("controlled", ["agent.permission"]))[0]!;
         const payload = (await stores.execution.getPayload(
           "controlled",
@@ -96,7 +96,7 @@ it("the saved standing grant qualifies a fresh action after the original action 
     });
   try {
     const result = await runControlledOwnedReadTest(c.base, "connected", c.options);
-    const stores = fileStores(join(c.base, "workspace/.orca"));
+    const stores = fileStores(join(c.base, "workspace/.orrery"));
     const payload = (await stores.execution.getPayload("controlled", result.authorizationRefs[1]!, "agent.update")) as {
       update: { text: string };
     };
@@ -122,7 +122,7 @@ it("connects actual Save, separately settled original Allow once and fresh rule 
     { phase: "rule-read", offset: 2, length: 4, bytes: "spos" },
   ]);
   expect(result.initialRevision).not.toBe(result.finalRevision);
-  const stores = fileStores(join(c.base, "workspace/.orca"));
+  const stores = fileStores(join(c.base, "workspace/.orrery"));
   const records = await Promise.all(
     result.authorizationRefs.map((ref) => stores.execution.getPayload("controlled", ref, "agent.update")),
   );

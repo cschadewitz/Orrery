@@ -25,7 +25,7 @@ const result = buildSync({
   metafile: true,
   tsconfig: join(repo, "tsconfig.json"),
   banner: {
-    js: "import { createRequire as __orcaCreateRequire } from 'node:module'; const require = __orcaCreateRequire(import.meta.url);",
+    js: "import { createRequire as __orreryCreateRequire } from 'node:module'; const require = __orreryCreateRequire(import.meta.url);",
   },
   external: ["bufferutil", "utf-8-validate"],
   logLevel: "silent",
@@ -46,7 +46,7 @@ fs.writeFileSync(
   JSON.stringify({
     version: 1,
     entry: "controlled-child.mjs",
-    profileRef: "orca-owned-file-read-v1",
+    profileRef: "orrery-owned-file-read-v1",
     sources,
     producerSha256: hash(fs.readFileSync(join(target, "controlled-producer.mjs"))),
     childSha256: hash(fs.readFileSync(join(target, "controlled-child.mjs"))),

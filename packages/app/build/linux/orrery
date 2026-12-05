@@ -1,0 +1,4 @@
+#!/bin/sh
+# /usr/bin/orrery, owned by the orrery-desktop package (#1207). The .deb always installs the
+# app at /opt/Orrery; the launcher there does the work.
+exec /opt/Orrery/resources/bin/orrery "$@"

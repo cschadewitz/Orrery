@@ -58,7 +58,7 @@ export function ServerUpdatePanel({
   useEffect(() => {
     void refresh();
   }, [refresh, connection]);
-  if (connection.orcaVersion === undefined || !preview) return null;
+  if (connection.orreryVersion === undefined || !preview) return null;
   const managed = connection.managedServer;
   const { serverVersion, targetVersion, declared, approved } = preview;
   const approve = async () => {
@@ -90,7 +90,7 @@ export function ServerUpdatePanel({
     (!approved || approved.adapter !== declared.adapter || approved.manifest !== declared.manifest),
   );
   return (
-    <section className="orca-connection-stack" aria-labelledby="connected-server-title">
+    <section className="orrery-connection-stack" aria-labelledby="connected-server-title">
       <h3 id="connected-server-title" className={textClass("label-strong")}>
         Connected server
       </h3>
@@ -123,7 +123,7 @@ export function ServerUpdatePanel({
           <Text style="caption" as="p">
             The server reports: {declared.adapter} with {declared.manifest}
           </Text>
-          <PathInput label="Updater (orca-release.py)" value={adapter} onChange={setAdapter} />
+          <PathInput label="Updater (orrery-release.py)" value={adapter} onChange={setAdapter} />
           <PathInput label="Deployment manifest" value={manifest} onChange={setManifest} />
           {adapter.trim() && manifest.trim() && (
             <Well label="Command the app will run on the server">
@@ -175,14 +175,14 @@ function PathInput({
 }): JSX.Element {
   const id = useId();
   return (
-    <div className="orca-field">
-      <label className={`orca-field__label ${textClass("label-strong")}`} htmlFor={id}>
+    <div className="orrery-field">
+      <label className={`orrery-field__label ${textClass("label-strong")}`} htmlFor={id}>
         {label}
       </label>
-      <div className="orca-field__control">
+      <div className="orrery-field__control">
         <input
           id={id}
-          className={`orca-input ${textClass("mono-id")}`}
+          className={`orrery-input ${textClass("mono-id")}`}
           value={value}
           spellCheck={false}
           onChange={(event) => onChange(event.target.value)}
@@ -222,10 +222,10 @@ export function describe(outcome: ServerUpdateOutcome): string {
 
 /** The panel, fed from the bridge's live connection snapshot. */
 export function ConnectedServer({ bridge }: { bridge: ServerUpdateBridge }): JSX.Element | null {
-  const [connection, setConnection] = useState<ConnectionSnapshot>(() => window.orca.connection.read());
+  const [connection, setConnection] = useState<ConnectionSnapshot>(() => window.orrery.connection.read());
   useEffect(() => {
-    const off = window.orca.connection.subscribe(setConnection);
-    setConnection(window.orca.connection.read());
+    const off = window.orrery.connection.subscribe(setConnection);
+    setConnection(window.orrery.connection.read());
     return off;
   }, []);
   return <ServerUpdatePanel bridge={bridge} connection={connection} />;

@@ -1,12 +1,12 @@
 /**
  * The memory benchmark's baselines on the real agents (#1390): Claude Code and Codex, installed
- * at the versions their definitions pin, each driven over ACP by a real `orca serve`, with the
+ * at the versions their definitions pin, each driven over ACP by a real `orrery serve`, with the
  * stand-in model answering in each agent's own API. No account, key or network is needed, and
  * nothing here measures a model: it measures what each agent carries from one request to the
  * next, which is the agent's doing.
  *
  * It needs the agents installed (`node tools/benchmarks/memory/install-agents.js <dir>`) and
- * `ORCA_MEMORY_BENCH_AGENTS=<dir>`; without that the suite is skipped, and the workflow that
+ * `ORRERY_MEMORY_BENCH_AGENTS=<dir>`; without that the suite is skipped, and the workflow that
  * runs it (memory-benchmark-agents.yml) fails if anything was.
  *
  * What it holds the pinned versions to:
@@ -30,15 +30,15 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { childBundle } from "@orca/testing/child-bundle";
+import { childBundle } from "@orrery/testing/child-bundle";
 import { loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { BACKENDS, runBenchmark } from "../benchmarks/memory/harness.js";
 import { validateReport } from "../benchmarks/memory/report.js";
 import { STAND_IN_MODEL } from "../benchmarks/memory/stand-in/model.js";
 
-const agentsDir = process.env.ORCA_MEMORY_BENCH_AGENTS;
+const agentsDir = process.env.ORRERY_MEMORY_BENCH_AGENTS;
 const here = dirname(fileURLToPath(import.meta.url));
-const scratch = await mkdtemp(join(tmpdir(), "orca-memory-agents-test-"));
+const scratch = await mkdtemp(join(tmpdir(), "orrery-memory-agents-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 
 /** A run starts a daemon and a real agent for every step; three of them fit in this. */
@@ -55,7 +55,7 @@ describe.skipIf(!agentsDir)("memory benchmark: Claude Code and Codex", () => {
     const built = childBundle("memory-benchmark-daemon", {
       entries: { main: join(here, "fixtures/memory-benchmark/daemon-entry.js") },
     });
-    if (!built?.main) throw new Error("the ORCA CLI could not be bundled for this run");
+    if (!built?.main) throw new Error("the Orrery CLI could not be bundled for this run");
     cli = built.main;
   });
   const run = (options) =>
@@ -63,7 +63,7 @@ describe.skipIf(!agentsDir)("memory benchmark: Claude Code and Codex", () => {
       seeds: [1],
       agentsDir,
       scratch: join(scratch, "runs"),
-      orca: { command: [process.execPath, cli], commit: "0".repeat(40), dirty: false },
+      orrery: { command: [process.execPath, cli], commit: "0".repeat(40), dirty: false },
       ...options,
     });
   /** `[corrections, success]` of each request: the evidence a probe leaves in the report. */

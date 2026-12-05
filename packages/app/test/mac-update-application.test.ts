@@ -3,19 +3,19 @@ import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
-import { fenceDirectory } from "@orca/protocol/first-run-fence";
+import { fenceDirectory } from "@orrery/protocol/first-run-fence";
 import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import type { IpcMain, BrowserWindow } from "electron";
 import { afterEach, expect, it, vi } from "vitest";
-import type { OrcaBridge } from "../src/bridge.js";
+import type { OrreryBridge } from "../src/bridge.js";
 import { MacCandidateSession } from "../src/main/mac-update-candidates.js";
 import { MacUpdateApplication, installMacUpdateIPC } from "../src/main/mac-update-application.js";
 import { macUpdateRehearsal } from "./mac-update-rehearsal-fixture.js";
 import { fencePorts, selectFenceDirectory } from "../../protocol/test/fixtures/fence-ports.js";
-import { ClosedUpdateWindow, enterUpdateWriter, provisionUpdateWindow } from "@orca/protocol/update-window";
+import { ClosedUpdateWindow, enterUpdateWriter, provisionUpdateWindow } from "@orrery/protocol/update-window";
 
 const source = stripTypeScriptTypes(
   readFileSync(new URL("../src/preload/index.cts", import.meta.url), "utf8").replace(
@@ -57,7 +57,7 @@ async function admitFixture(closed: boolean, beforeProvision?: (layout: FixtureL
     // Own cleanup before mkdtemp/mkdir/provisioning can fail, including final refusal.
     closers.push(close);
     try {
-      root = await mkdtemp(join(closed ? process.cwd() : tmpdir(), "orca-mac-app-"));
+      root = await mkdtemp(join(closed ? process.cwd() : tmpdir(), "orrery-mac-app-"));
       const data = join(root, "data");
       if (closed) {
         const control = join(root, "control");
@@ -139,7 +139,7 @@ async function fixture(
     epoch: () => epoch,
     held: () => held,
   });
-  let bridge!: OrcaBridge;
+  let bridge!: OrreryBridge;
   const invoke = vi.fn(async (channel: string, params: unknown, targetEpoch: number) =>
     handlers.get(channel)!({ sender, senderFrame }, params, targetEpoch),
   );
@@ -148,7 +148,7 @@ async function fixture(
     process: { platform: "darwin" },
     require: () => ({
       contextBridge: {
-        exposeInMainWorld: (_name: string, value: OrcaBridge) => {
+        exposeInMainWorld: (_name: string, value: OrreryBridge) => {
           bridge = value;
         },
       },
@@ -156,7 +156,7 @@ async function fixture(
         send: vi.fn(),
         invoke,
         sendSync: (channel: string) => {
-          if (channel === "orca:daemon.read") return { epoch };
+          if (channel === "orrery:daemon.read") return { epoch };
           const event = { sender, senderFrame, returnValue: undefined };
           ipc.emit(channel, event);
           return event.returnValue;
@@ -391,7 +391,7 @@ it.skipIf(process.platform === "win32")(
       "preparing",
       "waiting",
     ]);
-    expect(h.invoke).toHaveBeenCalledWith("orca:macUpdate.act", command, h.f.target.epoch);
+    expect(h.invoke).toHaveBeenCalledWith("orrery:macUpdate.act", command, h.f.target.epoch);
     expect(h.f.inspect).toHaveBeenCalledOnce();
     h.held(true);
     expect(await h.bridge.macUpdates!.act({ ...command, action: "defer" })).toMatchObject({

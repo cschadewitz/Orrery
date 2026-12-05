@@ -69,7 +69,7 @@ def init(spec):
 
     # What is kept is held aside first: a bound directory may lie inside a hidden one, and the
     # few devices a program needs lie inside /dev.
-    stage = "/run/orca-stage"
+    stage = "/run/orrery-stage"
     os.mkdir(stage, 0o700)
     for index, bind in enumerate(spec["binds"]):
         held = os.path.join(stage, str(index))

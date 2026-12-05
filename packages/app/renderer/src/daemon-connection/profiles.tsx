@@ -2,7 +2,7 @@
  * Saved SSH connection profiles in the connection dialog (#874). The app opens the tunnel,
  * pins the server's host key and keeps the profile's credential in the OS keychain; this
  * list only names profiles and asks main to act on them. Nothing secret crosses the bridge:
- * main signs in on the first connect by having ORCA on the server issue a credential (#875),
+ * main signs in on the first connect by having Orrery on the server issue a credential (#875),
  * and a credential imported by hand comes through a file picker that main owns.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
@@ -128,15 +128,15 @@ export function setupSummary(
     case "ready":
       return signIn && !signIn.ok
         ? {
-            text: `${profile.name} is set up as an ORCA server (v${setup.version ?? "?"}), but signing in failed: ${signIn.message}`,
+            text: `${profile.name} is set up as an Orrery server (v${setup.version ?? "?"}), but signing in failed: ${signIn.message}`,
             alert: true,
           }
         : {
-            text: `${profile.name} is an ORCA server (v${setup.version ?? "?"}), and this computer is signed in.${setup.startsAt === "logon" ? LOGON_ONLY : ""}`,
+            text: `${profile.name} is an Orrery server (v${setup.version ?? "?"}), and this computer is signed in.${setup.startsAt === "logon" ? LOGON_ONLY : ""}`,
             alert: false,
           };
     case "refused":
-      return { text: `ORCA was not set up on ${profile.name}: ${setup.detail ?? ""}`, alert: true };
+      return { text: `Orrery was not set up on ${profile.name}: ${setup.detail ?? ""}`, alert: true };
     case "failed":
       return {
         text: `Setting up ${profile.name} failed at "${setup.step ?? "?"}": ${setup.detail ?? ""} Everything it changed is back as it was; set it up again once this is fixed.`,
@@ -341,15 +341,15 @@ export function ConnectionProfiles({
   };
 
   return (
-    <section className="orca-connection-stack" aria-labelledby="daemon-profiles-title">
+    <section className="orrery-connection-stack" aria-labelledby="daemon-profiles-title">
       <h3 ref={title} tabIndex={-1} id="daemon-profiles-title" className={textClass("label-strong")}>
         SSH profiles
       </h3>
       <Text style="caption" as="p">
-        ORCA opens its own SSH tunnel with your keys or agent, pins the server&apos;s host key on the first connect, and
-        signs in by having ORCA on the server issue this computer a credential, kept in the system keychain and renewed
-        before it expires. Your ssh config is not used: enter the user, port and key here. The daemon stays on the
-        server&apos;s loopback.
+        Orrery opens its own SSH tunnel with your keys or agent, pins the server&apos;s host key on the first connect,
+        and signs in by having Orrery on the server issue this computer a credential, kept in the system keychain and
+        renewed before it expires. Your ssh config is not used: enter the user, port and key here. The daemon stays on
+        the server&apos;s loopback.
       </Text>
       {list.length === 0 && !editing && (
         <Text style="caption" as="p">
@@ -357,12 +357,12 @@ export function ConnectionProfiles({
         </Text>
       )}
       {list.map((profile) => (
-        <div key={profile.id} className="orca-connection-stack">
+        <div key={profile.id} className="orrery-connection-stack">
           <Text style="body" as="p">
             {profile.name} <span className={textClass("mono-id")}>{profile.destination}</span>
             {current === profile.id ? " · connected" : ""}
           </Text>
-          <div className="orca-chips">
+          <div className="orrery-chips">
             {profile.tailnet && <Chip>On your tailnet</Chip>}
             <Chip>{credentialChip(profile)}</Chip>
             {profile.pendingRevocations ? (
@@ -381,7 +381,7 @@ export function ConnectionProfiles({
             </Chip>
           </div>
           {armed === profile.id ? (
-            <div ref={armedRow} className="orca-dialog__actions">
+            <div ref={armedRow} className="orrery-dialog__actions">
               <Text style="caption" as="p">
                 Removes the profile, its pinned host key and its stored credential, and revokes the credential on the
                 server when it can be reached.
@@ -400,7 +400,7 @@ export function ConnectionProfiles({
                       setArmed(undefined);
                       if (revoke === "not-reached")
                         setNotice(
-                          `Removed ${profile.name}. ${profile.destination} could not be reached, so its credential stays valid there until it expires. Revoke it there with "orca auth revoke".`,
+                          `Removed ${profile.name}. ${profile.destination} could not be reached, so its credential stays valid there until it expires. Revoke it there with "orrery auth revoke".`,
                         );
                     },
                   )
@@ -410,7 +410,7 @@ export function ConnectionProfiles({
               </Button>
             </div>
           ) : (
-            <div className="orca-dialog__actions">
+            <div className="orrery-dialog__actions">
               <Button
                 size="sm"
                 tone="primary"
@@ -434,7 +434,7 @@ export function ConnectionProfiles({
                   disabledReason="Connect to another daemon first"
                   onClick={() => setUp(profile)}
                 >
-                  Set up ORCA server
+                  Set up Orrery server
                 </Button>
               )}
               {profiles.hostAgents && profile.hostKeyPinned && (
@@ -538,7 +538,7 @@ export function ConnectionProfiles({
           }}
         />
       ) : (
-        <div className="orca-dialog__actions">
+        <div className="orrery-dialog__actions">
           <Button
             size="sm"
             disabled={disabled}
@@ -566,9 +566,9 @@ export function ConnectionProfiles({
       {addingMachine && editing && (
         <Text style="caption" as="p">
           Saving checks the machine over SSH and shows you its host keys, the account and what will be installed. Once
-          you confirm, it sets the machine up as a managed ORCA server: this version&apos;s signed server bundle and a
+          you confirm, it sets the machine up as a managed Orrery server: this version&apos;s signed server bundle and a
           systemd user service (on Windows, a scheduled task), then signs this computer in. It refuses a machine that
-          already has an ORCA it did not install. Linux x64 with Python 3.8 or newer, or Windows x64 with its OpenSSH
+          already has an Orrery it did not install. Linux x64 with Python 3.8 or newer, or Windows x64 with its OpenSSH
           Server on.
         </Text>
       )}
@@ -584,8 +584,8 @@ export function ConnectionProfiles({
       )}
       {settingUp && (
         <Text style="caption" as="p" role="status">
-          Setting up the ORCA server on {list.find((p) => p.id === settingUp)?.destination ?? "the machine"}. This takes
-          a few minutes.
+          Setting up the Orrery server on {list.find((p) => p.id === settingUp)?.destination ?? "the machine"}. This
+          takes a few minutes.
         </Text>
       )}
       {steps.length > 0 && (
@@ -609,7 +609,7 @@ export function ConnectionProfiles({
             ? { showAgents: () => void stillBound(setUpNext).then((ok) => ok && setAgentsFor(setUpNext.id)) }
             : {})}
           connect={() => void stillBound(setUpNext).then((ok) => ok && connect(setUpNext.id))}
-          {...(setUpNext.node !== undefined && close && window.orca?.remotes?.enrollFromTailnet
+          {...(setUpNext.node !== undefined && close && window.orrery?.remotes?.enrollFromTailnet
             ? {
                 addToWorkspace: () =>
                   void stillBound(setUpNext).then((ok) => {
@@ -633,14 +633,14 @@ export function ConnectionProfiles({
         />
       )}
       {approval && (
-        <div className="orca-connection-stack" role="alert">
+        <div className="orrery-connection-stack" role="alert">
           <Text style="caption" as="p">
             Tailscale SSH is waiting for you to approve the connection to{" "}
             {list.find((p) => p.id === approval.profileId)?.name ?? "this machine"}. The page is on{" "}
             <span className={textClass("mono-id")}>{approval.host}</span>.
           </Text>
           {profiles.openLoginApproval && (
-            <div className="orca-dialog__actions">
+            <div className="orrery-dialog__actions">
               <Button size="sm" tone="primary" onClick={() => void profiles.openLoginApproval?.(approval.profileId)}>
                 Open approval page
               </Button>
@@ -686,15 +686,15 @@ function SetUpNext({
   done(this: void): void;
 }): JSX.Element {
   return (
-    <div className="orca-connection-stack" role="group" aria-label={`Next steps for ${name}`}>
+    <div className="orrery-connection-stack" role="group" aria-label={`Next steps for ${name}`}>
       <Text style="label-strong" as="p">
         Next steps for {name}
       </Text>
       <ol>
         <li>
           <Text style="caption" as="span">
-            Install and sign in the agents it should run{showAgents ? " (Agents, below)" : ""}. ORCA carries each pinned
-            agent from this computer.
+            Install and sign in the agents it should run{showAgents ? " (Agents, below)" : ""}. Orrery carries each
+            pinned agent from this computer.
           </Text>
         </li>
         <li>
@@ -711,7 +711,7 @@ function SetUpNext({
           </Text>
         </li>
       </ol>
-      <div className="orca-dialog__actions">
+      <div className="orrery-dialog__actions">
         {showAgents && (
           <Button size="sm" disabled={disabled} onClick={showAgents}>
             Agents
@@ -740,7 +740,7 @@ function SetUpNext({
 }
 
 /**
- * The agents ORCA can put on a managed server (#1236): each one's pinned version, whether that
+ * The agents Orrery can put on a managed server (#1236): each one's pinned version, whether that
  * exact install is there and whether it is signed in. Install carries the pinned packages from
  * this computer and shows the server config that runs the agent; Sign in runs the agent's own
  * device-code sign-in there, and shows the page's host and the code. Main opens the page. An
@@ -795,9 +795,9 @@ export function HostAgents({
     await refresh();
   };
   return (
-    <div className="orca-connection-stack" role="group" aria-label={`Agents on ${name}`}>
+    <div className="orrery-connection-stack" role="group" aria-label={`Agents on ${name}`}>
       <Text style="caption" as="p">
-        Agents on {name}. Installing copies the version this ORCA pins from this computer; signing in uses the
+        Agents on {name}. Installing copies the version this Orrery pins from this computer; signing in uses the
         agent&apos;s own sign-in, approved in your browser, and the sign-in stays on that machine.
       </Text>
       {!agents && !error && (
@@ -806,7 +806,7 @@ export function HostAgents({
         </Text>
       )}
       {agents?.map((agent) => (
-        <div key={agent.agent} className="orca-dialog__actions">
+        <div key={agent.agent} className="orrery-dialog__actions">
           <Text style="caption" as="span">
             {agent.name} {agent.version}:{" "}
             {agent.problem
@@ -850,9 +850,9 @@ export function HostAgents({
       {agents
         ?.filter((agent) => agent.installed && agent.signIn === "yourself")
         .map((agent) => (
-          <div key={`${agent.agent}-sign-in`} className="orca-connection-stack">
+          <div key={`${agent.agent}-sign-in`} className="orrery-connection-stack">
             <Text style="caption" as="p">
-              ORCA does not sign {agent.name} in. Sign in with your own account on {name}: connect to it (for example
+              Orrery does not sign {agent.name} in. Sign in with your own account on {name}: connect to it (for example
               with tailscale ssh) and run{agent.signInCommand ? ":" : " its auth login."}
             </Text>
             {agent.signInCommand && (
@@ -863,7 +863,7 @@ export function HostAgents({
           </div>
         ))}
       {prompt && (
-        <div className="orca-connection-stack" role="alert">
+        <div className="orrery-connection-stack" role="alert">
           <Text style="caption" as="p">
             {prompt.code ? (
               <>
@@ -883,7 +883,7 @@ export function HostAgents({
             )}
           </Text>
           {prompt.host && profiles.openAgentSignIn && (
-            <div className="orca-dialog__actions">
+            <div className="orrery-dialog__actions">
               <Button
                 size="sm"
                 tone="primary"
@@ -896,10 +896,10 @@ export function HostAgents({
         </div>
       )}
       {settings && (
-        <div className="orca-connection-stack">
+        <div className="orrery-connection-stack">
           <Text style="caption" as="p">
-            To run it there, add this to the server&apos;s orca.config.yaml (Settings &gt; Edit YAML after connecting),
-            then apply it:
+            To run it there, add this to the server&apos;s orrery.config.yaml (Settings &gt; Edit YAML after
+            connecting), then apply it:
           </Text>
           <pre className={textClass("mono-id")} aria-label={`Server config for ${settings.agent}`}>
             {settings.text}
@@ -939,9 +939,9 @@ function ServerConfirmation({
   const { fingerprints } = inspection;
   const [carry, setCarry] = useState(true);
   return (
-    <div className="orca-connection-stack" role="group" aria-label="Confirm server setup">
+    <div className="orrery-connection-stack" role="group" aria-label="Confirm server setup">
       <Text style="label-strong" as="p">
-        Set up {name} as an ORCA server?
+        Set up {name} as an Orrery server?
       </Text>
       <Text style="caption" as="p">
         {inspection.advertised
@@ -969,10 +969,10 @@ function ServerConfirmation({
       <Text style="caption" as="p">
         As <span className={textClass("mono-id")}>{inspection.account}</span> on {inspection.destination}:{" "}
         {inspection.current
-          ? `verify and repair ORCA ${inspection.current} in ${inspection.root}`
-          : `install ORCA ${inspection.version} from its signed server bundle in ${inspection.root}`}
+          ? `verify and repair Orrery ${inspection.current} in ${inspection.root}`
+          : `install Orrery ${inspection.version} from its signed server bundle in ${inspection.root}`}
         {inspection.os === "windows"
-          ? ", register and start its scheduled task (\\ORCA\\orca-server: at boot, so it runs without a login, where the account may register that; otherwise at the account's logon, and the setup says so), then sign this computer in."
+          ? ", register and start its scheduled task (\\Orrery\\orrery-server: at boot, so it runs without a login, where the account may register that; otherwise at the account's logon, and the setup says so), then sign this computer in."
           : ", enable and start its systemd user service (with lingering, so it runs without a login), then sign this computer in."}
       </Text>
       {carries && (
@@ -995,7 +995,7 @@ function ServerConfirmation({
           )}
         </ConfigField>
       )}
-      <div className="orca-dialog__actions">
+      <div className="orrery-dialog__actions">
         <Button size="sm" onClick={cancel}>
           Cancel
         </Button>
@@ -1008,7 +1008,7 @@ function ServerConfirmation({
 }
 
 /**
- * What a Windows machine needs before ORCA can reach it (#1238): its own OpenSSH Server, turned
+ * What a Windows machine needs before Orrery can reach it (#1238): its own OpenSSH Server, turned
  * on by a line the person runs there, told in full before they run it.
  */
 function WindowsSshStep({
@@ -1020,14 +1020,14 @@ function WindowsSshStep({
 }): JSX.Element {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="orca-connection-stack" role="group" aria-label="Turn on OpenSSH on Windows">
+    <div className="orrery-connection-stack" role="group" aria-label="Turn on OpenSSH on Windows">
       <Text style="label-strong" as="p">
         First, on {machine}: turn on its OpenSSH Server
       </Text>
       <Text style="caption" as="p">
-        Tailscale SSH has no Windows server, so ORCA reaches a Windows machine through the OpenSSH Server that Windows
-        ships. Windows Update installs and updates it; ORCA does not bundle it, and you maintain nothing for it beyond
-        Windows Update. Run this once there, in an administrator PowerShell. It downloads ORCA&apos;s setup step for
+        Tailscale SSH has no Windows server, so Orrery reaches a Windows machine through the OpenSSH Server that Windows
+        ships. Windows Update installs and updates it; Orrery does not bundle it, and you maintain nothing for it beyond
+        Windows Update. Run this once there, in an administrator PowerShell. It downloads Orrery&apos;s setup step for
         this version and runs it only if it is exactly the file this app ships (SHA-256 {bootstrap.sha256.slice(0, 12)}
         …).
       </Text>
@@ -1046,13 +1046,13 @@ function WindowsSshStep({
         Windows does not promise when. If sshd is stopped, run the line again to recover.
       </Text>
       <pre
-        className={`orca-input ${textClass("mono-id")}`}
+        className={`orrery-input ${textClass("mono-id")}`}
         aria-label="PowerShell command"
         style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
       >
         {bootstrap.command}
       </pre>
-      <div className="orca-dialog__actions">
+      <div className="orrery-dialog__actions">
         <Button
           size="sm"
           onClick={() => {
@@ -1077,7 +1077,7 @@ function ProfileEditor({
 }: {
   draft: Draft;
   disabled: boolean;
-  /** Opened by Add a machine: only a machine ORCA can set up may be picked. */
+  /** Opened by Add a machine: only a machine Orrery can set up may be picked. */
   settingUp: boolean;
   /** The dialog opened straight into this editor: its first field takes focus. */
   focusFirst?: boolean;
@@ -1132,7 +1132,7 @@ function ProfileEditor({
       {(control) => (
         <input
           {...control}
-          className={`orca-input ${textClass(mono ? "mono-id" : "body")}`}
+          className={`orrery-input ${textClass(mono ? "mono-id" : "body")}`}
           value={draft[key]}
           disabled={disabled}
           onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
@@ -1143,7 +1143,7 @@ function ProfileEditor({
   return (
     <div
       ref={root}
-      className="orca-connection-stack"
+      className="orrery-connection-stack"
       role="group"
       aria-label={initial.id ? "Edit profile" : "New profile"}
     >
@@ -1165,7 +1165,7 @@ function ProfileEditor({
           {(control) => (
             <select
               {...control}
-              className={`orca-input ${textClass("mono-id")}`}
+              className={`orrery-input ${textClass("mono-id")}`}
               value={draft.tailnet?.node ?? ""}
               disabled={disabled}
               onChange={(event) => pick(event.target.value)}
@@ -1201,7 +1201,7 @@ function ProfileEditor({
       {field(
         "serverCommand",
         "Server command",
-        "ORCA's command line on the server, which issues this profile's credential. Leave empty for orca-cli on its PATH (a profile saved empty before 0.8.1 keeps using orca), or enter a full path (with / on Windows too).",
+        "Orrery's command line on the server, which issues this profile's credential. Leave empty for orrery on its PATH (a profile saved empty before 0.8.1 keeps using orrery), or enter a full path (with / on Windows too).",
       )}
       {field(
         "serverConfig",
@@ -1226,7 +1226,7 @@ function ProfileEditor({
           </label>
         )}
       </ConfigField>
-      <div className="orca-dialog__actions">
+      <div className="orrery-dialog__actions">
         <Button size="sm" onClick={cancel}>
           Cancel
         </Button>

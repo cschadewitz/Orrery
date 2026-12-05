@@ -4,11 +4,11 @@
  * The provider is asked once per run (child runs inherit the parent's workspace
  * unless a work item asks for its own). Implementations: local directory,
  * git worktree per work item (below), Kepler task worktrees, T3 Code threads
- * (see @orca/integrations).
+ * (see @orrery/integrations).
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { OrcaError, type Request, type WorkItem, type Workspace } from "@orca/core";
+import { OrreryError, type Request, type WorkItem, type Workspace } from "@orrery/core";
 
 const execFileAsync = promisify(execFile);
 
@@ -50,8 +50,8 @@ export const GIT_REF =
 export function refAllowed(ref: string, patterns: readonly string[] | undefined): boolean {
   return (patterns ?? []).some((p) => (p.endsWith("/*") ? ref.startsWith(p.slice(0, -1)) : ref === p));
 }
-export function gitRefRefusal(ref: string, why: string): OrcaError {
-  return new OrcaError("NOT_SUPPORTED", `git ref '${ref.slice(0, 200)}' cannot be used: ${why}`, {
+export function gitRefRefusal(ref: string, why: string): OrreryError {
+  return new OrreryError("NOT_SUPPORTED", `git ref '${ref.slice(0, 200)}' cannot be used: ${why}`, {
     gitRef: ref.slice(0, 200),
   });
 }
@@ -60,12 +60,12 @@ export function gitRefRefusal(ref: string, why: string): OrcaError {
  * `gitRefRefusal` marked `moved`, so an admission can report it as final (`GIT_REF_MOVED`)
  * rather than as an incomplete admission to reconcile.
  */
-export function gitRefMoved(ref: string, why: string): OrcaError {
+export function gitRefMoved(ref: string, why: string): OrreryError {
   const refusal = gitRefRefusal(ref, why);
-  return new OrcaError(refusal.code, refusal.message, { ...refusal.details, moved: true });
+  return new OrreryError(refusal.code, refusal.message, { ...refusal.details, moved: true });
 }
-export function isGitRefMoved(error: unknown): error is OrcaError {
-  return error instanceof OrcaError && error.code === "NOT_SUPPORTED" && error.details?.moved === true;
+export function isGitRefMoved(error: unknown): error is OrreryError {
+  return error instanceof OrreryError && error.code === "NOT_SUPPORTED" && error.details?.moved === true;
 }
 
 /** What a fork step's own checkout is made from (#1140). */
@@ -99,7 +99,7 @@ export interface WorkspaceProvider {
 }
 
 /** Branch prefix shared with GitWorktreeProvider, so a work item's branch has one name whichever provider made it. */
-export const WORK_ITEM_BRANCH_PREFIX = "orca/";
+export const WORK_ITEM_BRANCH_PREFIX = "orrery/";
 
 async function git(cwd: string, args: string[]): Promise<{ ok: boolean; out: string; err: string }> {
   try {
@@ -113,8 +113,8 @@ async function git(cwd: string, args: string[]): Promise<{ ok: boolean; out: str
 
 /**
  * Runs work in one shared directory. When that directory is a git checkout and the run
- * is for a work item, the provider checks out `orca/<slug>` (creating it from the current
- * HEAD if needed) so the branch an agent commits to is ORCA's choice, not a side effect of
+ * is for a work item, the provider checks out `orrery/<slug>` (creating it from the current
+ * HEAD if needed) so the branch an agent commits to is Orrery's choice, not a side effect of
  * the previous run, and records the branch it replaced as `previousBranch` (#139). The
  * previous branch is not restored: `release()` is never called by the orchestrator.
  */
@@ -138,7 +138,7 @@ export class LocalWorkspaceProvider implements WorkspaceProvider {
     const args = exists ? ["checkout", branch] : ["checkout", "-b", branch];
     const r = await git(cwd, args);
     if (!r.ok)
-      throw new OrcaError("INTERNAL", `git checkout of ${branch} failed: ${r.err}`, {
+      throw new OrreryError("INTERNAL", `git checkout of ${branch} failed: ${r.err}`, {
         cwd,
         cmd: `git ${args.join(" ")}`,
       });

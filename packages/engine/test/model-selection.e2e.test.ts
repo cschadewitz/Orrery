@@ -6,9 +6,9 @@
  */
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { openAcpSession, type AgentRegistry, type AgentSession } from "@orca/agents";
-import { OrcaError, parseWorkflow, readJsonl, WorkflowRegistry, type SessionConfigOption } from "@orca/core";
-import { scriptedAgentSpec, type PlaybookInput } from "@orca/testing";
+import { openAcpSession, type AgentRegistry, type AgentSession } from "@orrery/agents";
+import { OrreryError, parseWorkflow, readJsonl, WorkflowRegistry, type SessionConfigOption } from "@orrery/core";
+import { scriptedAgentSpec, type PlaybookInput } from "@orrery/testing";
 import { afterAll, describe, expect, it } from "vitest";
 import { harness } from "./helpers.js";
 
@@ -40,12 +40,12 @@ nodes:
     type: agent
     agent: { role: builder }
     prompt: "first"
-    produces: [{ kind: first, path: ".orca/first.md" }]
+    produces: [{ kind: first, path: ".orrery/first.md" }]
   second:
     type: agent
     agent: { role: builder }
     prompt: "second"
-    produces: [{ kind: second, path: ".orca/second.md" }]
+    produces: [{ kind: second, path: ".orrery/second.md" }]
   done: { type: end, outcome: success }
 edges:
   - { from: start, to: first }
@@ -76,7 +76,7 @@ async function setup(
   const spec = scriptedAgentSpec({
     id: "claude",
     playbookJson: playbook,
-    stateFile: join(h.dir, ".orca-test", "claude.json"),
+    stateFile: join(h.dir, ".orrery-test", "claude.json"),
     promptLog: h.promptLog,
     ...rest,
   });
@@ -145,7 +145,7 @@ describe("applying a run's model (#187)", () => {
         get(target, prop, receiver) {
           if (prop === "setConfigOption")
             return async (id: string, value: string | boolean) => {
-              if (++sets === 2) throw new OrcaError("AGENT_PROTOCOL", "not now");
+              if (++sets === 2) throw new OrreryError("AGENT_PROTOCOL", "not now");
               return target.setConfigOption(id, value);
             };
           return Reflect.get(target, prop, receiver) as unknown;

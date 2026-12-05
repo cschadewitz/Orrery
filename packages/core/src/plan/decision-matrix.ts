@@ -2,7 +2,7 @@
  * Weighted decision matrix.
  *
  * An agent (or a human) fills in criteria with weights and options with a score
- * per criterion; ORCA does the arithmetic so the ranking is reproducible and
+ * per criterion; Orrery does the arithmetic so the ranking is reproducible and
  * auditable rather than buried in prose. `minimize` criteria (cost, effort,
  * risk) are inverted on the scale before weighting. The result also says how
  * close the call was and which criteria are pivotal, so a gate can ask a human

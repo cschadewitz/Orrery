@@ -22,8 +22,8 @@ const step = (workflow, job, name) => workflow.jobs[job].steps.find((s) => s.nam
 const signing = {
   WINDOWS_SIGNING_PUBLISHER_CN: "Jane Q. Example",
   WINDOWS_SIGNING_ENDPOINT: "https://eus.codesigning.azure.net/",
-  WINDOWS_SIGNING_ACCOUNT: "orca-signing",
-  WINDOWS_SIGNING_PROFILE: "orca-public",
+  WINDOWS_SIGNING_ACCOUNT: "orrery-signing",
+  WINDOWS_SIGNING_PROFILE: "orrery-public",
 };
 
 it.skipIf(process.platform === "win32")(
@@ -140,7 +140,7 @@ it("leaves the ordinary Desktop lane unsigned", () => {
 describe("the packaged updater publisher check", () => {
   const cn = "Jane Q. Example";
   const config = (publisher) =>
-    `provider: generic\nurl: https://updates.invalid/\nchannel: latest-x64\n${publisher}updaterCacheDirName: orca-updater\n`;
+    `provider: generic\nurl: https://updates.invalid/\nchannel: latest-x64\n${publisher}updaterCacheDirName: orrery-updater\n`;
 
   it("accepts exactly the approved CN, as a list or a string", () => {
     expect(() => verifyUpdatePublisher(config(`publisherName:\n  - ${cn}\n`), cn)).not.toThrow();
@@ -159,7 +159,7 @@ describe("the packaged updater publisher check", () => {
   });
 
   it("checks every packaged app-update.yml and refuses when there is none", () => {
-    const root = mkdtempSync(join(tmpdir(), "orca-update-publisher-"));
+    const root = mkdtempSync(join(tmpdir(), "orrery-update-publisher-"));
     try {
       expect(() => verifyPackagedUpdatePublishers(root, cn)).toThrow(/No packaged app-update.yml/);
       const good = join(root, "win-unpacked", "resources");
@@ -239,7 +239,7 @@ describe("the source commit the run builds", () => {
     return readFileSync(out, "utf8");
   };
   const rootManifest = (version, scripts = { package: "pnpm --filter app package" }) =>
-    `${JSON.stringify({ name: "orca", version, private: true, scripts }, null, 2)}\n`;
+    `${JSON.stringify({ name: "orrery", version, private: true, scripts }, null, 2)}\n`;
   let origin;
   let main;
   const commits = {};
@@ -250,7 +250,7 @@ describe("the source commit the run builds", () => {
   };
 
   beforeEach(() => {
-    work = mkdtempSync(join(tmpdir(), "orca-resolve-"));
+    work = mkdtempSync(join(tmpdir(), "orrery-resolve-"));
     mkdirSync(join(work, "bin"));
     writeFileSync(
       join(work, "bin", "gh"),
@@ -266,7 +266,7 @@ describe("the source commit the run builds", () => {
       ["package.json", rootManifest("0.6.0")],
       ["pnpm-lock.yaml", "lockfileVersion: '9.0'\n"],
       ["packages/app/package.json", '{"name":"app"}\n'],
-      ["packages/app/electron-builder.yml", "appId: orca\n"],
+      ["packages/app/electron-builder.yml", "appId: orrery\n"],
       ["packages/app/scripts/stage-native.js", "// v1\n"],
       ["tools/release-lane.js", readFileSync(new URL("../release-lane.js", import.meta.url), "utf8")],
     ])
@@ -283,7 +283,7 @@ describe("the source commit the run builds", () => {
     commits.unpinned = commit(origin, "tools/test/new.test.js", "// test\n");
     branchWith("tooling", "tools/packaged-windows/build-bundle.js", "v2\n");
     branchWith("lockfile", "pnpm-lock.yaml", "lockfileVersion: '9.0'\nevil: true\n");
-    branchWith("builder", "packages/app/electron-builder.yml", "appId: orca\nafterSign: x.js\n");
+    branchWith("builder", "packages/app/electron-builder.yml", "appId: orrery\nafterSign: x.js\n");
     branchWith("hook", "packages/app/scripts/stage-native.js", "// v2\n");
     branchWith("manifest", "packages/evil/package.json", '{"name":"evil"}\n');
     branchWith("appSource", "packages/app/src/main.ts", "export {};\n");

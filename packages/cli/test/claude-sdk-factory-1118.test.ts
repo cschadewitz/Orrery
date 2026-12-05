@@ -8,15 +8,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, HostSpecSchema } from "@orca/core";
-import { LocalHost, SshHost, type AgentHost, type AgentSession, type OpenSessionOptions } from "@orca/agents";
+import { AgentSpecSchema, HostSpecSchema } from "@orrery/core";
+import { LocalHost, SshHost, type AgentHost, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
 import { makeSessionFactory } from "../src/bootstrap.js";
 
 const STAND_IN = fileURLToPath(new URL("../../agents/test/fixtures/claude-sdk-stand-in.mjs", import.meta.url));
 
 let dir: string;
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-factory-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-factory-")));
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
@@ -27,7 +27,7 @@ function factoryWithSpy(experimental: Record<string, boolean> = { "claude-agent-
   const open = vi.fn<(o: OpenSessionOptions) => Promise<AgentSession>>(() => Promise.reject(new Error("ACP opened")));
   return {
     open,
-    factory: makeSessionFactory({ configDir: dir, storeDir: ".orca", experimental: () => experimental }, open),
+    factory: makeSessionFactory({ configDir: dir, storeDir: ".orrery", experimental: () => experimental }, open),
   };
 }
 
@@ -50,10 +50,10 @@ describe("session factory, driver: claude-agent-sdk, experimental flag off (#113
     expect(open).not.toHaveBeenCalled();
   });
 
-  it("opens with ORCA_EXPERIMENTAL naming the flag, as for any experimental flag", async () => {
+  it("opens with ORRERY_EXPERIMENTAL naming the flag, as for any experimental flag", async () => {
     const { factory } = factoryWithSpy({});
     const agent = AgentSpecSchema.parse({ id: "claude", driver: "claude-agent-sdk", command: join(dir, "missing") });
-    vi.stubEnv("ORCA_EXPERIMENTAL", "claude-agent-sdk");
+    vi.stubEnv("ORRERY_EXPERIMENTAL", "claude-agent-sdk");
     try {
       // Past the flag: the launch checks run and refuse the missing claude instead.
       await expect(
@@ -132,10 +132,10 @@ STAND_IN_LOG="${log}" exec "${process.execPath}" "${STAND_IN}" "$@"
     const experimental = AgentSpecSchema.parse({
       ...on,
       nativeToolHook: "experimental",
-      env: { ANTHROPIC_API_KEY: "sk-orca-1124-credential" },
+      env: { ANTHROPIC_API_KEY: "sk-orrery-1124-credential" },
     });
     await expect(factory({ host, agent: experimental, cwd: dir })).rejects.toThrow(
-      /its Claude Code is not one ORCA verified: .* is not a Claude Code ORCA verified .* ORCA refuses to run it at all/,
+      /its Claude Code is not one Orrery verified: .* is not a Claude Code Orrery verified .* Orrery refuses to run it at all/,
     );
     expect(existsSync(marker)).toBe(false);
     expect(existsSync(log)).toBe(false);
@@ -179,11 +179,11 @@ echo '{"loggedIn":false}'; exit 1
     expect(open).not.toHaveBeenCalled();
   });
 
-  it("refuses a host that is neither ORCA's own machine nor an SSH host before running anything there", async () => {
+  it("refuses a host that is neither Orrery's own machine nor an SSH host before running anything there", async () => {
     const { open, factory } = factoryWithSpy();
     const agent = AgentSpecSchema.parse({ id: "claude", driver: "claude-agent-sdk", hostId: "box" });
     const host = { id: "box", spec: { id: "box", type: "other" } } as unknown as AgentHost;
-    await expect(factory({ host, agent, cwd: dir })).rejects.toThrow(/runs on ORCA's own machine or an SSH host/);
+    await expect(factory({ host, agent, cwd: dir })).rejects.toThrow(/runs on Orrery's own machine or an SSH host/);
     expect(open).not.toHaveBeenCalled();
   });
 
@@ -243,7 +243,7 @@ exec "${process.execPath}" "${STAND_IN}" "$@"
       const lines = (await readFile(log, "utf8")).trim().split("\n");
       expect(lines).toHaveLength(4);
       expect(lines[2]).toContain("--permission-mode=default");
-      expect(lines[3]).toMatch(/orca_set stopped/);
+      expect(lines[3]).toMatch(/orrery_set stopped/);
       expect(open).not.toHaveBeenCalled();
     });
 
@@ -258,7 +258,7 @@ exec "${process.execPath}" "${STAND_IN}" "$@"
         nativeToolHook: "experimental",
       });
       await expect(factory({ host, agent, cwd: dir })).rejects.toThrow(
-        /nativeToolHook: experimental, which ORCA applies only to agents on its own machine; it runs on ssh host box/,
+        /nativeToolHook: experimental, which Orrery applies only to agents on its own machine; it runs on ssh host box/,
       );
       expect(existsSync(log)).toBe(false);
       expect(open).not.toHaveBeenCalled();

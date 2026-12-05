@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, rm, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import { FileExecutionStore } from "../src/execution-store.js";
 import { FileRetryClaimStore } from "../src/admission-retry-store.js";
 import { FileContinuationLocatorStore, type ContinuationLocator } from "../src/continuation-admission-store.js";
@@ -14,8 +14,8 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 const faults = {
-  conflict: () => new OrcaError("RETRY_CONFLICT", "Conflict"),
-  limit: () => new OrcaError("RETRY_LIMIT", "Limit"),
+  conflict: () => new OrreryError("RETRY_CONFLICT", "Conflict"),
+  limit: () => new OrreryError("RETRY_LIMIT", "Limit"),
 };
 function stores(dir: string) {
   const execution = new FileExecutionStore(dir);
@@ -24,7 +24,7 @@ function stores(dir: string) {
   return { execution, retries, locator };
 }
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-continuation-locator-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-continuation-locator-"));
   dirs.push(dir);
   return { dir, ...stores(dir) };
 }

@@ -1,26 +1,26 @@
 /**
- * ORCA driving the real pi through the `pi-acp` adapter (#705, tier A), with a scripted
+ * Orrery driving the real pi through the `pi-acp` adapter (#705, tier A), with a scripted
  * local stand-in for the model (an OpenAI-compatible chat completions endpoint, set up as a
  * custom provider in pi's own agent directory), so no account, key or model spend is involved.
  * `pi-acp-acceptance.yml` installs the pinned adapter and pi and runs this with
- * `ORCA_PI_ACP` (the adapter's entry point), `ORCA_PI` (the pi executable) and `ORCA_PI_VERSION`
+ * `ORRERY_PI_ACP` (the adapter's entry point), `ORRERY_PI` (the pi executable) and `ORRERY_PI_VERSION`
  * set; without them
  * there is nothing to run.
  *
  * The stand-in plays the `SCRIPT:` in the prompt (a base64 list of tool calls), step k after k
- * tool results. Each effect is a file a call writes, read independently of anything pi or ORCA
+ * tool results. Each effect is a file a call writes, read independently of anything pi or Orrery
  * reports.
  *
- * What is observed (pi is connectivity tested; none of its tool calls is an ORCA approval, so
+ * What is observed (pi is connectivity tested; none of its tool calls is an Orrery approval, so
  * an OS sandbox is required to run it):
- * - **Connectivity (tier A)**: the qualified adapter opens an ORCA session with its own agent
+ * - **Connectivity (tier A)**: the qualified adapter opens an Orrery session with its own agent
  *   directory, streams the turn, is cancelled during a running command, and closes.
- * - **Observed outside ORCA**: pi runs shell commands and file writes without asking ORCA,
- *   even under a policy that denies everything, and writes ORCA's own files; nothing reaches
- *   ORCA's `fs/*` boundary. This is what `piFindings` reports for every pi agent.
- * - **Extension dialogs**: a pi extension's `ctx.ui.confirm` reaches ORCA as a permission
- *   request on a synthetic `pi-ui-*` call of kind `other`; ORCA's answer is passed to the
- *   extension, which decides. This is not an ORCA tool approval.
+ * - **Observed outside Orrery**: pi runs shell commands and file writes without asking Orrery,
+ *   even under a policy that denies everything, and writes Orrery's own files; nothing reaches
+ *   Orrery's `fs/*` boundary. This is what `piFindings` reports for every pi agent.
+ * - **Extension dialogs**: a pi extension's `ctx.ui.confirm` reaches Orrery as a permission
+ *   request on a synthetic `pi-ui-*` call of kind `other`; Orrery's answer is passed to the
+ *   extension, which decides. This is not an Orrery tool approval.
  */
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
@@ -29,7 +29,7 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema, silentLogger } from "@orca/core";
+import { AgentSpecSchema, silentLogger } from "@orrery/core";
 import {
   LocalHost,
   PI_ACP_AGENT_NAME,
@@ -40,12 +40,12 @@ import {
   piFindings,
   type AgentSession,
   type OpenSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 
-const ADAPTER = process.env["ORCA_PI_ACP"];
-const PI = process.env["ORCA_PI"];
-/** The version of the pi at `ORCA_PI`, as the workflow installed it. */
-const PI_VERSION = process.env["ORCA_PI_VERSION"];
+const ADAPTER = process.env["ORRERY_PI_ACP"];
+const PI = process.env["ORRERY_PI"];
+/** The version of the pi at `ORRERY_PI`, as the workflow installed it. */
+const PI_VERSION = process.env["ORRERY_PI_VERSION"];
 type PermissionRequest = Parameters<NonNullable<OpenSessionOptions["askPermission"]>>[0];
 
 /* ------------------------------ the model stand-in ------------------------------ */
@@ -119,7 +119,7 @@ const CONFIRMING_EXTENSION = `export default function (pi) {
 /* ---------------------------------- the setup ---------------------------------- */
 
 describe.skipIf(ADAPTER === undefined || PI === undefined || PI_VERSION === undefined)(
-  "ORCA and the real pi (#705)",
+  "Orrery and the real pi (#705)",
   () => {
     let model: { server: Server; url: string };
     let root: string;
@@ -136,7 +136,7 @@ describe.skipIf(ADAPTER === undefined || PI === undefined || PI_VERSION === unde
     });
 
     beforeEach(async () => {
-      root = await mkdtemp(join(tmpdir(), "orca-705-pi-"));
+      root = await mkdtemp(join(tmpdir(), "orrery-705-pi-"));
       workspace = join(root, "work");
       agentDir = join(root, "pi-agent");
       await mkdir(workspace);
@@ -148,7 +148,7 @@ describe.skipIf(ADAPTER === undefined || PI === undefined || PI_VERSION === unde
             standin: {
               baseUrl: model.url,
               api: "openai-completions",
-              apiKey: "orca-705-test",
+              apiKey: "orrery-705-test",
               models: [{ id: "standin-1" }],
             },
           },
@@ -203,7 +203,7 @@ describe.skipIf(ADAPTER === undefined || PI === undefined || PI_VERSION === unde
 
     /* ------------------------------ tier A: connectivity ------------------------------ */
 
-    it("runs an adapter and pi ORCA has qualified, and the launch profile says pi never asks", async () => {
+    it("runs an adapter and pi Orrery has qualified, and the launch profile says pi never asks", async () => {
       const adapter = JSON.parse(await readFile(join(ADAPTER!, "..", "..", "package.json"), "utf8")) as {
         version: string;
       };
@@ -249,9 +249,9 @@ describe.skipIf(ADAPTER === undefined || PI === undefined || PI_VERSION === unde
       }
     }, 120_000);
 
-    /* ------------------------ observed: nothing asks ORCA ------------------------ */
+    /* ------------------------ observed: nothing asks Orrery ------------------------ */
 
-    it("runs a shell command without asking ORCA, under a policy that denies everything", async () => {
+    it("runs a shell command without asking Orrery, under a policy that denies everything", async () => {
       const session = await open({ default: "deny", rules: [] });
       try {
         await session.prompt(script(bash(`echo ran >> ${join(workspace, "ran.txt")}`)));
@@ -263,27 +263,27 @@ describe.skipIf(ADAPTER === undefined || PI === undefined || PI_VERSION === unde
       }
     }, 120_000);
 
-    it("writes files, ORCA's own included, without ORCA's file boundary", async () => {
-      await mkdir(join(workspace, ".orca"));
-      const orcaFile = join(workspace, ".orca", "permissions.json");
+    it("writes files, Orrery's own included, without Orrery's file boundary", async () => {
+      await mkdir(join(workspace, ".orrery"));
+      const orreryFile = join(workspace, ".orrery", "permissions.json");
       const session = await open({ default: "deny", rules: [] });
       try {
         await session.prompt(
           script(
             { tool: "write", args: { path: join(workspace, "written.txt"), content: "pi" } },
-            { tool: "write", args: { path: orcaFile, content: "{}" } },
+            { tool: "write", args: { path: orreryFile, content: "{}" } },
           ),
         );
         expect(await exists(join(workspace, "written.txt"))).toBe("pi");
-        expect(await exists(orcaFile)).toBe("{}");
-        // Not a permission request and not an fs/* call: ORCA decided nothing.
+        expect(await exists(orreryFile)).toBe("{}");
+        // Not a permission request and not an fs/* call: Orrery decided nothing.
         expect(decisions).toEqual([]);
       } finally {
         await session.close();
       }
     }, 120_000);
 
-    it("brings an extension's own dialog to ORCA as a kind-other request, and the extension decides", async () => {
+    it("brings an extension's own dialog to Orrery as a kind-other request, and the extension decides", async () => {
       await mkdir(join(agentDir, "extensions"));
       await writeFile(join(agentDir, "extensions", "confirm.js"), CONFIRMING_EXTENSION);
       const refused = await open(undefined, (req) => req.options.find((o) => o.kind === "reject_once")?.optionId);
@@ -297,7 +297,7 @@ describe.skipIf(ADAPTER === undefined || PI === undefined || PI_VERSION === unde
       } finally {
         await refused.close();
       }
-      // An ORCA rule for kind `other` answers the extension "yes" with nobody asked.
+      // An Orrery rule for kind `other` answers the extension "yes" with nobody asked.
       const allowed = await open({ rules: [{ match: { kind: "other" }, decision: "allow" }] });
       try {
         await allowed.prompt(script(bash(`echo yes >> ${join(workspace, "allowed.txt")}`)));

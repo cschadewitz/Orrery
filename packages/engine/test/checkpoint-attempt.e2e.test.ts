@@ -5,7 +5,7 @@
  */
 import { rm } from "node:fs/promises";
 import { afterAll, expect, it } from "vitest";
-import { checkpointAttempts } from "@orca/engine";
+import { checkpointAttempts } from "@orrery/engine";
 import { harness } from "./helpers.js";
 
 const dirs: string[] = [];

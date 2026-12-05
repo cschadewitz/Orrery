@@ -1,13 +1,13 @@
 /** Owner-local callbacks retain the original run's current execution authority. */
-import { OrcaError, type MutationActor, type RunState } from "@orca/core";
+import { OrreryError, type MutationActor, type RunState } from "@orrery/core";
 import {
   LiveHumanInput,
   type Orchestrator,
   type ExecutionResumeAuthority,
   type ExecutionResumeOrigin,
   type AdmissionExecutionPolicy,
-} from "@orca/engine";
-import { executionEvents } from "@orca/store";
+} from "@orrery/engine";
+import { executionEvents } from "@orrery/store";
 import type { CredentialStore } from "./auth/credentials.js";
 import type { OwnershipStore } from "./auth/ownership.js";
 import { holds, workflowAllowed } from "./auth/principal.js";
@@ -50,21 +50,21 @@ export function daemonExecutionRuntime(options: {
   const originOf = async (runId: string): Promise<ExecutionOrigin | undefined> => {
     const seen = new Set<string>();
     for (let id = runId; ;) {
-      if (seen.has(id)) throw new OrcaError("RUN_STATE", "execution lineage is unavailable");
+      if (seen.has(id)) throw new OrreryError("RUN_STATE", "execution lineage is unavailable");
       seen.add(id);
       const publicEvents = await options.orchestrator.stores.events.readRange(id, { limit: 1 });
       const first = publicEvents[0];
-      if (!first || first.type !== "run.created") throw new OrcaError("RUN_STATE", "execution origin is unavailable");
+      if (!first || first.type !== "run.created") throw new OrreryError("RUN_STATE", "execution origin is unavailable");
       if (!first.executionPayloadRef) {
         // Unsealed public metadata is never execution authority, even if a marker was
         // removed. Legacy actorless work remains recoverable without a live callback.
         const protectedInputs = await options.orchestrator.stores.execution.getInputs(id);
         if (protectedInputs || first.payload.executionInputsStored)
-          throw new OrcaError("RUN_STATE", "authenticated execution origin is unavailable");
+          throw new OrreryError("RUN_STATE", "authenticated execution origin is unavailable");
         return undefined;
       }
       const event = (await executionEvents(publicEvents, options.orchestrator.stores.execution))[0];
-      if (!event || event.type !== "run.created") throw new OrcaError("RUN_STATE", "execution origin is unavailable");
+      if (!event || event.type !== "run.created") throw new OrreryError("RUN_STATE", "execution origin is unavailable");
       if (event.payload.parentRunId) {
         id = event.payload.parentRunId;
         continue;
@@ -79,7 +79,7 @@ export function daemonExecutionRuntime(options: {
     }
   };
   const resumeRequired = () =>
-    new OrcaError(
+    new OrreryError(
       "RUN_STATE",
       "execution authority expired; resume explicitly with the original principal's current launch authority",
       { executionResumeRequired: true },
@@ -93,7 +93,7 @@ export function daemonExecutionRuntime(options: {
   const refuseIfAttached = (rootId: string) => {
     // Never replace the authority of an attached interpreter or its old callbacks.
     if (renewing.has(rootId) || [...origins.values()].some((entry) => entry.rootId === rootId))
-      throw new OrcaError("RUN_LEASED", "execution is already attached");
+      throw new OrreryError("RUN_LEASED", "execution is already attached");
   };
   const resumeBinding = async (runId: string, authority: ExecutionResumeAuthority | undefined) => {
     const origin = await originOf(runId);

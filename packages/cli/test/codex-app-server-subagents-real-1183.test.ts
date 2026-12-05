@@ -1,6 +1,6 @@
 /**
- * Codex subagent threads through ORCA (#1183) against the real pinned `codex app-server` and the
- * shared model stand-in, when ORCA_CODEX_BIN names the pinned Codex (skipped otherwise). With
+ * Codex subagent threads through Orrery (#1183) against the real pinned `codex app-server` and the
+ * shared model stand-in, when ORRERY_CODEX_BIN names the pinned Codex (skipped otherwise). With
  * Codex's subagents turned on in the user's own config, the model starts a subagent whose task
  * is a script of its own:
  *
@@ -14,18 +14,18 @@ import { access, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed } from "vitest";
-import { AgentSpecSchema, silentLogger } from "@orca/core";
+import { AgentSpecSchema, silentLogger } from "@orrery/core";
 import {
   LocalHost,
   openCodexAppServerSession,
   type OpenCodexAppServerSessionOptions,
   type SessionUpdateEvent,
-} from "@orca/agents";
+} from "@orrery/agents";
 import { modelStandIn, script, shell, type ModelStandIn, type Step } from "./codex-model-stand-in.js";
 
 type AskRequest = Parameters<NonNullable<OpenCodexAppServerSessionOptions["askPermission"]>>[0];
 
-const CODEX = process.env.ORCA_CODEX_BIN;
+const CODEX = process.env.ORRERY_CODEX_BIN;
 const host = () => new LocalHost({ id: "local", type: "local" });
 const escalated = (cmd: string): Step => ({
   tool: "exec_command",
@@ -38,7 +38,7 @@ const delegate = (...task: Step[]): string =>
     { tool: "wait_agent", namespace: "collaboration", args: {} },
   );
 
-describe.skipIf(!CODEX)("Codex subagents through ORCA against the real pinned Codex", () => {
+describe.skipIf(!CODEX)("Codex subagents through Orrery against the real pinned Codex", () => {
   let model: ModelStandIn;
   let root: string;
   let workspace: string;
@@ -48,7 +48,7 @@ describe.skipIf(!CODEX)("Codex subagents through ORCA against the real pinned Co
   });
   afterAll(() => model?.server.close());
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "orca-1183-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1183-")));
     workspace = join(root, "work");
     codexHome = join(root, "codex-home");
     await mkdir(workspace);
@@ -67,7 +67,7 @@ describe.skipIf(!CODEX)("Codex subagents through ORCA against the real pinned Co
         `name = "standin"`,
         `base_url = "${model.url}"`,
         `wire_api = "responses"`,
-        `env_key = "ORCA_1183_KEY"`,
+        `env_key = "ORRERY_1183_KEY"`,
       ].join("\n") + "\n",
     );
     model.outputs.length = 0;
@@ -86,7 +86,7 @@ describe.skipIf(!CODEX)("Codex subagents through ORCA against the real pinned Co
         driver: "codex-app-server",
         env: {
           CODEX_HOME: codexHome,
-          ORCA_1183_KEY: "sk-orca-1183-test",
+          ORRERY_1183_KEY: "sk-orrery-1183-test",
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },
@@ -131,7 +131,7 @@ describe.skipIf(!CODEX)("Codex subagents through ORCA against the real pinned Co
       expect.stringMatching(/^\/root\/worker: .*touch allowed\.txt/),
       expect.stringMatching(/^\/root\/worker: .*touch declined\.txt/),
     ]);
-    expect(run.asked[0]!.toolCall._meta).toMatchObject({ orca: { subagent: { path: "/root/worker" } } });
+    expect(run.asked[0]!.toolCall._meta).toMatchObject({ orrery: { subagent: { path: "/root/worker" } } });
     expect(await exists(join(workspace, "allowed.txt"))).toBe(true);
     expect(await exists(join(workspace, "declined.txt"))).toBe(false);
     expect(await exists(join(workspace, "ruled.txt"))).toBe(false);
@@ -164,7 +164,7 @@ describe.skipIf(!CODEX)("Codex subagents through ORCA against the real pinned Co
       // The subagent's turn ended: nothing it had still to do ran.
       expect(await exists(join(workspace, "late.txt"))).toBe(false);
       // Codex lets a command already running finish, as it does the parent's own (#1299): once
-      // it reports that, ORCA takes no further prompt on the session.
+      // it reports that, Orrery takes no further prompt on the session.
       await expect(s.prompt(script(), { timeoutMs: 60_000 })).rejects.toMatchObject({
         details: { reason: "codex-cancel-not-carried-out" },
       });

@@ -19,7 +19,7 @@ import {
   type ProtocolRelation,
   type ProtocolVersion,
   type ProtocolWindow,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 /**
  * The client window, not the daemon's: the app offers the oldest current-major daemon it

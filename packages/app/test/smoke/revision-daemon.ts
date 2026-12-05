@@ -9,7 +9,7 @@ import {
   RunsStartResultSchema,
   type OpenInputView,
   type RevisionReceipt,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { RevisionJournalEntry } from "../../../engine/src/revision-input.js";
 import { startAdmissionDaemon, type AdmissionDaemon, type OwnershipProbeEvidence } from "./admission-daemon.js";
 
@@ -77,7 +77,7 @@ export function startRevisionDaemon(report: (evidence: OwnershipProbeEvidence) =
         id: REVISION_FIXTURE.agentId,
         command: process.execPath,
         args: [join(root, "packages/testing/dist/scripted-agent/main.js"), "--log", join(dir, "prompts.jsonl")],
-        env: { ORCA_PLAYBOOK_JSON: "{}", ORCA_CONFIG_OPTIONS_JSON: "[]" },
+        env: { ORRERY_PLAYBOOK_JSON: "{}", ORRERY_CONFIG_OPTIONS_JSON: "[]" },
         hostId: "local",
         roles: [],
         turnTimeoutMs: 30_000,
@@ -167,11 +167,11 @@ export async function revisionEvidence(
 ) {
   const { fileStores, executionEvents } = (await import(
     pathToFileURL(join(root, "packages/store/dist/index.js")).href
-  )) as typeof import("@orca/store");
+  )) as typeof import("@orrery/store");
   const { reduceRun } = (await import(
     pathToFileURL(join(root, "packages/core/dist/index.js")).href
-  )) as typeof import("@orca/core");
-  const stores = fileStores(join(daemon.dir, ".orca"));
+  )) as typeof import("@orrery/core");
+  const stores = fileStores(join(daemon.dir, ".orrery"));
   const publicEvents = await stores.events.read(runId);
   const events = await executionEvents(publicEvents, stores.execution);
   const state = reduceRun(events);

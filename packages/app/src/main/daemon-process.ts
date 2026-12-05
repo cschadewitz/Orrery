@@ -2,13 +2,13 @@
  * The bundled daemon: finding it inside a packaged app, starting it on a port nothing else
  * is using, and stopping it when the app goes.
  *
- * A packaged desktop build ships `orca serve` as a single JavaScript file beside the app
+ * A packaged desktop build ships `orrery serve` as a single JavaScript file beside the app
  * (`packages/app/scripts/build-daemon.js` writes it, electron-builder copies it into the
  * app's resources) and runs it as a *subprocess*, never as an import: `packages/app` may
- * only import `@orca/protocol` and `@orca/design` from the workspace (ADR 0008), and the
+ * only import `@orrery/protocol` and `@orrery/design` from the workspace (ADR 0008), and the
  * daemon's own dependency graph — the engine, the stores, the agents — is exactly what
  * that boundary exists to keep out of the app. A subprocess also means the app can attach
- * to a daemon it did not start, which is what `ORCA_DAEMON_URL` is for.
+ * to a daemon it did not start, which is what `ORRERY_DAEMON_URL` is for.
  *
  * There is no `electron` import here on purpose. Everything Electron knows and this module
  * needs — where the resources are, which workspace to serve — arrives as an argument, so
@@ -29,13 +29,13 @@ import { isAbsolute, join } from "node:path";
 import { DaemonClient } from "../client/daemon-client.js";
 import { LocalDaemonToken } from "../client/auth.js";
 import { MacUpdateOwnedStop, type MacOwnedStopBoundary, type MacOwnedStopResult } from "./mac-update-restart.js";
-import type { RuntimeMaintenanceParams } from "@orca/protocol";
+import type { RuntimeMaintenanceParams } from "@orrery/protocol";
 import { observeStartup, type StartupDiagnosticObserver } from "./diagnostics/startup-producer.js";
 
 /** Where `scripts/build-daemon.js` writes the bundle and electron-builder copies it to. */
 export const BUNDLED_DAEMON_DIR = "daemon";
 /** ESM, because the bundle is: the extension is what makes Node read it as a module. */
-export const BUNDLED_DAEMON_FILE = "orca-daemon.mjs";
+export const BUNDLED_DAEMON_FILE = "orrery-daemon.mjs";
 
 /** Loopback. The bundled daemon is this machine's, and nothing else may reach it. */
 const DEFAULT_HOST = "127.0.0.1";
@@ -92,13 +92,13 @@ export interface BundledDaemonOptions {
   /** Absolute path to the daemon bundle, from `findBundledDaemon`. */
   entry: string;
   /**
-   * The workspace to serve: the daemon reads `<cwd>/.orca` unless an `orca.config.yaml`
+   * The workspace to serve: the daemon reads `<cwd>/.orrery` unless an `orrery.config.yaml`
    * above it says otherwise. Which workspace that is belongs to `src/main/workspace.ts`,
    * which can change it while the app runs (#164); the daemon tolerates a directory with
    * no config and no store, serving an empty run list rather than failing.
    */
   cwd: string;
-  /** `orca --config <file>`, when the workspace's config is not found by walking up. */
+  /** `orrery --config <file>`, when the workspace's config is not found by walking up. */
   configPath?: string;
   /** Main-only first-run launch capability; never inherited for unrelated children. */
   firstRunToken?: string;
@@ -168,9 +168,9 @@ export class DaemonStartError extends Error {
  * Two roots matter. In a packaged app it is `process.resourcesPath` — electron-builder's
  * `extraResources` puts the bundle beside `app.asar`, unpacked, because a file inside an
  * asar archive cannot be spawned. In a build run from the repository it is `dist/`, where
- * `pnpm --filter @orca/app run build:daemon` writes it. Neither existing is the ordinary
+ * `pnpm --filter @orrery/app run build:daemon` writes it. Neither existing is the ordinary
  * development case, and the answer there is undefined: the app then talks to whatever
- * `orca serve` the developer is already running.
+ * `orrery serve` the developer is already running.
  */
 export function findBundledDaemon(
   roots: readonly (string | undefined)[],
@@ -205,7 +205,7 @@ async function freePort(host: string): Promise<number> {
 async function helloAnswers(url: string, cwd: string, tokenFile?: string): Promise<boolean> {
   try {
     const auth = new LocalDaemonToken({ url, workspace: cwd, ...(tokenFile ? { tokenFile } : {}), env: {} });
-    await new DaemonClient(url, fetch, { auth }).hello("orca-app/startup");
+    await new DaemonClient(url, fetch, { auth }).hello("orrery-app/startup");
     return true;
   } catch {
     // The server or its startup metadata may not have arrived yet. No token is logged.
@@ -311,15 +311,15 @@ async function startOnce(options: BundledDaemonOptions): Promise<BundledDaemon> 
       env: {
         ...env,
         ELECTRON_RUN_AS_NODE: "1",
-        ORCA_FIRST_RUN_LAUNCH: options.firstRunToken,
-        ORCA_STORE_SWITCH:
+        ORRERY_FIRST_RUN_LAUNCH: options.firstRunToken,
+        ORRERY_STORE_SWITCH:
           options.closedUpdate || !options.storeSwitch
             ? undefined
             : `${options.storeSwitch.to}:${options.storeSwitch.after}`,
-        ORCA_UPDATE_ATTEMPT: options.closedUpdate?.attempt,
-        ORCA_UPDATE_LAUNCH: options.closedUpdate?.token,
-        ORCA_MANAGED_UPDATE_CONTROL: options.closedUpdate ? undefined : env.ORCA_MANAGED_UPDATE_CONTROL,
-        ORCA_MANAGED_UPDATE_ADDON: options.closedUpdate ? undefined : env.ORCA_MANAGED_UPDATE_ADDON,
+        ORRERY_UPDATE_ATTEMPT: options.closedUpdate?.attempt,
+        ORRERY_UPDATE_LAUNCH: options.closedUpdate?.token,
+        ORRERY_MANAGED_UPDATE_CONTROL: options.closedUpdate ? undefined : env.ORRERY_MANAGED_UPDATE_CONTROL,
+        ORRERY_MANAGED_UPDATE_ADDON: options.closedUpdate ? undefined : env.ORRERY_MANAGED_UPDATE_ADDON,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

@@ -14,7 +14,7 @@ import { harness } from "./harness.js";
 import { launchContext, launchDraft, launchPorts } from "./guided-launch-fixtures.js";
 
 const KEYRING =
-  "Secure run-intent storage is unavailable. No run was submitted. The system keyring did not give ORCA its encryption key: the keyring is locked or not set up yet, or its prompt was cancelled. ORCA can ask the keyring only once each time it starts, so quit and reopen ORCA, follow the system prompt to create or unlock your keyring, then launch again.";
+  "Secure run-intent storage is unavailable. No run was submitted. The system keyring did not give Orrery its encryption key: the keyring is locked or not set up yet, or its prompt was cancelled. Orrery can ask the keyring only once each time it starts, so quit and reopen Orrery, follow the system prompt to create or unlock your keyring, then launch again.";
 const accepted = {
   intent: { id: "protected-intent-1" },
   response: { state: "accepted", operationId: "op", admissionId: "admission", runId: "run-original" },
@@ -152,7 +152,7 @@ describe("guided launch protected-storage refusal (#857)", () => {
       expect(screen.queryByRole("button", { name: "Recover original launch" })).toBeNull();
       const button = screen.queryByRole("button", { name: "Retry launch" });
       if (!retry) {
-        // A Linux keyring refusal holds until ORCA restarts: no in-app Retry is offered.
+        // A Linux keyring refusal holds until Orrery restarts: no in-app Retry is offered.
         expect(button).toBeNull();
         return;
       }

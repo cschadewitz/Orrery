@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import type { TemplateCatalog, ConfigGetResult } from "@orca/protocol";
+import type { TemplateCatalog, ConfigGetResult } from "@orrery/protocol";
 import type { TemplateBridge } from "../../src/template-bridge.js";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { currentEditorTarget } from "../src/config/configuration-adapter.js";
@@ -395,8 +395,8 @@ it("says why a saved change was not applied, and applies it once fixed (#1380)",
 it("applies only the catalog its save acknowledged: a refresh in between sends no Apply (#1465 review)", async () => {
   const f = mount();
   await screen.findByRole("textbox", { name: /^Prompt template text/ });
-  const target = currentEditorTarget(window.orca)!;
-  const adapter = new TemplateAdapter(target, window.orca, window.orca.templates!);
+  const target = currentEditorTarget(window.orrery)!;
+  const adapter = new TemplateAdapter(target, window.orrery, window.orrery.templates!);
   await adapter.read();
   const candidate = {
     target,
@@ -641,7 +641,7 @@ it("says a linked template is missing rather than opening another template's sou
     screen.getByRole("navigation", { name: "Prompt templates" }).querySelector('[aria-current="page"]'),
   ).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Show all prompt templates" }));
-  expect(f.opened).toEqual(["orca://prompts"]);
+  expect(f.opened).toEqual(["orrery://prompts"]);
 });
 
 it("opens the template a link names", async () => {

@@ -1,9 +1,9 @@
 /** A fenced parent must not create a child run or workspace after an awaited prerequisite. */
 import { expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { builtinExecutors, completed, LocalWorkspaceProvider, Orchestrator, runLeaseResource } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { builtinExecutors, completed, LocalWorkspaceProvider, Orchestrator, runLeaseResource } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 it("refuses child creation by an obsolete parent before provisioning or appending run.created", async () => {
   const stores = memoryStores();

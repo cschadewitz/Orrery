@@ -2,7 +2,7 @@
 /** Accessible meanings, unknown states and fixture interaction; browser measurements live in resources-browser.spec.ts. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { hostResourceFixture, workstreamSummaryFixture, type HostResourceSnapshot } from "@orca/protocol";
+import { hostResourceFixture, workstreamSummaryFixture, type HostResourceSnapshot } from "@orrery/protocol";
 import { ResourceView } from "../src/resources/resource-view.js";
 import { resourceViewReducer, resourceViewState } from "../src/resources/resource-model.js";
 import ResourcesPreview from "../src/preview/resources.js";
@@ -32,8 +32,8 @@ describe("resource cards", () => {
     expect(metric("Swap activity").getByText("0 B/s in · 0 B/s out")).toBeTruthy();
     expect(screen.getByText(/Desktop-client and SSH execution-host readings are unsupported/)).toBeTruthy();
     expect(screen.getByText(/not launch clearance/)).toBeTruthy();
-    expect(metric("Active ORCA workstreams").getByText("Permission denied")).toBeTruthy();
-    expect(metric("Active ORCA workstreams").queryByText(/0 active roots/)).toBeNull();
+    expect(metric("Active Orrery workstreams").getByText("Permission denied")).toBeTruthy();
+    expect(metric("Active Orrery workstreams").queryByText(/0 active roots/)).toBeNull();
   });
 
   it("renders shared pressure warnings as named prose with their supplied thresholds", () => {
@@ -75,7 +75,7 @@ describe("resource cards", () => {
     render(<ResourceView state={stateFor({ ...hostResourceFixture(), capabilities: [] })} />);
     expect(metric("Whole-machine CPU").getByText("Unknown")).toBeTruthy();
     expect(metric("Available RAM").queryByText(/7.45 GiB/)).toBeNull();
-    expect(metric("Active ORCA workstreams").getByText("Permission denied")).toBeTruthy();
+    expect(metric("Active Orrery workstreams").getByText("Permission denied")).toBeTruthy();
   });
 
   it("describes shared disk backing and tmpfs overlap without adding capacities", () => {
@@ -107,14 +107,14 @@ describe("resource cards", () => {
         <ResourceView state={stateFor({ ...hostResourceFixture(), workstreams: workstreamSummaryFixture(kind) })} />,
       );
       expect(
-        metric("Active ORCA workstreams").getByText(kind === "empty" ? "0 active roots" : "2 active roots"),
+        metric("Active Orrery workstreams").getByText(kind === "empty" ? "0 active roots" : "2 active roots"),
       ).toBeTruthy();
       expect(
-        metric("Active ORCA workstreams").getByText(
+        metric("Active Orrery workstreams").getByText(
           kind === "partial" ? /partial coverage/ : /complete for the authorized run set/,
         ),
       ).toBeTruthy();
-      expect(metric("Active ORCA workstreams").getByText(/Run counts can exceed roots/)).toBeTruthy();
+      expect(metric("Active Orrery workstreams").getByText(/Run counts can exceed roots/)).toBeTruthy();
     },
   );
 
@@ -152,8 +152,10 @@ describe("resource cards", () => {
   it("uses the existing readable tokens in both themes", () => {
     installSurfaceStyles();
     inBothThemes(<ResourceView state={stateFor(hostResourceFixture("pressure"))} />, ({ container, theme }) => {
-      expect(resolved(container.querySelector(".orca-resources")!, "color")).toBe(expectedToken(theme, "ink-primary"));
-      expect(resolved(container.querySelector(".orca-card")!, "background-color")).toBe(
+      expect(resolved(container.querySelector(".orrery-resources")!, "color")).toBe(
+        expectedToken(theme, "ink-primary"),
+      );
+      expect(resolved(container.querySelector(".orrery-card")!, "background-color")).toBe(
         expectedToken(theme, "surface-raised"),
       );
     });
@@ -182,7 +184,7 @@ describe("resource cards", () => {
     expect(say).toHaveBeenLastCalledWith(expect.stringContaining("authorized aggregate, partial coverage"));
     view.rerender(present({ ...snapshot, workstreams: workstreamSummaryFixture("denied") }));
     expect(say).toHaveBeenLastCalledWith(expect.stringContaining("permission denied; active work is unknown"));
-    expect(metric("Active ORCA workstreams").queryByText(/active roots/)).toBeNull();
+    expect(metric("Active Orrery workstreams").queryByText(/active roots/)).toBeNull();
     view.rerender(
       present({ ...snapshot, workstreams: { status: "unavailable", source: "runtime-ownership", reason: "timeout" } }),
     );
@@ -207,7 +209,7 @@ describe("resource cards", () => {
     view.rerender(present());
     expect(screen.getByText("Stale observations")).toBeTruthy();
     expect(metric("Whole-machine CPU").getByText("Observed")).toBeTruthy();
-    expect(metric("Active ORCA workstreams").getByText("Stale")).toBeTruthy();
+    expect(metric("Active Orrery workstreams").getByText("Stale")).toBeTruthy();
     expect(say).toHaveBeenLastCalledWith(expect.stringContaining("Workstream summary is stale"));
     off();
   });
@@ -247,7 +249,7 @@ describe("resource cards", () => {
       </Providers>,
     );
     try {
-      expect(view.container.querySelector("[data-orca-announcer]")?.textContent).toContain(
+      expect(view.container.querySelector("[data-orrery-announcer]")?.textContent).toContain(
         "Workstream summary permission denied",
       );
       fireEvent.change(screen.getByLabelText("Shared fixture"), { target: { value: "pressure" } });
@@ -264,7 +266,7 @@ describe("resource cards", () => {
       expect(
         screen.getByText("Resource access denied. No observations or workstream counts are disclosed."),
       ).toBeTruthy();
-      expect(view.container.querySelectorAll("[data-orca-announcer]")).toHaveLength(1);
+      expect(view.container.querySelectorAll("[data-orrery-announcer]")).toHaveLength(1);
     } finally {
       view.unmount();
       h.dispose();

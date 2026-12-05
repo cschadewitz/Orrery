@@ -10,14 +10,14 @@
 #           hands them on as one artifact. It runs no installer and none of the draft's code.
 #   check   GitHub-hosted Windows, read-only token. Verifies both installers' Authenticode
 #           signatures and publisher, builds the Latest release's CLI from its tag and runs
-#           its `orca demo` into a workspace (runs, a plan and protected run records under a
+#           its `orrery demo` into a workspace (runs, a plan and protected run records under a
 #           private execution key), then `pnpm run app:windows-store-upgrade`
 #           (packages/app/test/windows-upgrade/store-upgrade.spec.ts): the Latest installs and
 #           opens the workspace, the candidate installs over it and opens the same store in
 #           place (stamped, no backup, every run still there), the Latest's daemon still reads
 #           it, and the candidate refuses a newer-format store without changing it.
 #   record  this workflow's own revision only: re-reads the draft and, when it still holds
-#           exactly the checked installer, records `<!-- orca-upgrade-check: RUN sha256:… from
+#           exactly the checked installer, records `<!-- orrery-upgrade-check: RUN sha256:… from
 #           vX.Y.Z -->` in its notes (the newest pass replaces an older one). Its job name is
 #           the run's receipt: the candidate's release id, version, source commit and installer
 #           digest, and the same four for the Latest it was installed over.
@@ -105,12 +105,26 @@ jobs:
           set -euo pipefail
           mkdir -p installers/to installers/from
           gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$ASSET" \
-            > "installers/to/ORCA-$VERSION-win-x64.exe"
-          [[ "sha256:$(sha256sum "installers/to/ORCA-$VERSION-win-x64.exe" | cut -d' ' -f1)" == "$EXE" ]] ||
+            > "installers/to/Orrery-$VERSION-win-x64.exe"
+          [[ "sha256:$(sha256sum "installers/to/Orrery-$VERSION-win-x64.exe" | cut -d' ' -f1)" == "$EXE" ]] ||
             { echo "::error::the downloaded installer is not the draft's $EXE"; exit 1; }
-          gh release download "v$FROM" --repo "$REPO" --pattern "ORCA-$FROM-win-x64.exe" --dir installers/from
-          [[ "sha256:$(sha256sum "installers/from/ORCA-$FROM-win-x64.exe" | cut -d' ' -f1)" == "$FROM_EXE" ]] ||
+          # The Latest may predate the Orrery rename and name its installer the old way. Take the
+          # one x64 installer it has under either name, hold it to the digest, then stage it under
+          # this workflow's own name, which the Windows check opens.
+          old_name="ORCA-$FROM-win-x64.exe" # rename-keep: v0.8 installer name
+          gh release download "v$FROM" --repo "$REPO" --pattern "Orrery-$FROM-win-x64.exe" --pattern "$old_name" \
+            --dir installers/from
+          from_files=()
+          for name in "Orrery-$FROM-win-x64.exe" "$old_name"; do
+            [[ ! -f "installers/from/$name" ]] || from_files+=("installers/from/$name")
+          done
+          [[ ${#from_files[@]} -eq 1 ]] || { echo "::error::v$FROM has no single x64 installer"; exit 1; }
+          [[ "sha256:$(sha256sum "${from_files[0]}" | cut -d' ' -f1)" == "$FROM_EXE" ]] ||
             { echo "::error::the downloaded v$FROM installer is not the Latest's $FROM_EXE"; exit 1; }
+          staged="installers/from/Orrery-$FROM-win-x64.exe"
+          [[ "${from_files[0]}" == "$staged" ]] || mv "${from_files[0]}" "$staged"
+          [[ "sha256:$(sha256sum "$staged" | cut -d' ' -f1)" == "$FROM_EXE" ]] ||
+            { echo "::error::the staged v$FROM installer is not the Latest's $FROM_EXE"; exit 1; }
           ls -l installers/*
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -153,14 +167,14 @@ jobs:
       - name: Both installers are the expected bytes, validly signed by the publisher
         shell: pwsh
         env:
-          EXPECTED: ${{ vars.ORCA_FEED_PUBLISHER_CN }}
+          EXPECTED: ${{ vars.ORRERY_FEED_PUBLISHER_CN || vars.ORCA_FEED_PUBLISHER_CN }}
           EXE: ${{ needs.target.outputs.exe }}
           FROM_EXE: ${{ needs.target.outputs.from_exe }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not $env:EXPECTED) { throw 'ORCA_FEED_PUBLISHER_CN is not set' }
-          $to = "installers/to/ORCA-$($env:TO)-win-x64.exe"
-          $from = "installers/from/ORCA-$($env:FROM)-win-x64.exe"
+          if (-not $env:EXPECTED) { throw 'ORRERY_FEED_PUBLISHER_CN is not set' }
+          $to = "installers/to/Orrery-$($env:TO)-win-x64.exe"
+          $from = "installers/from/Orrery-$($env:FROM)-win-x64.exe"
           if ("sha256:$((Get-FileHash -Algorithm SHA256 $to).Hash.ToLower())" -ne $env:EXE) { throw "$to is not $($env:EXE)" }
           if ("sha256:$((Get-FileHash -Algorithm SHA256 $from).Hash.ToLower())" -ne $env:FROM_EXE) { throw "$from is not $($env:FROM_EXE)" }
           foreach ($file in @($from, $to)) {
@@ -171,8 +185,8 @@ jobs:
               throw "$file is not validly signed and timestamped by '$($env:EXPECTED)'"
             }
           }
-          "ORCA_UPGRADE_TO_INSTALLER=$((Resolve-Path $to).Path)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          "ORCA_UPGRADE_FROM_INSTALLER=$((Resolve-Path $from).Path)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "ORRERY_UPGRADE_TO_INSTALLER=$((Resolve-Path $to).Path)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "ORRERY_UPGRADE_FROM_INSTALLER=$((Resolve-Path $from).Path)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -197,20 +211,20 @@ jobs:
             { echo "::error::tag v$FROM does not hold version $FROM"; exit 1; }
           node previous/packages/cli/dist/main.js demo --dir "$workspace" --keep --quiet
           {
-            echo "ORCA_UPGRADE_WORKSPACE=$workspace"
-            echo "ORCA_UPGRADE_FROM_EPOCH=$(node -p 'require("./previous/release-compatibility.json").storeEpoch')"
+            echo "ORRERY_UPGRADE_WORKSPACE=$workspace"
+            echo "ORRERY_UPGRADE_FROM_EPOCH=$(node -p 'require("./previous/release-compatibility.json").storeEpoch')"
           } >> "$GITHUB_ENV"
 
       - name: Install the previous release, then the candidate over it
         env:
-          ORCA_UPGRADE_FROM: ${{ env.FROM }}
-          ORCA_UPGRADE_TO: ${{ env.TO }}
+          ORRERY_UPGRADE_FROM: ${{ env.FROM }}
+          ORRERY_UPGRADE_TO: ${{ env.TO }}
         run: pnpm run app:windows-store-upgrade
 
       - name: Stop anything left running
         if: always()
         shell: pwsh
-        run: Get-Process ORCA -ErrorAction SilentlyContinue | Stop-Process -Force
+        run: Get-Process Orrery -ErrorAction SilentlyContinue | Stop-Process -Force
 
       - name: Upload the check's output
         if: ${{ !cancelled() }}
@@ -244,15 +258,20 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED: ${{ vars.ORCA_FEED_PUBLISHER_CN }}
+          EXPECTED: ${{ vars.ORRERY_FEED_PUBLISHER_CN || vars.ORCA_FEED_PUBLISHER_CN }}
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName
           if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "Latest is '$tag', not a final" }
           $from = $tag.Substring(1)
-          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern "ORCA-$from-win-x64.exe" --dir installers/from
-          $file = "installers/from/ORCA-$from-win-x64.exe"
-          $digest = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" --jq ".assets[] | select(.name == ""ORCA-$from-win-x64.exe"") | .digest"
+          # The Latest may predate the Orrery rename and name its installer the old way: take its
+          # one x64 installer under either name, and hold it to its digest and signature.
+          $names = @("Orrery-$from-win-x64.exe", "ORCA-$from-win-x64.exe") # rename-keep: v0.8 installer name
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $names[0] --pattern $names[1] --dir installers/from
+          $found = @($names | ForEach-Object { Get-Item -LiteralPath "installers/from/$_" -ErrorAction SilentlyContinue })
+          if ($found.Count -ne 1) { throw "$tag has no single x64 installer" }
+          $file = "installers/from/$($found[0].Name)"
+          $digest = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" --jq ".assets[] | select(.name == ""$($found[0].Name)"") | .digest"
           if ("sha256:$((Get-FileHash -Algorithm SHA256 $file).Hash.ToLower())" -ne $digest) { throw "$file is not the release's $digest" }
           $commit = gh api "repos/$env:GITHUB_REPOSITORY/commits/$tag" --jq .sha
           if ($commit -notmatch '^[0-9a-f]{40}$') { throw "$tag does not resolve to a commit" }
@@ -264,7 +283,7 @@ jobs:
             throw "$file is not validly signed and timestamped by the publisher"
           }
           "FROM=$from" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          "ORCA_UPGRADE_FROM_INSTALLER=$((Resolve-Path $file).Path)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "ORRERY_UPGRADE_FROM_INSTALLER=$((Resolve-Path $file).Path)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -288,7 +307,7 @@ jobs:
           set -euo pipefail
           node -e 'const f="package.json",p=require("./"+f);p.version=process.env.TO;require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")'
           pnpm run build
-          pnpm --filter @orca/app run build:daemon
+          pnpm --filter @orrery/app run build:daemon
 
       # Identical to desktop.yml's step (tools/test/release-upgrade-check.test.js holds it so).
       - name: Stage native addons for all requested Windows architectures
@@ -297,7 +316,7 @@ jobs:
           set -euo pipefail
           node_version=$(node -p 'process.versions.node')
           case "$node_version" in *[!0-9.]*|'') exit 1 ;; esac
-          headers_scratch=$(mktemp -d "$RUNNER_TEMP/orca-win-native-headers.XXXXXX")
+          headers_scratch=$(mktemp -d "$RUNNER_TEMP/orrery-win-native-headers.XXXXXX")
           trap 'rm -rf -- "$headers_scratch"' EXIT
           archive="node-v${node_version}-headers.tar.gz"
           base="https://nodejs.org/download/release/v${node_version}"
@@ -328,11 +347,11 @@ jobs:
       - name: Package the candidate (unsigned, x64 NSIS)
         run: |
           set -euo pipefail
-          pnpm --filter @orca/app exec electron-builder --win nsis --x64 --publish never \
+          pnpm --filter @orrery/app exec electron-builder --win nsis --x64 --publish never \
             -c.extraMetadata.version="$TO" -c.directories.output=dist/release/upgrade-check
-          installer="packages/app/dist/release/upgrade-check/ORCA-$TO-win-x64.exe"
+          installer="packages/app/dist/release/upgrade-check/Orrery-$TO-win-x64.exe"
           [[ -f "$installer" ]] || { echo "::error::no $installer"; exit 1; }
-          echo "ORCA_UPGRADE_TO_INSTALLER=$(cygpath -w "$PWD/$installer")" >> "$GITHUB_ENV"
+          echo "ORRERY_UPGRADE_TO_INSTALLER=$(cygpath -w "$PWD/$installer")" >> "$GITHUB_ENV"
 
       - name: Build the previous release's CLI and write a store with it
         env:
@@ -345,20 +364,20 @@ jobs:
             { echo "::error::tag v$FROM does not hold version $FROM"; exit 1; }
           node previous/packages/cli/dist/main.js demo --dir "$workspace" --keep --quiet
           {
-            echo "ORCA_UPGRADE_WORKSPACE=$workspace"
-            echo "ORCA_UPGRADE_FROM_EPOCH=$(node -p 'require("./previous/release-compatibility.json").storeEpoch')"
+            echo "ORRERY_UPGRADE_WORKSPACE=$workspace"
+            echo "ORRERY_UPGRADE_FROM_EPOCH=$(node -p 'require("./previous/release-compatibility.json").storeEpoch')"
           } >> "$GITHUB_ENV"
 
       - name: Install the previous release, then the candidate over it
         env:
-          ORCA_UPGRADE_FROM: ${{ env.FROM }}
-          ORCA_UPGRADE_TO: ${{ env.TO }}
+          ORRERY_UPGRADE_FROM: ${{ env.FROM }}
+          ORRERY_UPGRADE_TO: ${{ env.TO }}
         run: pnpm run app:windows-store-upgrade
 
       - name: Stop anything left running
         if: always()
         shell: pwsh
-        run: Get-Process ORCA -ErrorAction SilentlyContinue | Stop-Process -Force
+        run: Get-Process Orrery -ErrorAction SilentlyContinue | Stop-Process -Force
 
       - name: Upload the rehearsal's output
         if: ${{ !cancelled() }}

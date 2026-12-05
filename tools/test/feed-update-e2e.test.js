@@ -33,7 +33,7 @@ it("packages two versions, installs the older and updates through the local feed
   const run = named("Update N to N+1 through the local feed");
   expect(run.run).toContain("node tools/deploy/feed-local.js serve");
   expect(run.run.trimEnd().split("\n").at(-1).trim()).toBe("pnpm run app:windows-update");
-  expect(run.env.ORCA_UPDATE_URL).toMatch(/^https:\/\/localhost:\d+\/$/);
+  expect(run.env.ORRERY_UPDATE_URL).toMatch(/^https:\/\/localhost:\d+\/$/);
 });
 
 it("runs on pull requests that touch the feed Worker or the update driver", () => {
@@ -61,7 +61,7 @@ it("updates every architecture the feed serves, arm64 on a native arm64 runner (
   ]);
   const manual = include.filter((entry) => entry.mode === "manual");
   expect(manual.map((entry) => entry.arch)).toEqual(SERVED_ARCHES);
-  expect(named("Update N to N+1 through the local feed").env.ORCA_UPDATE_MODE).toBe("${{ matrix.mode }}");
+  expect(named("Update N to N+1 through the local feed").env.ORRERY_UPDATE_MODE).toBe("${{ matrix.mode }}");
   expect(e2e.jobs.update.strategy["fail-fast"]).toBe(false);
   expect(e2e.jobs.update.env).toEqual({ ARCH: "${{ matrix.arch }}" });
   expect(named("Package N and N+1").run).toContain('--"$ARCH"');

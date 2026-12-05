@@ -16,7 +16,7 @@
  * choices, never the version or comparison the person has selected, nor bodies in hand.
  */
 import { useEffect, useState } from "react";
-import type { ArtifactOmitted, ArtifactView, ProtocolError } from "@orca/protocol";
+import type { ArtifactOmitted, ArtifactView, ProtocolError } from "@orrery/protocol";
 import { useNotifications } from "../notifications-context.js";
 
 export interface ArtifactsListState {
@@ -54,7 +54,7 @@ export function useArtifactsList(query: ArtifactsListQuery): ArtifactsListState 
     const read = (): void => {
       reading = true;
       dirty = false;
-      void window.orca.artifacts
+      void window.orrery.artifacts
         .list({
           ...(runId === undefined ? {} : { runId }),
           ...(name === undefined ? {} : { name }),
@@ -124,7 +124,7 @@ export function useArtifactBody(runId: string, name: string, version: number | u
     }
     let live = true;
     setState({ loading: true });
-    void window.orca.artifacts.get({ runId, name, version }).then((answer) => {
+    void window.orrery.artifacts.get({ runId, name, version }).then((answer) => {
       if (!live) return;
       if (!answer.ok) {
         setState({ loading: false, error: answer.error });

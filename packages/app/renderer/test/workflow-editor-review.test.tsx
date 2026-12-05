@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { stringify } from "yaml";
-import type { WorkflowDraftView } from "@orca/protocol";
+import type { WorkflowDraftView } from "@orrery/protocol";
 import type { WorkflowDraftBridge } from "../../src/workflow-draft-bridge.js";
 import type { DaemonConnectionBridge, DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import { App } from "../src/App.js";
@@ -34,7 +34,7 @@ const base = {
 };
 
 async function openEditor(options: { targetBoundary?: boolean } = {}) {
-  const fake = installBridge({ deepLink: "orca://workflow/ai-sdlc" });
+  const fake = installBridge({ deepLink: "orrery://workflow/ai-sdlc" });
   teardown.push(fake.install());
   draftBridge(fake); // advertise the existing methods
   let opened = false;

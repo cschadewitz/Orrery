@@ -15,7 +15,7 @@
  *   audits every surface. It runs on Linux only: what it is about is the app coming up at
  *   all, and three runners would be paying three times for one answer.
  * - **`upgrade-launch`** (`pnpm run app:upgrade-launch`) opens the built app on a store that
- *   ORCA 0.6.0 wrote, served by this commit's daemon (#863). Unlike the projects here it
+ *   Orrery 0.6.0 wrote, served by this commit's daemon (#863). Unlike the projects here it
  *   runs in `ci.yml` on pull requests, because it is small and an upgrade break is the kind
  *   nothing else catches before a release.
  * - **`type-proof`** (`pnpm run app:type-proof`) launches the renderer's dev server at
@@ -30,7 +30,7 @@
  *   save/restart/CAS/review/delivery acceptance, on those same macOS/Windows runners.
  *
  * - **`linux-native`** (`pnpm run app:linux-native`) drives the *installed* `.deb` from
- *   `/opt/ORCA` in a disposable desktop session: Xvfb and headless Weston, a session bus, a
+ *   `/opt/Orrery` in a disposable desktop session: Xvfb and headless Weston, a session bus, a
  *   locked GNOME keyring and its real unlock prompt (#857, #858). Linux only, on a
  *   GitHub-hosted runner; `packages/app/test/native-linux/README.md` has the details.
  *
@@ -75,8 +75,8 @@ import { defineConfig } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
 // `fileURLToPath`, never `new URL(...).pathname` — on Windows the latter yields
-// `/D:/a/Project_Orca/...`, with a leading slash before the drive letter, which Playwright
-// resolves against the cwd into `D:\D:\a\Project_Orca\...`. The first run of the three-OS
+// `/D:/a/Orrery/...`, with a leading slash before the drive letter, which Playwright
+// resolves against the cwd into `D:\D:\a\Orrery\...`. The first run of the three-OS
 // type-proof job found this the only way it can be found: Linux and macOS were fine and
 // Windows reported "No tests found" and an ENOENT on a doubled drive letter. `vitest.config.ts`
 // already uses this helper for the same reason.
@@ -156,7 +156,7 @@ export default defineConfig({
       testDir: here("../layout"),
       testMatch: "*.spec.ts",
       outputDir: here("../../../../test-results/layout"),
-      // Screenshots of ORCA's own window on the demo seed's synthetic data; no profile or keyring.
+      // Screenshots of Orrery's own window on the demo seed's synthetic data; no profile or keyring.
       use: { trace: "off", video: "off" },
     },
     {
@@ -164,7 +164,7 @@ export default defineConfig({
       testDir: here("../native-linux"),
       testMatch: "*.spec.ts",
       outputDir: here("../../../../test-results/linux-native"),
-      // Screenshots of ORCA's own window only; never a profile, keyring or daemon store.
+      // Screenshots of Orrery's own window only; never a profile, keyring or daemon store.
       use: { trace: "off", video: "off" },
     },
   ],

@@ -1,6 +1,6 @@
 /** Until-revoked grants remain separate from every fresh, expiring execution action. */
 import { expect, it } from "vitest";
-import { evaluateStrictPermission, type StrictPermissionRule } from "@orca/core";
+import { evaluateStrictPermission, type StrictPermissionRule } from "@orrery/core";
 import { strictPermissionRuleRevision, validStrictPermissionRule } from "../src/strict-permission-source.js";
 import { actionFixture, complete, NOW, ruleFixture, stateFixture } from "./strict-permission-fixtures.js";
 

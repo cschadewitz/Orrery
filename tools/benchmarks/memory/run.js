@@ -1,11 +1,11 @@
 /**
- * The memory benchmark (#1388): runs request sequences through a real ORCA daemon under memory
+ * The memory benchmark (#1388): runs request sequences through a real Orrery daemon under memory
  * arms and writes one report. Needs built packages (`pnpm run build`) for the daemon.
  *
  *   node tools/benchmarks/memory/run.js --task smoke --configuration stand-in --arm no-memory
  *     [--seeds 1,2,3] [--model agent=model]... [--definitions DIR]... [--agents DIR]
  *     [--scratch DIR] [--keep] [--request-timeout-ms N] [--stop-after-minutes N]
- *     [--orca-cli FILE] [--output FILE]
+ *     [--orrery FILE] [--output FILE]
  *     [--proxy provider=SOCKET,STATE]... [--sandbox STATE --sandbox-account ACCOUNT
  *     [--work-account ACCOUNT]] [--job FILE] [--summary] [--verbose]
  *
@@ -47,8 +47,8 @@
  * and nothing of how it was made: no figure qualifies for it.
  *
  * Each run has its own directory under --scratch (the OS temp directory by default) for its
- * workspace, ORCA store and home directories, removed afterwards unless --keep. Nothing here
- * touches a real ORCA store. docs/performance/memory-benchmark/README.md describes the tasks,
+ * workspace, Orrery store and home directories, removed afterwards unless --keep. Nothing here
+ * touches a real Orrery store. docs/performance/memory-benchmark/README.md describes the tasks,
  * arms, configurations and the report.
  */
 import { execFileSync } from "node:child_process";
@@ -72,7 +72,7 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 function usage(message) {
   process.stderr.write(
     `${message}\nusage: run.js --task a[,b] --configuration a[,b] --arm a[,b] [--seeds 1,2] [--model agent=model] ` +
-      `[--definitions DIR] [--agents DIR] [--scratch DIR] [--keep] [--request-timeout-ms N] [--stop-after-minutes N] [--orca-cli FILE] [--output FILE] ` +
+      `[--definitions DIR] [--agents DIR] [--scratch DIR] [--keep] [--request-timeout-ms N] [--stop-after-minutes N] [--orrery FILE] [--output FILE] ` +
       `[--proxy provider=SOCKET,STATE] [--sandbox STATE --sandbox-account ACCOUNT [--work-account ACCOUNT]] [--job FILE] [--summary] [--verbose]\n`,
   );
   process.exit(2);
@@ -96,7 +96,7 @@ try {
       keep: { type: "boolean", default: false },
       "request-timeout-ms": { type: "string" },
       "stop-after-minutes": { type: "string" },
-      "orca-cli": { type: "string", default: resolve(repo, "packages/cli/dist/main.js") },
+      orrery: { type: "string", default: resolve(repo, "packages/cli/dist/main.js") },
       output: { type: "string" },
       proxy: { type: "string", multiple: true, default: [] },
       job: { type: "string" },
@@ -174,7 +174,7 @@ if (requestTimeoutMs !== undefined && !(Number.isInteger(requestTimeoutMs) && re
 const stopAfter = args["stop-after-minutes"];
 if (stopAfter !== undefined && !/^(?:0|[1-9][0-9]{0,3})$/.test(stopAfter))
   usage("--stop-after-minutes takes a whole number of minutes, from 0 to 9999");
-const cli = resolve(args["orca-cli"]);
+const cli = resolve(args["orrery"]);
 if (!existsSync(cli)) usage(`${cli} is missing; run \`pnpm run build\` first`);
 
 const git = (...parts) => {
@@ -204,8 +204,8 @@ const report = await runBenchmark({
   ...(requestTimeoutMs === undefined ? {} : { requestTimeoutMs }),
   ...(stopAfter === undefined ? {} : { stopAfterMinutes: Number(stopAfter) }),
   // A checkout that cannot say which commit it is leaves this empty, and every run then fails as
-  // missing a version: a number from an unknown ORCA cannot be compared with anything.
-  orca: { command: [process.execPath, cli], commit, dirty: status === undefined ? undefined : status !== "" },
+  // missing a version: a number from an unknown Orrery cannot be compared with anything.
+  orrery: { command: [process.execPath, cli], commit, dirty: status === undefined ? undefined : status !== "" },
   log: (line) => process.stderr.write(`${new Date().toISOString()} ${line}\n`),
 });
 

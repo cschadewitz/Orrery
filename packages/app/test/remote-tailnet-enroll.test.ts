@@ -7,8 +7,8 @@
  */
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import type { RemotesEnrollParams, RemoteView } from "@orca/protocol";
-import { hostKeyFingerprint, parseTailnetStatus, type TailnetRead } from "@orca/protocol/tailnet";
+import type { RemotesEnrollParams, RemoteView } from "@orrery/protocol";
+import { hostKeyFingerprint, parseTailnetStatus, type TailnetRead } from "@orrery/protocol/tailnet";
 import { enrollFromTailnet } from "../src/main/remote-tailnet-enroll.js";
 
 function ed25519Key(): string {

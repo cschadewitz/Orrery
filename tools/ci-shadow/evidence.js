@@ -63,7 +63,7 @@ export const RUNNER_SKIPS = [
   },
   {
     path: "packages/app/test/mac-fixed-path-native.test.ts",
-    reason: "native suite opts in through ORCA_REPLACEMENT_NATIVE_TEST_HEADERS",
+    reason: "native suite opts in through ORRERY_REPLACEMENT_NATIVE_TEST_HEADERS",
     names: [
       "compiled fixed-path descriptor backend provisions native namespaces once and refuses lost/replaced identity",
       "compiled fixed-path descriptor backend refuses a missing established journal, unsafe namespace and stale backend",
@@ -76,7 +76,7 @@ export const RUNNER_SKIPS = [
   },
   {
     path: "packages/app/test/mac-replacement-native-storage.test.ts",
-    reason: "native suite opts in through ORCA_REPLACEMENT_NATIVE_TEST_HEADERS",
+    reason: "native suite opts in through ORRERY_REPLACEMENT_NATIVE_TEST_HEADERS",
     names: [
       "disposable native replacement syscall/Node-API path a missing updater root remains unknown without recreating lost recovery authority",
       "disposable native replacement syscall/Node-API path persists an encrypted >4 KiB identity and keeps fresh bootstrap closed across normal quit",
@@ -177,7 +177,7 @@ export function normalizeVitest(report, root) {
 export function validateIdentity(identity) {
   if (
     !exactKeys(identity, ["repository", "runId", "attempt", "event", "base", "head", "candidate", "node"]) ||
-    identity.repository !== "cschadewitz/Project_Orca" ||
+    identity.repository !== "cschadewitz/Orrery" ||
     !count(identity.runId) ||
     identity.runId < 1 ||
     !count(identity.attempt) ||
@@ -218,7 +218,7 @@ function validateReport(report) {
 export function validateEvidence(evidence, identity) {
   if (
     !exactKeys(evidence, ["artifact", "schemaVersion", "identity", "suite", "retry"]) ||
-    evidence.artifact !== "orca-ci-full-evidence" ||
+    evidence.artifact !== "orrery-ci-full-evidence" ||
     evidence.schemaVersion !== 1
   )
     throw new Error("invalid_evidence_schema");
@@ -367,7 +367,7 @@ export function compareFullEvidence(plan, lanes, input) {
   // Selected execution can be verified without claiming evidence about omitted tests.
   const baseline = compared.filter((lane) => lane.status === "compared").map((lane) => lane.node);
   return {
-    artifact: "orca-ci-shadow-comparison",
+    artifact: "orrery-ci-shadow-comparison",
     schemaVersion: 1,
     shadowOnly: true,
     authority: "existing-full-checks",

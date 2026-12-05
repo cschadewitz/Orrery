@@ -4,8 +4,8 @@
  * the one place a size is written onto the document (#276).
  *
  * The shape is `density.ts`'s, for the same reasons. A size is a **CSS custom property on the
- * container whose track reads it** — `--pane-sidebar` on `.orca-body`, `--pane-runs-tree` on
- * `.orca-runs__left` — and the stylesheet spells the track `var(--pane-<id>, var(--<token>))`.
+ * container whose track reads it** — `--pane-sidebar` on `.orrery-body`, `--pane-runs-tree` on
+ * `.orrery-runs__left` — and the stylesheet spells the track `var(--pane-<id>, var(--<token>))`.
  * So the token stays the single statement of the default, an unset property *is* the default
  * rather than a copy of it, and nothing in the renderer has a second opinion about how wide a
  * side pane is. Framework-free so the arithmetic is a plain module with a plain test; the
@@ -24,7 +24,7 @@
  * between — the drag, the arrow keys, the clamp, the separator's `aria-valuenow` — is px
  * either way; the conversion happens at the two edges, `panePreferenceOf` and `panePx`.
  */
-import { PANE_GEOMETRY, type SizeToken } from "@orca/design";
+import { PANE_GEOMETRY, type SizeToken } from "@orrery/design";
 
 /** Every boundary the app can resize. The id is what the size is remembered by. */
 export const PANE_IDS = [

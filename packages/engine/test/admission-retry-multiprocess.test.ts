@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { fileStores } from "@orca/store";
+import { fileStores } from "@orrery/store";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import { FileAdmissionStore } from "../src/program/submission-store.js";
 import { faults, type AdmissionKind, type Boundary } from "./admission-retry-multiprocess/fixture.js";
@@ -29,7 +29,7 @@ function spawn(
   return worker;
 }
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-admission-process-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-admission-process-"));
   directories.push(dir);
   const stores = fileStores(dir);
   const ledger = new FileRetryClaimStore({ storeDir: dir, execution: stores.execution, faults });

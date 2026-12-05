@@ -1,7 +1,7 @@
 /** Original callback capability tests. Real registry/lease/event algorithms; no build qualification or execution. */
 import { expect, it } from "vitest";
-import { systemClock, type OrcaEventInput } from "@orca/core";
-import { memoryStores } from "@orca/store";
+import { systemClock, type OrreryEventInput } from "@orrery/core";
+import { memoryStores } from "@orrery/store";
 import { askHumanInput, type HumanInputQuery } from "../src/human-input.js";
 import {
   bindOriginalDelivery,
@@ -25,12 +25,12 @@ async function fixture() {
     kind: "permission",
     question: "Read the owned disposable bytes once?",
     options: ["once", "deny"],
-    emit: (event) => stores.events.append({ ...event, runId: "run" } as OrcaEventInput),
+    emit: (event) => stores.events.append({ ...event, runId: "run" } as OrreryEventInput),
     live: {
       identity: { instanceId: "boot", sessionId: "session", turnId: "turn", invocationId: "invocation" },
       signal: abort.signal,
       withOwnership: (work) => stores.leases.withOwnership(lease, work),
-      emitOwned: (event) => stores.events.append({ ...event, runId: "run" } as OrcaEventInput),
+      emitOwned: (event) => stores.events.append({ ...event, runId: "run" } as OrreryEventInput),
     },
     onRequested: (value) => {
       query = value;

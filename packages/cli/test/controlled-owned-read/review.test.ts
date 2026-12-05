@@ -12,9 +12,9 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
 import { interceptReadSync } from "../intercept-read-sync.js";
-import { fileStores } from "@orca/store";
-import * as agents from "@orca/agents";
-import type { ActionEvidenceV1, PolicyEvaluationV1, StrictPermissionRule } from "@orca/core";
+import { fileStores } from "@orrery/store";
+import * as agents from "@orrery/agents";
+import type { ActionEvidenceV1, PolicyEvaluationV1, StrictPermissionRule } from "@orrery/core";
 import { resolveManagedRootBinding } from "../../src/typed-workspace-gate.js";
 import { runControlledOwnedReadTest, type ControlledReadTestSupervisor } from "./producer.js";
 
@@ -29,17 +29,17 @@ async function supervisor(
   previous?: { evidenceRef: string; assertCurrent(): undefined },
   fault?: ControlledReadTestSupervisor["fault"],
 ) {
-  const base = await mkdtemp(join(tmpdir(), "orca-controlled-test-"));
+  const base = await mkdtemp(join(tmpdir(), "orrery-controlled-test-"));
   cleanup.push(() => rm(base, { recursive: true, force: true }));
-  for (const path of ["workspace", "workspace/.orca", "workspace/.orca/workspace-identity", "control", "releases"])
+  for (const path of ["workspace", "workspace/.orrery", "workspace/.orrery/workspace-identity", "control", "releases"])
     await mkdir(join(base, path), { mode: 0o700 });
-  const id = join(base, "workspace/.orca/workspace-identity/id");
+  const id = join(base, "workspace/.orrery/workspace-identity/id");
   await writeFile(id, `${randomUUID()}\n`, { mode: 0o600 });
   const binding = resolveManagedRootBinding(
     [
       { role: "config", path: join(base, "workspace") },
-      { role: "sidecar", path: join(base, "workspace/orca.permissions.json") },
-      { role: "store", path: join(base, "workspace/.orca") },
+      { role: "sidecar", path: join(base, "workspace/orrery.permissions.json") },
+      { role: "store", path: join(base, "workspace/.orrery") },
     ],
     join(base, "control"),
     join(base, "releases"),
@@ -75,12 +75,12 @@ async function supervisor(
       base,
       ...[
         "workspace",
-        "workspace/.orca",
-        "workspace/.orca/workspace-identity",
+        "workspace/.orrery",
+        "workspace/.orrery/workspace-identity",
         "control",
         "releases",
         "lifetime.lock",
-        "workspace/.orca/workspace-identity/id",
+        "workspace/.orrery/workspace-identity/id",
       ].map((p) => join(base, p)),
     ].map((path) => [path, identity(path)]),
   );
@@ -153,7 +153,7 @@ async function bootstrap() {
   s.restore();
   const ref = result.authorizationRefs[0]!;
   const protectedBytes = fs.readFileSync(
-    join(s.base, "workspace/.orca/private-execution", `${encodeURIComponent(ref)}.payload.json`),
+    join(s.base, "workspace/.orrery/private-execution", `${encodeURIComponent(ref)}.payload.json`),
   );
   const grant = {
     evidenceRef: `test-supervisor-bootstrap:${digest(protectedBytes)}`,
@@ -161,7 +161,9 @@ async function bootstrap() {
       s.check();
       assert.equal(
         digest(
-          fs.readFileSync(join(s.base, "workspace/.orca/private-execution", `${encodeURIComponent(ref)}.payload.json`)),
+          fs.readFileSync(
+            join(s.base, "workspace/.orrery/private-execution", `${encodeURIComponent(ref)}.payload.json`),
+          ),
         ),
         digest(protectedBytes),
       );
@@ -172,7 +174,7 @@ async function bootstrap() {
   return { ...s, result, grant };
 }
 const runId = "controlled";
-const storeOf = (base: string) => join(base, "workspace/.orca");
+const storeOf = (base: string) => join(base, "workspace/.orrery");
 /** Decoded kinds of the producer's authenticated semantic records; never a positive flag. */
 async function semanticKinds(base: string) {
   const stores = fileStores(storeOf(base));
@@ -196,7 +198,7 @@ async function events(base: string, type: "human.answered" | "agent.permission")
 }
 const sidecarRules = (base: string) =>
   (
-    JSON.parse(fs.readFileSync(join(base, "workspace/orca.permissions.json"), "utf8")) as {
+    JSON.parse(fs.readFileSync(join(base, "workspace/orrery.permissions.json"), "utf8")) as {
       scopedRules: { records: { rule: { status: string } }[] };
     }
   ).scopedRules.records;
@@ -436,7 +438,7 @@ it("persisted revocation reaches fresh policy refusal with only the prior human 
       await work();
       completed.push(name);
       if (name !== "save") return;
-      const bytes = await readFile(join(c.base, "workspace/orca.permissions.json"));
+      const bytes = await readFile(join(c.base, "workspace/orrery.permissions.json"));
       approvedPolicyRevision = digest(bytes);
       const document = JSON.parse(bytes.toString()) as {
         scopedRules: { records: { rule: StrictPermissionRule }[] };
@@ -448,7 +450,7 @@ it("persisted revocation reaches fresh policy refusal with only the prior human 
       expect(c.observed).toEqual([]);
     });
   const error = await failure(runControlledOwnedReadTest(c.base, "connected", c.options));
-  const sidecarBytes = await readFile(join(c.base, "workspace/orca.permissions.json"));
+  const sidecarBytes = await readFile(join(c.base, "workspace/orrery.permissions.json"));
   const document = JSON.parse(sidecarBytes.toString()) as {
     scopedRules: { records: { rule: StrictPermissionRule; approvalRecordRef: string }[] };
   };

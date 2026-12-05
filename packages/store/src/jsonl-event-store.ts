@@ -11,15 +11,15 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   newId,
-  OrcaError,
-  OrcaEventSchema,
+  OrreryError,
+  OrreryEventSchema,
   EventJournalCorrelationSchema,
   type EventJournalCorrelation,
   type Clock,
   type Logger,
-  type OrcaEvent,
-  type OrcaEventInput,
-} from "@orca/core";
+  type OrreryEvent,
+  type OrreryEventInput,
+} from "@orrery/core";
 import {
   BaseEventStore,
   matchesRange,
@@ -37,7 +37,7 @@ export class JsonlEventStore extends BaseEventStore {
     this.logs = new JsonlLogDir(join(dir, "runs"), { ...(logger ? { logger } : {}) });
   }
 
-  protected write(runId: string, build: (seq: number) => OrcaEvent): Promise<OrcaEvent> {
+  protected write(runId: string, build: (seq: number) => OrreryEvent): Promise<OrreryEvent> {
     return this.logs.append(runId, build);
   }
 
@@ -47,15 +47,15 @@ export class JsonlEventStore extends BaseEventStore {
       const ids = new Set<string>();
       return this.logs.readObservation(runId, bounds, {
         parse: (raw) => {
-          const event = OrcaEventSchema.parse(raw);
+          const event = OrreryEventSchema.parse(raw);
           if (event.runId !== runId || ids.has(event.id))
-            throw new OrcaError("RUN_STATE", "Event observation identity is inconsistent");
+            throw new OrreryError("RUN_STATE", "Event observation identity is inconsistent");
           ids.add(event.id);
           return event;
         },
       });
     };
-    const digest = (events: readonly OrcaEvent[]) => {
+    const digest = (events: readonly OrreryEvent[]) => {
       const hash = createHash("sha256");
       for (const event of events) hash.update(JSON.stringify(event)).update("\n");
       return hash.digest("hex");
@@ -66,23 +66,23 @@ export class JsonlEventStore extends BaseEventStore {
       events,
       verifyUnchanged: async () => {
         if (digest(await read()) !== expected)
-          throw new OrcaError("RUN_STATE", "Event observation history changed", { reason: "observation-changed" });
+          throw new OrreryError("RUN_STATE", "Event observation history changed", { reason: "observation-changed" });
       },
     };
   }
   /** Caller holds the run fence; the shared journal lock supplies sequence CAS and deduplication. */
-  async appendDurableUnique(input: OrcaEventInput, options: DurableEventAppend): Promise<OrcaEvent> {
+  async appendDurableUnique(input: OrreryEventInput, options: DurableEventAppend): Promise<OrreryEvent> {
     const snapshot = structuredClone(input);
     const correlation = structuredClone(options.correlation);
     const { record, fresh } = await this.logs.appendDurableUnique(snapshot.runId, {
       expectedSeq: options.expectedSeq + 1,
       stale: () =>
-        new OrcaError(
+        new OrreryError(
           correlation.kind === "continuation" ? "CONTINUATION_STALE" : "REVISION_STALE",
           "The durable journal boundary changed",
         ),
       findExisting: async (raw) => {
-        const event = OrcaEventSchema.parse(raw);
+        const event = OrreryEventSchema.parse(raw);
         const journal = event.journal;
         if (
           !journal ||
@@ -92,11 +92,11 @@ export class JsonlEventStore extends BaseEventStore {
         )
           return undefined;
         if (event.runId !== snapshot.runId || event.type !== snapshot.type || !(await options.equivalent(event)))
-          throw new OrcaError("RETRY_CONFLICT", "The durable journal correlation has different material");
+          throw new OrreryError("RETRY_CONFLICT", "The durable journal correlation has different material");
         return event;
       },
       build: (seq) =>
-        OrcaEventSchema.parse({
+        OrreryEventSchema.parse({
           ...snapshot,
           journal: correlation,
           id: newId("evt", this.clock.now()),
@@ -111,32 +111,32 @@ export class JsonlEventStore extends BaseEventStore {
   async synchronizeJournal(runId: string, correlation: EventJournalCorrelation): Promise<void> {
     const expected = EventJournalCorrelationSchema.parse(correlation);
     await this.logs.synchronizeExisting(runId, (raw) => {
-      const event = OrcaEventSchema.parse(raw);
-      if (event.runId !== runId) throw new OrcaError("RUN_STATE", "Durable journal run identity is inconsistent");
+      const event = OrreryEventSchema.parse(raw);
+      if (event.runId !== runId) throw new OrreryError("RUN_STATE", "Durable journal run identity is inconsistent");
       const journal = event.journal;
       return journal?.kind === expected.kind && journal.id === expected.id && journal.revision === expected.revision;
     });
   }
 
-  async synchronizeEvent(expected: OrcaEvent): Promise<OrcaEvent> {
-    const snapshot = OrcaEventSchema.parse(structuredClone(expected));
-    let verified: OrcaEvent | undefined;
+  async synchronizeEvent(expected: OrreryEvent): Promise<OrreryEvent> {
+    const snapshot = OrreryEventSchema.parse(structuredClone(expected));
+    let verified: OrreryEvent | undefined;
     await this.logs.synchronizeExisting(snapshot.runId, (raw) => {
-      const event = OrcaEventSchema.parse(raw);
+      const event = OrreryEventSchema.parse(raw);
       if (event.runId !== snapshot.runId)
-        throw new OrcaError("RUN_STATE", "Durable event run identity is inconsistent");
+        throw new OrreryError("RUN_STATE", "Durable event run identity is inconsistent");
       if (event.id !== snapshot.id && event.seq !== snapshot.seq) return false;
       if (!isDeepStrictEqual(event, snapshot))
-        throw new OrcaError("RUN_STATE", "The durable event has different material");
+        throw new OrreryError("RUN_STATE", "The durable event has different material");
       verified = event;
       return true;
     });
-    if (!verified) throw new OrcaError("RUN_STATE", "The durable event is missing");
+    if (!verified) throw new OrreryError("RUN_STATE", "The durable event is missing");
     return verified;
   }
 
-  read(runId: string): Promise<OrcaEvent[]> {
-    return this.logs.read(runId, OrcaEventSchema);
+  read(runId: string): Promise<OrreryEvent[]> {
+    return this.logs.read(runId, OrreryEventSchema);
   }
   /**
    * Filters on the raw line before parsing: `agent.update` lines carry the
@@ -145,12 +145,12 @@ export class JsonlEventStore extends BaseEventStore {
    * its type re-checked, so a payload that happens to contain the needle is
    * harmless.
    */
-  override async readTypes(runId: string, types: readonly OrcaEvent["type"][]): Promise<OrcaEvent[]> {
+  override async readTypes(runId: string, types: readonly OrreryEvent["type"][]): Promise<OrreryEvent[]> {
     const needles = types.map((t) => `"type":"${t}"`);
-    const out: OrcaEvent[] = [];
+    const out: OrreryEvent[] = [];
     for (const line of await this.logs.lines(runId)) {
       if (!needles.some((n) => line.includes(n))) continue;
-      const event = this.logs.parseLine(runId, line, OrcaEventSchema);
+      const event = this.logs.parseLine(runId, line, OrreryEventSchema);
       if (event && types.includes(event.type)) out.push(event);
     }
     return out;
@@ -167,15 +167,15 @@ export class JsonlEventStore extends BaseEventStore {
    * exactly, because it is the same `parseLine`: the torn line is not JSON, it is skipped
    * with a warning, and it is never part of a page.
    */
-  override async readRange(runId: string, range: EventRange = {}): Promise<OrcaEvent[]> {
+  override async readRange(runId: string, range: EventRange = {}): Promise<OrreryEvent[]> {
     const { after, before, limit } = range;
     const needles = range.types?.length ? range.types.map((t) => `"type":"${t}"`) : undefined;
-    const accept = (line: string): OrcaEvent | undefined => {
+    const accept = (line: string): OrreryEvent | undefined => {
       if (needles && !needles.some((n) => line.includes(n))) return undefined;
-      const event = this.logs.parseLine(runId, line, OrcaEventSchema);
+      const event = this.logs.parseLine(runId, line, OrreryEventSchema);
       return event && matchesRange(event, range) ? event : undefined;
     };
-    const out: OrcaEvent[] = [];
+    const out: OrreryEvent[] = [];
     const enough = () => limit !== undefined && out.length >= limit;
     if (before !== undefined) {
       await this.logs.scanLinesBackward(runId, (line) => {
@@ -198,7 +198,7 @@ export class JsonlEventStore extends BaseEventStore {
   override async lastSeq(runId: string): Promise<number | undefined> {
     let seq: number | undefined;
     await this.logs.scanLinesBackward(runId, (line) => {
-      const event = this.logs.parseLine(runId, line, OrcaEventSchema);
+      const event = this.logs.parseLine(runId, line, OrreryEventSchema);
       if (!event) return true;
       seq = event.seq;
       return false;

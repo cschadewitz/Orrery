@@ -27,7 +27,7 @@ it.each(["x64", "arm64"])("Windows %s native capability has one fixed packaged l
 it.runIf(process.platform === "win32")(
   "repeated actual Windows off/refused attempts and recreation retain no files or key/picker authority",
   async () => {
-    const directory = await mkdtemp(join(tmpdir(), "orca-windows-refusal-"));
+    const directory = await mkdtemp(join(tmpdir(), "orrery-windows-refusal-"));
     const calls = {
       isAsyncEncryptionAvailable: vi.fn(async () => true),
       encryptStringAsync: vi.fn(async () => Buffer.from("synthetic-unused")),

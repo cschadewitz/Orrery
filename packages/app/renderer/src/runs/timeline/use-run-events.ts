@@ -21,7 +21,7 @@
  * does not leaves no hole.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ProtocolError, RunsGetResult } from "@orca/protocol";
+import type { ProtocolError, RunsGetResult } from "@orrery/protocol";
 import { useSubscriptionGeneration } from "../../chrome/use-connection.js";
 import { useNotifications } from "../../notifications-context.js";
 import {
@@ -118,7 +118,7 @@ export function useRunEvents(
     pending.current = [];
     reading.current = true;
     setState({ phase: "loading" });
-    void window.orca.runs.events({ runId, before: NEWEST, limit: PAGE }).then((result) => {
+    void window.orrery.runs.events({ runId, before: NEWEST, limit: PAGE }).then((result) => {
       if (!live) return;
       if (!result.ok) {
         setState({ phase: "error", error: result.error });
@@ -191,7 +191,7 @@ export function useRunEvents(
 
     setState((prev) => (prev.phase === "ready" ? { ...prev, loadingEarlier: true } : prev));
     const epoch = requestEpoch.current;
-    void window.orca.runs.events({ runId, before, limit: PAGE }).then((result) => {
+    void window.orrery.runs.events({ runId, before, limit: PAGE }).then((result) => {
       if (epoch !== requestEpoch.current) return;
       const held = stateRef.current;
       if (held.phase !== "ready") return;

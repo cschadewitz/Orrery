@@ -5,8 +5,8 @@ import { createServer, type Server } from "node:net";
 import { cp, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { fenceDirectory } from "@orca/protocol/first-run-fence";
-import { enterUpdateWriter, inspectUpdateWindowRoots } from "@orca/protocol/update-window";
+import { fenceDirectory } from "@orrery/protocol/first-run-fence";
+import { enterUpdateWriter, inspectUpdateWindowRoots } from "@orrery/protocol/update-window";
 import { createManagedMacReplacementStartup } from "../src/main/mac-managed-replacement-startup.js";
 import {
   createNativeClosedUpdateWindow,
@@ -19,7 +19,7 @@ import type { NativeStorageBackend } from "../src/main/diagnostics/native-storag
 import { SyntheticKeys } from "./recovery-preparation/implementation-fixture.js";
 import { copyToFenceDirectory, fencePorts, selectFenceDirectory } from "../../protocol/test/fixtures/fence-ports.js";
 
-const GUARD = ".orca-update-window.json";
+const GUARD = ".orca-update-window.json"; // rename-keep: mirrors protocol's update-window guard, which keeps its pre-rename name
 const bases: string[] = [];
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -51,18 +51,18 @@ type Layout = { base: string; home: string; appRoot: string; control: string; wo
 /** Other paths a fixture directory's inode is fenced under: the same directory once its
  * home folder is renamed (prepareHomeMove). Selection keeps all of them clear of autobind. */
 function fencedAs(path: string): string[] {
-  const match = /^(.*\/orca-mac-startup-[^/]+)\/home(\/.*)?$/.exec(path);
+  const match = /^(.*\/orrery-mac-startup-[^/]+)\/home(\/.*)?$/.exec(path);
   return match ? [`${match[1]}/renamed${match[2] ?? ""}`] : [];
 }
 function layout(base: string, home = join(base, "home")): Layout {
-  const appRoot = join(home, "ORCA");
+  const appRoot = join(home, "Orrery");
   return { base, home, appRoot, control: appRoot + "-native-replacement", workspace: join(home, "workspace") };
 }
 /** userData, its sibling control namespace and one workspace; provisioned and enrolled as main
  * does on a first launch unless `fresh`. A port collision retries with a fresh directory. */
 async function installed(fresh = false, prepare?: (f: Layout) => Promise<void>): Promise<Layout> {
   for (let attempt = 0; ; attempt++) {
-    const f = layout(await mkdtemp(join(process.cwd(), "orca-mac-startup-")));
+    const f = layout(await mkdtemp(join(process.cwd(), "orrery-mac-startup-")));
     bases.push(f.base);
     for (const path of [f.home, f.appRoot, f.workspace]) await mkdir(path, { mode: 0o700 });
     // Fenced directories get identities whose slots kernel autobind cannot take (#807).

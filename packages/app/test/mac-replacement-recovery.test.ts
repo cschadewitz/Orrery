@@ -27,7 +27,7 @@ afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
 });
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "orca-complete-pair-test-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-complete-pair-test-"));
   closers.push(() => rm(root, { recursive: true }));
   const source = join(root, "source");
   await mkdir(source, { mode: 0o700 });

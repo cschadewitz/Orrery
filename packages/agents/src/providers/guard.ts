@@ -5,9 +5,9 @@
  * starts (and may adjust the session options, never the spec), and wraps the opened session.
  * Each provider lives in its own module beside this one and is listed once in `index.ts`;
  * nothing provider-specific goes into `acp-session.ts`. A guard that refuses throws an
- * `OrcaError` and the agent is not started.
+ * `OrreryError` and the agent is not started.
  */
-import type { AgentSpec } from "@orca/core";
+import type { AgentSpec } from "@orrery/core";
 import type { OpenSessionOptions } from "../acp-session.js";
 import type { AgentSession } from "../session.js";
 

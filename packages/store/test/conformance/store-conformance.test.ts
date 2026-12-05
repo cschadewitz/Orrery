@@ -1,6 +1,6 @@
-/** The store conformance suite (#338) against every backend ORCA ships: memory, file and SQLite (#339). */
+/** The store conformance suite (#338) against every backend Orrery ships: memory, file and SQLite (#339). */
 import { describe, expect, it } from "vitest";
-import { asVersionedDocumentStore, queryDocuments, InMemoryDocumentStore } from "@orca/store";
+import { asVersionedDocumentStore, queryDocuments, InMemoryDocumentStore } from "@orrery/store";
 import { fileBackend, memoryBackend, sqliteBackend } from "./backend.js";
 import { plainDocumentStore, runStoreConformance } from "./store-conformance.js";
 

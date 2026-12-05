@@ -13,8 +13,8 @@
  * - `?raw` and `JSON.parse`, rather than a JSON import: the renderer's TypeScript project
  *   does not enable `resolveJsonModule`, and `?raw` is typed as a string by `vite/client`.
  *   Vite inlines the text at build time, so there is no file read at runtime.
- * - A relative path rather than `@orca/design/…`, because the root `vitest.config.ts`
- *   aliases `@orca/design` with a *string*, which is a prefix match: under vitest a subpath
+ * - A relative path rather than `@orrery/design/…`, because the root `vitest.config.ts`
+ *   aliases `@orrery/design` with a *string*, which is a prefix match: under vitest a subpath
  *   would be rewritten to `…/design/src/index.ts/tokens.json` and fail to resolve. This
  *   package's `vite.config.ts` anchors its aliases and would be fine; the relative path is
  *   the one form both resolve. `test/themes.tsx` reaches the same package's files the same
@@ -44,9 +44,9 @@ interface RawStyle {
 
 const tokens = JSON.parse(tokensJson) as TypeTokens;
 
-/** One entry of the type scale: an `orca-text-*` class and the values behind it. */
+/** One entry of the type scale: an `orrery-text-*` class and the values behind it. */
 export interface TypeStyle {
-  /** The style name, e.g. `mono-id`. `orca-text-${name}` is the class `Text` sets. */
+  /** The style name, e.g. `mono-id`. `orrery-text-${name}` is the class `Text` sets. */
   name: string;
   /** Which stack it is on — the `sans` / `mono` of `var(--font-sans)`. */
   track: string;

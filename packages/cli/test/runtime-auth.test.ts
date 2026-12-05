@@ -4,8 +4,8 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { openAuthDirectory, readLocalToken, bootstrapLocalOwner } from "@orca/daemon";
-import { HELLO_METHOD, PROTOCOL_VERSION } from "@orca/protocol";
+import { openAuthDirectory, readLocalToken, bootstrapLocalOwner } from "@orrery/daemon";
+import { HELLO_METHOD, PROTOCOL_VERSION } from "@orrery/protocol";
 import { commands, type CommandContext } from "../src/commands/index.js";
 import { daemonCall, localTokenFile } from "../src/daemon-client.js";
 import * as bootstrapModule from "../src/bootstrap.js";
@@ -13,9 +13,9 @@ import { credentialIdLast, main } from "../src/main.js";
 
 const dirs: string[] = [];
 beforeEach(() => {
-  vi.stubEnv("ORCA_DAEMON_TOKEN", undefined);
-  vi.stubEnv("ORCA_DAEMON_TOKEN_FILE", undefined);
-  vi.stubEnv("ORCA_DAEMON_URL", undefined);
+  vi.stubEnv("ORRERY_DAEMON_TOKEN", undefined);
+  vi.stubEnv("ORRERY_DAEMON_TOKEN_FILE", undefined);
+  vi.stubEnv("ORRERY_DAEMON_URL", undefined);
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -38,9 +38,9 @@ function ctx(cwd: string, positionals: string[] = [], flags: CommandContext["fla
 }
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-runtime-auth-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-runtime-auth-"));
   dirs.push(dir);
-  await writeFile(join(dir, "orca.config.yaml"), "workflows: []\ntemplates: []\n");
+  await writeFile(join(dir, "orrery.config.yaml"), "workflows: []\ntemplates: []\n");
   return dir;
 }
 
@@ -170,7 +170,7 @@ describe("CLI auth lifecycle", () => {
     const rotate = ctx(dir, ["rotate", credentialId], { json: true });
     await expect(commands.auth!.run(rotate)).rejects.toMatchObject({
       code: "CONFIG_INVALID",
-      message: "restart orca serve to rotate its local bootstrap credential",
+      message: "restart orrery serve to rotate its local bootstrap credential",
     });
     expect(readLocalToken(auth.tokenFile)).toBe(before);
     expect(auth.credentials.authenticate(before!).ok).toBe(true);
@@ -274,7 +274,7 @@ describe("token-mode serve", () => {
     await serving(dir, {}, async (url) => {
       const auth = openAuthDirectory(join(dir, "auth"));
       const viewer = await auth.credentials.issue({ principal: "observer", preset: "viewer" });
-      vi.stubEnv("ORCA_DAEMON_TOKEN", viewer.token);
+      vi.stubEnv("ORRERY_DAEMON_TOKEN", viewer.token);
       await expect(commands.ping!.run(ctx(dir, ["never-spawn"], { port: new URL(url).port }))).rejects.toMatchObject({
         code: "NOT_SUPPORTED",
         message: "the daemon does not offer agents.ping to this client",
@@ -285,7 +285,7 @@ describe("token-mode serve", () => {
   it("does not fall back to local ping when the daemon rejects authentication", async () => {
     const dir = await fixture();
     await serving(dir, {}, async (url) => {
-      vi.stubEnv("ORCA_DAEMON_TOKEN", "orca1.aaaaaaaaaaaa." + "b".repeat(43));
+      vi.stubEnv("ORRERY_DAEMON_TOKEN", "orca1.aaaaaaaaaaaa." + "b".repeat(43));
       await expect(commands.ping!.run(ctx(dir, ["never-spawn"], { port: new URL(url).port }))).rejects.toMatchObject({
         code: "AUTH_INVALID",
       });
@@ -294,7 +294,7 @@ describe("token-mode serve", () => {
       vi.spyOn(process.stderr, "write").mockImplementation((text) => (errors.push(String(text)), true));
       expect(await main(["ping", "never-spawn", "--cwd", dir, "--port", new URL(url).port])).toBe(1);
       expect(errors.join("\n")).toContain("error [AUTH_INVALID]");
-      expect(errors.join("\n")).not.toContain(process.env.ORCA_DAEMON_TOKEN);
+      expect(errors.join("\n")).not.toContain(process.env.ORRERY_DAEMON_TOKEN);
     });
   });
 });
@@ -360,12 +360,12 @@ describe("CLI credential transport", () => {
     try {
       await daemonCall(ctx(dir), "https://daemon.example", HELLO_METHOD, hello);
       expect(requests.at(-1)!.headers).not.toHaveProperty("authorization");
-      vi.stubEnv("ORCA_DAEMON_TOKEN", other.token);
+      vi.stubEnv("ORRERY_DAEMON_TOKEN", other.token);
       await daemonCall(ctx(dir), "https://daemon.example", HELLO_METHOD, hello);
       expect(requests.at(-1)!.headers).toHaveProperty("authorization", `Bearer ${other.token}`);
       expect(requests.at(-1)!.redirect).toBe("manual");
-      vi.stubEnv("ORCA_DAEMON_TOKEN", undefined);
-      vi.stubEnv("ORCA_DAEMON_TOKEN_FILE", auth.tokenFile);
+      vi.stubEnv("ORRERY_DAEMON_TOKEN", undefined);
+      vi.stubEnv("ORRERY_DAEMON_TOKEN_FILE", auth.tokenFile);
       expect(await localTokenFile(ctx(dir))).toBe(auth.tokenFile);
       await daemonCall(ctx(dir), "https://daemon.example", HELLO_METHOD, hello);
       expect(requests.at(-1)!.headers).toHaveProperty("authorization", `Bearer ${readLocalToken(auth.tokenFile)}`);
@@ -385,13 +385,13 @@ describe("CLI credential transport", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     try {
-      vi.stubEnv("ORCA_DAEMON_TOKEN", "secret-invalid-value");
+      vi.stubEnv("ORRERY_DAEMON_TOKEN", "secret-invalid-value");
       await expect(daemonCall(ctx(dir), "http://127.0.0.1:6722", HELLO_METHOD, hello)).rejects.toMatchObject({
         code: "AUTH_INVALID",
-        message: "ORCA_DAEMON_TOKEN is not a valid token",
+        message: "ORRERY_DAEMON_TOKEN is not a valid token",
       });
-      vi.stubEnv("ORCA_DAEMON_TOKEN", undefined);
-      vi.stubEnv("ORCA_DAEMON_TOKEN_FILE", join(dir, "missing.token"));
+      vi.stubEnv("ORRERY_DAEMON_TOKEN", undefined);
+      vi.stubEnv("ORRERY_DAEMON_TOKEN_FILE", join(dir, "missing.token"));
       await expect(daemonCall(ctx(dir), "http://127.0.0.1:6722", HELLO_METHOD, hello)).rejects.toMatchObject({
         code: "AUTH_INVALID",
       });
@@ -408,7 +408,7 @@ describe("CLI credential transport", () => {
     const dir = await fixture();
     const auth = openAuthDirectory(join(dir, "auth"));
     const issued = await auth.credentials.issue({ principal: "bot", preset: "client" });
-    vi.stubEnv("ORCA_DAEMON_TOKEN", issued.token);
+    vi.stubEnv("ORRERY_DAEMON_TOKEN", issued.token);
     const fetchMock = vi.fn(
       async () =>
         new Response(

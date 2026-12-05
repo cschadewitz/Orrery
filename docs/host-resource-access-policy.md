@@ -9,7 +9,7 @@ The normal daemon command does not mount a collector or this operation.
 `host.telemetry.read` is a new explicit operation permission for advisory measurements
 of the connected daemon's OS-visible machine. It reveals aggregate activity outside a
 caller's runs. It does not authorize reading those runs, enumerating their identifiers,
-or receiving an ORCA-wide workstream count. It is independent of workflow/run scope:
+or receiving an Orrery-wide workstream count. It is independent of workflow/run scope:
 a restricted service principal can be deliberately granted host telemetry without
 also receiving unrestricted run access. Review must explicitly accept that disclosure.
 
@@ -82,8 +82,8 @@ three protocol files byte-for-byte from reviewed head
 `a94d78a5e7e8ebb8cd8274a71cbe0a4010058d93`, including the independent cgroup CPU/memory
 availability fixtures. The fixtures remain byte-identical. Review corrections add the
 shared provenance/composition helpers and their tests in `host-resources.ts`, coordinated
-with [#495](https://github.com/cschadewitz/Project_Orca/pull/495#issuecomment-5986324081)
-and [#497](https://github.com/cschadewitz/Project_Orca/pull/497#issuecomment-5986324858).
+with [#495](https://github.com/cschadewitz/Orrery/pull/495#issuecomment-5986324081)
+and [#497](https://github.com/cschadewitz/Orrery/pull/497#issuecomment-5986324858).
 These shared helper changes must be carried into #495 and adopted by #497; schema,
 measurement values and warning thresholds are unchanged. #491 owns the new wire contract,
 method inventory, daemon mount, MCP mapping and authorization tests. #492 owns renderer

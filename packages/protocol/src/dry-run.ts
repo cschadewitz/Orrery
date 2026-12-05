@@ -3,7 +3,7 @@
  * what the simulation did.
  *
  * - `workflowDrafts.dryRun` simulates the exact revision of the caller's own draft it names:
- *   fixtures in place of agent turns and gate answers, and nothing outside ORCA touched (no agent
+ *   fixtures in place of agent turns and gate answers, and nothing outside Orrery touched (no agent
  *   session, workspace, secret, Request, work item or plugin node). It is a configuration write,
  *   like every other draft method but `get`, and it also needs `runs.start`, because what it
  *   leaves behind is a run tree. It answers once the tree has stopped - a dry run is bounded by a
@@ -17,7 +17,7 @@
  * never calls the methods, and strips the field.
  */
 import { z } from "zod";
-import { DryRunFixturesSchema, DryRunReportSchema, DryRunSimulatedPromptsSchema } from "@orca/core/schemas";
+import { DryRunFixturesSchema, DryRunReportSchema, DryRunSimulatedPromptsSchema } from "@orrery/core/schemas";
 import { RunSummaryViewSchema } from "./runs.js";
 
 export const WORKFLOW_DRAFTS_DRY_RUN_METHOD = "workflowDrafts.dryRun";
@@ -30,7 +30,7 @@ export {
   type DryRunFixtures,
   type DryRunReport,
   type DryRunSimulatedPrompts,
-} from "@orca/core/schemas";
+} from "@orrery/core/schemas";
 
 export const WorkflowDraftDryRunParamsSchema = z.strictObject({
   workflowId: z

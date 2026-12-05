@@ -22,7 +22,7 @@ export function ConfigDiagnostics(): JSX.Element | null {
 
 /** Local main-owned settings do not depend on daemon connection or execution writability. */
 export function DiagnosticsSection({ bridge: supplied }: { bridge?: DiagnosticsBridge }): JSX.Element {
-  const bridge = supplied ?? (window.orca as typeof window.orca & { diagnostics?: DiagnosticsBridge })?.diagnostics;
+  const bridge = supplied ?? (window.orrery as typeof window.orrery & { diagnostics?: DiagnosticsBridge })?.diagnostics;
   const state = useDiagnostics(bridge);
   const status = state.status;
   const enabled = status?.enabled === true;
@@ -41,16 +41,17 @@ export function DiagnosticsSection({ bridge: supplied }: { bridge?: DiagnosticsB
   const noStorage = status?.platformStorage === false;
 
   return (
-    <section className="orca-diagnostics orca-config__section" aria-label="Local diagnostics">
+    <section className="orrery-diagnostics orrery-config__section" aria-label="Local diagnostics">
       <Text style="heading" as="h2">
         Local diagnostics
       </Text>
       <Text style="caption" as="p">
-        ORCA keeps limited diagnostic metadata locally, encrypted on disk. The lookback defaults to five minutes and can
-        be set from one to fifteen minutes. Size limits can leave less history. After an app crash, one previous session
-        may be available for up to 24 hours during the same operating-system boot. Recovery after an operating-system
-        restart, power loss or unverifiable age is unavailable. This setting stays on across app restarts until you turn
-        it off. ORCA does not upload this data. Exporting requires an explicit choice of report, destination and Save.
+        Orrery keeps limited diagnostic metadata locally, encrypted on disk. The lookback defaults to five minutes and
+        can be set from one to fifteen minutes. Size limits can leave less history. After an app crash, one previous
+        session may be available for up to 24 hours during the same operating-system boot. Recovery after an
+        operating-system restart, power loss or unverifiable age is unavailable. This setting stays on across app
+        restarts until you turn it off. Orrery does not upload this data. Exporting requires an explicit choice of
+        report, destination and Save.
       </Text>
       <Text style="caption" as="p">
         Checkpoints are attempted about every five seconds. A crash can lose more than five seconds when writes are
@@ -77,7 +78,7 @@ export function DiagnosticsSection({ bridge: supplied }: { bridge?: DiagnosticsB
               enabled setting records your choice; this build does not collect production diagnostics.
             </Text>
           )}
-          <div className="orca-diagnostics__actions">
+          <div className="orrery-diagnostics__actions">
             {enabled ? (
               <Button tone="danger" onClick={() => void state.off()}>
                 Delete all and turn off
@@ -104,7 +105,7 @@ export function DiagnosticsSection({ bridge: supplied }: { bridge?: DiagnosticsB
             )}
           </div>
           <Text style="caption" as="p">
-            Turning this off stops collection and removes ORCA&apos;s retained diagnostic history, unsaved prepared
+            Turning this off stops collection and removes Orrery&apos;s retained diagnostic history, unsaved prepared
             reports and diagnostics key material after safe cleanup. Files you already saved are unchanged. Unresolved
             work remains visible until writers have ceased and owned cleanup is verified.
           </Text>
@@ -116,7 +117,7 @@ export function DiagnosticsSection({ bridge: supplied }: { bridge?: DiagnosticsB
             {(control) => (
               <Menu
                 label={`Diagnostic lookback: ${counted(status.minutes, "minute")}`}
-                triggerClassName="orca-input"
+                triggerClassName="orrery-input"
                 triggerProps={control}
                 items={Array.from({ length: 15 }, (_, i) => ({
                   id: String(i + 1),
@@ -140,7 +141,7 @@ export function DiagnosticsSection({ bridge: supplied }: { bridge?: DiagnosticsB
           )}
           {status.lastSaveOutcome === "unknown" && (
             <Text style="caption" as="p">
-              The earlier Save outcome is unknown. ORCA cannot claim that nothing was saved.
+              The earlier Save outcome is unknown. Orrery cannot claim that nothing was saved.
             </Text>
           )}
           {status.checkpointAgeMs !== undefined && (
@@ -159,7 +160,7 @@ export function DiagnosticsSection({ bridge: supplied }: { bridge?: DiagnosticsB
                 {/* Say what is waiting, from what main reported, rather than one sentence for every case (#1205). */}
                 {status.unknownOperation
                   ? "Cleanup is pending. The earlier export's private plaintext temporary may remain until safe removal succeeds."
-                  : "Cleanup is pending. ORCA could not yet verify that its retained diagnostic history and key material were removed."}{" "}
+                  : "Cleanup is pending. Orrery could not yet verify that its retained diagnostic history and key material were removed."}{" "}
                 Deletion is not forensic erasure of storage, snapshots or backups.
               </Text>
               <Button disabled={state.busy} disabledReason={disabledReason} onClick={() => void state.retryCleanup()}>
@@ -172,7 +173,7 @@ export function DiagnosticsSection({ bridge: supplied }: { bridge?: DiagnosticsB
               <Text style="caption" as="p">
                 {EARLIER_EXPORT_WARNING}
               </Text>
-              <div className="orca-diagnostics__actions">
+              <div className="orrery-diagnostics__actions">
                 <Button
                   disabled={status.code !== "unknown_ready" || state.busy}
                   disabledReason={
@@ -197,7 +198,7 @@ export function DiagnosticsSection({ bridge: supplied }: { bridge?: DiagnosticsB
             </Text>
           )}
           {state.report === undefined && (
-            <div className="orca-diagnostics__actions">
+            <div className="orrery-diagnostics__actions">
               <Button
                 disabled={!available || state.busy || unknown}
                 disabledReason={
@@ -235,12 +236,12 @@ export function DiagnosticsSection({ bridge: supplied }: { bridge?: DiagnosticsB
         </Text>
       )}
       {state.report !== undefined && (
-        <section className="orca-diagnostics__export" aria-label="Diagnostic export">
+        <section className="orrery-diagnostics__export" aria-label="Diagnostic export">
           <Text style="heading" as="h3">
             Save {state.report.source === "previous" ? "previous-session" : "current-session"} diagnostics
           </Text>
           <Text style="caption" as="p">
-            ORCA has prepared a fixed report with omissions and coverage information. Report contents are available in
+            Orrery has prepared a fixed report with omissions and coverage information. Report contents are available in
             the saved file. It contains {counted(state.report.byteLength, "UTF-8 byte")}. It expires within{" "}
             {counted(Math.ceil(state.report.expiresInMs / 1000), "second")} and may become unavailable sooner if its
             source expires or changes. New events do not change these bytes.
@@ -250,7 +251,7 @@ export function DiagnosticsSection({ bridge: supplied }: { bridge?: DiagnosticsB
               Checkpoint tail loss is possible. Events after the last completed checkpoint may be missing.
             </Text>
           )}
-          <div className="orca-diagnostics__actions">
+          <div className="orrery-diagnostics__actions">
             <Button onClick={state.cancel}>Cancel export</Button>
             <Button
               disabled={state.busy || unknown}
@@ -261,7 +262,7 @@ export function DiagnosticsSection({ bridge: supplied }: { bridge?: DiagnosticsB
             </Button>
           </div>
           <Text style="caption" as="p">
-            A destination must be on the same filesystem as ORCA&apos;s private staging slot and use a currently
+            A destination must be on the same filesystem as Orrery&apos;s private staging slot and use a currently
             nonexistent filename. Unsupported locations and existing files are refused unchanged. Selecting a location
             does not save. Only the separate Save action creates the private plaintext temporary.
           </Text>

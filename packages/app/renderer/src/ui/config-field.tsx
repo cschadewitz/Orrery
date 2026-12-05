@@ -8,7 +8,7 @@
  * from any field, the raw document, scrolled to this path.
  *
  * **There are two documents, so a path is not enough to name a place (#266).** Config
- * shows `orca.config.yaml` and the ADR 0009 permission sidecar beside it, and
+ * shows `orrery.config.yaml` and the ADR 0009 permission sidecar beside it, and
  * `agents.claude.rules` means one thing in each. `document` says which file the path is
  * in — it is what makes "show raw" open the right one, and it defaults to `config` because
  * that is the document most of the form is about.
@@ -48,7 +48,7 @@ export interface ConfigFieldProps {
   /**
    * Opens that document's raw view, scrolled to and highlighting this path.
    *
-   * Optional, because one section of the Config surface is fields of a document ORCA does
+   * Optional, because one section of the Config surface is fields of a document Orrery does
    * not own: the app's own preferences have a key and no raw view anywhere in this app to
    * show it in. Those fields still show their path — it is what is written — and draw no
    * **raw** button, rather than a button that does nothing.
@@ -78,17 +78,17 @@ export function ConfigField({
   };
 
   return (
-    <div className="orca-field">
-      <label className={`orca-field__label ${textClass("label-strong")}`} htmlFor={controlId}>
+    <div className="orrery-field">
+      <label className={`orrery-field__label ${textClass("label-strong")}`} htmlFor={controlId}>
         {label}
-        <span className={`orca-field__path ${textClass("mono-id")}`} title={path}>
+        <span className={`orrery-field__path ${textClass("mono-id")}`} title={path}>
           {path}
         </span>
       </label>
-      <div className="orca-field__control">
+      <div className="orrery-field__control">
         {children(control)}
         {help !== undefined && (
-          <span className={`orca-field__help ${textClass("caption")}`} id={helpId}>
+          <span className={`orrery-field__help ${textClass("caption")}`} id={helpId}>
             {help}
           </span>
         )}
@@ -102,7 +102,7 @@ export function ConfigField({
             the first error, said once by `use-config.ts` when a Validate or a Save comes
             back — a result, which is news. */}
         {error !== undefined && (
-          <span className={`orca-field__error ${textClass("caption")}`} id={errorId}>
+          <span className={`orrery-field__error ${textClass("caption")}`} id={errorId}>
             {error}
           </span>
         )}
@@ -110,7 +110,7 @@ export function ConfigField({
       {onShowRaw !== undefined && (
         <button
           type="button"
-          className={`orca-field__raw ${textClass("mono-id")}`}
+          className={`orrery-field__raw ${textClass("mono-id")}`}
           onClick={() => onShowRaw(path, document)}
           aria-label={`show ${path} in ${RAW_DOCUMENT[document]}`}
         >

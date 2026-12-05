@@ -1,6 +1,6 @@
 /**
  * The Gemini CLI module (#705 tiers A and B): recognising a Gemini agent from its command line,
- * the settings that let calls run without asking ORCA, the launch profile with none of them,
+ * the settings that let calls run without asking Orrery, the launch profile with none of them,
  * and what each of Gemini 0.70.0's permission options does.
  */
 import { describe, expect, it } from "vitest";
@@ -14,7 +14,7 @@ import {
   isGeminiCliAgent,
 } from "../src/index.js";
 
-const isolated = { GEMINI_CLI_HOME: "/srv/orca/gemini-home" };
+const isolated = { GEMINI_CLI_HOME: "/srv/orrery/gemini-home" };
 const ids = (args: string[], env: Record<string, unknown> = isolated, command = "gemini") =>
   geminiCliFindings({ command, args, env }).map((f) => f.id);
 
@@ -37,8 +37,8 @@ describe("Gemini CLI agents (#705)", () => {
   });
 
   it("finds nothing in the launch profile, and nothing for another agent", () => {
-    const launch = geminiCliLaunch({ home: "/srv/orca/gemini-home" });
-    expect(launch).toEqual({ command: "gemini", args: ["--acp"], env: { GEMINI_CLI_HOME: "/srv/orca/gemini-home" } });
+    const launch = geminiCliLaunch({ home: "/srv/orrery/gemini-home" });
+    expect(launch).toEqual({ command: "gemini", args: ["--acp"], env: { GEMINI_CLI_HOME: "/srv/orrery/gemini-home" } });
     expect(geminiCliFindings(launch)).toEqual([]);
     expect(geminiCliFindings({ command: "codex-acp", args: ["--yolo"], env: {} })).toEqual([]);
     expect(agentProfileFindings({ command: "codex-acp", args: ["--yolo"], env: {} })).toEqual([]);
@@ -70,7 +70,7 @@ describe("Gemini CLI agents (#705)", () => {
     });
   });
 
-  it("names the settings ORCA does not control", () => {
+  it("names the settings Orrery does not control", () => {
     expect(ids(["--acp"], {})).toEqual(["user-home"]);
     expect(ids(["--acp"], { GEMINI_CLI_HOME: "" })).toEqual(["user-home"]);
     // A secret reference still sets it.

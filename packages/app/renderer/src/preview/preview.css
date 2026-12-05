@@ -58,7 +58,7 @@
   overflow: hidden;
 }
 /* The corner of a graph canvas, on the canvas's own ground: the minimap over the controls,
-   right-aligned, as `.orca-wfcanvas__corner` stacks them. */
+   right-aligned, as `.orrery-wfcanvas__corner` stacks them. */
 .preview__corner {
   display: flex;
   flex-direction: column;
@@ -72,7 +72,7 @@
 
 /* The menu drawn open, in the flow of the page rather than hung off a trigger: the gallery
    shows every kind of item in both themes at once, and a real open menu would take focus. */
-.preview__menu > .orca-menu {
+.preview__menu > .orrery-menu {
   position: static;
   margin: 0;
 }

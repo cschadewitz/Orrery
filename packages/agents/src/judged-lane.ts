@@ -1,19 +1,19 @@
 /**
  * The judged lane (#702): where a plain-language rule gets to allow one call.
  *
- * A judged rule (`JudgedPermissionRuleSchema` in `@orca/core`) has a deterministic `match` and
+ * A judged rule (`JudgedPermissionRuleSchema` in `@orrery/core`) has a deterministic `match` and
  * a criterion a judge applies (#701's `judgePermission`). The typed rules decide first and as
  * before; this only ever turns their `ask` or `deny` into an `allow` for this one call, and only
  * inside hard boundaries checked here in code before any judge is asked
  * (`docs/preparation/review-judge-701/plain-language-rules.md`, section 3):
  *
- * - ORCA's protected paths deny ahead of everything, judged or not;
+ * - Orrery's protected paths deny ahead of everything, judged or not;
  * - any typed `deny` or `ask` rule that matches the call anywhere in the policy closes the lane
  *   (`hard-boundary`), so a judge never overrides a restriction a person wrote, whatever the
  *   rule order;
  * - the call must be inside the safe envelope (`outside-envelope` otherwise): a known
  *   read-only kind (`read`, `search`), not command-like, with every target a single regular
- *   file ORCA itself resolved inside the workspace and outside every protected path
+ *   file Orrery itself resolved inside the workspace and outside every protected path
  *   (`verifyPlainRuleTargets`);
  * - the targets are checked on the daemon's own file system, so the lane is open only for a
  *   session whose host is positively local; a remote host's files are not what the daemon
@@ -24,7 +24,7 @@
  *   identities), not merely files that are still eligible. Anything else and the typed answer
  *   stands.
  *
- * The judge sees only the candidate rules' criteria and ORCA's own description of the call
+ * The judge sees only the candidate rules' criteria and Orrery's own description of the call
  * (kind, title, the verified workspace-relative locations). Every failure is no match: the
  * typed rules, or the default, decide, and nothing is ever denied by a judge.
  *
@@ -37,7 +37,7 @@ import {
   type JudgedPolicyRule,
   type PermissionExplanation,
   type PermissionPolicy,
-} from "@orca/core";
+} from "@orrery/core";
 import { callFacts, explainPermission, type PermissionEvalContext } from "./permissions.js";
 import { asPolicyCall, type PolicyCall, type PolicyCallInput } from "./policy-call.js";
 import {
@@ -62,7 +62,7 @@ export interface JudgedLaneOptions {
   reload: () => Promise<PermissionPolicy>;
   /**
    * Whether reads and searches may be allowed through this lane (default `true`). `false` for an agent's own
-   * permission ask, whose operation the agent carries out itself (#701 activation review): ORCA cannot show it reads
+   * permission ask, whose operation the agent carries out itself (#701 activation review): Orrery cannot show it reads
    * the file the judge was shown, so the person is asked. Command advice still runs; it allows nothing.
    */
   reads?: boolean;
@@ -107,15 +107,15 @@ export function disclosable(input: PlainRuleJudgeInput, redact: (text: string) =
   return safe(input, 0);
 }
 
-/** ORCA's own words for a read or search it verified, from the verified workspace-relative targets only. */
-function orcaLabel(kind: string, locations: readonly string[]): string {
+/** Orrery's own words for a read or search it verified, from the verified workspace-relative targets only. */
+function orreryLabel(kind: string, locations: readonly string[]): string {
   return `${kind === "search" ? "Search" : "Read"} ${locations.join(", ")}`;
 }
 
 /**
  * Decides one call with the judged lane open: the typed answer, or an allow once by a judged rule. `bound` is the
  * file-system identities (`dev:ino`) of the targets the caller has already bound its own I/O to, index-aligned with
- * the call's locations (ORCA's file gate, #701 activation review). When given, the files the lane verifies and shows
+ * the call's locations (Orrery's file gate, #701 activation review). When given, the files the lane verifies and shows
  * the judge must be exactly those, before the judge is asked and again after its verdict; so the file the judge was
  * shown, the file the decision covers and the file the I/O opens (checked again on the descriptor) are one.
  */
@@ -159,8 +159,8 @@ export function judgedLane(options: JudgedLaneOptions): JudgedLane {
       restrictions: { deny: false, ask: false },
       action: {
         kind: first.callKind,
-        // ORCA's own label from the verified targets, never the agent's title (#701 activation review).
-        title: orcaLabel(first.callKind, first.locations),
+        // Orrery's own label from the verified targets, never the agent's title (#701 activation review).
+        title: orreryLabel(first.callKind, first.locations),
         locations: first.locations,
         inWorkspace: true,
         targetsVerified: true,
@@ -289,7 +289,7 @@ function gate(
   );
   if (restricted) return { state: "closed", verdict: "hard-boundary" };
   if (policy.commandsRestricted === true) return { state: "closed", verdict: "hard-boundary" };
-  // A call claiming an MCP tool ORCA cannot verify is never allowed by anything (#1021).
+  // A call claiming an MCP tool Orrery cannot verify is never allowed by anything (#1021).
   if (claimed || commandLike || !PLAIN_RULE_JUDGED_KINDS.has(kind))
     return { state: "closed", verdict: "outside-envelope" };
   if (!verify) return { state: "closed", verdict: "outside-envelope" };
@@ -367,7 +367,7 @@ async function adviseCommand(
     restrictions: { deny: false, ask: false },
     action: {
       kind: "execute",
-      // ORCA's own label: the agent's title is not sent (#701 activation review). The command is what is judged.
+      // Orrery's own label: the agent's title is not sent (#701 activation review). The command is what is judged.
       title: "Run a command",
       locations: [],
       inWorkspace: false,
@@ -404,11 +404,11 @@ export type JudgedOperation =
   | { readonly allowed: false; readonly judged?: JudgedDecision };
 
 /**
- * The `edits` class: advice on a write ORCA's own file gate performs (`fs/writeTextFile`), when the typed answer
+ * The `edits` class: advice on a write Orrery's own file gate performs (`fs/writeTextFile`), when the typed answer
  * is `ask` (#701 review). A verified path shows which file a write targets, not what it changes, and the
  * coordinator cannot tell whether a free-form criterion depends only on the path; so the judge's verdict is
  * recorded as a recommendation and the person still answers, as for commands. Only a judged rule naming kind
- * `edit` is asked about, the target must be one existing regular file ORCA resolves inside the workspace and
+ * `edit` is asked about, the target must be one existing regular file Orrery resolves inside the workspace and
  * outside every protected path (read-only ones included), and only on the daemon's own machine. Undefined when no
  * rule applies; otherwise the verdict, marked advisory. It never allows anything.
  */
@@ -454,7 +454,7 @@ export function judgedEditAdvice(options: {
       restrictions: { deny: false, ask: false },
       action: {
         kind: "edit",
-        // ORCA's own words for its own operation, with the verified path: never the absolute path.
+        // Orrery's own words for its own operation, with the verified path: never the absolute path.
         title: `Write ${check.locations[0]!}`,
         locations: check.locations,
         inWorkspace: true,
@@ -479,8 +479,8 @@ export function judgedEditAdvice(options: {
 }
 
 /**
- * The `mcpCalls` class: a tool call to an MCP server ORCA itself runs and relays, when the typed answer is `ask`.
- * The server, tool and arguments are ORCA's own facts about this one request. Only a judged rule whose `mcp` names
+ * The `mcpCalls` class: a tool call to an MCP server Orrery itself runs and relays, when the typed answer is `ask`.
+ * The server, tool and arguments are Orrery's own facts about this one request. Only a judged rule whose `mcp` names
  * this exact server and tool, as identifiers and never through the display title, is asked about (#701 review).
  * The judge sees only the top-level arguments those rules list, as they will be sent; if a session secret is among
  * them, the judge would not see what is sent, so the person is asked instead. After an allow, the policy is read
@@ -561,7 +561,7 @@ export function judgedMcpLane(options: {
           title: `${call.server}: ${call.tool}`,
           locations: [],
           inWorkspace: false,
-          // ORCA runs this server and relays this request: the identity is its own, not the agent's claim.
+          // Orrery runs this server and relays this request: the identity is its own, not the agent's claim.
           targetsVerified: true,
           mcp: { server: call.server, tool: call.tool, arguments: args },
         },
@@ -606,7 +606,7 @@ export function judgedMcpLane(options: {
   };
 }
 
-/** One network access an agent asks for, as ORCA read it from the ask: what the network lane decides. */
+/** One network access an agent asks for, as Orrery read it from the ask: what the network lane decides. */
 export interface JudgedNetworkCall {
   /** The host, as the ask names it. Compared case-insensitively with a rule's `hosts`. */
   host: string;
@@ -619,7 +619,7 @@ export interface JudgedNetworkCall {
 
 /**
  * The `networkHosts` class (#1184 Codex, #1150 Claude SDK): network access an agent asks for, when the typed answer
- * is `ask`. The judge is shown only the host and protocol ORCA read from the ask, never a URL path or the command
+ * is `ask`. The judge is shown only the host and protocol Orrery read from the ask, never a URL path or the command
  * the access is for, and only judged rules with `network` are asked about (a rule listing `hosts` only for a host
  * it lists). A covered verdict allows that one access once: the route answers with a one-time allow, never the
  * host amendment an agent may propose, so the next access asks again. The hard boundaries are the other classes':
@@ -647,7 +647,7 @@ export function judgedNetworkLane(options: {
         (rule.network.hosts === undefined || rule.network.hosts.some((h) => h.toLowerCase() === host)),
     );
     if (candidates.length === 0) return { state: "none" as const };
-    // Only a plain access ORCA read: not a command, not a claimed MCP tool, of kind `fetch`.
+    // Only a plain access Orrery read: not a command, not a claimed MCP tool, of kind `fetch`.
     if (facts.kind !== "fetch" || facts.claimed || facts.commandLike)
       return { state: "closed" as const, verdict: "outside-envelope" };
     if (restricted(policy, facts)) return { state: "closed" as const, verdict: "hard-boundary" };
@@ -668,11 +668,11 @@ export function judgedNetworkLane(options: {
       restrictions: { deny: false, ask: false },
       action: {
         kind: "fetch",
-        // ORCA's own words from the host and protocol it read, never the agent's title.
+        // Orrery's own words from the host and protocol it read, never the agent's title.
         title: `Network access to ${call.host} (${call.protocol})`,
         locations: [],
         inWorkspace: false,
-        // The host is ORCA's reading of the ask's own structured field, not the agent's title.
+        // The host is Orrery's reading of the ask's own structured field, not the agent's title.
         targetsVerified: true,
         network: { host: call.host, protocol: call.protocol },
       },
@@ -758,7 +758,7 @@ function disclosedArguments(
 }
 
 /**
- * The judge's note a permission ask carries (#701; `JudgeAskNoteSchema` in `@orca/protocol`), from what a lane
+ * The judge's note a permission ask carries (#701; `JudgeAskNoteSchema` in `@orrery/protocol`), from what a lane
  * decided: the verdict, the class asked about, whether it is a recommendation, and only what still holds for that
  * verdict. A reason code is kept only when it belongs to the verdict's own family, and the rule only with
  * `covered`: a favourable verdict that a later check overturned (`changed-since`, `malformed`, `unavailable`)
@@ -778,9 +778,9 @@ export function askJudgeNote(judged: JudgedDecision): Record<string, unknown> {
 }
 
 /**
- * The advice kinds (#1151, #1152): a recommendation on one ask ORCA describes itself, by the judged rules whose
+ * The advice kinds (#1151, #1152): a recommendation on one ask Orrery describes itself, by the judged rules whose
  * `advice` names that kind. Advice only: it allows, answers and blocks nothing, so no typed rule closes it, and the
- * caller only shows or records it. `evidence` is ORCA's own description of the ask, built by the caller from its
+ * caller only shows or records it. `evidence` is Orrery's own description of the ask, built by the caller from its
  * facts; parts of it may be agent- or server-controlled text, which the judge screens and bounds. Undefined when no
  * rule names the kind; otherwise the verdict, marked advisory. Nothing holding a session secret is sent.
  */

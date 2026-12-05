@@ -12,7 +12,7 @@
  * activation did not reach launches. Past runs keep the instructions they started with.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
-import type { TemplateRenameResult } from "@orca/protocol";
+import type { TemplateRenameResult } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useTransientLayer } from "../layers-context.js";
 import { Button, ConfigField, Text, textClass } from "../ui/index.js";
@@ -138,9 +138,9 @@ export function RenameTemplateSheet({ studio, template, onRenamed, onClose }: Re
 
   const moved = ready !== undefined && ready.review.newPath !== ready.review.path;
   return (
-    <div className="orca-dialog-layer">
+    <div className="orrery-dialog-layer">
       <form
-        className="orca-dialog orca-wfmanage"
+        className="orrery-dialog orrery-wfmanage"
         role="dialog"
         aria-modal="true"
         aria-labelledby="rename-template-title"
@@ -150,7 +150,7 @@ export function RenameTemplateSheet({ studio, template, onRenamed, onClose }: Re
           else void load();
         }}
       >
-        <h2 id="rename-template-title" className={`orca-dialog__title ${textClass("title")}`}>
+        <h2 id="rename-template-title" className={`orrery-dialog__title ${textClass("title")}`}>
           {`Rename ${template.id}`}
         </h2>
         {unapplied !== undefined ? (
@@ -158,7 +158,7 @@ export function RenameTemplateSheet({ studio, template, onRenamed, onClose }: Re
             <Text style="body" as="p" role="status">
               {`Renamed ${template.id} to ${newId}. ${unapplied}`}
             </Text>
-            <div className="orca-dialog__actions">
+            <div className="orrery-dialog__actions">
               <Button tone="primary" onClick={() => onRenamed(newId)}>
                 Close
               </Button>
@@ -176,7 +176,7 @@ export function RenameTemplateSheet({ studio, template, onRenamed, onClose }: Re
                 <input
                   {...control}
                   ref={input}
-                  className={`orca-input ${textClass("mono-id")}`}
+                  className={`orrery-input ${textClass("mono-id")}`}
                   value={newId}
                   disabled={busy}
                   spellCheck={false}
@@ -197,7 +197,7 @@ export function RenameTemplateSheet({ studio, template, onRenamed, onClose }: Re
               </Text>
             )}
             {ready && (
-              <div className="orca-wfmanage__review">
+              <div className="orrery-wfmanage__review">
                 <Text style="body" as="p">
                   {moved
                     ? `Saves it as ${ready.review.newPath} instead of ${ready.review.path}, then applies the template catalog. Past runs keep the instructions they started with.`
@@ -208,7 +208,7 @@ export function RenameTemplateSheet({ studio, template, onRenamed, onClose }: Re
                     <Text style="caption" as="p">
                       {`Also updated to ${ready.newId}; each workflow changed is published at its next version:`}
                     </Text>
-                    <ul className="orca-wfmanage__list">
+                    <ul className="orrery-wfmanage__list">
                       {ready.review.updates.map((update) => (
                         <li key={update}>{templateRenameUpdateLabel(update)}</li>
                       ))}
@@ -226,7 +226,7 @@ export function RenameTemplateSheet({ studio, template, onRenamed, onClose }: Re
                     <Text style="caption" as="p">
                       These unpublished workflow drafts are not updated. Change them to the new id before you publish:
                     </Text>
-                    <ul className="orca-wfmanage__list">
+                    <ul className="orrery-wfmanage__list">
                       {ready.review.drafts.map((draft) => (
                         <li key={draft}>{draft}</li>
                       ))}
@@ -238,7 +238,7 @@ export function RenameTemplateSheet({ studio, template, onRenamed, onClose }: Re
                     <Text style="caption" as="p">
                       It cannot be renamed yet:
                     </Text>
-                    <ul className="orca-wfmanage__list">
+                    <ul className="orrery-wfmanage__list">
                       {blocks.map((block) => (
                         <li key={block}>{block}</li>
                       ))}
@@ -257,7 +257,7 @@ export function RenameTemplateSheet({ studio, template, onRenamed, onClose }: Re
                 {`${error} Choose Review again.`}
               </Text>
             )}
-            <div className="orca-dialog__actions">
+            <div className="orrery-dialog__actions">
               <Button onClick={onClose} disabled={busy} disabledReason="Renaming the template">
                 Cancel
               </Button>

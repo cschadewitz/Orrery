@@ -1,6 +1,6 @@
 # Releasing
 
-A release of ORCA is a git tag, a GitHub release, and the `CHANGELOG.md` section they
+A release of Orrery is a git tag, a GitHub release, and the `CHANGELOG.md` section they
 both quote. Nothing is published to a registry: every package under `packages/` is
 `private: true` and they move in lockstep, so there is exactly one version for the whole
 repository, held in the root `package.json`.
@@ -79,10 +79,10 @@ back (still a draft, the intended commit, exactly the `.deb` with this run's dig
 the job summary reports the id. The run's other builds stay in its workflow artifacts.
 
 Work on the draft **by id, never by tag**: a draft has no tag yet, and the API can report
-its `tag_name` as a temporary `untagged-…` value. With `R=cschadewitz/Project_Orca`, `ID`
+its `tag_name` as a temporary `untagged-…` value. With `R=cschadewitz/Orrery`, `ID`
 the release id from the job summary, `SHA` the commit and `V` the version:
 
-1. **Automatic** while the repository variable `ORCA_RELEASE_AUTO_SIGN` is `true` (off by
+1. **Automatic** while the repository variable `ORRERY_RELEASE_AUTO_SIGN` is `true` (off by
    default): the same run's `sign` job dispatches **Windows signed (spike)** from `main` with
    `source_sha` set to `SHA` (while the release line still matches it outside notes, docs and
    workflows; later product drift on the line makes the source check refuse it, and merges
@@ -92,7 +92,7 @@ the release id from the job summary, `SHA` the commit and `V` the version:
    chose no reviewer, main only, on 2026-11-21).
 2. The signing run itself checks Authenticode status `Valid`, a timestamp, the expected
    publisher, and that `latest-x64.yml` `files[0]` (`url`, `size`, base64 **SHA-512**)
-   describes exactly `ORCA-$V-win-x64.exe`.
+   describes exactly `Orrery-$V-win-x64.exe`.
 3. **Automatic** (same switch): the signing run's last job dispatches **Release (attach
    signed installer)** (`release-attach-signed.yml`, `tools/deploy/release-attach.sh`) with
    its own run id. It is a dispatch, not a `workflow_run`, because GitHub starts no
@@ -126,7 +126,7 @@ the release id from the job summary, `SHA` the commit and `V` the version:
    installer)** with that run's id (`signed_run_id`); with the switch on the attach follows
    on its own. Attaching entirely by hand (no record, so the feed must then be dispatched by
    hand too) is
-   `gh api -X POST -H 'Content-Type: application/octet-stream' "https://uploads.github.com/repos/$R/releases/$ID/assets?name=ORCA-$V-win-x64.exe" --input <file>`.
+   `gh api -X POST -H 'Content-Type: application/octet-stream' "https://uploads.github.com/repos/$R/releases/$ID/assets?name=Orrery-$V-win-x64.exe" --input <file>`.
 5. Run native acceptance on the exact staged bytes before anything is public: the signed
    x64 `.exe` and the Ubuntu amd64 `.deb`, each with a digest equal to what step 3's check
    shows on the draft (signature, install, first launch, a built-in sample, reopen). The
@@ -142,21 +142,21 @@ the release id from the job summary, `SHA` the commit and `V` the version:
    arm64 installer (a fresh install only when the full release list, read successfully, has
    none; finals before 0.7.1, whose arm64 installers carry no signing or acceptance records,
    are never the baseline, so 0.7.1 itself is accepted as a fresh install), checks
-   the reported version, that the installed `ORCA.exe` is a signed ARM64 binary, and that
+   the reported version, that the installed `Orrery.exe` is a signed ARM64 binary, and that
    the app starts and reaches a live connection to its bundled daemon. Only then does it
    keep an `arm64-acceptance-evidence` artifact (release id, version, commit, digest, mode,
-   prior version and digest; 90 days) and record `<!-- orca-arm64-accepted: RUN sha256:… -->`
+   prior version and digest; 90 days) and record `<!-- orrery-arm64-accepted: RUN sha256:… -->`
    in the draft's notes, pointing at that run. It retries after every attach run (including
    the 6-hourly reconcile) and can be dispatched from `main` with a `release_id`. If it keeps
    failing and the release must not wait, dispatch it with `x64_only` and the `release_id`:
-   that records `<!-- orca-x64-only -->` in the draft and removes its arm64 installer, and
+   that records `<!-- orrery-x64-only -->` in the draft and removes its arm64 installer, and
    attach, reconcile, acceptance, publication and the feed all keep to that decision.
 
    The Windows upgrade part runs by itself. Once the installer is attached, step 3's
    workflow dispatches **Release (upgrade check)** (`release-upgrade-check.yml`) for the
    draft. On a GitHub-hosted Windows runner it verifies the signatures of the current
    Latest's installer and the draft's, writes a store with the Latest release's own
-   `orca demo` (built from the commit its tag resolves to), installs the Latest, opens the store in its app, then
+   `orrery demo` (built from the commit its tag resolves to), installs the Latest, opens the store in its app, then
    installs the draft's installer over it. The candidate's app must open the same store in
    place: stamped with the store format and its version, no format backup, every run still
    listed. The Latest's daemon must still read the stamped store, and the candidate must
@@ -164,7 +164,7 @@ the release id from the job summary, `SHA` the commit and `V` the version:
    (`packages/app/test/windows-upgrade/store-upgrade.spec.ts`). Both installers' bytes are
    checked against the draft's and the Latest's asset digests first, and the Latest's CLI is
    built from the commit its tag resolved to. A pass is recorded in the draft's notes as
-   `<!-- orca-upgrade-check: RUN sha256:… from vX.Y.Z -->`, and the run's record job is named
+   `<!-- orrery-upgrade-check: RUN sha256:… from vX.Y.Z -->`, and the run's record job is named
    as its receipt: the draft's release id, version, commit and installer digest, and the same
    for the Latest. The attach's 6-hourly reconcile dispatches the check again for a fully
    attached draft with no record for its installer from the current Latest (never while one
@@ -214,9 +214,9 @@ unexpected assets.
 
 | File | What it is |
 |---|---|
-| `orca-server-X.Y.Z-linux-x64.tar.xz` | One directory: `orca-daemon.mjs` (the CLI, daemon and ACP facade, bundled by `build-daemon.js --server`), the two programs it starts beside itself (`native-io-worker.js`, `scripted-agent/main.js`), `runtime/bin/node` (the Node 24 the release workflow built with, and its licence), the shipped `workflows/` and `templates/`, `release-compatibility.json` and `orca-server.json`. |
-| `orca-server-X.Y.Z-linux-x64.manifest.json` | Version, source commit, the archive's name, size and **SHA-256**, the entry, the Node version and the compatibility contract. This is the file that is signed. |
-| `orca-server-X.Y.Z-linux-x64.manifest.json.sigstore.json` | The manifest's Sigstore bundle: a keyless cosign signature with its short-lived certificate and transparency-log entry. |
+| `orrery-server-X.Y.Z-linux-x64.tar.xz` | One directory: `orrery-daemon.mjs` (the CLI, daemon and ACP facade, bundled by `build-daemon.js --server`), the two programs it starts beside itself (`native-io-worker.js`, `scripted-agent/main.js`), `runtime/bin/node` (the Node 24 the release workflow built with, and its licence), the shipped `workflows/` and `templates/`, `release-compatibility.json` and `orrery-server.json`. |
+| `orrery-server-X.Y.Z-linux-x64.manifest.json` | Version, source commit, the archive's name, size and **SHA-256**, the entry, the Node version and the compatibility contract. This is the file that is signed. |
+| `orrery-server-X.Y.Z-linux-x64.manifest.json.sigstore.json` | The manifest's Sigstore bundle: a keyless cosign signature with its short-lived certificate and transparency-log entry. |
 
 **Release (server bundle)** (`release-server-bundle.yml`) produces them, unattended, from
 `main`: it confirms the release `vX.Y.Z` targets the commit and the commit is on the version's
@@ -224,13 +224,13 @@ protected line `release/X.Y` (`release-lane.js on-lane`, through the API), build
 that commit, assembles the archive (`tools/deploy/server-bundle.py`, deterministic for its
 inputs), signs the manifest with `cosign sign-blob` using the job's GitHub OIDC identity (no
 key exists anywhere to store, rotate or leak), stages the signed files with
-`orca-release.py stage --bundle` inside a `python:3.12-slim` container that has no `gh`, `git`,
+`orrery-release.py stage --bundle` inside a `python:3.12-slim` container that has no `gh`, `git`,
 `mise`, `pnpm` or Node, and only then attaches them by release id and records their digests in
-the release notes (`<!-- orca-server-run: RUN archive manifest signature -->`).
+the release notes (`<!-- orrery-server-run: RUN archive manifest signature -->`).
 
-The expected signer is recorded in `tools/deploy/orca-release.py` (`BUNDLE_SIGNER` and its
+The expected signer is recorded in `tools/deploy/orrery-release.py` (`BUNDLE_SIGNER` and its
 neighbours): the certificate must name
-`https://github.com/cschadewitz/Project_Orca/.github/workflows/release-server-bundle.yml@refs/heads/main`,
+`https://github.com/cschadewitz/Orrery/.github/workflows/release-server-bundle.yml@refs/heads/main`,
 issuer `https://token.actions.githubusercontent.com`, trigger `workflow_dispatch`. A pull
 request's runs carry a `refs/pull/…` identity and can never match. Moving or renaming the
 workflow is therefore a change to that constant in the same pull request, and servers
@@ -245,15 +245,15 @@ and the recorded run: a successful Release (server bundle) dispatch from `main` 
 repository whose run name is `Release (server bundle) vX.Y.Z at SHA`, whose signing and
 clean-host jobs passed, and whose attach job passed under the name
 `server bundle receipt: release ID vX.Y.Z SHA sha256:R`. `R` is the SHA-256 of
-`orca-server-receipt/1 release=ID version=X.Y.Z sha=SHA files=A M S` (the three files' digests,
+`orrery-server-receipt/1 release=ID version=X.Y.Z sha=SHA files=A M S` (the three files' digests,
 `sha256:`-prefixed, archive first), computed by the clean-host job from the exact files it
 verified, only after it passed; the attach job uploads only files with those digests. So the
 receipt is evidence from the trusted run itself, independent of the notes and the draft. A **release candidate** is different: it is published as
 soon as Release (publish) finishes, and its bundle is attached asynchronously by the run that
 job dispatches (normally within half an hour). Until the record is in its notes the rc has no
-usable bundle, and `orca-release.py stage --bundle` refuses it with "no complete server bundle
+usable bundle, and `orrery-release.py stage --bundle` refuses it with "no complete server bundle
 yet". Check with
-`gh release view vX.Y.Z-rc.N --json body,assets --jq '[(.body | test("orca-server-run")), [.assets[].name | select(startswith("orca-server-"))]]'`.
+`gh release view vX.Y.Z-rc.N --json body,assets --jq '[(.body | test("orrery-server-run")), [.assets[].name | select(startswith("orrery-server-"))]]'`.
 
 Dry runs build no server bundle: a rehearsed ref is untrusted and is never signed.
 linux-arm64 is deferred; the bundle is linux-x64 only.
@@ -262,23 +262,23 @@ linux-arm64 is deferred; the bundle is linux-x64 only.
 
 From the 0.9 release line (`WIN_SERVER_FROM=0.9.0` in `tools/deploy/release-attach.sh`) a
 release may also carry the headless server for Windows x64 hosts, behind the incubating
-`tailnet-hosts` work: `orca-server-X.Y.Z-win-x64.zip` (the same layout as the Linux bundle,
+`tailnet-hosts` work: `orrery-server-X.Y.Z-win-x64.zip` (the same layout as the Linux bundle,
 with `runtime/node.exe`, Node's own Windows x64 build of the same Node version, checked against
 nodejs.org's `SHASUMS256.txt`), its `.manifest.json` (`platform: win-x64`) and its
 `.manifest.json.sigstore.json`.
 
 **Release (Windows server bundle)** (`release-server-bundle-windows.yml`) produces them the same
 way as the Linux bundle, with its own identity
-(`https://github.com/cschadewitz/Project_Orca/.github/workflows/release-server-bundle-windows.yml@refs/heads/main`):
+(`https://github.com/cschadewitz/Orrery/.github/workflows/release-server-bundle-windows.yml@refs/heads/main`):
 Release (publish) dispatches it beside the Linux bundle, and its own reconcile every 6 hours
 retries a release without its record. Its clean-host job runs on a fresh GitHub-hosted Windows
 machine: the pinned cosign for Windows (`cosign-windows-amd64.exe`, checked against its digest)
 verifies the signature, the archive must match the signed manifest, Windows' `Expand-Archive`
 unpacks it, and `tools/deploy/server-bundle-smoke.mjs` runs it with its own `node.exe` (version,
 demo, `validate` and a temporary daemon's hello). Its record is
-`<!-- orca-server-win-x64-run: RUN archive manifest signature -->`, and its receipt job is named
+`<!-- orrery-server-win-x64-run: RUN archive manifest signature -->`, and its receipt job is named
 `windows server bundle receipt: release ID vX.Y.Z SHA sha256:R`, where `R` is the SHA-256 of
-`orca-server-receipt/1 platform=win-x64 release=ID version=X.Y.Z sha=SHA files=A M S`. The
+`orrery-server-receipt/1 platform=win-x64 release=ID version=X.Y.Z sha=SHA files=A M S`. The
 server commands of `release-attach.sh` work on it with `SERVER_PLATFORM=win-x64`.
 
 While Windows hosts incubate, the Windows bundle is **optional** on a release: a final is
@@ -301,7 +301,7 @@ construction rather than by anyone checking:
 
 | Artifact | What it is | Files on the release |
 | --- | --- | --- |
-| **daemon** | The CLI, bundled to one ESM file. No Electron. | `orca-daemon-X.Y.Z.mjs` |
+| **daemon** | The CLI, bundled to one ESM file. No Electron. | `orrery-daemon-X.Y.Z.mjs` |
 | **desktop** | The Electron app, with that same daemon build inside it. | `.deb`, `.AppImage`, `.tar.gz`, `.dmg`, `.zip`, `.exe` |
 
 `.github/workflows/desktop.yml` builds both, on `ubuntu-latest`, `macos-latest` and
@@ -320,14 +320,16 @@ Linux gets the `tar.gz`, which is the same tree without the single-file wrapper.
 On Linux the `.deb` (x64 and arm64) is the supported install, and the one to point testers
 at: Ubuntu 24.04 and later restrict the user namespaces Chromium's sandbox needs, and only
 the package's root install script can load the AppArmor profile that lets
-`/opt/ORCA/orca-desktop` make them. The Linux executable, package, command and desktop entry
-are all `orca-desktop`, because `orca` is Ubuntu Desktop's screen reader. The archive and the AppImage abort before their first window there (#853).
+`/opt/Orrery/orrery-desktop` make them. The Linux executable, package, command and desktop entry
+are all `orrery-desktop`, never the bare product name:
+plain `orca` is Ubuntu Desktop's GNOME screen reader. <!-- rename-keep: the screen reader's name -->
+The archive and the AppImage abort before their first window there (#853).
 [INSTALL-LINUX.md](INSTALL-LINUX.md) has the install, the reason and what CI checks.
 
 ### The daemon inside the desktop artifact
 
 `packages/app/scripts/build-daemon.js` bundles the *built* CLI (`packages/cli/dist/main.js`)
-into `packages/app/dist/daemon/orca-daemon.mjs` with esbuild: one file, every workspace
+into `packages/app/dist/daemon/orrery-daemon.mjs` with esbuild: one file, every workspace
 package and every dependency inlined, no `node_modules` beside it. electron-builder copies
 it into the app's resources as `extraResources`, which means beside `app.asar` rather than
 inside it — a file inside an asar archive is not a real file to the operating system, and
@@ -339,8 +341,8 @@ and esbuild target. The packaged app spawns it with `process.execPath` and
 The pinned Electron 44.4.5 already embeds Node 24.21.0; this floor change needs no
 Electron upgrade.
 
-It is spawned, not imported. `packages/app` may only import `@orca/protocol` and
-`@orca/design` from the workspace (ADR 0008), and the daemon's dependency graph — the
+It is spawned, not imported. `packages/app` may only import `@orrery/protocol` and
+`@orrery/design` from the workspace (ADR 0008), and the daemon's dependency graph — the
 engine, the stores, the agents — is exactly what that boundary exists to keep out. A
 subprocess is also what makes "attach to a daemon somewhere else" a case rather than a
 rewrite.
@@ -348,7 +350,7 @@ rewrite.
 `packages/app/src/main/daemon-process.ts` is the whole of it, and it is Electron-free so
 that it has a plain test. On launch the app picks a daemon in this order:
 
-1. **`ORCA_DAEMON_URL`**, if set. Someone who has pointed the app at a daemon has said what
+1. **`ORRERY_DAEMON_URL`**, if set. Someone who has pointed the app at a daemon has said what
    they want, and starting a second one beside it would only confuse which store is on
    screen.
 2. **The bundled daemon**, if the app is packaged. It is started on a port the OS says is
@@ -356,7 +358,7 @@ that it has a plain test. On launch the app picks a daemon in this order:
    out. A free port can be taken before the daemon binds it, so a failed start is retried on
    a fresh one; a daemon that dies or never answers surfaces as an error carrying its own
    output rather than as a hung window.
-3. **`http://127.0.0.1:6722`**, the default `orca serve`. This is the development case, and
+3. **`http://127.0.0.1:6722`**, the default `orrery serve`. This is the development case, and
    it is also where a packaged app lands when its bundled daemon refuses to start *on
    launch*: the window still opens, on a status bar that reads disconnected, because a
    desktop app that will not open is a worse failure than one that shows you it has no
@@ -369,17 +371,17 @@ that it has a plain test. On launch the app picks a daemon in this order:
 The daemon is stopped on `will-quit` — `SIGTERM`, then `SIGKILL` if that is ignored — so it
 cannot outlive the window that started it.
 
-**The workspace it serves is `ORCA_WORKSPACE` or a verified first-run selection.** Without
-either (and without `ORCA_DAEMON_URL` or a saved endpoint) a packaged app starts no daemon and
+**The workspace it serves is `ORRERY_WORKSPACE` or a verified first-run selection.** Without
+either (and without `ORRERY_DAEMON_URL` or a saved endpoint) a packaged app starts no daemon and
 opens disconnected for setup (`src/main/index.ts`). Choosing a store from inside the app landed
 with #164 — **File ▸ Open a store…** stops that daemon and starts one over the chosen workspace
 with `--read-only`, which is an argument to the same spawn module rather than a second
-mechanism. The Desktop workflow's packaged-app check sets a disposable `ORCA_WORKSPACE` for
+mechanism. The Desktop workflow's packaged-app check sets a disposable `ORRERY_WORKSPACE` for
 this reason.
 
 ### Approved application identity and existing installations
 
-The approved bundle ID is **`com.schadewitz.orca`** and the approved Apple Team ID is
+The approved bundle ID is **`com.schadewitz.orrery`** and the approved Apple Team ID is
 **`Q2FP9UY5T4`** (owner decision, 2026-10-03). The bundle ID is the default `appId` in
 `packages/app/electron-builder.yml`. The Team ID is public release configuration for
 future signing verification; recording it does not provision credentials, select a
@@ -388,15 +390,15 @@ and `mac.notarize: false` remain in effect.
 
 | Surface | Effect of the bundle ID change |
 | --- | --- |
-| macOS | `CFBundleIdentifier` becomes `com.schadewitz.orca`; builder-derived helper bundle IDs follow it. `ORCA.app`, product name, DMG/ZIP targets and artifact filenames are unchanged. OS permissions, notification identity and Keychain access must be checked as a new identity, not assumed to transfer from `dev.orca.desktop`. |
+| macOS | `CFBundleIdentifier` becomes `com.schadewitz.orrery`; builder-derived helper bundle IDs follow it. `Orrery.app`, product name, DMG/ZIP targets and artifact filenames are unchanged. OS permissions, notification identity and Keychain access must be checked as a new identity, not assumed to transfer from `dev.orca.desktop`. |
 | Windows | Explicit `win.appId: dev.orca.desktop` preserves existing NSIS identity. The locked builder derives the installer GUID from that ID and uses the ID for shortcut AppUserModelID. Install/uninstall registration, installation name and updater cache naming remain stable. A Windows ID migration is deferred to a separate product decision; do not remove this override as cleanup. |
-| Linux | The default ID changes; product name and artifact filenames are unchanged. For #853 the executable and desktop entry became `orca-desktop` (was `orca`, which is the GNOME screen reader's package and command on Ubuntu Desktop), and the `.deb` installs to `/opt/ORCA` as package `orca-desktop`. This is not a Debian service/store migration. |
-| Application data | Package name `@orca/app` and product name `ORCA` are unchanged. Electron's default `userData` is name-based, not bundle-ID-based; preferences and encrypted run intents stay at the same paths. Workspace selection and `<workspace>/.orca` are unchanged. No files are moved, reset or deleted. |
+| Linux | The default ID changes; product name and artifact filenames are unchanged. For #853 the executable and desktop entry became `orca-desktop` (was `orca`, which is the GNOME screen reader's package and command on Ubuntu Desktop), and the `.deb` installs to `/opt/ORCA` as package `orca-desktop`. This is not a Debian service/store migration. <!-- rename-keep: v0.8 history, and the screen reader's name --> |
+| Application data | Package name `@orrery/app` and product name `Orrery` are unchanged. Electron's default `userData` is name-based, not bundle-ID-based; preferences and encrypted run intents stay at the same paths. Workspace selection and `<workspace>/.orrery` are unchanged. No files are moved, reset or deleted. |
 | Updates | Windows remains on its existing NSIS identity and `latest-ARCH` feed channels. This change does not enable macOS/Linux automatic updates, change feeds or publish artifacts. |
 
 For existing Mac installations, app-name/path continuity is **not** proof of identity
 continuity. Before distributing a replacement, validate old-to-new install, notifications,
-`orca://` handling, OS permissions and access to `admission-intents.enc` through the
+`orrery://` handling, OS permissions and access to `admission-intents.enc` through the
 existing OS Keychain on a native Mac. Electron documents that [safeStorage depends on Keychain access and consistent
 code signing](https://www.electronjs.org/docs/latest/api/safe-storage); the app already
 refuses submission when saved intents cannot be decrypted/verified. Do not delete the
@@ -416,15 +418,15 @@ platform. Windows finals are signed in a separate lane (`windows-signed.yml`) an
 signed installer is released; macOS signing and notarisation are not done yet, and stay
 written here until they are.
 
-- **macOS** shows "ORCA is damaged and can't be opened" or a Gatekeeper refusal, because an
+- **macOS** shows "Orrery is damaged and can't be opened" or a Gatekeeper refusal, because an
   unsigned app that arrived with a quarantine attribute cannot be opened by double-clicking
-  it at all. The way past it today is `xattr -dr com.apple.quarantine /Applications/ORCA.app`,
+  it at all. The way past it today is `xattr -dr com.apple.quarantine /Applications/Orrery.app`,
   which is not something to ask of anyone who is not already a contributor.
 
   Signing needs an Apple Developer Program membership and, as repository secrets: a
   Developer ID Application certificate exported as base64 `.p12` in **`APPLE_CERTIFICATE_P12`**
   with its passphrase in **`APPLE_CERTIFICATE_PASSWORD`**, and the approved team
-  **`Q2FP9UY5T4`** in **`APPLE_TEAM_ID`**. The approved bundle ID is **`com.schadewitz.orca`**.
+  **`Q2FP9UY5T4`** in **`APPLE_TEAM_ID`**. The approved bundle ID is **`com.schadewitz.orrery`**.
   Notarisation needs an App Store Connect API key — **`APPLE_API_KEY_ID`**,
   **`APPLE_API_ISSUER`** and the `.p8` itself in **`APPLE_API_KEY`** — or, the older way, an
   Apple ID in **`APPLE_ID`** with an app-specific password in **`APPLE_APP_SPECIFIC_PASSWORD`**.
@@ -599,8 +601,8 @@ Latest), are later work.
 one), not on the `release/vX.Y.Z` pull request heads: pull requests only, no force pushes or
 deletion, the `check (node 24)` and `release line check` status checks required with GitHub
 Actions as their source (not "any source"), and branches kept up to date before merging. And a GitHub App with contents and pull-requests write,
-installed on this repository, with its id in the variable `ORCA_RELEASE_APP_ID` and its private
-key in the secret `ORCA_RELEASE_APP_PRIVATE_KEY`, both in a `release-bot` environment whose
+installed on this repository, with its id in the variable `ORRERY_RELEASE_APP_ID` and its private
+key in the secret `ORCA_RELEASE_APP_PRIVATE_KEY`, both in a `release-bot` environment whose <!-- rename-keep: Actions secret name -->
 deployment branches are `main` only (so no other branch's workflow can read the key): prepare opens release pull requests, and
 the sync its notes pull requests, with it, so CI and the guard run on them. Without it those
 pull requests get no checks, and a line that requires them cannot merge a release.
@@ -679,7 +681,7 @@ builds the exact commit its last nightly shipped (#863).
 
 ### What counts as breaking
 
-Not the TypeScript API — nothing outside this repository imports it. ORCA's compatibility
+Not the TypeScript API — nothing outside this repository imports it. Orrery's compatibility
 surface is what lives on disk and what operators write by hand:
 
 | Surface | Where |
@@ -687,11 +689,11 @@ surface is what lives on disk and what operators write by hand:
 | Event log and plan journal schema | `packages/store`, `packages/core/src/events` |
 | Artifact index and artifact front matter | `packages/store`, `templates/` |
 | Workflow and program YAML schema | `workflows/`, `packages/core/src/schema` |
-| `orca.config.yaml` schema | `packages/core/src/config` |
+| `orrery.config.yaml` schema | `packages/core/src/config` |
 | CLI command and flag names | `packages/cli` |
 | Supported Node versions | `engines` in `package.json` |
 
-ORCA is event-sourced, so a change to the first two can invalidate an existing `.orca`
+Orrery is event-sourced, so a change to the first two can invalidate an existing `.orrery`
 store — the failure mode most likely to bite someone who upgrades, and the one least
 likely to be noticed in review. Every release therefore carries a **Store format** section
 in the changelog — rendered from the `store` fragments, and saying "No change." when there

@@ -2,7 +2,7 @@
  * #1206 on the installed package: a workspace set up in first-run enrolls a delegation remote
  * from the app, and then delegates to it.
  *
- * Before the fix the only route was `orca remote enroll`, which this workspace's first-run fence
+ * Before the fix the only route was `orrery remote enroll`, which this workspace's first-run fence
  * refuses ("First-run mutation requires owned daemon admission"), and the app had no enrollment
  * screen. Now, after first-run setup, the remote and an agent that delegates to it are added the
  * way the app offers (Config > Raw, Validate and review, Save, Apply, then quit and reopen so the
@@ -10,8 +10,8 @@
  * typed in, **Enroll remote**, and the worker issues the credential over ssh. A step then runs
  * exactly once on the worker, and its report comes back.
  *
- * The worker is a real `orca serve` from this checkout's built CLI, reached through a throwaway
- * loopback sshd (`@orca/testing/two-daemons`), as a remote machine would be. The screenshot of
+ * The worker is a real `orrery serve` from this checkout's built CLI, reached through a throwaway
+ * loopback sshd (`@orrery/testing/two-daemons`), as a remote machine would be. The screenshot of
  * the enrolled remote is this spec's evidence. Needs `/usr/sbin/sshd` (the CI job installs it).
  */
 import { test, expect, type Page } from "@playwright/test";
@@ -20,7 +20,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { userInfo } from "node:os";
-// `@orca/testing` is not a dependency of the app package and Playwright has no workspace
+// `@orrery/testing` is not a dependency of the app package and Playwright has no workspace
 // alias, so the fixture is imported from its source. It still runs the built CLI (`pnpm run build`).
 import {
   CLI_ENTRY,
@@ -55,7 +55,7 @@ test.afterAll(async () => {
 async function saveRawConfig(page: Page, text: string): Promise<void> {
   await openConfig(page);
   await page.getByRole("button", { name: "Edit YAML", exact: true }).click();
-  await page.getByRole("textbox", { name: "orca.config.yaml" }).fill(text);
+  await page.getByRole("textbox", { name: "orrery.config.yaml" }).fill(text);
   const bar = page.getByRole("group", { name: "Unsaved configuration changes" });
   await bar.getByRole("button", { name: "Validate and review" }).click();
   const save = bar.getByRole("button", { name: "Save and apply" });
@@ -65,7 +65,7 @@ async function saveRawConfig(page: Page, text: string): Promise<void> {
   // Accepted, not refused: a new remote is taken by the next start of the daemon
   // (restart-required), never invalid, unchanged or only validated.
   await expect(
-    page.getByText(/^(Saved and applied\.|Applied\. (Quit and reopen the app|Restart orca serve))/).first(),
+    page.getByText(/^(Saved and applied\.|Applied\. (Quit and reopen the app|Restart orrery serve))/).first(),
   ).toBeVisible();
   // Bound for reopening: the next start of the bundled daemon serves this configuration.
   await expect(page.locator('[data-reopen-binding="bound"]')).toBeVisible();
@@ -106,7 +106,7 @@ edges:
           id: "scripted",
           command: process.execPath,
           args: [SCRIPTED],
-          env: { ORCA_PLAYBOOK_JSON: JSON.stringify(playbook) },
+          env: { ORRERY_PLAYBOOK_JSON: JSON.stringify(playbook) },
           permissions: { default: "allow" },
         },
       ],
@@ -117,7 +117,7 @@ edges:
 test("a first-run app workspace enrolls a remote from Config and delegates to it once", async () => {
   test.setTimeout(6 * 60_000);
   await noneLeft();
-  // The fixture key runs what the client asked for, as a login shell would: the worker's ORCA
+  // The fixture key runs what the client asked for, as a login shell would: the worker's Orrery
   // CLI, which issues the app workspace's credential during enrollment.
   const bin = await mkdtemp(join(session.root, "bin-"));
   writeFileSync(
@@ -125,7 +125,7 @@ test("a first-run app workspace enrolls a remote from Config and delegates to it
     '#!/bin/sh\n[ -n "$SSH_ORIGINAL_COMMAND" ] || exit 0\nexec /bin/sh -c "$SSH_ORIGINAL_COMMAND"\n',
     { mode: 0o755 },
   );
-  writeFileSync(join(bin, "orca"), `#!/bin/sh\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(bin, "orrery"), `#!/bin/sh\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`, { mode: 0o755 });
   sshd = await loopbackSshd({ forcedCommand: join(bin, "shell") });
   // Never a skip: the suite's README and its CI job install sshd, so a missing one is a failure.
   if (!sshd) throw new Error("remote-enroll.spec.ts needs /usr/sbin/sshd (apt-get install openssh-server)");
@@ -161,7 +161,7 @@ edges:
 `,
     );
     // First-run setup writes block YAML (#1200); this edits it and pastes it back as YAML.
-    const doc = parseYaml(await readFile(join(chosen.workspace, "orca.config.yaml"), "utf8")) as {
+    const doc = parseYaml(await readFile(join(chosen.workspace, "orrery.config.yaml"), "utf8")) as {
       workflows?: string[];
       agents: unknown[];
       remotes?: unknown[];
@@ -175,11 +175,11 @@ edges:
         sshPort: sshd.port,
         identityFile: sshd.identity,
         remotePort: worker.port,
-        serverCommand: join(bin, "orca"),
-        serverConfig: join(worker.dir, "orca.config.yaml"),
+        serverCommand: join(bin, "orrery"),
+        serverConfig: join(worker.dir, "orrery.config.yaml"),
       },
     ];
-    doc.agents = [...doc.agents, { id: "builder", type: "orca-daemon", profile: "build-box", workflow: "build" }];
+    doc.agents = [...doc.agents, { id: "builder", type: "orrery-daemon", profile: "build-box", workflow: "build" }];
     await saveRawConfig(first.page, stringifyYaml(doc));
   } catch (error) {
     await test
@@ -199,10 +199,10 @@ edges:
   try {
     await connected(page);
     const offered = await page.evaluate(() => {
-      const orca = (
-        window as unknown as { orca: { remotes?: unknown; connection: { read(): { methods?: string[] } } } }
-      ).orca;
-      return { bridge: orca.remotes !== undefined, methods: orca.connection.read().methods ?? [] };
+      const orrery = (
+        window as unknown as { orrery: { remotes?: unknown; connection: { read(): { methods?: string[] } } } }
+      ).orrery;
+      return { bridge: orrery.remotes !== undefined, methods: orrery.connection.read().methods ?? [] };
     });
     expect(offered.bridge).toBe(true);
     expect(offered.methods).toEqual(expect.arrayContaining(["remotes.list", "remotes.enroll"]));
@@ -230,9 +230,11 @@ edges:
     const started = await page.evaluate(async () => {
       const bridge = (
         window as unknown as {
-          orca: { runs: { start(p: object): Promise<{ ok: boolean; result?: { runId?: string; status?: string } }> } };
+          orrery: {
+            runs: { start(p: object): Promise<{ ok: boolean; result?: { runId?: string; status?: string } }> };
+          };
         }
-      ).orca;
+      ).orrery;
       return bridge.runs.start({ workflowId: "delegate", vars: { target: "from the app workspace" } });
     });
     expect(started.ok).toBe(true);
@@ -254,7 +256,7 @@ edges:
           page.evaluate(async () => {
             const bridge = (
               window as unknown as {
-                orca: {
+                orrery: {
                   runs: {
                     list(
                       p: object,
@@ -262,7 +264,7 @@ edges:
                   };
                 };
               }
-            ).orca;
+            ).orrery;
             const answer = await bridge.runs.list({});
             return (answer.result?.runs ?? []).filter((r) => r.workflowId === "delegate").map((r) => r.status);
           }),

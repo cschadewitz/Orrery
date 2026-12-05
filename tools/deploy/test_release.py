@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location("release", Path(__file__).with_name("orca-release.py"))
+spec = importlib.util.spec_from_file_location("release", Path(__file__).with_name("orrery-release.py"))
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
 
@@ -23,9 +23,9 @@ class DeploymentTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.config = {"root": str(self.root), "launchAudit": "all-cli-acp-and-daemon-launches-migrated",
-                       "cwd": str(self.root), "cliConfig": str(self.root / "orca.yaml"),
-                       "acpConfig": str(self.root / "kepler.yaml"), "daemonConfig": str(self.root / "orca.yaml"),
-                       "url": "http://127.0.0.1:6722", "service": "orca", "repository": "owner/repo"}
+                       "cwd": str(self.root), "cliConfig": str(self.root / "orrery.yaml"),
+                       "acpConfig": str(self.root / "kepler.yaml"), "daemonConfig": str(self.root / "orrery.yaml"),
+                       "url": "http://127.0.0.1:6722", "service": "orrery", "repository": "owner/repo"}
         self.manifest = self.root / "deployment.json"
         self.manifest.write_text(json.dumps(self.config))
         self.deployment = release.Deployment(self.manifest)
@@ -37,13 +37,13 @@ class DeploymentTests(unittest.TestCase):
         self.deployment.systemctl = lambda *args: self.calls.append(args)
         self.deployment.health = lambda path: self.calls.append(("health", path.name))
         self.deployment.barrier = lambda action, token: self.calls.append((action, token))
-        for path in (".orca", ".orca-kepler", "credentials", "orca.yaml", "kepler.yaml"):
+        for path in (".orrery", ".orrery-kepler", "credentials", "orrery.yaml", "kepler.yaml"):
             (self.root / path).write_text("operator state")
 
     def make_release(self, version, epoch="v1"):
         path = self.root / "releases" / ("v" + version)
         path.mkdir()
-        release.write_json(path / ".orca-release.json", {"version": version, "node": sys.executable,
+        release.write_json(path / ".orrery-release.json", {"version": version, "node": sys.executable,
                            "compatibility": {"storeEpoch": epoch, "protocol": {"major": 1, "minor": 8},
                                              "capabilities": ["runs.control"]}})
         return path
@@ -53,7 +53,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual((self.root / "current").resolve(), self.new)
         self.assertFalse(self.deployment.pending.exists())
         self.assertTrue(self.old.exists())
-        for path in (".orca", ".orca-kepler", "credentials", "orca.yaml", "kepler.yaml"):
+        for path in (".orrery", ".orrery-kepler", "credentials", "orrery.yaml", "kepler.yaml"):
             self.assertEqual((self.root / path).read_text(), "operator state")
         self.assertLess(next(i for i, c in enumerate(self.calls) if c[0] == "prepare"),
                         next(i for i, c in enumerate(self.calls) if c[0] == "stop"))
@@ -72,13 +72,13 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual((self.root / "current").resolve(), newer)
 
     def test_expect_current_from_the_command_line(self):
-        script = Path(__file__).with_name("orca-release.py")
+        script = Path(__file__).with_name("orrery-release.py")
         run = lambda *extra: subprocess.run(
             [sys.executable, str(script), "--deployment", str(self.manifest), *extra],
             capture_output=True, text=True, timeout=30)
         moved = run("update", "--bundle", "v0.6.1", "--expect-current", "0.5.9")
         self.assertEqual(moved.returncode, 1)
-        self.assertIn("orca-release: Server moved: it runs 0.6.0, not the 0.5.9", moved.stderr)
+        self.assertIn("orrery-release: Server moved: it runs 0.6.0, not the 0.5.9", moved.stderr)
         self.assertEqual((self.root / "current").resolve(), self.old)
         for bad in (["update", "v0.6.1", "--expect-current"], ["update", "v0.6.1", "--expect-current", "v0.6.0"],
                     ["stage", "v0.6.1", "--expect-current", "0.6.0"]):
@@ -135,7 +135,7 @@ class DeploymentTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Busy"):
                 self.deployment.activate(self.new)
         with release.lock(self.root / "update.lock"):
-            child = subprocess.run([sys.executable, str(Path(__file__).with_name("orca-release.py")),
+            child = subprocess.run([sys.executable, str(Path(__file__).with_name("orrery-release.py")),
                                     "--deployment", str(self.manifest), "update", "v0.6.1"], capture_output=True, text=True)
             self.assertNotEqual(child.returncode, 0)
             self.assertIn("Busy", child.stderr)
@@ -148,15 +148,15 @@ class DeploymentTests(unittest.TestCase):
             self.assertEqual(executable, sys.executable)
             self.assertIn(str(self.old / "packages/cli/dist/main.js"), arguments)
             self.assertIn(self.config["acpConfig"], arguments)
-            self.assertEqual(env["ORCA_RELEASE"], str(self.old))
+            self.assertEqual(env["ORRERY_RELEASE"], str(self.old))
             release.select(self.root, self.new)
-            self.assertEqual(env["ORCA_RELEASE"], str(self.old))
+            self.assertEqual(env["ORRERY_RELEASE"], str(self.old))
 
     def test_activation_daemon_launches_with_closed_admission(self):
         release.write_json(self.deployment.pending, {"token": "health-check-token"})
         with patch.object(os, "execve") as execute:
             self.deployment.launch("daemon", [])
-            self.assertEqual(execute.call_args.args[2]["ORCA_ADMISSION_FILE"], str(self.deployment.pending))
+            self.assertEqual(execute.call_args.args[2]["ORRERY_ADMISSION_FILE"], str(self.deployment.pending))
 
     def test_daemon_alone_learns_its_deployment_for_app_updates(self):
         # #879: the managed daemon reports these in hello so the app can run this adapter over
@@ -164,14 +164,14 @@ class DeploymentTests(unittest.TestCase):
         self.config["ring"] = "preview"
         self.manifest.write_text(json.dumps(self.config))
         deployment = release.Deployment(self.manifest)
-        with patch.dict(os.environ, {"ORCA_DEPLOYMENT_RING": "stable", "ORCA_DEPLOYMENT_ADAPTER": "/elsewhere"}):
+        with patch.dict(os.environ, {"ORRERY_DEPLOYMENT_RING": "stable", "ORRERY_DEPLOYMENT_ADAPTER": "/elsewhere"}):
             with patch.object(os, "execve") as execute:
                 deployment.launch("daemon", [])
                 env = execute.call_args.args[2]
-                self.assertEqual(env["ORCA_DEPLOYMENT_MANIFEST"], str(self.manifest.resolve()))
-                self.assertEqual(env["ORCA_DEPLOYMENT_ADAPTER"],
-                                 str(Path(__file__).with_name("orca-release.py").resolve()))
-                self.assertEqual(env["ORCA_DEPLOYMENT_RING"], "preview")
+                self.assertEqual(env["ORRERY_DEPLOYMENT_MANIFEST"], str(self.manifest.resolve()))
+                self.assertEqual(env["ORRERY_DEPLOYMENT_ADAPTER"],
+                                 str(Path(__file__).with_name("orrery-release.py").resolve()))
+                self.assertEqual(env["ORRERY_DEPLOYMENT_RING"], "preview")
             with patch.object(os, "execve") as execute:
                 deployment.launch("cli", ["status"])
                 env = execute.call_args.args[2]
@@ -181,17 +181,17 @@ class DeploymentTests(unittest.TestCase):
     def test_unknown_ring_is_not_reported(self):
         self.config["ring"] = "nightly"
         self.manifest.write_text(json.dumps(self.config))
-        self.assertNotIn("ORCA_DEPLOYMENT_RING", release.Deployment(self.manifest).deployment_env())
+        self.assertNotIn("ORRERY_DEPLOYMENT_RING", release.Deployment(self.manifest).deployment_env())
 
     def test_hello_checks_version_protocol_methods_and_capabilities(self):
         meta = release.metadata(self.old)
-        hello = {"orcaVersion": "0.6.0", "protocol": {"major": 1, "minor": 8},
+        hello = {"orreryVersion": "0.6.0", "protocol": {"major": 1, "minor": 8},
                  "capabilities": ["runs.control"], "methods": ["hello", "maintenance"]}
         release.verify_hello(hello, meta)
         release.verify_hello({**hello, "processId": 42}, meta, 42)
         with self.assertRaisesRegex(RuntimeError, "managed process"):
             release.verify_hello({**hello, "processId": 99}, meta, 42)
-        for key, value in (("orcaVersion", "0.5.0"), ("protocol", {"major": 2, "minor": 8}),
+        for key, value in (("orreryVersion", "0.5.0"), ("protocol", {"major": 2, "minor": 8}),
                            ("capabilities", []), ("methods", ["hello"])):
             with self.assertRaises(RuntimeError):
                 release.verify_hello({**hello, key: value}, meta)
@@ -264,7 +264,7 @@ class DeploymentTests(unittest.TestCase):
                                 for _, roles, _ in observations))
 
     def test_unavailable_stable_bridge_refuses_claims_without_parsing_or_running_selected_code(self):
-        for name in ("typed-workspace", "typed-enrollment.intent", ".orca-typed-workspace"):
+        for name in ("typed-workspace", "typed-enrollment.intent", ".orrery-typed-workspace"):
             witness = self.root / name
             witness.write_bytes(b"corrupt or old typed evidence")
             with patch.object(os, "execve") as execute:
@@ -353,7 +353,7 @@ class DeploymentTests(unittest.TestCase):
         script = self.old / "packages/cli/dist/main.js"
         script.parent.mkdir(parents=True)
         script.write_text("import os, signal\nprint('held', flush=True)\nos.kill(os.getpid(), signal.SIGSTOP)\nsignal.pause()\n")
-        child = subprocess.Popen([sys.executable, str(Path(__file__).with_name("orca-release.py")),
+        child = subprocess.Popen([sys.executable, str(Path(__file__).with_name("orrery-release.py")),
                                   "--deployment", str(self.manifest), "daemon"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             with selectors.DefaultSelector() as selector:
@@ -372,7 +372,7 @@ class DeploymentTests(unittest.TestCase):
             child.communicate(timeout=5)
 
     def test_surviving_child_retains_lifetime_lock_after_supervisor_exit(self):
-        adapter = str(Path(__file__).with_name("orca-release.py"))
+        adapter = str(Path(__file__).with_name("orrery-release.py"))
         code = ("import importlib.util, os, subprocess, sys\n"
                 f"spec=importlib.util.spec_from_file_location('release',{adapter!r})\n"
                 "r=importlib.util.module_from_spec(spec); spec.loader.exec_module(r)\n"
@@ -582,7 +582,7 @@ class ReleaseAssetsTests(unittest.TestCase):
             for arch in ("x64", "arm64"):
                 nested = root / arch
                 nested.mkdir()
-                name = f"ORCA-0.6.0-win-{arch}.exe"
+                name = f"Orrery-0.6.0-win-{arch}.exe"
                 body = ("installer " + arch).encode()
                 (nested / name).write_bytes(body)
                 (nested / (name + ".blockmap")).write_text("sidecar")
@@ -593,7 +593,7 @@ class ReleaseAssetsTests(unittest.TestCase):
                 )
             assets.verify(root, "0.6.0")
             self.assertFalse((root / "x64").exists())
-            (root / "ORCA-0.6.0-win-arm64.exe").write_text("corrupted")
+            (root / "Orrery-0.6.0-win-arm64.exe").write_text("corrupted")
             with self.assertRaisesRegex(RuntimeError, "corrupt"):
                 assets.verify(root, "0.6.0")
             with self.assertRaises(FileNotFoundError):

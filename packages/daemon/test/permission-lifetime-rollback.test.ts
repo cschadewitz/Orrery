@@ -15,8 +15,8 @@ import {
   readPermissionPolicyFile,
   recordAlwaysDecision,
   replacePermissionPolicyFile,
-} from "@orca/agents";
-import { AgentSpecSchema } from "@orca/core";
+} from "@orrery/agents";
+import { AgentSpecSchema } from "@orrery/core";
 import {
   releasedLoadEffectivePermissionPolicy,
   releasedReadPermissionPolicyFile,
@@ -28,7 +28,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 async function workspace(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "orca-lifetime-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-lifetime-"));
   dirs.push(dir);
   return dir;
 }

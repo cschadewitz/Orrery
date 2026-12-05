@@ -12,7 +12,7 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 const temporary = async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-replay-diagnostics-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-replay-diagnostics-"));
   dirs.push(dir);
   return dir;
 };
@@ -66,7 +66,7 @@ it("observes allowlisted transport causes and HTTP status without inspecting sen
   const records = text
     .trim()
     .split("\n")
-    .map((line) => JSON.parse(line.slice("ORCA_TEST_TRANSPORT ".length)));
+    .map((line) => JSON.parse(line.slice("ORRERY_TEST_TRANSPORT ".length)));
   expect(records[1]).toMatchObject({
     outcome: "error",
     causes: [
@@ -83,13 +83,14 @@ it("observes allowlisted transport causes and HTTP status without inspecting sen
 
 it("drops raw, malformed, oversized and forged child stderr; retains only the last 16 safe observations", async () => {
   const diagnostics = new ReplayDiagnostics();
-  const emit = (record: unknown) => diagnostics.capture(Buffer.from(`ORCA_TEST_TRANSPORT ${JSON.stringify(record)}\n`));
-  diagnostics.capture(Buffer.from("SECRET_TOKEN\nORCA_TEST_TRANSPORT not-json\n"));
-  diagnostics.capture(Buffer.from("X".repeat(3000) + "ORCA_TEST_TRANSPORT {}\n"));
+  const emit = (record: unknown) =>
+    diagnostics.capture(Buffer.from(`ORRERY_TEST_TRANSPORT ${JSON.stringify(record)}\n`));
+  diagnostics.capture(Buffer.from("SECRET_TOKEN\nORRERY_TEST_TRANSPORT not-json\n"));
+  diagnostics.capture(Buffer.from("X".repeat(3000) + "ORRERY_TEST_TRANSPORT {}\n"));
   emit({ request: 1, outcome: "error", elapsedMs: 1, causes: [{ name: "Error", code: "SECRET_CODE" }] });
   emit({ request: 1, outcome: "headers", elapsedMs: 1, status: 503, secret: "SECRET_PATH" });
   for (let request = 1; request <= 20; request++) {
-    const line = `ORCA_TEST_TRANSPORT ${JSON.stringify({ request, outcome: "started", elapsedMs: 0 })}\n`;
+    const line = `ORRERY_TEST_TRANSPORT ${JSON.stringify({ request, outcome: "started", elapsedMs: 0 })}\n`;
     diagnostics.capture(Buffer.from(line.slice(0, 10)));
     diagnostics.capture(Buffer.from(line.slice(10)));
   }
@@ -109,7 +110,7 @@ it("drops raw, malformed, oversized and forged child stderr; retains only the la
   expect(evidence.previousDaemon).toEqual({ exitCode: null, signal: "SIGKILL" });
   expect(evidence.currentDaemon).toEqual({ exitCode: null, signal: null });
   expect(evidence.stages).toMatchObject([{ stage: "replay" }]);
-  expect(JSON.stringify(evidence)).not.toMatch(/SECRET|retry_synthetic|run_synthetic|orca-replay-diagnostics/);
+  expect(JSON.stringify(evidence)).not.toMatch(/SECRET|retry_synthetic|run_synthetic|orrery-replay-diagnostics/);
 });
 
 it("observes real fetch socket and abort failures and non-auth HTTP status without replacing fetch", () => {
@@ -153,7 +154,7 @@ it("observes real fetch socket and abort failures and non-auth HTTP status witho
   const observations = child.stderr
     .trim()
     .split("\n")
-    .map((line) => JSON.parse(line.slice("ORCA_TEST_TRANSPORT ".length)));
+    .map((line) => JSON.parse(line.slice("ORRERY_TEST_TRANSPORT ".length)));
   expect(observations).toEqual(
     expect.arrayContaining([
       expect.objectContaining({

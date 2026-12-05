@@ -1,7 +1,7 @@
 /**
  * Versioned contracts for the eight store seams (#338).
  *
- * ORCA persists through eight interfaces: the run event log (`EventStore`), artifacts
+ * Orrery persists through eight interfaces: the run event log (`EventStore`), artifacts
  * (`ArtifactStore`), keyed document collections (`DocumentStore<T>`), work-item claims
  * (`ClaimStore`), run leases (`LeaseStore`), the plan journal (`PlanJournal`), pinned
  * workflow versions (`WorkflowVersionStore`) and the memory journal (`MemoryJournal`, incubating).
@@ -22,14 +22,14 @@
  */
 import { createHash } from "node:crypto";
 import {
-  OrcaError,
+  OrreryError,
   type Decision,
   type Dependency,
   type Plan,
   type Request,
   type Risk,
   type WorkItem,
-} from "@orca/core";
+} from "@orrery/core";
 import type { DocumentStore } from "./document-store.js";
 
 // ------------------------------------------------------------------ versions
@@ -162,8 +162,8 @@ export function requireStoreCapability(matrix: StoreCapabilityMatrix, capability
   throw unsupported(capability, matrix.backend);
 }
 
-export function unsupported(capability: StoreCapability, backend?: string): OrcaError {
-  return new OrcaError(
+export function unsupported(capability: StoreCapability, backend?: string): OrreryError {
+  return new OrreryError(
     "NOT_SUPPORTED",
     `store backend${backend ? ` "${backend}"` : ""} does not support ${capability}`,
     backend ? { capability, backend } : { capability },

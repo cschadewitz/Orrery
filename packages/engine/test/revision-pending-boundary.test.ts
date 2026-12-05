@@ -1,6 +1,6 @@
 /** Restart discovery remains a protected, allowlisted view of the current pinned revision. */
 import { describe, expect, it } from "vitest";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import { PendingRevisionViewSchema } from "../../protocol/src/revision-input.js";
 import type {
   PendingRevisionTarget,
@@ -21,7 +21,7 @@ import {
   type RevisionRecord,
 } from "../src/revision-input.js";
 
-const stale = () => new OrcaError("REVISION_STALE", "Revision target changed");
+const stale = () => new OrreryError("REVISION_STALE", "Revision target changed");
 const textCapability = (): RevisionCapability => ({
   actionId: "changes",
   destinationNodeId: "build",
@@ -88,11 +88,11 @@ function fixture(capability = textCapability()) {
     actor: async () => ({ principalId: "human" }),
     read: async (runId) => {
       hooks.read?.(++reads);
-      if (!grants.read || runId !== "run") throw new OrcaError("RUN_NOT_FOUND", "Read denied");
+      if (!grants.read || runId !== "run") throw new OrreryError("RUN_NOT_FOUND", "Read denied");
       return { content: grants.content, mutate: grants.mutate };
     },
     mutate: async (runId) => {
-      if (!grants.mutate || runId !== "run") throw new OrcaError("RUN_NOT_FOUND", "Mutation denied");
+      if (!grants.mutate || runId !== "run") throw new OrreryError("RUN_NOT_FOUND", "Mutation denied");
     },
   };
   const durable = new RunRevisionJournal(

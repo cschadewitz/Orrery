@@ -6,7 +6,7 @@
  *
  * It is deliberately a plan with something in every bucket: an item that may run now, one
  * waiting on another item, one waiting on a stage, one waiting on a decision, one waiting on
- * something outside ORCA, one held above the risk appetite, one done, one failed, and one
+ * something outside Orrery, one held above the risk appetite, one done, one failed, and one
  * running under a claim held by a run that finished.
  *
  * Everything is on a `FakeClock`, so `asOf` and every `createdAt` are exact values in the
@@ -14,10 +14,10 @@
  * uses them: `PlanService` is the code under test here, and `JsonFileDocumentStore`'s locking
  * is #196's own test.
  */
-import { AgentRegistry } from "@orca/agents";
-import { FakeClock, TemplateRegistry, WorkflowRegistry, silentLogger, type PlanOrigin } from "@orca/core";
-import { Orchestrator, PlanService } from "@orca/engine";
-import { memoryStores, type Stores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { FakeClock, TemplateRegistry, WorkflowRegistry, silentLogger, type PlanOrigin } from "@orrery/core";
+import { Orchestrator, PlanService } from "@orrery/engine";
+import { memoryStores, type Stores } from "@orrery/store";
 import { ControlModel, PlanControlModel, PlanModel, ReadModel } from "../src/index.js";
 
 export const PLAN_START = Date.UTC(2026, 2, 1, 9, 0, 0);
@@ -79,7 +79,7 @@ export async function planFixture(): Promise<PlanFixture> {
         { slug: "auth-docs", title: "Document the rollout", dependsOn: ["auth-api@spec"] },
         // Waits for a decision nobody has made.
         { slug: "auth-store", title: "Choose and wire the session store", dependsOn: ["decision:datastore"] },
-        // Waits for something outside ORCA.
+        // Waits for something outside Orrery.
         { slug: "auth-legal", title: "Legal sign-off", dependsOn: ["external:legal-review"] },
         // Carries a critical risk, which is above the plan's appetite: held.
         { slug: "auth-crypto", title: "Rotate the signing keys", risks: ["key-leak"] },
@@ -177,7 +177,7 @@ export async function planFixtureWithLiveClaim(): Promise<PlanFixture> {
       workflowId: "sdlc-item",
       workflowVersion: "1",
       workItemId: f.ids["auth-api"]!,
-      workspace: { hostId: "local", cwd: "/work/orca", repo: "orca", branch: "main" },
+      workspace: { hostId: "local", cwd: "/work/orrery", repo: "orrery", branch: "main" },
       vars: {},
     },
   });

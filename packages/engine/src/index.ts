@@ -1,4 +1,4 @@
-/** @orca/engine - the workflow interpreter, node executors, program service and plugin API. */
+/** @orrery/engine - the workflow interpreter, node executors, program service and plugin API. */
 export * from "./orchestrator.js";
 export * from "./session-slots.js";
 export * from "./capabilities.js";

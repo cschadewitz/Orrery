@@ -3,16 +3,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { parseWorkflow, RequestSchema, TemplateRegistry, WorkflowRegistry, type MutationActor } from "@orca/core";
+import { AgentRegistry } from "@orrery/agents";
+import { parseWorkflow, RequestSchema, TemplateRegistry, WorkflowRegistry, type MutationActor } from "@orrery/core";
 import {
   HumanInputPending,
   LocalWorkspaceProvider,
   Orchestrator,
   type LiveDecisionTarget,
   type AdmissionExecutionPolicy,
-} from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 import { CredentialStore, OwnershipStore, type IssueOptions, type Permission } from "../src/auth/index.js";
 import { ControlModel } from "../src/control.js";
 import { ReadModel } from "../src/read-model.js";
@@ -299,7 +299,7 @@ it("prepares under the real lease, releases after parking, and recovers a durabl
   expect(await runner.listLeases()).toEqual([]);
   const [gate] = await runner.pendingInputs(id);
   expect(gate?.kind).toBe("decision");
-  const directory = await mkdtemp(join(tmpdir(), "orca-execution-bootstrap-"));
+  const directory = await mkdtemp(join(tmpdir(), "orrery-execution-bootstrap-"));
   close.push(() => rm(directory, { recursive: true, force: true }));
   const next = await f.credentials.bootstrap({ principal: "alice", preset: "owner" }, join(directory, "token"));
   expect(f.credentials.current(next.credentialId).ok).toBe(true);

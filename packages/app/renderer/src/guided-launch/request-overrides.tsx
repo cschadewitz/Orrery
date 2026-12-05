@@ -1,6 +1,6 @@
 /** Request-only selectors over sanitized authorized selection metadata; no provider discovery. */
 import type { JSX } from "react";
-import type { RequestsSubmitParams } from "@orca/protocol";
+import type { RequestsSubmitParams } from "@orrery/protocol";
 import { Button, ConfigField, Menu, Text } from "../ui/index.js";
 
 type Overrides = NonNullable<RequestsSubmitParams["overrides"]>;
@@ -37,7 +37,7 @@ function Choice({
         <Menu
           label={label}
           triggerProps={control}
-          triggerClassName="orca-input orca-text-mono-body"
+          triggerClassName="orrery-input orrery-text-mono-body"
           items={[
             { id: "default", label: "Use configured default", disabled: locked },
             ...choices.map((option, index) => ({ id: String(index), label: option.label, disabled: locked })),

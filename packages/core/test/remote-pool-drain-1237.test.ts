@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OrcaConfigSchema, withDraining, withoutPoolMember, type RemoteConfigPlan } from "../src/index.js";
+import { OrreryConfigSchema, withDraining, withoutPoolMember, type RemoteConfigPlan } from "../src/index.js";
 
 /** Applies edits to a plain object the way `config.set { edits }` does to the YAML document. */
 function apply(document: Record<string, unknown>, plan: RemoteConfigPlan) {
@@ -27,10 +27,10 @@ const doc = () => ({
     { id: "other", remotes: ["c"] },
     { id: "builders", remotes: ["a", "b", "c"] },
   ],
-  agents: [{ id: "worker", type: "orca-daemon", pool: "builders", workflow: "build" }],
+  agents: [{ id: "worker", type: "orrery-daemon", pool: "builders", workflow: "build" }],
 });
 
-const valid = (config: unknown) => OrcaConfigSchema.safeParse(config).success;
+const valid = (config: unknown) => OrreryConfigSchema.safeParse(config).success;
 
 describe("draining and removing a pool member (#1237)", () => {
   it("drains a member, then a second, then stops draining each, dropping the key with its last item", () => {

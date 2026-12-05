@@ -1,7 +1,7 @@
 /**
  * Which protocol first carries each event type that was added after 2.0 (#357 review).
  *
- * `runs.events` pages and `event.appended` frames hold `OrcaEvent`s, and a client parses them
+ * `runs.events` pages and `event.appended` frames hold `OrreryEvent`s, and a client parses them
  * with the event schema it was built with: a closed union, so a type it has never seen fails
  * the whole page or frame. A client therefore says which protocol it reads events in
  * (`protocol` on `runs.events` and `subscribe`), and a daemon withholds the types that came

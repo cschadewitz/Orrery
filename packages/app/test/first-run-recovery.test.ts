@@ -13,8 +13,8 @@ import {
   fencePort,
   observeFirstRunFence,
   acquireFirstRunFence,
-} from "@orca/protocol/first-run-fence";
-import type { HelloResult } from "@orca/protocol";
+} from "@orrery/protocol/first-run-fence";
+import type { HelloResult } from "@orrery/protocol";
 import { readFileSync } from "node:fs";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import { LocalDaemonToken } from "../src/client/auth.js";
@@ -46,7 +46,7 @@ afterEach(async () => {
 async function availableWorkspace() {
   let occupied: unknown;
   for (let attempt = 0; attempt < 16; attempt++) {
-    const root = await mkdtemp(join(process.cwd(), ".orca-same-boot-test-"));
+    const root = await mkdtemp(join(process.cwd(), ".orrery-same-boot-test-"));
     roots.push(root);
     const path = join(root, "workspace");
     await mkdir(path);
@@ -71,10 +71,10 @@ async function availableWorkspace() {
 async function fixture() {
   const { root, path } = await availableWorkspace();
   await writeFile(
-    join(path, "orca.config.yaml"),
+    join(path, "orrery.config.yaml"),
     JSON.stringify({
       version: 1,
-      storeDir: ".orca",
+      storeDir: ".orrery",
       agents: [],
       roles: {},
       plugins: [],
@@ -93,7 +93,7 @@ async function start(f: Awaited<ReturnType<typeof fixture>>, token: string) {
   const daemon = await startBundledDaemon({
     entry: f.entry,
     cwd: f.path,
-    configPath: join(f.path, "orca.config.yaml"),
+    configPath: join(f.path, "orrery.config.yaml"),
     firstRunToken: token,
     execPath: process.execPath,
     env: { PATH: process.env.PATH ?? "" },
@@ -162,7 +162,7 @@ it.skipIf(process.platform !== "linux")(
     const f = await fixture();
     const live = await crashOwner(f);
     expect(() => reserveFirstRunOwnership(f.path)).toThrow("reconciliation");
-    await writeFile(join(f.path, ".orca", "retained-journal.jsonl"), "retained audit and work\n");
+    await writeFile(join(f.path, ".orrery", "retained-journal.jsonl"), "retained audit and work\n");
     const credential = await readFile(join(f.path, "auth", "local-client.token"), "utf8");
     const before = inspectFirstRunOwnership(f.path, true).latest!.texts;
     const recovery = new FirstRunRecovery(f.path);
@@ -184,7 +184,7 @@ it.skipIf(process.platform !== "linux")(
     expect(fresh.hello.identity!.workspaceId).toBe(live.hello.identity!.workspaceId);
     expect(fresh.hello.identity!.instanceId).not.toBe(live.hello.identity!.instanceId);
     // Normal Connect retains its inherited bootstrap-token rotation; recovery itself never touches auth.
-    expect(await readFile(join(f.path, ".orca", "retained-journal.jsonl"), "utf8")).toBe("retained audit and work\n");
+    expect(await readFile(join(f.path, ".orrery", "retained-journal.jsonl"), "utf8")).toBe("retained audit and work\n");
     await fresh.daemon.stop();
     expect(owner.complete()).toBe(true);
   },
@@ -197,8 +197,8 @@ it("settles claim-only interruption and fences a delayed child with the old laun
   const recovery = new FirstRunRecovery(f.path);
   const request = recovery.prepare(() => {});
   expect(await recovery.reconcile(request.requestId, () => {})).toMatchObject({ state: "reconciled" });
-  await expect(enterFirstRunWriter(f.path, join(f.path, ".orca"), token)).rejects.toThrow("no longer authorized");
-  expect(await readdir(f.path)).not.toContain(".orca");
+  await expect(enterFirstRunWriter(f.path, join(f.path, ".orrery"), token)).rejects.toThrow("no longer authorized");
+  expect(await readdir(f.path)).not.toContain(".orrery");
   expect(() => reserveFirstRunOwnership(f.path)).not.toThrow();
 });
 it("reports a foreign occupied fence without adopting, signalling or settling it", async () => {
@@ -236,8 +236,8 @@ it.skipIf(process.platform !== "linux")(
     await live.daemon.stop();
     const recovery = new FirstRunRecovery(f.path);
     const request = recovery.prepare(() => {});
-    await rename(join(f.path, ".orca"), join(f.path, "retained-store"));
-    await mkdir(join(f.path, ".orca"));
+    await rename(join(f.path, ".orrery"), join(f.path, "retained-store"));
+    await mkdir(join(f.path, ".orrery"));
     await expect(recovery.reconcile(request.requestId, () => {})).rejects.toThrow("reconciliation");
     expect(inspectFirstRunOwnership(f.path, true).latest!.texts["recovery.json"]).toBeUndefined();
   },
@@ -245,7 +245,7 @@ it.skipIf(process.platform !== "linux")(
 it("refuses legacy uncertain claims because no lifetime-fence authority was recorded", async () => {
   const f = await fixture();
   reserveFirstRunOwnership(f.path);
-  const claimPath = join(f.path, ".orca-first-run-ownership", "000001", "claim.json");
+  const claimPath = join(f.path, ".orrery-first-run-ownership", "000001", "claim.json");
   const claim = JSON.parse(await readFile(claimPath, "utf8")) as Record<string, unknown>;
   claim.version = 1;
   delete claim.launchHash;
@@ -267,7 +267,7 @@ it("refuses wrong boot/domain evidence and stale caller authority without writin
     }),
   ).rejects.toThrow("stale caller");
   expect(inspectFirstRunOwnership(f.path, true).latest!.texts["recovery.json"]).toBeUndefined();
-  const claimPath = join(f.path, ".orca-first-run-ownership", "000001", "claim.json");
+  const claimPath = join(f.path, ".orrery-first-run-ownership", "000001", "claim.json");
   const claim = JSON.parse(await readFile(claimPath, "utf8")) as { boot: { kernelDomain: string } };
   claim.boot.kernelDomain = "foreign-domain";
   await writeFile(claimPath, JSON.stringify(claim) + "\n");

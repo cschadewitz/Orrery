@@ -1,4 +1,4 @@
-# Running ORCA against a real ACP agent
+# Running Orrery against a real ACP agent
 
 **Historical host recipe and observations, 18–19 September 2026.** Preserve the
 commands, paths, adapter versions and run evidence below as that record. They are
@@ -6,11 +6,11 @@ not current contributor setup, proof of present host health, or a native beta gu
 not every proposed run was executed. Do not replay install/auth/SSH/provider commands
 just to validate these docs. Start at [Development](DEVELOPMENT.md) for current
 source setup, [Integrations](INTEGRATIONS.md) for supported boundaries and the
-[current evidence map](reviews/2026-10-07-living-docs.md) for later acceptance.
+[current evidence map](archive/reviews/2026-10-07-living-docs.md) for later acceptance.
 
-How this machine was set up to drive ORCA with **Claude Code as a real ACP agent**, and how to
+How this machine was set up to drive Orrery with **Claude Code as a real ACP agent**, and how to
 reach that install from **Kepler on your desktop**. This is the setup half of issue #98 (*Run
-ORCA end-to-end with a real ACP agent*); the run commands for its steps 2–3 are here too, so the
+Orrery end-to-end with a real ACP agent*); the run commands for its steps 2–3 are here too, so the
 test itself is a copy-paste away once the agent is authenticated.
 
 The setup was recorded on this box on 2026-09-18; section 10 distinguishes
@@ -20,16 +20,16 @@ executed runs from prepared commands, including the 2026-09-19 Kepler run.
 
 | Path | What it is |
 | --- | --- |
-| `/srv/dev/worktrees/Project_Orca-98-…-81dde16f` | the ORCA checkout (git worktree of `Project_Orca`), built to `packages/*/dist` |
-| `/srv/dev/orca-live/` | the *live install*: configs, wrappers, event store — deliberately outside the checkout |
-| `/srv/dev/orca-live/orca` | `orca` wrapper: pinned node + built CLI + default config |
-| `/srv/dev/orca-live/orca-acp` | what Kepler launches — `orca acp` with everything pinned |
-| `/srv/dev/orca-live/orca.config.yaml` | single-repo config (`workspace: local` → the sandbox repo) |
-| `/srv/dev/orca-live/orca.program.config.yaml` | same agents, `workspace: git-worktree` — for `orca submit` |
-| `/srv/dev/orca-live/orca.kepler.config.yaml` | what `orca-acp` loads: same agents, its own store and plan key, so Kepler runs never collide with CLI runs |
-| `/srv/dev/orca-live/.orca/` | event logs, artifacts, requests, work items, plan — for the CLI configs |
-| `/srv/dev/orca-live/.orca-kepler/` | the same, for runs driven from Kepler (`orca runs --config …/orca.kepler.config.yaml`) |
-| `/srv/dev/repos/orca-sandbox` | the throwaway repo real agents write to |
+| `/srv/dev/worktrees/Orrery-98-…-81dde16f` | the Orrery checkout (git worktree of `Orrery`), built to `packages/*/dist` |
+| `/srv/dev/orrery-live/` | the *live install*: configs, wrappers, event store — deliberately outside the checkout |
+| `/srv/dev/orrery-live/orrery` | `orrery` wrapper: pinned node + built CLI + default config |
+| `/srv/dev/orrery-live/orrery-acp` | what Kepler launches — `orrery acp` with everything pinned |
+| `/srv/dev/orrery-live/orrery.config.yaml` | single-repo config (`workspace: local` → the sandbox repo) |
+| `/srv/dev/orrery-live/orrery.program.config.yaml` | same agents, `workspace: git-worktree` — for `orrery submit` |
+| `/srv/dev/orrery-live/orrery.kepler.config.yaml` | what `orrery-acp` loads: same agents, its own store and plan key, so Kepler runs never collide with CLI runs |
+| `/srv/dev/orrery-live/.orrery/` | event logs, artifacts, requests, work items, plan — for the CLI configs |
+| `/srv/dev/orrery-live/.orrery-kepler/` | the same, for runs driven from Kepler (`orrery runs --config …/orrery.kepler.config.yaml`) |
+| `/srv/dev/repos/orrery-sandbox` | the throwaway repo real agents write to |
 | `~/.local/share/mise/installs/node/24/bin/claude-code-acp` | the ACP adapter for Claude Code |
 
 The live install sits outside the checkout on purpose: a worktree can be discarded, while the
@@ -40,8 +40,8 @@ replace the checkout, update those three places.
 Add the wrappers to your PATH so the commands below work verbatim:
 
 ```bash
-export PATH=/srv/dev/orca-live:$PATH      # put in ~/.bashrc to make it stick
-orca agents                               # sanity check
+export PATH=/srv/dev/orrery-live:$PATH      # put in ~/.bashrc to make it stick
+orrery agents                               # sanity check
 ```
 
 ## 1. Toolchain and build
@@ -50,12 +50,12 @@ Node and pnpm come from mise (`mise.toml` pins Node 24 + pnpm 12); neither is on
 PATH, so either activate mise in your shell or call through `mise exec --`.
 
 ```bash
-cd /srv/dev/worktrees/Project_Orca-98-run-orca-end-to-end-with-a-real-acp-agent-81dde16f
+cd /srv/dev/worktrees/Orrery-98-run-orrery-end-to-end-with-a-real-acp-agent-81dde16f
 mise exec -- pnpm install
 mise exec -- pnpm run build        # tsc -b → packages/*/dist, incl. packages/cli/dist/main.js
 ```
 
-The build matters: Kepler launches ORCA as a plain command, so the CLI has to run from `dist`
+The build matters: Kepler launches Orrery as a plain command, so the CLI has to run from `dist`
 under a pinned `node` rather than through `tsx`/pnpm scripts. Rebuild after every code change
 you want the Kepler-facing install to pick up.
 
@@ -68,8 +68,8 @@ mise exec -- npm install -g @zed-industries/claude-code-acp    # v0.16.2 as inst
 ls -l ~/.local/share/mise/installs/node/24/bin/claude-code-acp
 ```
 
-`orca.config.yaml` names that binary by absolute path, so it does not matter whether the
-adapter is on anyone's PATH. It negotiates ACP protocol version 1 with ORCA's client
+`orrery.config.yaml` names that binary by absolute path, so it does not matter whether the
+adapter is on anyone's PATH. It negotiates ACP protocol version 1 with Orrery's client
 (`@agentclientprotocol/sdk` ^1.4.0 against the adapter's 0.14.1 — compatible).
 
 The adapter bundles its own Claude Code (agent SDK 0.2.44 → Claude Code 2.1.44, and 0.16.2 is
@@ -90,7 +90,7 @@ env:
   CLAUDE_CODE_EXECUTABLE: /home/casey/.local/bin/claude     # 2.1.276 — `claude --version`
 ```
 
-This bit only from Kepler: ORCA spawns agents with `{ ...process.env, ...agent.env }`
+This bit only from Kepler: Orrery spawns agents with `{ ...process.env, ...agent.env }`
 (`packages/agents/src/hosts/local-host.ts`), and a shell inside a Claude Code session already
 exports `CLAUDE_CODE_EXECUTABLE`, which is why the §6 CLI run passed while the first Kepler
 session failed at `decompose`. Keep the native `claude` updated (`claude update`); the pin is
@@ -100,7 +100,7 @@ a symlink that follows it.
 
 The adapter runs Claude Code underneath and inherits *its* credentials, and they are its own:
 Kepler injects credentials into the sessions it starts itself, which does nothing for a Claude
-Code that ORCA spawns. Unauthenticated, the handshake dies at `session/new` (this is what
+Code that Orrery spawns. Unauthenticated, the handshake dies at `session/new` (this is what
 happened here until `claude /login` was run):
 
 ```
@@ -128,8 +128,8 @@ env:
   # CLAUDE_CODE_OAUTH_TOKEN: …          # from `claude setup-token` on a machine you can log in on
 ```
 
-Option (a) is the cheaper habit: one login serves every agent ORCA spawns, and the config stays
-free of secrets. Whichever you choose, verify with `orca ping` (§5) before running a workflow —
+Option (a) is the cheaper habit: one login serves every agent Orrery spawns, and the config stays
+free of secrets. Whichever you choose, verify with `orrery ping` (§5) before running a workflow —
 a failed handshake at run time costs you a half-finished run.
 
 ## 4. The sandbox repo
@@ -137,12 +137,12 @@ a failed handshake at run time costs you a half-finished run.
 A real agent edits files, runs tests and commits. Point it at something disposable:
 
 ```
-/srv/dev/repos/orca-sandbox      git repo, branch main, one commit
+/srv/dev/repos/orrery-sandbox      git repo, branch main, one commit
   package.json                   ESM, `npm test` → node --test
   src/strings.js                 one small helper
   src/strings.test.js            its test
   AGENTS.md                      house rules the agent is told to read
-  .gitignore                     node_modules/, .orca/
+  .gitignore                     node_modules/, .orrery/
 ```
 
 `AGENTS.md` is not decoration: the `partials/work-item-context` template tells every agent to
@@ -152,9 +152,9 @@ during the test.
 ## 5. Verify the wiring
 
 ```bash
-orca agents          # hosts, agents, roles — claude fills all seven roles
-orca validate        # OK ai-sdlc (16 nodes) / plan-resume / program
-orca ping claude     # spawn claude-code-acp, complete the ACP handshake, close
+orrery agents          # hosts, agents, roles — claude fills all seven roles
+orrery validate        # OK ai-sdlc (16 nodes) / plan-resume / program
+orrery ping claude     # spawn claude-code-acp, complete the ACP handshake, close
 ```
 
 `ping` is the one that touches the real agent. A good run looks like:
@@ -168,7 +168,7 @@ If you want to prove the engine end of things without spending tokens, the scrip
 works from the built CLI (this passed here, three work items dispatched):
 
 ```bash
-orca demo --dir /srv/dev/orca-live/demo
+orrery demo --dir /srv/dev/orrery-live/demo
 ```
 
 ## 6. Issue #98 step 2 — one `ai-sdlc` run with a real agent
@@ -179,7 +179,7 @@ work-item binding. It must contain a safe slug, a title and a description. Missi
 context fails before starting the agent; a stored binding remains authoritative.
 
 ```bash
-orca run ai-sdlc --var 'workItem={"slug":"slugify","title":"Add a slugify helper",
+orrery run ai-sdlc --var 'workItem={"slug":"slugify","title":"Add a slugify helper",
   "description":"Add slugify(input) to src/strings.js with tests, mirroring titleCase.",
   "acceptanceCriteria":["lowercases and hyphenates","strips punctuation","has a unit test"]}'
 ```
@@ -187,12 +187,12 @@ orca run ai-sdlc --var 'workItem={"slug":"slugify","title":"Add a slugify helper
 What to expect: `plan` → `design` → `spec-gate` (auto-approves unless the spec says
 `risk: high`) → `await-deps` (pass-through, the item is not in a plan) → `build` → `test` →
 `review` → `deploy`, each stage a fresh ACP session (`sessionMode: per-step`) prompted from
-`templates/sdlc/*.md` and ending with a file ORCA reads back:
+`templates/sdlc/*.md` and ending with a file Orrery reads back:
 `intent.md`, `spec.md`, `plan.md`, `implementation.md`, `test-report.md`, `review.md`, and
 `deploy-report.md` under the attempt-specific output directory named in the prompt's
 Deliverables block. A previous run or earlier attempt's report cannot satisfy that contract.
 
-Front matter is the contract. ORCA appends a **Deliverables** block to every prompt (path,
+Front matter is the contract. Orrery appends a **Deliverables** block to every prompt (path,
 required front-matter fields, allowed values) and validates what comes back; a missing or
 invalid artifact triggers a bounded follow-up prompt (`completion.maxFollowUps`), then a step
 failure. That validation is exactly what has never met a real agent, so expect the first
@@ -201,12 +201,12 @@ findings here (§10).
 Inspect afterwards:
 
 ```bash
-orca runs                      # every run and its status
-orca status <runId>            # steps, artifacts, pending questions
-orca events <runId> --json     # the event log the run is derived from
+orrery runs                      # every run and its status
+orrery status <runId>            # steps, artifacts, pending questions
+orrery events <runId> --json     # the event log the run is derived from
 ```
 
-What the event log holds of a session (`.orca/runs/<runId>.jsonl`): every `session/update` as an
+What the event log holds of a session (`.orrery/runs/<runId>.jsonl`): every `session/update` as an
 `agent.update` event — message and thought text coalesced into blocks of up to ~4 000 characters,
 tool calls and tool-call updates reduced to id, title, kind, status and file paths — plus one
 `agent.permission` per `session/request_permission` with the decision. It is *not* a transcript:
@@ -216,7 +216,7 @@ That is enough to reconstruct what each agent said and which commands it ran, no
 commands printed.
 
 **The `artifact-present` variant.** The default is `turn-end` (read files when the agent's turn
-ends). Step 2 of the issue also wants `artifact-present`, where ORCA watches the filesystem and
+ends). Step 2 of the issue also wants `artifact-present`, where Orrery watches the filesystem and
 cancels the turn the moment every required deliverable exists. Flip it on one node in the
 checkout's `workflows/ai-sdlc.yaml` and rerun:
 
@@ -233,10 +233,10 @@ governs the kill), and whether it writes the file before it is really done.
 ## 7. Issue #98 step 3 — a program run into git worktrees
 
 Use the second config so each dispatched work item gets its own branch and worktree under
-`/srv/dev/orca-live/worktrees` instead of all of them fighting over one checkout:
+`/srv/dev/orrery-live/worktrees` instead of all of them fighting over one checkout:
 
 ```bash
-orca --config /srv/dev/orca-live/orca.program.config.yaml \
+orrery --config /srv/dev/orrery-live/orrery.program.config.yaml \
   submit "Add a small text-utils module" \
   --body "Three helpers in the sandbox: slugify, truncate, wordCount. Each pure, each tested."
 ```
@@ -244,25 +244,25 @@ orca --config /srv/dev/orca-live/orca.program.config.yaml \
 That drives `program`: decompose → register in the plan → assess risks → one decision matrix per
 open decision → schedule → plan gate (auto-approves for ≤ 12 items with no critical risk and
 nothing unschedulable) →
-dispatch 2–3 `ai-sdlc` children → summary. Follow it with `orca plan show sandbox`,
-`orca plan schedule sandbox`, `orca plan journal sandbox`, and `orca claims` (who owns which
-item; `orca claims release <id>` frees a dead run's claim).
+dispatch 2–3 `ai-sdlc` children → summary. Follow it with `orrery plan show sandbox`,
+`orrery plan schedule sandbox`, `orrery plan journal sandbox`, and `orrery claims` (who owns which
+item; `orrery claims release <id>` frees a dead run's claim).
 
 With `humanInput.mode: auto` (both configs) gates take their first option and `ask` permissions
 are allowed — unattended, as the issue's "done when" requires. Switch to `mode: pause` if you
-want the run to park at every gate and resume with `orca answer <requestId> approve`.
+want the run to park at every gate and resume with `orrery answer <requestId> approve`.
 
 ## 8. Drive it from Kepler on your desktop
 
 Kepler on this box is a **server install** (`~/.kepler-server`, listening on 127.0.0.1:45077,
 tasks under `~/kepler/tasks`) that your desktop connects to. Agent processes belong to that
 server — the sessions Kepler runs for you already execute here — so a custom agent pointed at a
-path on this box should be reachable from the desktop with no tunnelling and no copy of ORCA
+path on this box should be reachable from the desktop with no tunnelling and no copy of Orrery
 there. (If it turns out your desktop launches custom agents locally instead, the fix is an
-`ssh <this-box> /srv/dev/orca-live/orca-acp` wrapper on the desktop: ACP is just line-delimited
-JSON-RPC over stdio, which survives an `ssh -T` hop — that is how ORCA's own SSH host works.)
+`ssh <this-box> /srv/dev/orrery-live/orrery-acp` wrapper on the desktop: ACP is just line-delimited
+JSON-RPC over stdio, which survives an `ssh -T` hop — that is how Orrery's own SSH host works.)
 
-### Register ORCA as a custom agent
+### Register Orrery as a custom agent
 
 In Kepler on your desktop, open the **Agents** settings page; its **Custom agent servers**
 section ("Add one to use your own ACP-compatible agent") has an **Add** button with three
@@ -270,39 +270,39 @@ fields:
 
 | Field | Value |
 | --- | --- |
-| Name | `ORCA` |
-| Command | `/srv/dev/orca-live/orca-acp` |
+| Name | `Orrery` |
+| Command | `/srv/dev/orrery-live/orrery-acp` |
 | Args (one per line) | *(leave empty)* |
 
-`orca-acp` is a three-line shell script that pins node, the built CLI, `--config`, and the PATH
+`orrery-acp` is a three-line shell script that pins node, the built CLI, `--config`, and the PATH
 the spawned coding agents need — the registration form offers only a command and args, so the
 process inherits whatever environment Kepler happens to hand it, which will not have mise
-activated. To point Kepler at a different ORCA config later, edit that script (or add
+activated. To point Kepler at a different Orrery config later, edit that script (or add
 `--config /path/to/other.yaml` in Args).
 
-Verified here with a bare-bones ACP client (`/srv/dev/orca-live/acp-smoke.mjs`, which is what
+Verified here with a bare-bones ACP client (`/srv/dev/orrery-live/acp-smoke.mjs`, which is what
 Kepler does: `initialize` → `session/new` → `session/prompt`):
 
 ```
 initialize: {"protocolVersion":1,"agentCapabilities":{"loadSession":false,
-             "promptCapabilities":{"embeddedContext":true,…}},"agentInfo":{"name":"orca","version":"0.1.0"}}
+             "promptCapabilities":{"embeddedContext":true,…}},"agentInfo":{"name":"orrery","version":"0.1.0"}}
 session/new: {"sessionId":"sess_01M2SZ4D650QEHEQ79MMGDP32X"}
 < No runs in this session yet.          ← response to the /status prompt
 ```
 
-Re-run it any time the Kepler side misbehaves, to tell "ORCA is broken" apart from "Kepler is
+Re-run it any time the Kepler side misbehaves, to tell "Orrery is broken" apart from "Kepler is
 not launching it":
 
 ```bash
-~/.local/share/mise/installs/node/24/bin/node /srv/dev/orca-live/acp-smoke.mjs "/status"
+~/.local/share/mise/installs/node/24/bin/node /srv/dev/orrery-live/acp-smoke.mjs "/status"
 ```
 
 ### Using it
 
-Open (or create) a Kepler task with a worktree, start a session, pick **ORCA** as the agent,
+Open (or create) a Kepler task with a worktree, start a session, pick **Orrery** as the agent,
 then prompt it:
 
-| Prompt | What ORCA does |
+| Prompt | What Orrery does |
 | --- | --- |
 | free text | a **Request**: first line is the title, the rest the body → the `program` workflow |
 | `/run ai-sdlc workItem=…` | run one workflow in the session's cwd |
@@ -320,11 +320,11 @@ What streams back into the Kepler session:
 - stopping the session (`session/cancel`) cancels the whole run tree.
 
 Two things to know about where the work happens: the facade uses the **session's cwd** — the
-Kepler task worktree — and ignores the configured workspace provider, so ORCA edits the task's
-own worktree and child runs inherit it. If you want ORCA to pick per-repo worktrees inside a
+Kepler task worktree — and ignores the configured workspace provider, so Orrery edits the task's
+own worktree and child runs inherit it. If you want Orrery to pick per-repo worktrees inside a
 multi-repo task instead, set `workspace: { provider: kepler }` in the config the script points
-at. And the event store is whatever that config names — `/srv/dev/orca-live/.orca-kepler` for
-`orca.kepler.config.yaml` — so `orca runs --config /srv/dev/orca-live/orca.kepler.config.yaml`
+at. And the event store is whatever that config names — `/srv/dev/orrery-live/.orrery-kepler` for
+`orrery.kepler.config.yaml` — so `orrery runs --config /srv/dev/orrery-live/orrery.kepler.config.yaml`
 in a shell here inspects exactly what you just drove from the desktop.
 
 Registered and exercised from the desktop on 2026-09-19: a free-text prompt became a Request,
@@ -332,9 +332,9 @@ the program workflow ran to completion, and one work item went through the full 
 run (§10, second run). The first attempt died at `decompose` on the Claude Code version gate
 in §2, which is what put `CLAUDE_CODE_EXECUTABLE` into every config.
 
-If you would rather stay beside Kepler than inside it, `orca kepler ~/kepler/tasks/<task-id>`
-prints what ORCA sees of a task (id, title/body from `AGENTS.md`, worktrees) and
-`orca submit "$(head -1 AGENTS.md)" --body-file AGENTS.md` runs the task through the program
+If you would rather stay beside Kepler than inside it, `orrery kepler ~/kepler/tasks/<task-id>`
+prints what Orrery sees of a task (id, title/body from `AGENTS.md`, worktrees) and
+`orrery submit "$(head -1 AGENTS.md)" --body-file AGENTS.md` runs the task through the program
 workflow from a shell in the task folder.
 
 ## 9. Troubleshooting
@@ -348,20 +348,20 @@ workflow from a shell in the task folder.
 | Kepler shows the agent but sessions never start | the launcher is not executable, or it printed something on stdout — stdout is the protocol channel, logs must go to stderr |
 | Step fails with "front matter field 'x' is missing" | the agent wrote prose instead of the contract; tune `templates/sdlc/*.md` and refile as a #98 follow-up |
 | Step hangs, then `turn timeout` | `turnTimeoutMs` (30 min here); the agent is then cancelled and, after `cancelGraceMs`, killed |
-| A work item is "claimed" by a run that died | `orca claims` then `orca claims release <workItemId>` |
-| Run died mid-way | `orca resume <runId>` — it replays from the event log |
-| `RUN_LEASED: run … is already being interpreted by pid …` | another process is driving that run; let it finish, or if you know it is gone, `orca leases` then `orca leases break <runId> --force` |
+| A work item is "claimed" by a run that died | `orrery claims` then `orrery claims release <workItemId>` |
+| Run died mid-way | `orrery resume <runId>` — it replays from the event log |
+| `RUN_LEASED: run … is already being interpreted by pid …` | another process is driving that run; let it finish, or if you know it is gone, `orrery leases` then `orrery leases break <runId> --force` |
 
 ## 10. Status against issue #98
 
 | Step | State |
 | --- | --- |
-| 1. config with a real local ACP agent, `orca ping` | **done** — `OK claude on local: ACP session … in 3699ms` |
-| 2. `orca run ai-sdlc` with a real agent | **done in `turn-end` mode** — see below; `artifact-present` not yet exercised |
-| 3. `orca submit` through the program workflow | config + command ready (§7), not yet executed |
+| 1. config with a real local ACP agent, `orrery ping` | **done** — `OK claude on local: ACP session … in 3699ms` |
+| 2. `orrery run ai-sdlc` with a real agent | **done in `turn-end` mode** — see below; `artifact-present` not yet exercised |
+| 3. `orrery submit` through the program workflow | config + command ready (§7), not yet executed |
 | 4. the same over SSH to a second machine | not started — needs a second host (see INTEGRATIONS.md → "Remote agents over SSH") |
-| 5. drive it once from Kepler via `orca acp` | **done** — a desktop prompt ran the program workflow and one `ai-sdlc` child to completion (second run below); no gate reached a human because every gate auto-approved on `risk: low` |
-| — engine/transport/CLI on this box | verified with the scripted agent: `orca demo` completes a program run with three items |
+| 5. drive it once from Kepler via `orrery acp` | **done** — a desktop prompt ran the program workflow and one `ai-sdlc` child to completion (second run below); no gate reached a human because every gate auto-approved on `risk: low` |
+| — engine/transport/CLI on this box | verified with the scripted agent: `orrery demo` completes a program run with three items |
 
 ### First real run (2026-09-18)
 
@@ -389,10 +389,10 @@ What that run says about the untested surface:
 
 ### Second real run, from Kepler (2026-09-19)
 
-Prompt typed into a Kepler desktop session with ORCA as the agent: *"create a new file that
-contains a poem. And save it to the test repo you are in."* Store: `/srv/dev/orca-live/.orca-kepler`.
+Prompt typed into a Kepler desktop session with Orrery as the agent: *"create a new file that
+contains a poem. And save it to the test repo you are in."* Store: `/srv/dev/orrery-live/.orrery-kepler`.
 Both event logs are saved under
-[`session-logs/2026-09-19-kepler-session-sess_01M2VHXARDM7Z6V5RTVVBE136M/`](session-logs/2026-09-19-kepler-session-sess_01M2VHXARDM7Z6V5RTVVBE136M/).
+[`session-logs/2026-09-19-kepler-session-sess_01M2VHXARDM7Z6V5RTVVBE136M/`](archive/session-logs/2026-09-19-kepler-session-sess_01M2VHXARDM7Z6V5RTVVBE136M/).
 
 | Run | What | Result |
 | --- | --- | --- |
@@ -403,7 +403,7 @@ What it adds to the first run's evidence:
 
 - **The work-item context works when a real `WorkItem` is bound.** Dispatched through the
   program, the child's prompts carried the item and every artifact landed under
-  `.orca/work/add-poem-file/` — the §6 bug (#135) is specific to `--var`.
+  `.orrery/work/add-poem-file/` — the §6 bug (#135) is specific to `--var`.
 - **Decomposition, risk register and schedule all parsed on the first try** (one item, two risks,
   one external dependency on `slugify` recorded with a warning because that item was never in the
   plan). The gate auto-approved and dispatch bound the item and released it as `done`.
@@ -411,14 +411,14 @@ What it adds to the first run's evidence:
   reports, which is the behaviour the templates ask for.
 - **Same `deploy` outcome**: `status: blocked`, no remote, no repo created — and the run still
   ended `success`, the item `done`, the summary "delivered" (#136).
-- **Stale artifacts leaked**: every stage read the first run's flat `.orca/work/*.md` as "prior"
+- **Stale artifacts leaked**: every stage read the first run's flat `.orrery/work/*.md` as "prior"
   context while exploring the repo (#137).
 - **Branching drifted**: this build agent cut `feat/poem`, the first committed to `main`, and the
   shared sandbox checkout is now left on `feat/poem` (#139).
 - **In Kepler**, the plan re-sent identical snapshots and a failed step showed as `pending` (#138).
 
 Filed from these two runs: #135 (work-item context from `--var`), #136 (`deploy` `blocked`
-routing), #137 (stale `.orca/work` leakage), #138 (facade plan view), #139 (branching on a local
+routing), #137 (stale `.orrery/work` leakage), #138 (facade plan view), #139 (branching on a local
 workspace), #140 (permission defaults for unattended runs). Not exercised, so not filed:
 `terminal: false` (the adapter runs its own shell and never asked), `session/load` on retried
 steps (no step was retried), and the wedged-agent kill path (no turn timed out).

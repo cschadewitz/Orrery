@@ -1,5 +1,5 @@
-/** The provider guards ORCA applies, one per agent product, and the session factory wrapper. */
-import { OrcaError } from "@orca/core";
+/** The provider guards Orrery applies, one per agent product, and the session factory wrapper. */
+import { OrreryError } from "@orrery/core";
 import type { OpenSessionOptions } from "../acp-session.js";
 import type { AgentSession } from "../session.js";
 import { clineGuard } from "./cline.js";
@@ -24,7 +24,7 @@ export function providerGuardFor(
 ): ProviderGuard | undefined {
   const matching = guards.filter((g) => g.matches(agent));
   if (matching.length > 1)
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
       `Agent '${agent.id}' matches more than one provider (${matching.map((g) => g.id).join(", ")}).`,
       { agentId: agent.id },

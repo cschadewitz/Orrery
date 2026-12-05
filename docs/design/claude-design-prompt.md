@@ -1,29 +1,29 @@
-# Design system brief: ORCA desktop app
+# Design system brief: Orrery desktop app
 
 ## Who you are and what I want
 
-You are designing a **design system** for a new **Electron desktop app** for ORCA. I want a
+You are designing a **design system** for a new **Electron desktop app** for Orrery. I want a
 system, not a one-off screen: foundations (tokens, themes), a component library spec, an
 information architecture, and a small set of key screens that prove the system against real
 layouts. Before committing, propose **two or three visual directions** with a short rationale
 each, then continue with the one I pick.
 
 Ask me clarifying questions whenever a choice would materially change the design. Do not
-invent product features that are not described here; if a screen needs data ORCA does not
+invent product features that are not described here; if a screen needs data Orrery does not
 have, say so.
 
-## What ORCA is
+## What Orrery is
 
-ORCA (Orchestration Runtime for Coding Agents) sits one level above individual coding agents
+Orrery (Orchestration Runtime for Coding Agents) sits one level above individual coding agents
 such as Claude Code, Codex or Gemini CLI. It takes a large request ("Add SSO"), breaks it into
 work items, plans them against everything else it is tracking, and drives each item through a
 software delivery loop (plan, design, build, test, review, deploy) by handing artifacts
 (intent.md, spec.md, plan.md, test report, review) from one agent to the next. Every step runs
 a user-defined **workflow graph**. Agents talk the Agent Client Protocol (ACP) and run locally
-or on other machines over SSH. ORCA itself can also be driven from inside other tools
+or on other machines over SSH. Orrery itself can also be driven from inside other tools
 (GitKraken Kepler, Zed) as if it were a single agent.
 
-Today ORCA is a CLI. The app is the first graphical surface. The core concepts the UI must
+Today Orrery is a CLI. The app is the first graphical surface. The core concepts the UI must
 represent:
 
 - **Request** — what a human asked for. Produces a tree of **work items** (epic, feature,
@@ -67,7 +67,7 @@ represent:
 
 ## Who uses it and how that changes over time
 
-**Phase 1 (now):** a single developer, me, using the app while developing ORCA itself. The
+**Phase 1 (now):** a single developer, me, using the app while developing Orrery itself. The
 primary job is **watching test runs**: is the run progressing, what did the agent just do,
 why did a step retry, which gate is waiting for me, what does the artifact say. Speed of
 comprehension matters more than polish. Read-mostly, with gate answering and run
@@ -101,7 +101,7 @@ deep links (opening the app straight to a run or a gate from another tool).
 
 ## Data connection states
 
-The app connects to a long-lived ORCA daemon over WebSocket, and can fall back to reading the
+The app connects to a long-lived Orrery daemon over WebSocket, and can fall back to reading the
 event log and artifact files directly in a read-only mode. Design explicit states for:
 connected and live, reconnecting, disconnected with last-known data, read-only file mode,
 and "daemon version mismatch". Streaming agent output and event timelines must read well

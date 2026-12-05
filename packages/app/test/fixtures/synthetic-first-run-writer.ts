@@ -10,13 +10,13 @@ import {
   fenceWrite,
   firstRunAttempts,
   WriterSchema,
-} from "@orca/protocol/first-run-fence";
+} from "@orrery/protocol/first-run-fence";
 export function syntheticFirstRunWriter(path: string, pid: number) {
-  const latest = firstRunAttempts(join(path, ".orca-first-run-ownership"))!.at(-1)!;
-  const attempt = join(path, ".orca-first-run-ownership", latest);
+  const latest = firstRunAttempts(join(path, ".orrery-first-run-ownership"))!.at(-1)!;
+  const attempt = join(path, ".orrery-first-run-ownership", latest);
   const claimText = fenceRead(join(attempt, "claim.json"));
   const claim = JSON.parse(claimText) as { reservationId: string };
-  mkdirSync(join(path, ".orca"), { recursive: true });
+  mkdirSync(join(path, ".orrery"), { recursive: true });
   fenceWrite(
     join(attempt, "writer.json"),
     WriterSchema.parse({
@@ -25,7 +25,7 @@ export function syntheticFirstRunWriter(path: string, pid: number) {
       reservationId: claim.reservationId,
       claimHash: fenceHash(claimText),
       workspace: fenceDirectory(path),
-      store: fenceDirectory(join(path, ".orca")),
+      store: fenceDirectory(join(path, ".orrery")),
       processId: pid,
       generation: randomUUID(),
       ...fenceBoot(),

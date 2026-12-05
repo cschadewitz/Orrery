@@ -17,7 +17,7 @@ afterEach(async () => {
   for (const dir of scratch.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 async function directory() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-vite-compat-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-vite-compat-"));
   scratch.push(dir);
   return dir;
 }
@@ -34,9 +34,14 @@ it("builds real renderer assets with production CSP, relative file URLs, externa
   await build({ ...rendererConfig, configFile: false, logLevel: "silent", build: { ...rendererConfig.build, outDir } });
   const html = await readFile(join(outDir, "index.html"), "utf8");
   expect(html).toContain(`content="${productionCsp}"`);
-  expect(html.replace(/<!--[\s\S]*?-->/g, "")).not.toMatch(
-    /\bcrossorigin\b|unsafe-inline|localhost|127\.0\.0\.1|@vite\/client|@react-refresh/,
-  );
+  // Repeat until nothing changes, so a comment that only appears once another is removed goes too.
+  let uncommented = html;
+  let previous;
+  do {
+    previous = uncommented;
+    uncommented = uncommented.replace(/<!--[\s\S]*?-->/g, "");
+  } while (uncommented !== previous);
+  expect(uncommented).not.toMatch(/\bcrossorigin\b|unsafe-inline|localhost|127\.0\.0\.1|@vite\/client|@react-refresh/);
   const refs = [...html.matchAll(/(?:src|href)="(\.\/assets\/[^"]+)"/g)].map((match) => match[1]);
   expect(refs.some((ref) => ref.endsWith(".js"))).toBe(true);
   expect(refs.some((ref) => ref.endsWith(".css"))).toBe(true);

@@ -1,5 +1,5 @@
 /**
- * ORCA's gate in Codex's executor path (#1026), against a stand-in executor: what it decides,
+ * Orrery's gate in Codex's executor path (#1026), against a stand-in executor: what it decides,
  * what it passes, what it refuses, and that a request it does not allow reaches no executor.
  * The real pair is in `packages/cli/test/codex-exec-gate-acceptance-1026.test.ts`.
  */
@@ -36,9 +36,9 @@ import {
   type CodexExecGateCall,
   type CodexExecGateDecision,
   type CodexExecGateRecord,
-} from "@orca/agents";
+} from "@orrery/agents";
 
-/** A POSIX path as Codex's executor names it. The gate is for Linux, where ORCA guards Codex. */
+/** A POSIX path as Codex's executor names it. The gate is for Linux, where Orrery guards Codex. */
 const uri = (path: string): string => `file://${path}`;
 const frameText = (data: RawData): string =>
   (Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data)).toString("utf8");
@@ -205,7 +205,7 @@ let records: CodexExecGateRecord[] = [];
 
 type Decide = (call: CodexExecGateCall, signal: AbortSignal) => Promise<CodexExecGateDecision>;
 const allowAll: Decide = () => Promise.resolve({ allow: true, basis: "test" });
-/** A decision that is never made. It gives up, as ORCA's own does, when the gate tells it to stop. */
+/** A decision that is never made. It gives up, as Orrery's own does, when the gate tells it to stop. */
 const hangs =
   (onStop?: () => void): Decide =>
   (_call, signal) =>
@@ -374,7 +374,7 @@ describe("what one request needs", () => {
     binder: CodexExecGateBinder = fakeBinder(),
   ): ReturnType<typeof planCodexExecRequest> => planCodexExecRequest(method, params, s, binder);
 
-  it("decides a shell command by its script, in the directory ORCA holds, with the model's call id", () => {
+  it("decides a shell command by its script, in the directory Orrery holds, with the model's call id", () => {
     const binder = fakeBinder();
     const plan = planned("process/start", start("p1", ["/bin/bash", "-lc", "echo hi >> one.txt"]), state(), binder);
     expect(plan.action).toBe("decide");
@@ -632,9 +632,9 @@ describe("what one request needs", () => {
     ])("is refused when its environment has %s", (_what, env) => {
       const binder = fakeBinder();
       const bad = Object.assign(Object.create(null) as Record<string, unknown>, env);
-      expect(refused({ env: { ...codexEnv, ...bad } }, binder)).toMatch(/sets a variable ORCA does not pass/);
+      expect(refused({ env: { ...codexEnv, ...bad } }, binder)).toMatch(/sets a variable Orrery does not pass/);
       // What an environment policy sets is the same environment by another door.
-      expect(refused({ envPolicy: { ...policy, set: bad } }, binder)).toMatch(/sets a variable ORCA does not pass/);
+      expect(refused({ envPolicy: { ...policy, set: bad } }, binder)).toMatch(/sets a variable Orrery does not pass/);
       expect(binder.held).toEqual([]);
     });
 
@@ -899,7 +899,7 @@ describe("what one request needs", () => {
       expect(kinds("fs/writeFile", { path, dataBase64: "" })).toEqual([["policy", "edit", "/work/a.txt"]]);
       expect(kinds("fs/createDirectory", { path })).toEqual([["policy", "edit", "/work/a.txt"]]);
       expect(kinds("fs/remove", { path })).toEqual([["policy", "delete", "/work/a.txt"]]);
-      // A probe opens nothing: only ORCA's own files are refused.
+      // A probe opens nothing: only Orrery's own files are refused.
       expect(kinds("fs/getMetadata", { path })).toEqual([["protected", "read", "/work/a.txt"]]);
     });
 
@@ -927,7 +927,7 @@ describe("what one request needs", () => {
       expect(decided("fs/writeFile", through, fakeBinder(links, { "/work/link.txt": 2 })).action).toBe("decide");
     });
 
-    it("is passed on with the path ORCA decided and the executor told to follow no link", () => {
+    it("is passed on with the path Orrery decided and the executor told to follow no link", () => {
       const sandbox = {
         permissions: { type: "managed", file_system: { type: "unrestricted" }, network: "enabled" },
         cwd: uri("/work"),
@@ -1043,7 +1043,7 @@ describe("what one request needs", () => {
       expect(reason(planned("fs/remove", { path, recursive: true }))).toMatch(/whole directory tree/);
     });
 
-    it("is refused when ORCA cannot tell which file it names", () => {
+    it("is refused when Orrery cannot tell which file it names", () => {
       const lost = fakeBinder({ "/work/a.txt": "" });
       for (const method of ["fs/readFile", "fs/createDirectory", "fs/remove", "fs/getMetadata"])
         expect(reason(planned(method, { path }, state(), lost))).toMatch(/could not tell which file/);
@@ -1076,7 +1076,7 @@ describe("what one request needs", () => {
       ["fs/canonicalize", { path }],
       ["fs/watchMissing", { watchId: 1, missing: [path], present: null }],
     ])("is refused as %s, which the executor cannot be held to one file for", (method, params) => {
-      expect(reason(planned(method, params))).toMatch(/cannot be held to the files ORCA decided/);
+      expect(reason(planned(method, params))).toMatch(/cannot be held to the files Orrery decided/);
     });
   });
 
@@ -1144,7 +1144,7 @@ describe("who may connect", () => {
     expect(await upgrade(g.url, { Authorization: `bearer ${token}` })).toBe(401);
     expect(await upgrade(g.url, { Authorization: `Basic ${token}` })).toBe(401);
     expect(await upgrade(g.url, { Authorization: [`Bearer ${token}`, `Bearer ${token}`] })).toBe(401);
-    // The token in the path is a client ORCA did not tell where to connect.
+    // The token in the path is a client Orrery did not tell where to connect.
     expect(await upgrade(`ws://127.0.0.1:${port}/${token}`, { Authorization: `Bearer ${token}` })).toBe(404);
     expect(await upgrade(`ws://127.0.0.1:${port}/${token}`)).toBe(404);
     expect(await upgrade(g.url, { Authorization: `Bearer ${token}`, Origin: "http://127.0.0.1" })).toBe(403);
@@ -1190,12 +1190,12 @@ describe("who may connect", () => {
 });
 
 describe("admission", () => {
-  it("refuses initialize until ORCA admits the runtime, and starts no executor", async () => {
+  it("refuses initialize until Orrery admits the runtime, and starts no executor", async () => {
     const g = await open(allowAll, { admit: false, admissionWaitMs: 100 });
     const client = await Client.open(g.url);
     clients.push(client);
     const answer = await client.call("initialize", { clientName: "codex-environment" });
-    expect(errorOf(answer)).toMatch(/Blocked by ORCA: ORCA has not admitted this session's runtime/);
+    expect(errorOf(answer)).toMatch(/Blocked by Orrery: Orrery has not admitted this session's runtime/);
     expect(backends).toHaveLength(0);
     // Nothing else is answered either.
     expect(errorOf(await client.call("process/start", start("p", ["/bin/sh", "-c", "ls"])))).toMatch(
@@ -1279,7 +1279,7 @@ describe("requests through the gate", () => {
       ["fs/getMetadata", { path: uri("/work/a.txt") }],
     ] as const) {
       const answer = await client.call(method, params);
-      expect(answer["error"]).toEqual({ code: -32000, message: "Blocked by ORCA: the test says no." });
+      expect(answer["error"]).toEqual({ code: -32000, message: "Blocked by Orrery: the test says no." });
     }
     expect(backend.methods()).toEqual(["initialize", "initialized"]);
     // A refused start allowed nothing: its process cannot be typed into, read or ended.
@@ -1299,10 +1299,10 @@ describe("requests through the gate", () => {
     const { client, backend } = await connected(decide);
     await client.call("process/start", start("p1", ["/bin/bash", "-lc", "cat > typed.txt"], { tty: true }));
     expect(errorOf(await client.call("process/write", { processId: "p1", chunk: b64("typed\n"), writeId: "1" }))).toBe(
-      "Blocked by ORCA: no rule names typed input.",
+      "Blocked by Orrery: no rule names typed input.",
     );
     expect(errorOf(await client.call("process/write", { processId: "p1", chunk: b64("\u0003"), writeId: "2" }))).toBe(
-      "Blocked by ORCA: no rule names typed input.",
+      "Blocked by Orrery: no rule names typed input.",
     );
     expect(backend.received.filter((m) => m["method"] === "process/write")).toHaveLength(0);
     // The request that is an interrupt, and carries no data, is the way to send one.
@@ -1393,7 +1393,7 @@ describe("requests through the gate", () => {
       ["fs/watchMissing", { watchId: 1, missing: [uri("/work/.git")], present: null }],
       ["fs/remove", { path: uri("/work/tree"), recursive: true }],
     ] as const)
-      expect(errorOf(await client.call(method, params))).toMatch(/^Blocked by ORCA: ORCA does not pass/);
+      expect(errorOf(await client.call(method, params))).toMatch(/^Blocked by Orrery: Orrery does not pass/);
     expect(backend.methods()).toEqual(["initialize", "initialized"]);
     expect(calls).toHaveLength(0);
   });
@@ -1483,7 +1483,7 @@ describe("requests through the gate", () => {
       ["process/write", { chunk: b64("x"), writeId: "1" }],
     ] as const)
       expect(errorOf(await client.call(method, { processId: "p1", ...more }))).toBe(
-        "Blocked by ORCA: the command has not started yet.",
+        "Blocked by Orrery: the command has not started yet.",
       );
     expect(backend.methods().filter((m) => m !== "process/start")).toEqual(["initialize", "initialized"]);
     backend.emit({ id: backend.received.at(-1)!["id"], result: { processId: "p1" } });
@@ -1568,8 +1568,8 @@ describe("requests through the gate", () => {
     // The gate's own requests, for the two that had started, and nothing asked of the third.
     const ended = backend.received.filter((m) => m["method"] === "process/terminate");
     expect(ended).toEqual([
-      { id: "orca-gate:1", method: "process/terminate", params: { processId: "p1" } },
-      { id: "orca-gate:2", method: "process/terminate", params: { processId: "p2" } },
+      { id: "orrery-gate:1", method: "process/terminate", params: { processId: "p1" } },
+      { id: "orrery-gate:2", method: "process/terminate", params: { processId: "p2" } },
     ]);
     expect(binder.released.sort()).toEqual(["/work", "/work/sub"]);
     expect(backend.stopped).toBe(false);
@@ -1578,7 +1578,7 @@ describe("requests through the gate", () => {
     backend.emit({ id: third, result: { processId: "p3" } });
     await soon();
     expect(backend.received.at(-1)).toEqual({
-      id: "orca-gate:3",
+      id: "orrery-gate:3",
       method: "process/terminate",
       params: { processId: "p3" },
     });
@@ -1606,8 +1606,8 @@ describe("requests through the gate", () => {
     expect(gate!.connections()).toEqual({ open: 0, stopping: 0 });
   });
 
-  describe("with an executor that cannot reach ORCA's descriptors", () => {
-    /** A backend that takes a hold of its own on the directory ORCA holds, as an isolated executor's does. */
+  describe("with an executor that cannot reach Orrery's descriptors", () => {
+    /** A backend that takes a hold of its own on the directory Orrery holds, as an isolated executor's does. */
     class HoldingBackend extends FakeBackend {
       taken: string[] = [];
       dropped: string[] = [];
@@ -1645,11 +1645,11 @@ describe("requests through the gate", () => {
       const answer = await client.call("process/start", start("p1", ["/bin/sh", "-c", "ls"]));
       expect(answer["result"]).toBeDefined();
       expect(backend.order).toEqual(["hold", "decide"]);
-      // Decided as the directory ORCA held; sent as the name of the backend's hold on it.
+      // Decided as the directory Orrery held; sent as the name of the backend's hold on it.
       expect(calls.at(-1)).toMatchObject({ cwd: "/work" });
       const sent = backend.received.find((m) => m["method"] === "process/start")!["params"] as { cwd: string };
       expect(sent.cwd).toBe(uri("/proc/1/fd/1"));
-      // ORCA's own descriptor is the backend's to release once it has shown both are one directory.
+      // Orrery's own descriptor is the backend's to release once it has shown both are one directory.
       expect(binder.released).toEqual(["/work"]);
       expect(backend.dropped).toEqual([]);
       expect(directories).toMatchObject({ held: 1, kept: 0 });
@@ -1716,7 +1716,7 @@ describe("requests through the gate", () => {
     expect((await client.call("process/start", start("p1", ["/bin/sh", "-c", "ls"])))["result"]).toBeDefined();
     expect(
       errorOf(await client.call("process/start", start("p2", ["/bin/sh", "-c", "ls"], { cwd: uri("/work/sub") }))),
-    ).toBe("Blocked by ORCA: ORCA's gates hold too many directories to start another command.");
+    ).toBe("Blocked by Orrery: Orrery's gates hold too many directories to start another command.");
     // The one it could not count was never the executor's to use.
     expect(binder.released).toEqual(["/work/sub"]);
     expect(calls).toHaveLength(1);
@@ -1754,7 +1754,7 @@ describe("requests through the gate", () => {
     const { client, backend } = await connected();
     for (const method of ["http/request", "environmentConfig/read", "capabilities/discoverV2", "fs/chmod"])
       expect(errorOf(await client.call(method, {}))).toMatch(
-        /Blocked by ORCA: ORCA does not pass the executor request/,
+        /Blocked by Orrery: Orrery does not pass the executor request/,
       );
     client.notify("network/policyDecision", { allow: true });
     client.notify("initialized");
@@ -1791,7 +1791,7 @@ describe("requests through the gate", () => {
     expect(await got).toBe(line);
   });
 
-  it("refuses when ORCA cannot decide: an error, or no answer in time", async () => {
+  it("refuses when Orrery cannot decide: an error, or no answer in time", async () => {
     let mode: "throw" | "hang" = "throw";
     let aborted = false;
     const { client, backend } = await connected((_call, signal) => {
@@ -1801,11 +1801,11 @@ describe("requests through the gate", () => {
       })(_call, signal);
     });
     expect(errorOf(await client.call("process/start", start("p1", ["/bin/sh", "-c", "ls"])))).toBe(
-      "Blocked by ORCA: ORCA could not check this call.",
+      "Blocked by Orrery: Orrery could not check this call.",
     );
     mode = "hang";
     expect(errorOf(await client.call("process/start", start("p2", ["/bin/sh", "-c", "ls"])))).toBe(
-      "Blocked by ORCA: ORCA could not decide this call in time.",
+      "Blocked by Orrery: Orrery could not decide this call in time.",
     );
     expect(aborted).toBe(true);
     expect(backend.methods()).toEqual(["initialize", "initialized"]);
@@ -1850,7 +1850,7 @@ describe("requests through the gate", () => {
       ["fs/writeFile", { path: uri("/work/a.txt"), dataBase64: b64("x") }],
       ["fs/getMetadata", { path: uri("/work/a.txt") }],
     ] as const)
-      expect(errorOf(await client.call(method, params))).toBe("Blocked by ORCA: ORCA could not check this call.");
+      expect(errorOf(await client.call(method, params))).toBe("Blocked by Orrery: Orrery could not check this call.");
     expect(backend.methods()).toEqual(["initialize", "initialized"]);
     expect(records.filter((r) => r.outcome === "refused").every((r) => r.basis === "gate")).toBe(true);
   });
@@ -1895,7 +1895,7 @@ describe("what the gate holds", () => {
       client.ws.send(JSON.stringify({ id, method: "process/read", params: { processId: filler(40 * KB) } }));
     await client.closed;
     await soon();
-    expect(closedFor()).toMatch(/hold more than ORCA's gate keeps/);
+    expect(closedFor()).toMatch(/hold more than Orrery's gate keeps/);
     // The socket and the requests that were only waiting are gone, and so are their bytes.
     // The decision is still being made: it was told to stop, its request's bytes stay
     // claimed, and the connection is still one the gate counts.
@@ -1924,11 +1924,11 @@ describe("what the gate holds", () => {
     }
     await client.closed;
     await soon();
-    expect(closedFor()).toMatch(/hold more than ORCA's gate keeps/);
+    expect(closedFor()).toMatch(/hold more than Orrery's gate keeps/);
     // Each unwritten write of about 40 KiB stays claimed, so the 128 KiB left is gone by the third.
     const unwritten = backend.received.filter((m) => m["method"] === "fs/writeFile").length;
     expect(unwritten).toBeLessThanOrEqual(3);
-    // The executor was asked to stop and has not: what it has not taken is still ORCA's to hold.
+    // The executor was asked to stop and has not: what it has not taken is still Orrery's to hold.
     expect(backend.stopped).toBe(true);
     expect(budget.held).toBeGreaterThan(unwritten * 40 * KB);
     expect(budget.held).toBeLessThan(128 * KB);
@@ -1972,7 +1972,7 @@ describe("what the gate holds", () => {
     }
     // The kernel takes some megabytes before writes stop completing; after that the budget does.
     expect(sent).toBeLessThan(4000);
-    expect(closedFor()).toMatch(/hold more than ORCA's gate keeps/);
+    expect(closedFor()).toMatch(/hold more than Orrery's gate keeps/);
     expect(backend.stopped).toBe(true);
     // What was never written is dropped with the socket, and only then given back.
     for (let i = 0; i < 100 && budget.held > 0; i++) await soon(10);
@@ -1993,7 +1993,7 @@ describe("what the gate holds", () => {
     for (let id = 1; id <= 300 && client.ws.readyState === WebSocket.OPEN; id++)
       client.ws.send(JSON.stringify({ id, method: "fs/getMetadata", params: { path: uri("/work/a") } }));
     await client.closed;
-    expect(closedFor()).toMatch(/faster than ORCA decides/);
+    expect(closedFor()).toMatch(/faster than Orrery decides/);
   });
 
   it("turns a connection away when every gate together holds too much, and takes one again later", async () => {
@@ -2055,7 +2055,7 @@ describe("what the gate holds", () => {
       expect((record.reason ?? "").length).toBeLessThanOrEqual(1025);
       expect(JSON.stringify(record).length).toBeLessThan(30_000);
     }
-    expect(closedFor()).toMatch(/an id ORCA cannot answer/);
+    expect(closedFor()).toMatch(/an id Orrery cannot answer/);
   });
 
   it("keeps a bounded number of records while a listener hears every one", async () => {
@@ -2195,7 +2195,7 @@ describe("when something fails", () => {
 describe.skipIf(process.platform !== "linux")("this machine's binder", () => {
   let root: string;
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "orca-1026-bind-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1026-bind-")));
     await mkdir(join(root, "dir", "sub"), { recursive: true });
     await writeFile(join(root, "dir", "file.txt"), "x");
     await symlink(join(root, "dir"), join(root, "to-dir"));
@@ -2269,7 +2269,7 @@ describe.skipIf(process.platform !== "linux")("this machine's binder", () => {
     expect(calls[0]).toMatchObject({ cwd: join(root, "dir"), asWritten: { cwd: join(root, "to-dir") } });
     backend.emit({ id: sent["id"], result: { processId: "p1" } });
     await started;
-    // Started is not over: the name still leads to the directory ORCA decided.
+    // Started is not over: the name still leads to the directory Orrery decided.
     expect(readlinkSync(reach)).toBe(join(root, "dir"));
     backend.emit({ method: "process/exited", params: { processId: "p1", seq: 1, exitCode: 0 } });
     await client.raw(91, `{"id":91,"method":"bogus"}`);
@@ -2307,12 +2307,12 @@ describe.skipIf(process.platform !== "linux")("the session's policy at the gate"
   let configDir: string;
 
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "orca-1026-gate-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1026-gate-")));
     workspace = join(root, "work");
     configDir = join(root, "config");
     await mkdir(workspace, { recursive: true });
-    await mkdir(join(configDir, ".orca"), { recursive: true });
-    await writeFile(join(configDir, "orca.config.yaml"), "agents: []\n");
+    await mkdir(join(configDir, ".orrery"), { recursive: true });
+    await writeFile(join(configDir, "orrery.config.yaml"), "agents: []\n");
   });
   afterEach(async () => {
     await rm(root, { recursive: true, force: true });
@@ -2325,7 +2325,7 @@ describe.skipIf(process.platform !== "linux")("the session's policy at the gate"
     permissionFiles: [permissionPolicyPath(configDir)],
     workspaceCwd: workspace,
     protectedPaths: {
-      readOnly: [join(configDir, "orca.config.yaml"), permissionPolicyPath(configDir), join(configDir, ".orca")],
+      readOnly: [join(configDir, "orrery.config.yaml"), permissionPolicyPath(configDir), join(configDir, ".orrery")],
       noAccess: [join(configDir, "auth")],
     },
   });
@@ -2357,7 +2357,7 @@ describe.skipIf(process.platform !== "linux")("the session's policy at the gate"
     expect((await decideAll(ctx, "fs/createDirectory", { path: uri(join(workspace, "new")) })).allow).toBe(true);
     const outside = await decideAll(ctx, "fs/writeFile", write(root, "elsewhere.txt"));
     expect(outside).toMatchObject({ allow: false, basis: "policy:ask" });
-    expect(outside.allow ? "" : outside.reason).toMatch(/^Blocked by ORCA: its policy asks a person first/);
+    expect(outside.allow ? "" : outside.reason).toMatch(/^Blocked by Orrery: its policy asks a person first/);
     expect((await decideAll(ctx, "fs/readFile", { path: uri("/etc/passwd") })).allow).toBe(false);
   });
 
@@ -2409,7 +2409,7 @@ describe.skipIf(process.platform !== "linux")("the session's policy at the gate"
     });
     const denied = await decideAll(ctx, "process/start", command("rm -rf build"));
     expect(denied).toMatchObject({ allow: false, basis: "policy:deny" });
-    expect(denied.allow ? "" : denied.reason).toMatch(/^Denied by ORCA/);
+    expect(denied.allow ? "" : denied.reason).toMatch(/^Denied by Orrery/);
     expect((await decideAll(ctx, "process/start", command("ls"))).allow).toBe(true);
   });
 
@@ -2470,13 +2470,13 @@ describe.skipIf(process.platform !== "linux")("the session's policy at the gate"
     ]);
   });
 
-  it("refuses ORCA's own files whatever the rules say, probes included", async () => {
+  it("refuses Orrery's own files whatever the rules say, probes included", async () => {
     const ctx = context({ default: "allow", rules: [] });
-    expect(await decideAll(ctx, "fs/writeFile", write(configDir, "orca.config.yaml"))).toMatchObject({
+    expect(await decideAll(ctx, "fs/writeFile", write(configDir, "orrery.config.yaml"))).toMatchObject({
       allow: false,
       basis: "protected:deny",
     });
-    expect(await decideAll(ctx, "fs/remove", { path: uri(join(configDir, ".orca")) })).toMatchObject({
+    expect(await decideAll(ctx, "fs/remove", { path: uri(join(configDir, ".orrery")) })).toMatchObject({
       allow: false,
       basis: "protected:deny",
     });
@@ -2518,8 +2518,8 @@ describe.skipIf(process.platform !== "linux")("the session's policy at the gate"
     const linked = { ...ctx, workspaceCwd: join(root, "work-link") };
     expect((await decideAll(linked, "fs/writeFile", write(root, "work-link", "a.txt"))).allow).toBe(true);
     expect((await decideAll(linked, "fs/writeFile", write(root, "work-link", "out", "a"))).allow).toBe(false);
-    // A link into ORCA's own files is refused as those files.
-    await symlink(join(configDir, "orca.config.yaml"), join(workspace, "innocent.yaml"));
+    // A link into Orrery's own files is refused as those files.
+    await symlink(join(configDir, "orrery.config.yaml"), join(workspace, "innocent.yaml"));
     expect(await decideAll(ctx, "fs/writeFile", write(workspace, "innocent.yaml"))).toMatchObject({
       allow: false,
       basis: "protected:deny",
@@ -2578,7 +2578,7 @@ describe.skipIf(process.platform === "win32")("the real executor behind the gate
   const sent = (): void => undefined;
   let dir: string;
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "orca-1026-backend-"));
+    dir = await mkdtemp(join(tmpdir(), "orrery-1026-backend-"));
   });
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
@@ -2623,7 +2623,7 @@ describe.skipIf(process.platform === "win32")("the real executor behind the gate
         args: "exec-server --listen stdio",
         url: null,
         kept: "yes",
-        cwd: expect.stringContaining("orca-1026-backend-"),
+        cwd: expect.stringContaining("orrery-1026-backend-"),
       },
     });
     expect(flushed).toBe(1);
@@ -2689,7 +2689,7 @@ describe.skipIf(process.platform === "win32")("the real executor behind the gate
 
   it("tells the sender a message was written, or dropped, exactly once", async () => {
     const backend = spawnCodexExecServer({
-      // It never reads, so most of what is sent stays in ORCA's memory until it is gone.
+      // It never reads, so most of what is sent stays in Orrery's memory until it is gone.
       program: await program(`setInterval(() => {}, 1000); process.stdout.write('{"ready":true}\\n');`),
       env: process.env,
       cwd: dir,
@@ -2755,7 +2755,7 @@ describe.skipIf(process.platform === "win32")("the real executor behind the gate
     [
       "more than the connection may hold",
       { messageLimitBytes: 1024 * 1024, budget: codexExecGateBudget(100 * 1024) },
-      /more than ORCA's gate holds/,
+      /more than Orrery's gate holds/,
     ],
   ])("gives up an executor that writes a message %s, and holds nothing after", async (_what, limits, why) => {
     const backend = spawnCodexExecServer({
@@ -2836,10 +2836,10 @@ describe.skipIf(process.platform === "win32")("the real executor behind the gate
       await client.closed;
       expect(sentWrites).toBeLessThan(30);
       expect(records.findLast((r) => r.method === "connection" && r.outcome === "closed")?.reason).toMatch(
-        /hold more than ORCA's gate keeps/,
+        /hold more than Orrery's gate keeps/,
       );
       // The executor is being stopped and is not gone yet: the writes it never read are still
-      // in ORCA's memory, so they are still claimed and the connection is still counted.
+      // in Orrery's memory, so they are still claimed and the connection is still counted.
       expect(budget.held).toBeGreaterThan(36 * 1024);
       expect(flooded.connections()).toEqual({ open: 0, stopping: 1 });
       // It ignored its input closing, so it was signalled. Seen to exit, nothing is left.

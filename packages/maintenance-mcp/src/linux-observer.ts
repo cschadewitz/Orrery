@@ -37,13 +37,13 @@ export class LinuxObservationAdapter implements ObservationAdapter {
     if (request.host !== "agent-01") throw new SourceError("invalid_source");
     if (request.kind !== "host") {
       const identity = POLICY.services.find((item) => item.alias === request.service);
-      // No system-manager/root/other-user fallback. Foreground ORCA never has an inferred unit.
+      // No system-manager/root/other-user fallback. Foreground Orrery never has an inferred unit.
       if (
         !identity ||
         identity.configuredManager !== "user" ||
         identity.configuredUid === null ||
         identity.configuredUnit !== `${request.service}.service` ||
-        request.service === "orca-daemon"
+        request.service === "orrery-daemon"
       )
         return null;
       return readUserUnit(
@@ -96,7 +96,7 @@ export async function readUserUnit(
     approvedUid <= 0 ||
     io.uid() !== approvedUid ||
     !SERVICES.includes(service) ||
-    service === "orca-daemon" ||
+    service === "orrery-daemon" ||
     (source !== "health" && source !== "logs")
   )
     return null;
@@ -136,25 +136,25 @@ export async function readUserUnit(
     if (typeof timestamp !== "string" || !/^\d{1,17}$/.test(timestamp)) return null;
     const ms = Number(BigInt(timestamp) / 1000n);
     if (ms > 8640000000000000) return null;
-    const category = fields.ORCA_MAINTENANCE_CATEGORY;
-    const percent = fields.ORCA_MAINTENANCE_USED_PERCENT;
+    const category = fields.ORRERY_MAINTENANCE_CATEGORY;
+    const percent = fields.ORRERY_MAINTENANCE_USED_PERCENT;
     const safe = LogRecord.safeParse({
       observedAt: new Date(ms).toISOString(),
       category,
-      ...(category === "lifecycle" ? { state: fields.ORCA_MAINTENANCE_STATE } : {}),
+      ...(category === "lifecycle" ? { state: fields.ORRERY_MAINTENANCE_STATE } : {}),
       ...(category === "readiness"
         ? {
             ready:
-              fields.ORCA_MAINTENANCE_READY === "true"
+              fields.ORRERY_MAINTENANCE_READY === "true"
                 ? true
-                : fields.ORCA_MAINTENANCE_READY === "false"
+                : fields.ORRERY_MAINTENANCE_READY === "false"
                   ? false
                   : null,
           }
         : {}),
       ...(category === "resource"
         ? {
-            resource: fields.ORCA_MAINTENANCE_RESOURCE,
+            resource: fields.ORRERY_MAINTENANCE_RESOURCE,
             usedPercent:
               typeof percent === "string" && /^(?:\d{1,3})(?:\.\d+)?$/.test(percent) ? Number(percent) : null,
           }

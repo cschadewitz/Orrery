@@ -204,7 +204,7 @@ export async function runWork({ account, view, probes, command, timeoutMs }) {
   const benchmark = probes === undefined ? [] : [PROBING, probes];
   const spec = closedSpec({ roots, readOnly: [dirname(dirname(node)), ...benchmark, view] });
   // Root's own, closed to every other account: the sandbox's handle.
-  const stateDir = mkdtempSync(join(tmpdir(), "orca-run-work-"));
+  const stateDir = mkdtempSync(join(tmpdir(), "orrery-run-work-"));
   let sandbox;
   try {
     sandbox = await createSandbox({ stateDir, ...spec, tied: true });

@@ -3,10 +3,10 @@
  * a delegating session uses that to have the worker protect the task too, or not send it.
  */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost, type AgentSession, type OpenSessionOptions, type TurnContext } from "@orca/agents";
-import { AgentSpecSchema, FakeClock, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, type SessionFactory } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry, LocalHost, type AgentSession, type OpenSessionOptions, type TurnContext } from "@orrery/agents";
+import { AgentSpecSchema, FakeClock, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, type SessionFactory } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const SECRET = "launch-secret-363";
 

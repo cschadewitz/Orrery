@@ -7,8 +7,8 @@
  * made from that principal's credentials as they are now: a revoked or expired credential
  * stops the next open. It never says which credentials exist, and it never sees a value.
  */
-import { OrcaError } from "@orca/core";
-import type { CapabilityUse, CapabilityUseCheck, SecretUse } from "@orca/agents";
+import { OrreryError } from "@orrery/core";
+import type { CapabilityUse, CapabilityUseCheck, SecretUse } from "@orrery/agents";
 import type { AuditSink } from "./audit.js";
 import type { CredentialStore } from "./credentials.js";
 import type { OwnershipStore } from "./ownership.js";
@@ -38,8 +38,8 @@ export interface SecretUseAuthorityOptions {
   audit?: AuditSink | undefined;
 }
 
-function refuse(use: SecretUse | undefined): OrcaError {
-  return new OrcaError(
+function refuse(use: SecretUse | undefined): OrreryError {
+  return new OrreryError(
     "CONFIG_INVALID",
     use
       ? `use of secret '${use.secret}' on host '${use.hostId}' is not granted to this run`
@@ -48,14 +48,14 @@ function refuse(use: SecretUse | undefined): OrcaError {
   );
 }
 
-function refuseCapability(use: CapabilityUse | undefined): OrcaError {
+function refuseCapability(use: CapabilityUse | undefined): OrreryError {
   if (use?.kind === "skill")
-    return new OrcaError("CONFIG_INVALID", `skill '${use.id}' is not granted to this run`, {
+    return new OrreryError("CONFIG_INVALID", `skill '${use.id}' is not granted to this run`, {
       kind: use.kind,
       id: use.id,
       reason: "unauthorized",
     });
-  return new OrcaError(
+  return new OrreryError(
     "CONFIG_INVALID",
     use
       ? `MCP server '${use.id}' on host '${use.hostId}' is not granted to this run${
@@ -103,7 +103,7 @@ function useDecision<U>(
     event: "secret.use" | "capability.use";
     names: (uses: U[]) => Record<string, string>;
     covers: (principal: Principal, root: RunRoot, use: U) => boolean;
-    refuse: (use: U | undefined) => OrcaError;
+    refuse: (use: U | undefined) => OrreryError;
     missing: (use: U) => string;
     /**
      * One credential must cover every use together, not each use on its own. Catalog

@@ -26,7 +26,7 @@ Before every fork, hash source/config/lock/compiler/package inputs and every emi
 module/generated manifest; verify package links and the complete expected artifact
 tree without following symlinks. Reject added entries and file/directory symlink
 replacements, including nearer alias-shadowing packages. Stale/missing artifacts fail closed
-without fallback/rebuild. The supervisor owns a unique ignored `.orca` directory
+without fallback/rebuild. The supervisor owns a unique ignored `.orrery` directory
 and removes it after all workers close. Each supervisor builds afresh; no sensitive
 or mutable state is shared. Compiler target follows the verified invoking Node. Baseline tsx can use its own
 transform cache; the measurements remove repeated loader/cache-resolution startup
@@ -75,10 +75,10 @@ measurements are not a current baseline. No persistence workload is duplicated;
 Reproduce after frozen installs from exact heads:
 
 ```sh
-export PATH=/workspace/.orca-tools/node_modules/.bin:/opt/codex/cua_node/bin:$PATH
+export PATH=/workspace/.orrery-tools/node_modules/.bin:/opt/codex/cua_node/bin:$PATH
 python3 docs/performance/admission-retry-worker/measure.py \
-  --baseline /workspace/orca-issue510-retry-base \
-  --candidate /workspace/orca-issue510-retry \
+  --baseline /workspace/orrery-issue510-retry-base \
+  --candidate /workspace/orrery-issue510-retry \
   --output /workspace/scratch/issue510-retry/paired
 ```
 
@@ -162,8 +162,8 @@ migration is involved. #510 and #408 remain open, and #509's owned paths are unt
 
 ## Review fix: bind the complete emitted execution tree
 
-[Independent review 5445592522](https://github.com/cschadewitz/Project_Orca/pull/522#pullrequestreview-5445592522)
-reproduced an added `packages/engine/src/node_modules/@orca/core` package executing
+[Independent review 5445592522](https://github.com/cschadewitz/Orrery/pull/522#pullrequestreview-5445592522)
+reproduced an added `packages/engine/src/node_modules/@orrery/core` package executing
 a marker-writing module while the recorded file/link verifier passed. The original
 pre-fork hash proof did not bind the complete resolution-affecting tree.
 

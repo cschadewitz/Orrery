@@ -12,7 +12,7 @@
  * instructions they captured when they were admitted.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
-import type { TemplateDeleteResult } from "@orca/protocol";
+import type { TemplateDeleteResult } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useTransientLayer } from "../layers-context.js";
 import { Button, Text, textClass } from "../ui/index.js";
@@ -137,9 +137,9 @@ export function DeleteTemplateSheet({ studio, template, onDeleted, onClose }: De
   };
 
   return (
-    <div className="orca-dialog-layer">
+    <div className="orrery-dialog-layer">
       <form
-        className="orca-dialog orca-wfmanage"
+        className="orrery-dialog orrery-wfmanage"
         role="dialog"
         aria-modal="true"
         aria-labelledby="delete-template-title"
@@ -152,7 +152,7 @@ export function DeleteTemplateSheet({ studio, template, onDeleted, onClose }: De
           id="delete-template-title"
           ref={heading}
           tabIndex={-1}
-          className={`orca-dialog__title ${textClass("title")}`}
+          className={`orrery-dialog__title ${textClass("title")}`}
         >
           {`Delete ${template.id}`}
         </h2>
@@ -161,7 +161,7 @@ export function DeleteTemplateSheet({ studio, template, onDeleted, onClose }: De
             <Text style="body" as="p" role="status">
               {`Deleted ${template.id}. ${unapplied}`}
             </Text>
-            <div className="orca-dialog__actions">
+            <div className="orrery-dialog__actions">
               <Button tone="primary" onClick={onDeleted}>
                 Close
               </Button>
@@ -176,7 +176,7 @@ export function DeleteTemplateSheet({ studio, template, onDeleted, onClose }: De
               </Text>
             )}
             {ready && (
-              <div className="orca-wfmanage__review">
+              <div className="orrery-wfmanage__review">
                 <Text style="body" as="p">
                   {`Deletes ${ready.review.path}, then applies the template catalog, so future launches no longer have it. Past runs keep the instructions they started with.`}
                 </Text>
@@ -185,7 +185,7 @@ export function DeleteTemplateSheet({ studio, template, onDeleted, onClose }: De
                     <Text style="caption" as="p">
                       It cannot be deleted yet:
                     </Text>
-                    <ul className="orca-wfmanage__list">
+                    <ul className="orrery-wfmanage__list">
                       {blocks.map((block) => (
                         <li key={block}>{block}</li>
                       ))}
@@ -204,7 +204,7 @@ export function DeleteTemplateSheet({ studio, template, onDeleted, onClose }: De
                 {`${error} Choose Review again.`}
               </Text>
             )}
-            <div className="orca-dialog__actions">
+            <div className="orrery-dialog__actions">
               <Button onClick={onClose} disabled={busy} disabledReason="Deleting the template">
                 Cancel
               </Button>

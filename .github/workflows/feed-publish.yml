@@ -28,7 +28,7 @@
 # servers before the desktop job runs, because a ring's desktops are never offered a version
 # its servers are not all offered. (Offered, not installed: the feed cannot see what a host
 # runs; that is the server updater's to establish, #878/#879.) It downloads the bundle by the release's single
-# `orca-server-run` record with `orca-release.py fetch-bundle`, which verifies the manifest's
+# `orrery-server-run` record with `orrery-release.py fetch-bundle`, which verifies the manifest's
 # keyless signature against the pinned release-server-bundle.yml identity and the archive's
 # digest exactly as a server does, checks the manifest names the tagged commit, and uploads
 # with feed-r2.sh server-snapshot. A release candidate's bundle is attached shortly after the
@@ -68,16 +68,16 @@ env:
 jobs:
   server:
     name: publish the ${{ inputs.version }} server bundle to internal servers
-    if: github.ref == 'refs/heads/main' && vars.ORCA_FEED_BUCKET != ''
+    if: github.ref == 'refs/heads/main' && (vars.ORRERY_FEED_BUCKET || vars.ORCA_FEED_BUCKET) != ''
     runs-on: ubuntu-24.04
     environment: desktop-feed
     steps:
       - name: Refuse while the feed is paused
         env:
-          PAUSE: ${{ vars.ORCA_FEED_PAUSE }}
+          PAUSE: ${{ vars.ORRERY_FEED_PAUSE || vars.ORCA_FEED_PAUSE }}
         run: |
           if [ "$PAUSE" = "true" ]; then
-            echo "::error::the feed is paused (ORCA_FEED_PAUSE); nothing is published. See docs/UPDATING.md, \"Pulling a bad build\"."
+            echo "::error::the feed is paused (ORRERY_FEED_PAUSE); nothing is published. See docs/UPDATING.md, \"Pulling a bad build\"."
             exit 1
           fi
 
@@ -103,7 +103,7 @@ jobs:
           echo "applies=$applies" >> "$GITHUB_OUTPUT"
           [ "$applies" = true ] || echo "v$VERSION predates the server bundle; no server snapshot." | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # The same download and verification a server runs (orca-release.py): the release's one
+      # The same download and verification a server runs (orrery-release.py): the release's one
       # record, the recorded digests, the pinned signer, the manifest, the archive digest.
       - name: Fetch and verify the signed server bundle
         if: steps.applies.outputs.applies == 'true'
@@ -111,7 +111,7 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          manifest=$(python3 -I tools/deploy/orca-release.py fetch-bundle --cache "$RUNNER_TEMP/bundle-tools" "$VERSION" "$RUNNER_TEMP/server")
+          manifest=$(python3 -I tools/deploy/orrery-release.py fetch-bundle --cache "$RUNNER_TEMP/bundle-tools" "$VERSION" "$RUNNER_TEMP/server")
           sha=$(git rev-parse --verify -q "refs/tags/v$VERSION^{commit}" || true)
           [ -n "$sha" ] && [ "$(jq -r .sourceSha <<<"$manifest")" = "$sha" ] ||
             { echo "::error::the bundle's manifest does not name v$VERSION's commit ($sha)"; exit 1; }
@@ -122,8 +122,8 @@ jobs:
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.ORCA_FEED_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.ORCA_FEED_SECRET_ACCESS_KEY }}
-          FEED_ACCOUNT_ID: ${{ vars.ORCA_FEED_ACCOUNT_ID }}
-          FEED_BUCKET: ${{ vars.ORCA_FEED_BUCKET }}
+          FEED_ACCOUNT_ID: ${{ vars.ORRERY_FEED_ACCOUNT_ID || vars.ORCA_FEED_ACCOUNT_ID }}
+          FEED_BUCKET: ${{ vars.ORRERY_FEED_BUCKET || vars.ORCA_FEED_BUCKET }}
           VERSION: ${{ inputs.version }}
         run: |
           bash tools/deploy/feed-r2.sh probe
@@ -133,21 +133,21 @@ jobs:
     name: publish ${{ inputs.version }} to the internal ring
     # After the server job: internal's servers hold the version before its desktops are offered it.
     needs: server
-    if: github.ref == 'refs/heads/main' && vars.ORCA_FEED_BUCKET != ''
+    if: github.ref == 'refs/heads/main' && (vars.ORRERY_FEED_BUCKET || vars.ORCA_FEED_BUCKET) != ''
     runs-on: windows-latest
     environment: desktop-feed
     defaults:
       run:
         shell: bash
     steps:
-      # The pause switch (#863, item 8): nothing new enters the feed while ORCA_FEED_PAUSE is
+      # The pause switch (#863, item 8): nothing new enters the feed while ORRERY_FEED_PAUSE is
       # `true` (docs/UPDATING.md, "Pulling a bad build").
       - name: Refuse while the feed is paused
         env:
-          PAUSE: ${{ vars.ORCA_FEED_PAUSE }}
+          PAUSE: ${{ vars.ORRERY_FEED_PAUSE || vars.ORCA_FEED_PAUSE }}
         run: |
           if [ "$PAUSE" = "true" ]; then
-            echo "::error::the feed is paused (ORCA_FEED_PAUSE); nothing is published. See docs/UPDATING.md, \"Pulling a bad build\"."
+            echo "::error::the feed is paused (ORRERY_FEED_PAUSE); nothing is published. See docs/UPDATING.md, \"Pulling a bad build\"."
             exit 1
           fi
 
@@ -226,16 +226,16 @@ jobs:
       - name: Verify signatures, timestamps and publisher
         shell: pwsh
         env:
-          EXPECTED: ${{ vars.ORCA_FEED_PUBLISHER_CN }}
+          EXPECTED: ${{ vars.ORRERY_FEED_PUBLISHER_CN || vars.ORCA_FEED_PUBLISHER_CN }}
           VERSION: ${{ inputs.version }}
           ARCHES: ${{ steps.arches.outputs.arches }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not $env:EXPECTED) { throw 'ORCA_FEED_PUBLISHER_CN is not set' }
+          if (-not $env:EXPECTED) { throw 'ORRERY_FEED_PUBLISHER_CN is not set' }
           $exes = @(Get-ChildItem -Path signed -Recurse -File -Filter *.exe)
           if ($exes.Count -ne 2) { throw "expected 2 installers, found $($exes.Count)" }
           foreach ($arch in $env:ARCHES.Split(' ')) {
-            $name = "ORCA-$($env:VERSION)-win-$arch.exe"
+            $name = "Orrery-$($env:VERSION)-win-$arch.exe"
             if (@($exes | Where-Object Name -eq $name).Count -ne 1) { throw "missing $name" }
           }
           foreach ($file in $exes) {
@@ -266,7 +266,7 @@ jobs:
         run: |
           set -euo pipefail
           for arch in $ARCHES; do
-            name="ORCA-$VERSION-win-$arch.exe"
+            name="Orrery-$VERSION-win-$arch.exe"
             published=$(gh api "repos/$REPO/releases/tags/v$VERSION" \
               --jq ".assets[] | select(.name == \"$name\") | .digest")
             [[ "$published" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::v$VERSION has no published $name digest"; exit 1; }
@@ -279,8 +279,8 @@ jobs:
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.ORCA_FEED_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.ORCA_FEED_SECRET_ACCESS_KEY }}
-          FEED_ACCOUNT_ID: ${{ vars.ORCA_FEED_ACCOUNT_ID }}
-          FEED_BUCKET: ${{ vars.ORCA_FEED_BUCKET }}
+          FEED_ACCOUNT_ID: ${{ vars.ORRERY_FEED_ACCOUNT_ID || vars.ORCA_FEED_ACCOUNT_ID }}
+          FEED_BUCKET: ${{ vars.ORRERY_FEED_BUCKET || vars.ORCA_FEED_BUCKET }}
           VERSION: ${{ inputs.version }}
           ARCHES: ${{ steps.arches.outputs.arches }}
         # Prove R2 still honours conditional writes before relying on them.

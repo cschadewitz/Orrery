@@ -1,12 +1,12 @@
 /**
  * A deterministic ACP agent for tests and demos. On every prompt it:
- *  1. parses the ORCA deliverables block from the prompt,
+ *  1. parses the Orrery deliverables block from the prompt,
  *  2. streams a few session/update notifications (message chunks, tool calls),
  *  3. writes each deliverable from its playbook straight to disk,
  *  4. returns `end_turn` (or `cancelled` when the client cancelled the turn;
  *     deliverables not yet written at that point are skipped).
  * It keeps a small state file so per-kind counters survive across processes
- * (ORCA opens a fresh process per step by default).
+ * (Orrery opens a fresh process per step by default).
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -18,8 +18,8 @@ import {
   parseDeliverablesBlock,
   serializeFrontMatter,
   type SessionConfigOption,
-} from "@orca/core";
-import { withFileLock } from "@orca/store";
+} from "@orrery/core";
+import { withFileLock } from "@orrery/store";
 import type { Playbook, PlaybookEntry } from "./playbook.js";
 
 export interface ScriptedAgentOptions {
@@ -79,7 +79,7 @@ export class ScriptedAgent {
           loadSession: false,
           ...(this.opts.embeddedContext ? { promptCapabilities: { embeddedContext: true } } : {}),
         },
-        agentInfo: { name: this.opts.name ?? "orca-scripted-agent", version: "0.1.0" },
+        agentInfo: { name: this.opts.name ?? "orrery-scripted-agent", version: "0.1.0" },
       }))
       .onRequest(acp.methods.agent.authenticate, () => ({}))
       .onRequest(acp.methods.agent.session.new, async (ctx) => {

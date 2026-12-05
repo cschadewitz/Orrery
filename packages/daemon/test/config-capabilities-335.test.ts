@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ConfigGetResultSchema, ConfigSetResultSchema } from "@orca/protocol";
+import { ConfigGetResultSchema, ConfigSetResultSchema } from "@orrery/protocol";
 import { effectiveCapabilities } from "../src/config-capabilities.js";
 import { ConfigModel } from "../src/config-model.js";
 
@@ -76,9 +76,9 @@ describe("effective capability sets (#335)", () => {
   });
 
   it("previews a candidate's sets under validateOnly without writing, and reports the saved ones on get", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-capabilities-335-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-capabilities-335-"));
     dirs.push(dir);
-    const file = join(dir, "orca.config.yaml");
+    const file = join(dir, "orrery.config.yaml");
     await writeFile(file, base, "utf8");
     const model = new ConfigModel({ configDir: dir, configFile: file });
     const got = ConfigGetResultSchema.parse(await model.get());

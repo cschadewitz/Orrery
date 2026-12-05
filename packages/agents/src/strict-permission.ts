@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   evaluateStrictPermission,
-  OrcaError,
+  OrreryError,
   ruleAllow,
   sameDecisionBinding,
   strictDecisionBinding,
@@ -21,7 +21,7 @@ import {
   type StrictPermissionState,
   type StrictPermissionRule,
   type StrictPreflight,
-} from "@orca/core";
+} from "@orrery/core";
 
 interface RetainedReview {
   originalAction: ActionEvidenceV1;
@@ -66,7 +66,7 @@ export function createStrictPolicyPort(options: StrictPolicyOptions): PolicyPort
   const newReviewId = options.newReviewId ?? randomUUID;
   const maximumPending = options.maximumPending ?? 64;
   if (!Number.isSafeInteger(maximumPending) || maximumPending < 1)
-    throw new OrcaError("CONFIG_INVALID", "strict policy pending bound must be positive");
+    throw new OrreryError("CONFIG_INVALID", "strict policy pending bound must be positive");
   const pending = new Map<PendingReviewV1, RetainedReview>();
   const bound = new Map<BoundReviewV1, RetainedReview>();
   // Weak terminal markers cannot reopen the original object and do not retain dead actions.
@@ -81,7 +81,7 @@ export function createStrictPolicyPort(options: StrictPolicyOptions): PolicyPort
     }
     return value;
   };
-  const refuse = () => new OrcaError("RUN_STATE", "strict review is unavailable, changed or already consumed");
+  const refuse = () => new OrreryError("RUN_STATE", "strict review is unavailable, changed or already consumed");
   const stopped = (action: ActionEvidenceV1, reason: string): PolicyVerdictV1 => ({
     ...strictDecisionBinding(action),
     outcome: "indeterminate",

@@ -3,7 +3,7 @@
  *
  * Three sections in the order docs/design/10-information-architecture.md sets: actions on
  * the current object, navigation, search — with a jump row above them when the query is a
- * run id or an `orca://` URL. Every shortcut in the keyboard map appears in one of the
+ * run id or an `orrery://` URL. Every shortcut in the keyboard map appears in one of the
  * first two with its key beside it; that is the whole point of the registry.
  */
 import { shortcutLabel, type RegisteredShortcut, type ShortcutPicker, type ShortcutScope } from "../keyboard-map.js";

@@ -7,8 +7,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { WorkflowDeleteResult, WorkflowRenameResult } from "@orca/protocol";
-import type { OrcaBridge } from "../../src/bridge.js";
+import type { WorkflowDeleteResult, WorkflowRenameResult } from "@orrery/protocol";
+import type { OrreryBridge } from "../../src/bridge.js";
 import type { WorkflowManageRequest } from "../../src/workflow-manage-contract.js";
 import type { RetainedLaunch } from "../../src/configuration-launch-contract.js";
 import type { WorkflowDraftBridge } from "../../src/workflow-draft-bridge.js";
@@ -79,7 +79,7 @@ async function openList(options: {
   /** Leave main's seam out, as an app that cannot bind a review would. */
   seam?: boolean;
 }) {
-  const fake = installBridge({ deepLink: "orca://workflows" });
+  const fake = installBridge({ deepLink: "orrery://workflows" });
   teardown.push(fake.install());
   const current = fake.bridge.connection.read();
   // An explicit list: an empty one counts every write as served.
@@ -96,6 +96,9 @@ async function openList(options: {
       options.methods === false ? base : [...base, "workflowDrafts.deleteWorkflow", "workflowDrafts.renameWorkflow"],
   });
   draftBridge(fake);
+  // draftBridge adds every workflowDrafts method to the connection, Rename's and Delete's
+  // included, so a daemon that does not serve them is the list above, connected again (#1729).
+  if (options.methods === false) fake.connect({ ...fake.connection, methods: base });
   const inner = fake.bridge.workflowDrafts!.call.bind(fake.bridge.workflowDrafts);
   fake.bridge.workflowDrafts = {
     call: vi.fn(async (method: string, params: unknown) =>
@@ -142,7 +145,7 @@ async function openList(options: {
       },
     };
   });
-  const actOn = vi.fn<NonNullable<OrcaBridge["workflowManage"]>["act"]>(async (reviewId) => ({
+  const actOn = vi.fn<NonNullable<OrreryBridge["workflowManage"]>["act"]>(async (reviewId) => ({
     ok: true,
     result: { done: true, result: daemonFor(requests.get(reviewId)!, true) },
   }));
@@ -153,18 +156,23 @@ async function openList(options: {
   return { fake, review, actOn };
 }
 
-const row = async (id: string) => (await screen.findByText(id, { selector: ".orca-id" })).closest("tr")!;
+const row = async (id: string) => (await screen.findByText(id, { selector: ".orrery-id" })).closest("tr")!;
 
 describe("the Workflows list's Rename and Delete", () => {
   it("are absent where the daemon does not serve them, or main cannot bind a review", async () => {
     await openList({ methods: false });
     let r = await row("ai-sdlc");
+    // Edit shows once the daemon's facts for the row have arrived: before then neither act
+    // would show even where it is served, so absence only means something after it (#1729).
+    await within(r).findByRole("button", { name: "Edit" });
     expect(within(r).queryByRole("button", { name: "Delete" })).toBeNull();
     expect(within(r).queryByRole("button", { name: "Rename" })).toBeNull();
     cleanup();
     await openList({ seam: false });
     r = await row("ai-sdlc");
+    await within(r).findByRole("button", { name: "Edit" });
     expect(within(r).queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(within(r).queryByRole("button", { name: "Rename" })).toBeNull();
   });
 
   it("deletes by naming only the review main holds", async () => {

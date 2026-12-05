@@ -3,9 +3,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi, type MockInstance } from "vitest";
-import { silentLogger, type RunState } from "@orca/core";
-import { ProgramService, type ExecutionResumeAuthority } from "@orca/engine";
-import * as daemonModule from "@orca/daemon";
+import { silentLogger, type RunState } from "@orrery/core";
+import { ProgramService, type ExecutionResumeAuthority } from "@orrery/engine";
+import * as daemonModule from "@orrery/daemon";
 import * as bootstrapModule from "../src/bootstrap.js";
 import { commands, type CommandContext } from "../src/commands/index.js";
 
@@ -27,15 +27,15 @@ async function serving(
   flags: CommandContext["flags"],
   withoutSubmissions: boolean,
   check: (fixture: {
-    app: bootstrapModule.OrcaApp;
+    app: bootstrapModule.OrreryApp;
     requestModel: MockInstance<typeof daemonModule.RequestSubmissionModel>;
     runtimeFactory: MockInstance<typeof daemonModule.daemonExecutionRuntime>;
     start: MockInstance<typeof daemonModule.startDaemon>;
   }) => Promise<void>,
 ) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-serve-request-wiring-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-serve-request-wiring-"));
   dirs.push(dir);
-  await writeFile(join(dir, "orca.config.yaml"), "workflows: [program.yaml]\ntemplates: []\n");
+  await writeFile(join(dir, "orrery.config.yaml"), "workflows: [program.yaml]\ntemplates: []\n");
   await writeFile(
     join(dir, "program.yaml"),
     "id: program\nname: Program\nstart: start\nnodes:\n  start: {type: start}\n  end: {type: end}\nedges:\n  - {from: start, to: end}\n",

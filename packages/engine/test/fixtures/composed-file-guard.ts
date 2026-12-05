@@ -5,7 +5,7 @@ import type {
   JudgeResultV1,
   PolicyVerdictV1,
   StrictPermissionState,
-} from "@orca/core";
+} from "@orrery/core";
 import { createStrictPolicyPort } from "../../../agents/src/strict-permission.js";
 import {
   createLocalReviewJudge,
@@ -90,7 +90,7 @@ export async function composedFileGuard(
         coverageAndState: complete(true),
         mandatoryHuman: complete(false),
         profile: complete({
-          profileRef: "orca-disposable-file-read-v1",
+          profileRef: "orrery-disposable-file-read-v1",
           minimumCoverage: "policy-per-ask",
           facts: {
             rawDuplicateKeyValidation: "complete-or-absent",
@@ -117,7 +117,7 @@ export async function composedFileGuard(
               hostId: snapshot.invocation.hostId,
               runnerId: snapshot.invocation.runnerId,
               operation: "fs.readOwnedBytes",
-              profileRef: "orca-disposable-file-read-v1",
+              profileRef: "orrery-disposable-file-read-v1",
               coverageId: snapshot.coverage.coverageId,
               effectiveCwd: snapshot.cwd,
               workspaceRef: snapshot.workspaceRef,

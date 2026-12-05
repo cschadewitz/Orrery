@@ -11,7 +11,7 @@
  *
  * Two things the header deliberately does not say:
  *
- * - **No cost, and no token count.** ACP does not necessarily carry it and the ORCA model
+ * - **No cost, and no token count.** ACP does not necessarily carry it and the Orrery model
  *   does not mention it, so there is nothing to render and approximating it is what rule 12
  *   forbids. docs/design/60-implementation.md leaves room for exactly one more metric here
  *   and this is it; the row below is laid out so that adding it is adding a cell.
@@ -23,8 +23,8 @@
  * each of them reading for itself.
  */
 import { useCallback, useMemo, useRef, useState, type JSX, type RefObject } from "react";
-import type { ConnectionState, RunStatus } from "@orca/design";
-import type { ArtifactView, RunsGetResult, StepView } from "@orca/protocol";
+import type { ConnectionState, RunStatus } from "@orrery/design";
+import type { ArtifactView, RunsGetResult, StepView } from "@orrery/protocol";
 import { StepAsks } from "../attention/inline-asks.js";
 import { useArtifactPanel } from "../artifacts/panel-context.js";
 import { useArtifactsList } from "../artifacts/use-artifacts.js";
@@ -83,19 +83,19 @@ function Step({
   const status: RunStatus = step.status;
 
   return (
-    <div className="orca-inspector orca-step">
-      <div className="orca-inspector__head">
+    <div className="orrery-inspector orrery-step">
+      <div className="orrery-inspector__head">
         <StatusChip status={status} />
         {/* Truncates at its end in a narrow pane, so the whole id is in its title. */}
-        <span className={`orca-inspector__title ${textClass("mono-strong")}`} title={step.nodeId}>
+        <span className={`orrery-inspector__title ${textClass("mono-strong")}`} title={step.nodeId}>
           {step.nodeId}
         </span>
-        <Text style="caption" className="orca-faint">
+        <Text style="caption" className="orrery-faint">
           {`attempt ${step.attempt}`}
         </Text>
       </div>
 
-      <div className="orca-step__metrics">
+      <div className="orrery-step__metrics">
         <Metric label="node">
           <Text style="mono-id">{step.nodeType}</Text>
         </Metric>
@@ -117,31 +117,31 @@ function Step({
             <Duration ms={step.durationMs ?? 0} />
           )}
         </Metric>
-        {/* Exactly one more metric fits here, and it is cost. ORCA cannot supply it
+        {/* Exactly one more metric fits here, and it is cost. Orrery cannot supply it
             (rule 12), so the cell is absent rather than empty or approximated. */}
       </div>
 
       {step.error !== undefined && (
-        <Text style="label" as="div" className="orca-step__error">
+        <Text style="label" as="div" className="orrery-step__error">
           {`${step.error.code}: ${step.error.message}`}
         </Text>
       )}
       {session.error !== undefined && step.error === undefined && (
-        <Text style="label" as="div" className="orca-step__error">
+        <Text style="label" as="div" className="orrery-step__error">
           {`${session.error.code}: ${session.error.message}`}
         </Text>
       )}
 
       {/* Where a checkpoint attempt's reused step came from, and an operator's review of a
-          step that may have acted outside ORCA (#357): both are facts of the run's history
+          step that may have acted outside Orrery (#357): both are facts of the run's history
           that the status chip cannot say. */}
       {step.reusedFrom !== undefined && (
-        <Text style="caption" as="div" className="orca-step__note">
+        <Text style="caption" as="div" className="orrery-step__note">
           Reused from <ObjectId id={step.reusedFrom.runId} kind="run" />; it did not run here.
         </Text>
       )}
       {step.effectReview !== undefined && (
-        <Text style="caption" as="div" className="orca-step__note">
+        <Text style="caption" as="div" className="orrery-step__note">
           {(step.effectReview.decision === "run-again"
             ? "Effect reviewed: marked to run again."
             : "Effect reviewed: abandoned; the run ended here.") +
@@ -160,8 +160,8 @@ function Step({
       <StepArtifacts runId={detail.run.id} stepRunId={step.id} />
 
       {calls.length > 0 && (
-        <div className="orca-step__tools">
-          <Text style="eyebrow" as="div" className="orca-inspector__group">
+        <div className="orrery-step__tools">
+          <Text style="eyebrow" as="div" className="orrery-inspector__group">
             Tool calls
           </Text>
           {calls.map((call) => (
@@ -179,8 +179,8 @@ const unknown = "—";
 
 function Metric({ label, children }: { label: string; children: JSX.Element }): JSX.Element {
   return (
-    <div className="orca-step__metric">
-      <Text style="eyebrow" as="div" className="orca-faint">
+    <div className="orrery-step__metric">
+      <Text style="eyebrow" as="div" className="orrery-faint">
         {label}
       </Text>
       {children}
@@ -199,20 +199,21 @@ function Output({
   running: boolean;
   paneRef: RefObject<OutputPaneHandle | null>;
 }): JSX.Element {
-  if (log.phase === "loading") return <StateView kind="loading" title="Loading output" className="orca-step__output" />;
+  if (log.phase === "loading")
+    return <StateView kind="loading" title="Loading output" className="orrery-step__output" />;
   if (log.phase === "error") {
     return (
       <StateView
         kind="error"
         title="Could not read this step's output"
         body={log.error ? `${log.error.code}: ${log.error.message}` : "The daemon answered badly."}
-        className="orca-step__output"
+        className="orrery-step__output"
       />
     );
   }
   return (
     <OutputPane
-      className="orca-step__output"
+      className="orrery-step__output"
       label={outputLabel(step.nodeId, step.attempt)}
       rows={log.rows}
       streaming={running}
@@ -234,11 +235,11 @@ function StepArtifacts({ runId, stepRunId }: { runId: string; stepRunId: string 
   const { artifacts } = useArtifactsList({ runId, producedByStepRunId: stepRunId });
   if (artifacts.length === 0) return null;
   return (
-    <div className="orca-step__artifacts">
-      <Text style="eyebrow" as="div" className="orca-inspector__group">
+    <div className="orrery-step__artifacts">
+      <Text style="eyebrow" as="div" className="orrery-inspector__group">
         Produced
       </Text>
-      <div className="orca-chips">
+      <div className="orrery-chips">
         {artifacts.map((artifact) => (
           <ArtifactChip key={artifact.id} runId={runId} artifact={artifact} />
         ))}
@@ -261,11 +262,11 @@ export function ArtifactChip({ runId, artifact }: { runId: string; artifact: Art
   return (
     <button
       type="button"
-      className={`orca-ref ${textClass("mono-id")}`}
+      className={`orrery-ref ${textClass("mono-id")}`}
       title={label}
       onClick={() => panel.open({ runId, name: artifact.name, version: artifact.version })}
     >
-      <span className="orca-ref__label">{label}</span>
+      <span className="orrery-ref__label">{label}</span>
     </button>
   );
 }
@@ -296,28 +297,28 @@ function RunSummary({
   const status: RunStatus = detail.run.status;
 
   return (
-    <div className="orca-inspector orca-step">
+    <div className="orrery-inspector orrery-step">
       {/* The chip and the name, and no third thing: the caption that followed them was the
           status word again, which the chip had already said. A step's head has a caption
           there because it says something the chip does not — the attempt. */}
-      <div className="orca-inspector__head">
+      <div className="orrery-inspector__head">
         <StatusChip status={status} />
-        <span className={`orca-inspector__title ${textClass("mono-strong")}`} title={detail.run.name}>
+        <span className={`orrery-inspector__title ${textClass("mono-strong")}`} title={detail.run.name}>
           {detail.run.name}
         </span>
       </div>
 
       {detail.run.error !== undefined && (
-        <Text style="label" as="div" className="orca-step__error">
+        <Text style="label" as="div" className="orrery-step__error">
           {`${detail.run.error.code}: ${detail.run.error.message}`}
         </Text>
       )}
 
-      <div className="orca-inspector__body">
+      <div className="orrery-inspector__body">
         <details open={showVars} onToggle={(event) => setShowVars(event.currentTarget.open)}>
-          <summary className={`orca-inspector__group ${textClass("eyebrow")}`}>{`Variables (${count})`}</summary>
+          <summary className={`orrery-inspector__group ${textClass("eyebrow")}`}>{`Variables (${count})`}</summary>
           {count === 0 ? (
-            <Text style="caption" className="orca-faint">
+            <Text style="caption" className="orrery-faint">
               This run was started with none.
             </Text>
           ) : (
@@ -325,17 +326,17 @@ function RunSummary({
           )}
         </details>
 
-        <Text style="eyebrow" as="div" className="orca-inspector__group">
+        <Text style="eyebrow" as="div" className="orrery-inspector__group">
           {`Artifacts (${detail.artifacts.length})`}
         </Text>
-        <div className="orca-chips">
+        <div className="orrery-chips">
           {detail.artifacts.map((artifact) => (
             <ArtifactChip key={artifact.id} runId={detail.run.id} artifact={artifact} />
           ))}
         </div>
 
         {detail.run.checkpoint !== undefined && (
-          <Text style="caption" as="div" className="orca-step__note">
+          <Text style="caption" as="div" className="orrery-step__note">
             A checkpoint attempt of <ObjectId id={detail.run.checkpoint.runId} kind="run" />, started after step{" "}
             <ObjectId id={detail.run.checkpoint.stepRunId} kind="step" />.
           </Text>
@@ -344,7 +345,7 @@ function RunSummary({
         <RunRecovery detail={detail} onOpenRun={onOpenRun} />
 
         {connection !== "live" && (
-          <Text style="caption" className="orca-faint" as="div">
+          <Text style="caption" className="orrery-faint" as="div">
             Not connected — this is the last the daemon sent.
           </Text>
         )}

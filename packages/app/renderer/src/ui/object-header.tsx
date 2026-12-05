@@ -7,10 +7,10 @@
  *  - the crumb for the object you are looking at is not a link;
  *  - every crumb that has counterparts can open them, which is how cross-linking works in
  *    this app — one component, and no surface embedding another's navigation;
- *  - every crumb that has a canonical `orca://` URL can hand it over — **Copy link** is in
+ *  - every crumb that has a canonical `orrery://` URL can hand it over — **Copy link** is in
  *    the same menu, because the header is the one place that always knows which object is
  *    on screen (#165);
- *  - every crumb for an object with an ORCA id — a request, a work item, a run, a step —
+ *  - every crumb for an object with an Orrery id — a request, a work item, a run, a step —
  *    shows the id's token after its name and type, `Database schema ITEM ⬡ 5M579G`, and
  *    offers **Copy id** beside Copy link. The token is how two runs of one name are told
  *    apart in the trail; Copy id is how the whole id leaves the app. An object with no name
@@ -29,7 +29,7 @@
  * Database schema"), so the list a screen reader walks still names every level, in order.
  */
 import { useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
-import { CHROME_GLYPHS, OBJECT_KIND_PRESENTATION, type ObjectKind } from "@orca/design";
+import { CHROME_GLYPHS, OBJECT_KIND_PRESENTATION, type ObjectKind } from "@orrery/design";
 import { urlForCrumb } from "../route-table.js";
 import { counterpartsFor, type Counterpart, type CrumbType } from "./counterparts.js";
 import { elideTrail, sameElision, type Elision, type TrailMeasurement } from "./crumb-elision.js";
@@ -122,7 +122,7 @@ export type TrailMeasurer = (trail: Element, crumbs: readonly Element[], elision
 const widthOf = (element: Element): number => element.getBoundingClientRect().width;
 
 /** The class of a crumb's name, the one part of a crumb that is ever cut. */
-const NAME_CLASS = "orca-crumb__name";
+const NAME_CLASS = "orrery-crumb__name";
 
 /**
  * A crumb's width with its name whole. The name is cut only once nothing is left to fold,
@@ -146,7 +146,7 @@ const measureInDocument: TrailMeasurer = (trail, crumbs, elision) => {
 };
 
 /** Marks each crumb's item with its place in the chain, so the measurer finds it wherever it is. */
-const CRUMB_ATTRIBUTE = "data-orca-crumb";
+const CRUMB_ATTRIBUTE = "data-orrery-crumb";
 
 const keyOf = (crumb: Crumb): string => `${crumb.type}:${crumb.id}`;
 
@@ -222,8 +222,8 @@ export function ObjectHeader({
   );
 
   return (
-    <nav className="orca-objhead" aria-label="Object" ref={nav}>
-      <ol className="orca-objhead__trail" ref={trail}>
+    <nav className="orrery-objhead" aria-label="Object" ref={nav}>
+      <ol className="orrery-objhead__trail" ref={trail}>
         {crumbs.map((crumb, index) => {
           if (elision === undefined || index < elision.from || index >= elision.to) return item(crumb, index);
           return index === elision.from ? <FoldedCrumbs key="folded" crumbs={folded} onOpen={onOpen} /> : null;
@@ -234,13 +234,13 @@ export function ObjectHeader({
       {/* Unseen, and never reached: the folded crumbs at their natural width, and a `…` that is
           there whether or not anything is folded, so the header always knows what unfolding
           would take. Each crumb is in the document once — here or in the trail. */}
-      <div className="orca-objhead__measure" aria-hidden="true" inert>
-        <ol className="orca-objhead__measure-row">
+      <div className="orrery-objhead__measure" aria-hidden="true" inert>
+        <ol className="orrery-objhead__measure-row">
           {folded.map((crumb, at) => item(crumb, (elision?.from ?? 0) + at))}
-          <li className="orca-objhead__crumb" ref={marker}>
+          <li className="orrery-objhead__crumb" ref={marker}>
             <Separator />
-            <span className="orca-menu-anchor">
-              <span className={`orca-objhead__elision ${textClass("label")}`}>
+            <span className="orrery-menu-anchor">
+              <span className={`orrery-objhead__elision ${textClass("label")}`}>
                 <span aria-hidden="true">{ELISION_GLYPH}</span>
               </span>
             </span>
@@ -253,7 +253,7 @@ export function ObjectHeader({
 
 function Separator(): JSX.Element {
   return (
-    <span className={`orca-crumb__sep ${textClass("caption")}`} aria-hidden="true">
+    <span className={`orrery-crumb__sep ${textClass("caption")}`} aria-hidden="true">
       {CHROME_GLYPHS.crumbSeparator}
     </span>
   );
@@ -272,16 +272,16 @@ interface CrumbItemProps {
 function CrumbItem({ crumbs, crumb, index, onOpen, onOpenCounterpart }: CrumbItemProps): JSX.Element {
   return (
     <li
-      className={`orca-objhead__crumb${crumb.current === true ? " orca-objhead__crumb--current" : ""}`}
+      className={`orrery-objhead__crumb${crumb.current === true ? " orrery-objhead__crumb--current" : ""}`}
       {...{ [CRUMB_ATTRIBUTE]: index }}
     >
       {index > 0 && <Separator />}
       {crumb.current === true ? (
-        <span className={`orca-crumb ${textClass("label")} orca-crumb--current`} aria-current="page">
+        <span className={`orrery-crumb ${textClass("label")} orrery-crumb--current`} aria-current="page">
           <CrumbLabel crumb={crumb} />
         </span>
       ) : (
-        <button type="button" className={`orca-crumb ${textClass("label")}`} onClick={() => onOpen?.(crumb)}>
+        <button type="button" className={`orrery-crumb ${textClass("label")}`} onClick={() => onOpen?.(crumb)}>
           <CrumbLabel crumb={crumb} />
         </button>
       )}
@@ -328,11 +328,11 @@ function FoldedCrumbs({
   });
 
   return (
-    <li className="orca-objhead__crumb">
+    <li className="orrery-objhead__crumb">
       <Separator />
       <Menu
         label={foldedName(crumbs)}
-        triggerClassName={`orca-objhead__elision ${textClass("label")}`}
+        triggerClassName={`orrery-objhead__elision ${textClass("label")}`}
         items={items}
         onChoose={(chosen) => {
           const crumb = byKey.get(chosen.id);
@@ -346,7 +346,7 @@ function FoldedCrumbs({
 }
 
 /**
- * The segmented control, on the component layer's `.orca-seg`.
+ * The segmented control, on the component layer's `.orrery-seg`.
  *
  * `aria-pressed` rather than a tab list: the modes are two views of one object in one
  * pane, and `role="tablist"` would promise arrow-key navigation between panels that the
@@ -360,12 +360,12 @@ function ModeControl({
   label = "View",
 }: NonNullable<ObjectHeaderProps["mode"]>): JSX.Element {
   return (
-    <div className="orca-seg" role="group" aria-label={label}>
+    <div className="orrery-seg" role="group" aria-label={label}>
       {options.map((option) => (
         <button
           key={option.id}
           type="button"
-          className={`orca-seg__btn ${textClass("label")}`}
+          className={`orrery-seg__btn ${textClass("label")}`}
           aria-pressed={option.id === active}
           onClick={() => onChange(option.id)}
         >
@@ -376,7 +376,7 @@ function ModeControl({
   );
 }
 
-/** The crumb types whose objects carry an ORCA id, and the kind that id is drawn as. */
+/** The crumb types whose objects carry an Orrery id, and the kind that id is drawn as. */
 const CRUMB_KIND: Partial<Record<CrumbType, ObjectKind>> = {
   request: "request",
   item: "workItem",
@@ -426,13 +426,13 @@ function CrumbLabel({ crumb }: { crumb: Crumb }): JSX.Element {
       ) : (
         <span className={NAME_CLASS}>{crumb.label}</span>
       )}
-      <span className={`orca-crumb__type ${textClass("eyebrow")}`} {...(nameless ? { "aria-hidden": true } : {})}>
+      <span className={`orrery-crumb__type ${textClass("eyebrow")}`} {...(nameless ? { "aria-hidden": true } : {})}>
         {crumb.type}
       </span>
       {kind !== undefined && !nameless && <ObjectId id={crumb.id} kind={kind} variant="header" />}
       {/* Mono, because it is an id and a number the daemon recorded, not prose. */}
       {crumb.version !== undefined && (
-        <span className={`orca-crumb__version ${textClass("mono-id")}`}>{crumb.version}</span>
+        <span className={`orrery-crumb__version ${textClass("mono-id")}`}>{crumb.version}</span>
       )}
     </>
   );
@@ -456,7 +456,7 @@ const COPY_ID = "copy-id";
  *
  * Two things decide what is in the list:
  *
- * - **Copy link is here because every crumb is an address.** `orca://` URLs exist so
+ * - **Copy link is here because every crumb is an address.** `orrery://` URLs exist so
  *   another tool can hand a person a place (#165), and the object header is the one place
  *   in the app that always knows which object is on screen. A crumb type with no canonical
  *   URL — config, request — simply has no such row.
@@ -477,7 +477,7 @@ function CrumbMenu({ crumbs, crumb, onChoose }: CrumbMenuProps): JSX.Element | n
 
   const kind = CRUMB_KIND[crumb.type];
   const items: MenuItem[] = [
-    ...(link ? [{ id: COPY_LINK, label: "Copy link", hintMachine: "orca://" }] : []),
+    ...(link ? [{ id: COPY_LINK, label: "Copy link", hintMachine: "orrery://" }] : []),
     ...(kind === undefined ? [] : [{ id: COPY_ID, label: "Copy id", hintMachine: idText(crumb.id, { kind }) }]),
     ...options.map((option) => ({ id: option.id, label: option.label, hint: option.leadsTo })),
   ];
@@ -485,7 +485,7 @@ function CrumbMenu({ crumbs, crumb, onChoose }: CrumbMenuProps): JSX.Element | n
   return (
     <Menu
       label={`Links for ${crumbName(crumb)}`}
-      triggerClassName="orca-crumb__more"
+      triggerClassName="orrery-crumb__more"
       items={items}
       onChoose={(item) => {
         if (item.id === COPY_LINK) {
@@ -505,7 +505,7 @@ function CrumbMenu({ crumbs, crumb, onChoose }: CrumbMenuProps): JSX.Element | n
     >
       {/* The bundled symbol face carries no downward triangle, and a glyph that falls
           back to whatever the OS has is the one thing docs/design forbids — so this is
-          the crumb separator, turned a quarter (see `.orca-crumb__more`). */}
+          the crumb separator, turned a quarter (see `.orrery-crumb__more`). */}
       <span aria-hidden="true">{CHROME_GLYPHS.crumbSeparator}</span>
     </Menu>
   );

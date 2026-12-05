@@ -1,12 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
 import WebSocket from "ws";
-import { LiveHumanInput } from "@orca/engine";
+import { LiveHumanInput } from "@orrery/engine";
 import {
   parseNotification,
   type DaemonNotification,
   type LiveDecisionTarget,
   type NotificationMessage,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { CredentialStore, OwnershipStore, type ResourceResolver } from "../src/auth/index.js";
 import { LiveExecutionAuthorities } from "../src/live-input-authority.js";
 import { Subscription, type SubscriptionSource } from "../src/subscriptions.js";
@@ -132,8 +132,10 @@ async function client(url: string, token: string) {
       ok: boolean;
       result?: unknown;
     };
-    if (message.kind === "response") responses.get(message.id)?.(message);
-    else {
+    if (message.kind === "response") {
+      const settle = responses.get(message.id);
+      if (typeof settle === "function") settle(message);
+    } else {
       const parsed = parseNotification(message);
       if (parsed) notifications.push(parsed);
     }
@@ -181,7 +183,7 @@ it("pushes execution revocation to an authorized observer while filtering hidden
     workflowExists: (id) => id === "visible",
   };
   const daemon = await startDaemon({
-    orcaVersion: "test",
+    orreryVersion: "test",
     capabilities: ["runs.subscribe"],
     source,
     liveInputs: port,

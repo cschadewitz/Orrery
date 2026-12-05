@@ -2,7 +2,13 @@
 import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile, access } from "node:fs/promises";
 import { join } from "node:path";
-import { OrcaError, literalEnv, type AgentSpec, type LocalHost as LocalHostSpec, type SecretSource } from "@orca/core";
+import {
+  OrreryError,
+  literalEnv,
+  type AgentSpec,
+  type LocalHost as LocalHostSpec,
+  type SecretSource,
+} from "@orrery/core";
 import { secretText, sourceMissing, sourceNotText, trimSecret, withoutWithheld } from "../secrets.js";
 import {
   collectChildProcess,
@@ -82,7 +88,7 @@ export class LocalHost implements AgentHost {
     });
     const handle = await wrapAgentProcess(child, {
       onSpawnError: (e) =>
-        new OrcaError(
+        new OrreryError(
           "AGENT_TRANSPORT",
           `cannot spawn agent '${agent.id}' (${agent.command}): ${e.message}`,
           { agentId: agent.id },

@@ -173,7 +173,7 @@ describe("feed-rings CLI and feed-token", () => {
   afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
   it("creates rings.json on first publish and applies promotions in place", () => {
-    const dir = mkdtempSync(join(tmpdir(), "orca-rings-"));
+    const dir = mkdtempSync(join(tmpdir(), "orrery-rings-"));
     dirs.push(dir);
     const file = join(dir, "rings.json");
     expect(run([file, "publish", "0.7.0"])).toBe("internal now offers 0.7.0");
@@ -185,7 +185,7 @@ describe("feed-rings CLI and feed-token", () => {
   });
 
   it("leaves the file untouched when a transition is refused", () => {
-    const dir = mkdtempSync(join(tmpdir(), "orca-rings-"));
+    const dir = mkdtempSync(join(tmpdir(), "orrery-rings-"));
     dirs.push(dir);
     const file = join(dir, "rings.json");
     const before = JSON.stringify({ format: 1, rings: { stable: { version: "0.7.0" } } });
@@ -196,7 +196,7 @@ describe("feed-rings CLI and feed-token", () => {
   });
 
   it("shows the validated ring state on one line without writing", () => {
-    const dir = mkdtempSync(join(tmpdir(), "orca-rings-"));
+    const dir = mkdtempSync(join(tmpdir(), "orrery-rings-"));
     dirs.push(dir);
     const file = join(dir, "rings.json");
     expect(run([file, "show"])).toBe(JSON.stringify({ format: 1, rings: {} }));
@@ -310,7 +310,7 @@ describe("server bundle channel (#877)", () => {
   });
 
   it("runs both channels through the CLI", () => {
-    const dir = mkdtempSync(join(tmpdir(), "orca-rings-server-"));
+    const dir = mkdtempSync(join(tmpdir(), "orrery-rings-server-"));
     try {
       const file = join(dir, "rings.json");
       writeFileSync(file, JSON.stringify(base));
@@ -351,7 +351,7 @@ describe("servers' stop switch (#878)", () => {
   });
 
   it("runs through the CLI and leaves the file untouched on a refusal", () => {
-    const dir = mkdtempSync(join(tmpdir(), "orca-rings-stop-"));
+    const dir = mkdtempSync(join(tmpdir(), "orrery-rings-stop-"));
     try {
       const file = join(dir, "rings.json");
       writeFileSync(file, JSON.stringify(rings));

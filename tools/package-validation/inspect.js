@@ -1,6 +1,6 @@
 /**
  * Offline, static inspection of Windows/Linux release artifacts against an explicit
- * candidate manifest (#772). Plan and procedures: docs/preparation/windows-linux-release-artifacts/.
+ * candidate manifest (#772). Plan and procedures: docs/archive/preparation/windows-linux-release-artifacts/.
  *
  *   node tools/package-validation/inspect.js --candidate <manifest.json> --source <checkout> \
  *     --artifact <file> [--artifact <file> ...] [--allow-partial] [--out <report.json>]
@@ -69,8 +69,8 @@ const ELECTRON_RUNTIME = {
 // layout (`daemonLayout` in readSource): the daemon alone before #980, and Claude's tool-call
 // hook (#704) beside it from #980 on. Nothing else, so a stray file is still a refusal.
 const BUNDLED_DAEMON_FILES = {
-  "daemon-only": ["orca-daemon.mjs"],
-  "daemon-and-claude-hook": ["claude-pre-tool-hook.mjs", "orca-daemon.mjs"],
+  "daemon-only": ["orrery-daemon.mjs"],
+  "daemon-and-claude-hook": ["claude-pre-tool-hook.mjs", "orrery-daemon.mjs"],
 };
 const HOOK_ENTRY_SOURCE = "packages/agents/src/bin/claude-pre-tool-hook.ts";
 const WINDOWS_ADDONS = [
@@ -202,14 +202,14 @@ export function contentSecurityPolicy(html) {
 export function classify(name, version) {
   const v = escape(version);
   const rules = [
-    [new RegExp(`^ORCA-${v}-linux-(x64|arm64)\\.tar\\.gz$`), "linux-archive", "linux"],
-    [new RegExp(`^ORCA-${v}-linux-(x86_64)\\.AppImage$`), "appimage", "linux"],
-    [new RegExp(`^ORCA-${v}-linux-(amd64|arm64)\\.deb$`), "deb", "linux"],
-    [new RegExp(`^ORCA-${v}-win-(x64|arm64)\\.zip$`), "windows-archive", "win"],
-    [new RegExp(`^ORCA-${v}-win-(x64|arm64)\\.exe$`), "windows-installer", "win"],
-    [new RegExp(`^ORCA-${v}-win-(x64|arm64)\\.exe\\.blockmap$`), "blockmap", "win"],
+    [new RegExp(`^Orrery-${v}-linux-(x64|arm64)\\.tar\\.gz$`), "linux-archive", "linux"],
+    [new RegExp(`^Orrery-${v}-linux-(x86_64)\\.AppImage$`), "appimage", "linux"],
+    [new RegExp(`^Orrery-${v}-linux-(amd64|arm64)\\.deb$`), "deb", "linux"],
+    [new RegExp(`^Orrery-${v}-win-(x64|arm64)\\.zip$`), "windows-archive", "win"],
+    [new RegExp(`^Orrery-${v}-win-(x64|arm64)\\.exe$`), "windows-installer", "win"],
+    [new RegExp(`^Orrery-${v}-win-(x64|arm64)\\.exe\\.blockmap$`), "blockmap", "win"],
     [/^(?:latest|prerelease)-(x64|arm64)\.yml$/, "update-metadata", "win"],
-    [new RegExp(`^orca-daemon-${v}\\.mjs$`), "daemon", "any"],
+    [new RegExp(`^orrery-daemon-${v}\\.mjs$`), "daemon", "any"],
   ];
   for (const [pattern, kind, platform] of rules) {
     const match = pattern.exec(name);
@@ -221,13 +221,13 @@ export function classify(name, version) {
 
 /**
  * The version esbuild substitutes into the CLI (`packages/app/scripts/build-daemon.js`). Since
- * #896 it lands in `readOrcaVersion()` (`packages/cli/src/version.ts`); before that, in a
- * top-level `ORCA_VERSION`. Exactly one stamp, in either form.
+ * #896 it lands in `readOrreryVersion()` (`packages/cli/src/version.ts`); before that, in a
+ * top-level `ORRERY_VERSION`. Exactly one stamp, in either form.
  */
 export function daemonVersion(bytes) {
   const text = bytes.toString("utf8");
   const stamps = [
-    ...text.matchAll(/\b(?:var ORCA_VERSION = |function readOrcaVersion\(\) \{\s*return )true \? "([^"\\]+)" :/g),
+    ...text.matchAll(/\b(?:var ORRERY_VERSION = |function readOrreryVersion\(\) \{\s*return )true \? "([^"\\]+)" :/g),
   ];
   if (stamps.length !== 1) fail("daemon_version_unstamped", `${stamps.length} version stamps`);
   return stamps[0][1];
@@ -238,7 +238,7 @@ export function daemonVersion(bytes) {
  * bundle names the hook entry module exactly once, and that carries no daemon version stamp, so
  * it is not a second copy of the daemon. esbuild writes the entry's comment for an unminified
  * bundle relative to its working directory: `// ../agents/dist/bin/claude-pre-tool-hook.js`
- * from `packages/app` (the release build, `pnpm --filter @orca/app run build:daemon`), or
+ * from `packages/app` (the release build, `pnpm --filter @orrery/app run build:daemon`), or
  * `// packages/agents/dist/bin/claude-pre-tool-hook.js` from the repository root. Either form
  * counts, and exactly one such line in all. It does not verify the hook's behaviour or bind its
  * contents to that entry; like everything here, it is not provenance.
@@ -248,7 +248,7 @@ export function claudeHook(bytes) {
   const entries = text.match(/^\/\/ (?:packages|\.\.)\/agents\/dist\/bin\/claude-pre-tool-hook\.js$/gm) ?? [];
   if (!text.startsWith("#!/usr/bin/env node\n") || entries.length !== 1)
     fail("bundled_hook_unrecognized", `${entries.length} hook entry modules`);
-  if (/\b(?:var ORCA_VERSION = |function readOrcaVersion\(\) \{)/.test(text))
+  if (/\b(?:var ORRERY_VERSION = |function readOrreryVersion\(\) \{)/.test(text))
     fail("bundled_hook_unrecognized", "carries a daemon version stamp");
 }
 
@@ -420,7 +420,7 @@ function inspectTree(entries, { platform, arch }, source, version, scratch) {
     return entry?.kind === "file" ? entry : undefined;
   };
   const checks = [];
-  const executable = file(platform === "linux" ? "orca-desktop" : "ORCA.exe");
+  const executable = file(platform === "linux" ? "orrery-desktop" : "Orrery.exe");
   if (!executable) fail("executable_missing");
   if (platform === "linux") {
     if (readElf(executable.body).machine !== arch) fail("executable_arch_mismatch");
@@ -435,7 +435,7 @@ function inspectTree(entries, { platform, arch }, source, version, scratch) {
     checks.push(`electron-runtime:${path}`);
   }
   const daemonEntries = [...byName.keys()].filter((name) => name.startsWith(`${prefix}resources/daemon/`));
-  const daemon = file("resources/daemon/orca-daemon.mjs");
+  const daemon = file("resources/daemon/orrery-daemon.mjs");
   const expectedDaemon = BUNDLED_DAEMON_FILES[source.daemonLayout].map((name) => `${prefix}resources/daemon/${name}`);
   if (
     !expectedDaemon.every((name) => byName.get(name)?.kind === "file") ||
@@ -444,7 +444,7 @@ function inspectTree(entries, { platform, arch }, source, version, scratch) {
     fail("bundled_daemon_layout", `${source.daemonLayout}: ${daemonEntries.join(", ") || "absent"}`);
   const stamped = daemonVersion(daemon.body);
   if (stamped !== version) fail("bundled_daemon_version_mismatch", stamped);
-  checks.push("bundled-daemon:resources/daemon/orca-daemon.mjs", "bundled-daemon-version");
+  checks.push("bundled-daemon:resources/daemon/orrery-daemon.mjs", "bundled-daemon-version");
   if (source.daemonLayout === "daemon-and-claude-hook") {
     claudeHook(file("resources/daemon/claude-pre-tool-hook.mjs").body);
     checks.push("bundled-hook-structure:resources/daemon/claude-pre-tool-hook.mjs");
@@ -582,7 +582,7 @@ function crossCheck(results, version) {
     record(`${result.file}:channel`, (channel === "prerelease") === prerelease, channel);
     record(`${result.file}:version`, m.version === version, m.version);
     const installer = byName.get(m.path);
-    record(`${result.file}:path`, m.path === `ORCA-${version}-win-${arch}.exe`, m.path);
+    record(`${result.file}:path`, m.path === `Orrery-${version}-win-${arch}.exe`, m.path);
     record(`${result.file}:installer-supplied`, installer?.status === "consistent", m.path);
     if (installer?.status !== "consistent") continue;
     record(`${result.file}:sha512`, m.sha512 === installer.observations.sha512);
@@ -656,7 +656,7 @@ export function inspect({ candidatePath, sourceRoot, artifactPaths, allowPartial
     .filter((name) => !seen.has(name))
     .sort();
   if (absent.length && !allowPartial) fail("candidate_artifacts_absent", absent.join(", "));
-  const scratch = mkdtempSync(join(tmpdir(), "orca-package-validation-"));
+  const scratch = mkdtempSync(join(tmpdir(), "orrery-package-validation-"));
   let results;
   try {
     results = artifacts.map(({ bytes, ...artifact }) => {

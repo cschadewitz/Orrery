@@ -147,7 +147,7 @@ export class MacUpdateWindows implements DraftWindowBoundary {
       send: (message) => {
         if (!check()) throw new Error("Window lease changed");
         for (const [contents, captured] of hold.documents)
-          contents.send("orca:macUpdate.prepare", { ...message, generation: captured.generation });
+          contents.send("orrery:macUpdate.prepare", { ...message, generation: captured.generation });
       },
       listen: (callback) => {
         hold.listener = callback;
@@ -163,9 +163,9 @@ export class MacUpdateWindows implements DraftWindowBoundary {
           )
             callback({ kind: "ack", sender: event.sender.id, value });
         };
-        this.deps.ipc.on("orca:macUpdate.prepared", listener);
+        this.deps.ipc.on("orrery:macUpdate.prepared", listener);
         return () => {
-          this.deps.ipc.off("orca:macUpdate.prepared", listener);
+          this.deps.ipc.off("orrery:macUpdate.prepared", listener);
           delete hold.listener;
         };
       },

@@ -43,7 +43,7 @@ class BatchTransferTests(unittest.TestCase):
     def test_actual_batched_transfer_is_unsupported_evidence(self):
         tracer = shutil.which('strace')
         require_exitkill(tracer)
-        with tempfile.TemporaryDirectory(prefix='orca-batch-control-') as directory:
+        with tempfile.TemporaryDirectory(prefix='orrery-batch-control-') as directory:
             base = Path(directory)
             source = base / 'input'
             source.write_bytes(b'test')

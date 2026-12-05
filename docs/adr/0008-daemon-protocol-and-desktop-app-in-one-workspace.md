@@ -3,15 +3,15 @@
 **Status:** accepted
 
 ## Context
-ORCA is getting a graphical surface: an Electron desktop app for watching runs, then for
+Orrery is getting a graphical surface: an Electron desktop app for watching runs, then for
 configuration and monitoring as a first‑class interface, later for orchestration. The app
-and the long‑lived daemon it talks to (`orca serve`, roadmap item 1) must keep their view
+and the long‑lived daemon it talks to (`orrery serve`, roadmap item 1) must keep their view
 of the domain aligned, and the app must also work against a daemon on another machine.
 Two questions: where does the app live, and what is it allowed to depend on?
 
 Options considered:
 
-1. A separate `orca-app` repository consuming a published `@orca/protocol` package.
+1. A separate `orrery-app` repository consuming a published `@orrery/protocol` package.
 2. The app in this pnpm workspace, importing `core`/`engine` directly for convenience.
 3. The app in this workspace, importing a `protocol` package and nothing else from it.
 
@@ -43,14 +43,14 @@ Option 3.
   "Open an event log without a live daemon" was the one requirement that looked like it needed
   a second store path in the renderer, and it was met by not giving it one: **File ▸ Open a
   store…** stops the daemon this process started and starts one over the chosen workspace with
-  `orca serve --read-only`, then rebuilds the client and the subscription. A store on disk is
+  `orrery serve --read-only`, then rebuilds the client and the subscription. A store on disk is
   read through the protocol like anything else, the control methods are absent from `hello`
   rather than present and refusing, so the writes are already hidden, and what file mode adds
   to the app is a banner and a menu item. The one thing it costs: the mode is an *input* to the
   connection state machine rather than something it can deduce, because nothing about the
   socket or the handshake distinguishes a read-only daemon from a writable one.
 + The daemon stays the single owner of the domain model; the CLI can become a thin client
-  of it later without another contract. `orca ping` is the first step of that: it calls
+  of it later without another contract. `orrery ping` is the first step of that: it calls
   `agents.ping` when a daemon answers, and falls back to an in-process handshake — saying
   that it recorded nothing — when none does.
 − **The daemon is a writer, under a lease (v0.4.0).** It was a projection of somebody else's
@@ -60,16 +60,16 @@ Option 3.
   interpreter *per run*": the daemon takes each run's lease before it appends, exactly as a
   CLI does, and refuses a run another live process holds with that holder's pid and host
   (#101). A lease that has lapsed is taken over; a live one is never waited on, because a
-  client on an open HTTP call cannot tell waiting from hanging. Second, `orca serve
+  client on an open HTTP call cannot tell waiting from hanging. Second, `orrery serve
   --read-only` is the way back to the old shape, and it is an omission rather than a refusal:
   the control methods are absent from the dispatch table and from `hello.methods`, and
   `runs.control` is absent from `capabilities`, so a client hides a button instead of
   pressing one that fails.
-− **The control port is unauthenticated, and that is accepted.** `orca serve` binds loopback
+− **The control port is unauthenticated, and that is accepted.** `orrery serve` binds loopback
   and asks nobody who they are, so any process running as the same user can answer a gate,
   cancel a run or start one. The lease is a correctness guard against two interpreters
   appending to one log; it is not access control, and nothing here should be read as if it
-  were. `orca serve --help` says so in those words. If that is the wrong trade for a machine,
+  were. `orrery serve --help` says so in those words. If that is the wrong trade for a machine,
   `--read-only` is the answer today; authentication on the port is not on the roadmap.
 − **The daemon still may not write documents.** Requests, work items and plan records live in
   `JsonFileDocumentStore`, which holds a collection in memory and rewrites it whole, so a

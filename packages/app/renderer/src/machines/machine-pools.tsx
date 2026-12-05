@@ -20,41 +20,41 @@ export function MachinePools({ pools }: { pools: PoolsRead }): JSX.Element | nul
   if (report.pools.length === 0) return null;
   const rows = memberRows(report);
   return (
-    <div className="orca-machine__group">
-      <Text style="eyebrow" as="h3" className="orca-machine__group-head">
+    <div className="orrery-machine__group">
+      <Text style="eyebrow" as="h3" className="orrery-machine__group-head">
         Pools
       </Text>
-      <ul className="orca-machine__list" aria-label="Pools">
+      <ul className="orrery-machine__list" aria-label="Pools">
         {report.pools.map((pool) => (
-          <li key={pool.id} className="orca-machine__row">
-            <span className={`${nameClass(pool)} orca-truncate`} title={pool.id}>
+          <li key={pool.id} className="orrery-machine__row">
+            <span className={`${nameClass(pool)} orrery-truncate`} title={pool.id}>
               {poolLabel(pool)}
             </span>
-            <Text style="caption" className="orca-machine__question orca-truncate">
+            <Text style="caption" className="orrery-machine__question orrery-truncate">
               {poolSummary(pool, report.inUse)}
             </Text>
           </li>
         ))}
       </ul>
-      <ul className="orca-machine__list" aria-label="Pool members">
+      <ul className="orrery-machine__list" aria-label="Pool members">
         {rows.map((row) => (
-          <li key={row.id} className="orca-machine__row">
-            <span className={`${nameClass(row)} orca-truncate`} title={row.id}>
+          <li key={row.id} className="orrery-machine__row">
+            <span className={`${nameClass(row)} orrery-truncate`} title={row.id}>
               {poolLabel(row)}
             </span>
-            <Text style="caption" className="orca-machine__question orca-truncate" title={membershipText(row)}>
+            <Text style="caption" className="orrery-machine__question orrery-truncate" title={membershipText(row)}>
               {membershipText(row)}
             </Text>
-            <Text style="caption" className="orca-machine__console orca-truncate">
+            <Text style="caption" className="orrery-machine__console orrery-truncate">
               {memberUseText(row)}
             </Text>
           </li>
         ))}
       </ul>
-      <Text style="caption" as="p" className="orca-machine__hint">
+      <Text style="caption" as="p" className="orrery-machine__hint">
         {USE_NOTE}
       </Text>
-      <div className="orca-machine__facts">
+      <div className="orrery-machine__facts">
         <Text style="caption">
           Seen from this daemon <Time at={new Date(report.asOf)} show="relative" />
         </Text>

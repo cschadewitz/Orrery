@@ -1,12 +1,12 @@
 /**
- * @orca/testing - a scripted ACP agent plus helpers to configure it as an
- * AgentSpec. Used by ORCA's own tests and by `orca demo`.
+ * @orrery/testing - a scripted ACP agent plus helpers to configure it as an
+ * AgentSpec. Used by Orrery's own tests and by `orrery demo`.
  */
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AgentSpec, SessionConfigOption } from "@orca/core";
-import { AgentSpecSchema } from "@orca/core";
+import type { AgentSpec, SessionConfigOption } from "@orrery/core";
+import { AgentSpecSchema } from "@orrery/core";
 import { childBundle } from "./child-bundle.js";
 
 export { CHILD_BUNDLE_DIR_ENV, childBundle, type ChildBundleOptions } from "./child-bundle.js";
@@ -25,8 +25,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const runningFromSource = import.meta.url.endsWith(".ts");
 
 /**
- * Build an AgentSpec that launches the scripted agent. When ORCA itself runs
- * from TypeScript sources (tests, `npm run orca`), the agent is started through
+ * Build an AgentSpec that launches the scripted agent. When Orrery itself runs
+ * from TypeScript sources (tests, `npm run orrery`), the agent is started through
  * `tsx`, or from the run's prebuilt bundle under the test runner; when built, the
  * compiled entry point is used directly.
  */
@@ -56,7 +56,7 @@ export function scriptedAgentSpec(options: {
   // node start instead of a tsx transpile on every agent launch.
   const bundled = runningFromSource ? childBundle("scripted-agent", { entries: { main: source } })?.main : undefined;
   if (runningFromSource && !bundled) {
-    // Route through tsx with the repo tsconfig so `@orca/*` imports resolve to sources (paths mapping).
+    // Route through tsx with the repo tsconfig so `@orrery/*` imports resolve to sources (paths mapping).
     const require = createRequire(import.meta.url);
     args.push(require.resolve("tsx/cli"), "--tsconfig", join(here, "..", "..", "..", "tsconfig.json"));
   }
@@ -65,10 +65,10 @@ export function scriptedAgentSpec(options: {
   if (options.stateFile) args.push("--state", options.stateFile);
   if (options.promptLog) args.push("--log", options.promptLog);
   const env: Record<string, string> = {};
-  if (options.playbookJson !== undefined) env.ORCA_PLAYBOOK_JSON = JSON.stringify(options.playbookJson);
-  if (options.configOptions) env.ORCA_CONFIG_OPTIONS_JSON = JSON.stringify(options.configOptions);
-  if (options.sessionLog) env.ORCA_SESSION_LOG = options.sessionLog;
-  if (options.embeddedContext) env.ORCA_EMBEDDED_CONTEXT = "1";
+  if (options.playbookJson !== undefined) env.ORRERY_PLAYBOOK_JSON = JSON.stringify(options.playbookJson);
+  if (options.configOptions) env.ORRERY_CONFIG_OPTIONS_JSON = JSON.stringify(options.configOptions);
+  if (options.sessionLog) env.ORRERY_SESSION_LOG = options.sessionLog;
+  if (options.embeddedContext) env.ORRERY_EMBEDDED_CONTEXT = "1";
   return AgentSpecSchema.parse({
     id: options.id ?? "scripted",
     name: "Scripted test agent",

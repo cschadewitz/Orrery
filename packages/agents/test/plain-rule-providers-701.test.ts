@@ -197,7 +197,7 @@ describe("#701 plain-rule provider: OpenAI-compatible", () => {
       messages: [{ role: "system", content: PLAIN_RULE_SYSTEM_PROMPT }, { role: "user" }],
       response_format: {
         type: "json_schema",
-        json_schema: { name: "orca_plain_rule_verdict", strict: true, schema: PLAIN_RULE_OUTPUT_SCHEMA },
+        json_schema: { name: "orrery_plain_rule_verdict", strict: true, schema: PLAIN_RULE_OUTPUT_SCHEMA },
       },
     });
   });
@@ -283,7 +283,7 @@ describe("#701 plain-rule provider: wire shapes", () => {
       ],
       response_format: {
         type: "json_schema",
-        json_schema: { name: "orca_plain_rule_verdict", strict: true, schema: PLAIN_RULE_OUTPUT_SCHEMA },
+        json_schema: { name: "orrery_plain_rule_verdict", strict: true, schema: PLAIN_RULE_OUTPUT_SCHEMA },
       },
     });
     expect(Object.keys(body)).not.toContain(field === "max_tokens" ? "max_completion_tokens" : "max_tokens");

@@ -4,18 +4,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
 import { describe, expect, it, vi } from "vitest";
-import { AgentRegistry, LocalHost, resolvePermission, type AgentSession } from "@orca/agents";
+import { AgentRegistry, LocalHost, resolvePermission, type AgentSession } from "@orrery/agents";
 import {
   AgentSpecSchema,
   FakeClock,
   parseWorkflow,
   TemplateRegistry,
   WorkflowRegistry,
-  type OrcaEventInput,
-} from "@orca/core";
-import { askHumanInput, Orchestrator, LocalWorkspaceProvider, type HumanInputQuery } from "@orca/engine";
-import { memoryStores } from "@orca/store";
-import { UpstreamHumanInput, type UpstreamTarget } from "@orca/integrations";
+  type OrreryEventInput,
+} from "@orrery/core";
+import { askHumanInput, Orchestrator, LocalWorkspaceProvider, type HumanInputQuery } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
+import { UpstreamHumanInput, type UpstreamTarget } from "@orrery/integrations";
 
 // IDs and names deliberately contradict semantics. Include an empty name to prove exact labels.
 const offered: acp.PermissionOption[] = [
@@ -47,7 +47,7 @@ describe("permission forwarding through orchestrator → human input → facade 
   ])(
     "retains offered one-time options in order $order, selecting $kind without a standing write",
     async ({ order, kind }) => {
-      const dir = await mkdtemp(join(tmpdir(), "orca-forwarding-"));
+      const dir = await mkdtemp(join(tmpdir(), "orrery-forwarding-"));
       try {
         const options = order.map((i) => offered[i]!);
         const requests: acp.RequestPermissionRequest[] = [];
@@ -114,7 +114,7 @@ describe("permission forwarding through orchestrator → human input → facade 
         expect(state.run.status, JSON.stringify(state.run.error)).toBe("completed");
         expect(requests).toHaveLength(1);
         // Only the one-time choices are forwarded, in the agent's order (#702): a remembered
-        // option would have the agent stop asking, out of reach of any later ORCA rule.
+        // option would have the agent stop asking, out of reach of any later Orrery rule.
         const oneTime = options.filter((o) => o.kind === "allow_once" || o.kind === "reject_once");
         expect(requests[0]!.options).toEqual(oneTime);
         const original = oneTime.find((o) => o.kind === kind);
@@ -154,8 +154,8 @@ describe("permission forwarding through orchestrator → human input → facade 
           expect(JSON.stringify(requested)).not.toContain(option.kind);
           expect(JSON.stringify(state.humanInputs)).not.toContain(option.kind);
         }
-        expect(await readdir(dir)).not.toContain("orca.permissions.json");
-        expect((await readdir(dir)).filter((name) => name.startsWith("orca.permissions.json"))).toEqual([]);
+        expect(await readdir(dir)).not.toContain("orrery.permissions.json");
+        expect((await readdir(dir)).filter((name) => name.startsWith("orrery.permissions.json"))).toEqual([]);
       } finally {
         await rm(dir, { recursive: true, force: true });
       }
@@ -307,7 +307,7 @@ describe("permission forwarding refuses untrusted or absent kinds", () => {
 });
 
 it("passes typed metadata through askHumanInput while excluding it from raw event payloads", async () => {
-  const emitted: Omit<OrcaEventInput, "runId">[] = [];
+  const emitted: Omit<OrreryEventInput, "runId">[] = [];
   const ask = vi.fn(async (q: HumanInputQuery) => {
     expect(q.permissionOptions).toEqual(metadata);
     return "allow";

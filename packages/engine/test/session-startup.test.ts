@@ -1,17 +1,17 @@
 /** Startup bookkeeping retains ownership until the caller or per-run pool takes over. */
 import { expect, it, vi } from "vitest";
-import { AgentRegistry, LocalHost, type AgentSession } from "@orca/agents";
+import { AgentRegistry, LocalHost, type AgentSession } from "@orrery/agents";
 import {
   AgentSpecSchema,
-  OrcaError,
+  OrreryError,
   parseWorkflow,
   silentLogger,
   TemplateRegistry,
   WorkflowRegistry,
   type Logger,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 it.each(
   (["per-step", "per-run"] as const).flatMap((sessionMode) =>
@@ -21,7 +21,7 @@ it.each(
   "closes a $sessionMode session once when the opened event fails (close fails: $closeFails)",
   async ({ sessionMode, closeFails }) => {
     const stores = memoryStores();
-    const failure = new OrcaError("STORE_WRITE", "opened event refused", { marker: "original" });
+    const failure = new OrreryError("STORE_WRITE", "opened event refused", { marker: "original" });
     const append = stores.events.append.bind(stores.events);
     let refuse = true;
     vi.spyOn(stores.events, "append").mockImplementation(async (event) => {

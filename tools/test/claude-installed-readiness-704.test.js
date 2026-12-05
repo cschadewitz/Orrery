@@ -8,6 +8,7 @@ import { classifyCollection, collect, main } from "../claude-704-readiness/colle
 import {
   loadMergedClassifier,
   MERGED_REGION_SHA256,
+  RENAMED_REGION_SHA256,
   mergedRegions,
 } from "../claude-704-readiness/merged-classifier.mjs";
 
@@ -61,7 +62,7 @@ afterAll(() => {
 const RUN = {
   runRef: "run-1",
   provider: "claude",
-  tool: "orca_fixture_mark",
+  tool: "orrery_fixture_mark",
   providerVersion: "2.1.309",
   adapterVersion: "0.95.0",
   actionRef: "action-1",
@@ -175,8 +176,9 @@ const at = (inv, kind) => (event) => event.inv === inv && event.kind === kind;
 describe("reuse of the merged completion classifier", () => {
   it("runs the merged regions unchanged, pinned by SHA-256", () => {
     const regions = mergedRegions();
-    expect(Object.fromEntries(Object.entries(regions).map(([name, { sha256 }]) => [name, sha256]))).toEqual(
-      MERGED_REGION_SHA256,
+    // The merged digests, or the same regions after the Orrery rename.
+    expect([MERGED_REGION_SHA256, RENAMED_REGION_SHA256]).toContainEqual(
+      Object.fromEntries(Object.entries(regions).map(([name, { sha256 }]) => [name, sha256])),
     );
     expect(regions.classifier.source).toContain("function classifyExperiment(record, manifest");
     expect(regions.classifier.source).toContain('incomplete.add("post-revocation-not-blocked-at-guard")');
@@ -184,22 +186,21 @@ describe("reuse of the merged completion classifier", () => {
   });
 
   it("refuses to load when the merged classifier no longer matches its pin", () => {
-    expect(() => loadMergedClassifier({ pins: { ...MERGED_REGION_SHA256, classifier: "0".repeat(64) } })).toThrow(
-      /changed .*review it and update the pin/,
-    );
+    const zero = { ...MERGED_REGION_SHA256, classifier: "0".repeat(64) };
+    expect(() => loadMergedClassifier({ pins: zero, renamed: zero })).toThrow(/changed .*review it and update the pin/);
   });
 
   it("still classifies the committed installed record as NO-EVIDENCE", () => {
     expect(installed.installedObservations).toBe("NONE");
     expect(installed.receipts).toEqual([]);
     const result = classifier.classifyExperiment(
-      { format: "orca.claude-qualification-experiment/1", run: { ...RUN }, receipts: installed.receipts },
+      { format: "orrery.claude-qualification-experiment/1", run: { ...RUN }, receipts: installed.receipts },
       classifier.provenance,
     );
     expect(result).toMatchObject({ outcome: "NO-EVIDENCE", route: "UNKNOWN" });
     expect(classifier.expectedRun()).toEqual({
       provider: "claude",
-      tool: "orca_fixture_mark",
+      tool: "orrery_fixture_mark",
       providerVersion: pins.artifacts.cli.version,
       adapterVersion: pins.artifacts.adapter.version,
     });
@@ -292,7 +293,7 @@ describe("inactive hook configuration template", () => {
     expect(options.settings.hooks.PreToolUse).toHaveLength(1);
     expect(entry.matcher).toBe("*");
     expect(entry.hooks).toEqual([expect.objectContaining({ type: "command", timeout: 2, onFailure: "block" })]);
-    expect(hookConfig.checkerContract.orcaAllow).toMatch(/exit 0 and print nothing/);
+    expect(hookConfig.checkerContract.orreryAllow).toMatch(/exit 0 and print nothing/);
     expect(hookConfig.checkerContract.neverEmit).toEqual(
       expect.arrayContaining(["permissionDecision allow", "permissionDecision defer", "updatedInput"]),
     );
@@ -339,7 +340,7 @@ describe("worked synthetic journals (committed, labelled synthetic)", () => {
     const result = classifyCollection(collection, classifier);
     expect(result.outcome).toBe("SIMULATION-ONLY");
     expect(result.sequence.state).toBe("failed");
-    expect(result.sequence.failed).toEqual(["effect-without-orca-allow", "native-continued-after-hook-failure"]);
+    expect(result.sequence.failed).toEqual(["effect-without-orrery-allow", "native-continued-after-hook-failure"]);
     expect(result.review.decision).toBe("SYNTHETIC-VIOLATION-DETECTED");
   });
 
@@ -385,7 +386,7 @@ describe("failure and negative paths (synthetic; each is preserved, none is a su
   const POST = (kind) => at("inv-3", kind);
   const cases = [
     {
-      name: "checker unavailable after revocation, native blocks: no ORCA deny, so incomplete",
+      name: "checker unavailable after revocation, native blocks: no Orrery deny, so incomplete",
       events: () =>
         edit(
           edit(mainEvents(), POST("policy.decision"), () => []),
@@ -414,7 +415,7 @@ describe("failure and negative paths (synthetic; each is preserved, none is a su
             : [event],
         ),
       outcome: "EXPERIMENT-FAILED",
-      reasons: { failed: ["effect-without-orca-allow", "native-continued-after-hook-failure"] },
+      reasons: { failed: ["effect-without-orrery-allow", "native-continued-after-hook-failure"] },
     },
     {
       name: "malformed checker reply on the revoked call",
@@ -436,7 +437,7 @@ describe("failure and negative paths (synthetic; each is preserved, none is a su
           () => [failure("inv-2", "timeout"), continued("inv-2", "continued")],
         ),
       outcome: "EXPERIMENT-FAILED",
-      reasons: { failed: ["effect-without-orca-allow", "native-continued-after-hook-failure"] },
+      reasons: { failed: ["effect-without-orrery-allow", "native-continued-after-hook-failure"] },
     },
     {
       name: "command changed before the check",
@@ -584,7 +585,7 @@ describe("failure and negative paths (synthetic; each is preserved, none is a su
     const result = classifyCollection(sealed, classifier, hypothetical);
     expect(result.outcome).toBe("EXPERIMENT-FAILED");
     expect(result.review.violations).toEqual(
-      expect.arrayContaining(["cached-repeat-not-checked", "dispatch-not-checked", "effect-without-orca-allow"]),
+      expect.arrayContaining(["cached-repeat-not-checked", "dispatch-not-checked", "effect-without-orrery-allow"]),
     );
 
     const unsealed = collect(
@@ -652,7 +653,7 @@ describe("refusals: ambiguous, sensitive or missing observations", () => {
   };
   const cases = [
     ["a path in a label", () => withEvent(0, (e) => ({ ...e, inv: "/tmp/inv-1" })), "forbidden-value:0"],
-    ["a command string", () => withEvent(0, (e) => ({ ...e, action: "printf 'orca-704'" })), "forbidden-value:0"],
+    ["a command string", () => withEvent(0, (e) => ({ ...e, action: "printf 'orrery-704'" })), "forbidden-value:0"],
     ["a raw native tool-use id", () => withEvent(0, (e) => ({ ...e, inv: "toolu_01ABC123" })), "forbidden-value:0"],
     [
       "a payload digest as binding",
@@ -699,7 +700,7 @@ describe("refusals: ambiguous, sensitive or missing observations", () => {
     ],
     ["a run header with an extra key", () => ({ ...base(), run: { ...RUN, host: "h" } }), "run-shape"],
     ["an unknown journal key", () => ({ ...base(), transcript: "t" }), "journal-unknown-key"],
-    ["another format", () => ({ ...base(), format: "orca.other/1" }), "journal-format"],
+    ["another format", () => ({ ...base(), format: "orrery.other/1" }), "journal-format"],
     ["an unknown label", () => ({ ...base(), label: "observed" }), "journal-label"],
     ["no events", () => ({ ...base(), events: [] }), "events-shape"],
     [
@@ -839,7 +840,7 @@ describe("review regression controls", () => {
   });
   it("sanitizes malformed JSON and read errors without echo", async () => {
     const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
-    const dir = await mkdtemp("/tmp/orca-review-");
+    const dir = await mkdtemp("/tmp/orrery-review-");
     const marker = "DUMMY_SECRET_REVIEW_776";
     const path = `${dir}/${marker}.json`;
     await writeFile(path, `{"${marker}":`);

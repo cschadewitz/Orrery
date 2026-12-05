@@ -93,7 +93,7 @@ export function summarize(reports) {
 
   const versions = new Set();
   for (const run of runs) {
-    const orca = `ORCA ${run.orca.version ?? "unknown"} at \`${String(run.orca.commit ?? "unknown").slice(0, 12)}\`${run.orca.dirty ? " (dirty)" : ""}`;
+    const orrery = `Orrery ${run.orrery.version ?? "unknown"} at \`${String(run.orrery.commit ?? "unknown").slice(0, 12)}\`${run.orrery.dirty ? " (dirty)" : ""}`;
     const agents = run.agents
       .map(
         (agent) =>
@@ -102,7 +102,7 @@ export function summarize(reports) {
           })`,
       )
       .join("; ");
-    versions.add(`- ${run.key.configuration}: ${orca}; ${agents}`);
+    versions.add(`- ${run.key.configuration}: ${orrery}; ${agents}`);
   }
   lines.push("Versions:", "", ...versions, "");
 

@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const defaultBundle = fileURLToPath(new URL("../packages/app/dist/daemon/orca-daemon.mjs", import.meta.url));
+const defaultBundle = fileURLToPath(new URL("../packages/app/dist/daemon/orrery-daemon.mjs", import.meta.url));
 const MAX_OUTPUT = 64 * 1024;
 
 class ProbeError extends Error {
@@ -32,7 +32,7 @@ async function builtContract() {
   }
 }
 
-/** Allowlist OS essentials; do not inherit ORCA, Node injection, proxy or operator settings. */
+/** Allowlist OS essentials; do not inherit Orrery, Node injection, proxy or operator settings. */
 function childEnvironment(workspace) {
   const env = {};
   for (const key of Object.keys(process.env)) {
@@ -141,8 +141,8 @@ export async function probeBundledDaemon({
   }
   const runtime = contract ?? (await builtContract());
   const entry = resolve(bundlePath);
-  const workspace = await realpath(await mkdtemp(join(tempParent, "orca-synthetic-bundle-probe-")));
-  const config = join(workspace, "orca.config.yaml");
+  const workspace = await realpath(await mkdtemp(join(tempParent, "orrery-synthetic-bundle-probe-")));
+  const config = join(workspace, "orrery.config.yaml");
   const tokenFile = join(workspace, "auth", "local-client.token");
   const controller = new AbortController();
   let child;
@@ -209,8 +209,8 @@ export async function probeBundledDaemon({
       while ((newline = pending.indexOf("\n")) !== -1) {
         const line = pending.slice(0, newline).replace(/\r$/, "");
         pending = pending.slice(newline + 1);
-        if (line.startsWith("orca daemon ")) {
-          const match = /^orca daemon \S+ listening on (http:\/\/127\.0\.0\.1:(\d+)) \(protocol [^)]+\)$/.exec(line);
+        if (line.startsWith("orrery daemon ")) {
+          const match = /^orrery daemon \S+ listening on (http:\/\/127\.0\.0\.1:(\d+)) \(protocol [^)]+\)$/.exec(line);
           if (!match || Number(match[2]) < 1 || Number(match[2]) > 65535) {
             fail("READINESS");
             return;
@@ -251,13 +251,13 @@ export async function probeBundledDaemon({
       hello.protocol.minor !== runtime.PROTOCOL_VERSION.minor
     )
       throw new ProbeError("PROTOCOL_VERSION");
-    if (hello.orcaVersion !== runtime.version) throw new ProbeError("RELEASE_VERSION");
-    if (hello.processId !== child.pid || hello.storeDir !== join(workspace, ".orca"))
+    if (hello.orreryVersion !== runtime.version) throw new ProbeError("RELEASE_VERSION");
+    if (hello.processId !== child.pid || hello.storeDir !== join(workspace, ".orrery"))
       throw new ProbeError("CHILD_IDENTITY");
     if (!hello.methods?.includes("hello") || !hello.capabilities.includes("runs.control"))
       throw new ProbeError("HELLO_CONTRACT");
     if (didClose || controller.signal.aborted) await failure;
-    return { authenticated: true, orcaVersion: hello.orcaVersion, protocol: hello.protocol };
+    return { authenticated: true, orreryVersion: hello.orreryVersion, protocol: hello.protocol };
   } finally {
     stopping = true;
     clearTimeout(timer);

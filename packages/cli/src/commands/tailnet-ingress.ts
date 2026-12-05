@@ -1,8 +1,8 @@
 /**
- * `orca serve --tailnet-ingress <socket>` (#1645): decide whether the daemon may open its
+ * `orrery serve --tailnet-ingress <socket>` (#1645): decide whether the daemon may open its
  * tailnet ingress listener (#1644), and say how to point `tailscale serve` at it.
  *
- * The ingress is enabled only when every condition holds; otherwise `orca serve` refuses to
+ * The ingress is enabled only when every condition holds; otherwise `orrery serve` refuses to
  * start rather than starting without the listener that was asked for:
  *
  * - the experimental `tailnet-hosts` flag is on;
@@ -12,10 +12,10 @@
  *   `tailscale version --daemon --json` from the CLI's fixed install path. A daemon that does
  *   not answer, a development, unrecognized or mismatched build, or a newer release refuses.
  *
- * ORCA never runs `tailscale serve` from the daemon (it is not root, and serve's Unix-socket
+ * Orrery never runs `tailscale serve` from the daemon (it is not root, and serve's Unix-socket
  * targets need root): it prints the one command, which the owner or a root setup step runs.
  */
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import {
   checkIngressTailscale,
   execRunner,
@@ -24,7 +24,7 @@ import {
   tailnetEnabled,
   tailscaleServeArgs,
   type ReadTailnetOptions,
-} from "@orca/protocol/tailnet";
+} from "@orrery/protocol/tailnet";
 
 export interface TailnetIngressRequest {
   socketPath: string;
@@ -68,22 +68,22 @@ export async function tailnetIngressRequest(
   const appCapability = flags["tailnet-app-capability"];
   if (socketPath === undefined) {
     if (appCapability !== undefined)
-      throw new OrcaError("CONFIG_INVALID", "--tailnet-app-capability needs --tailnet-ingress");
+      throw new OrreryError("CONFIG_INVALID", "--tailnet-app-capability needs --tailnet-ingress");
     return undefined;
   }
   if (typeof socketPath !== "string" || socketPath === "")
-    throw new OrcaError("CONFIG_INVALID", "--tailnet-ingress needs the path of the ingress socket");
+    throw new OrreryError("CONFIG_INVALID", "--tailnet-ingress needs the path of the ingress socket");
   if (appCapability !== undefined && (typeof appCapability !== "string" || appCapability === ""))
-    throw new OrcaError("CONFIG_INVALID", "--tailnet-app-capability needs a capability name");
+    throw new OrreryError("CONFIG_INVALID", "--tailnet-app-capability needs a capability name");
   if (!tailnetEnabled(options.features))
-    throw new OrcaError("CONFIG_INVALID", `--tailnet-ingress needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`);
+    throw new OrreryError("CONFIG_INVALID", `--tailnet-ingress needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`);
   if (flags["unauthenticated-loopback"])
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
       "--tailnet-ingress needs token authentication, not --unauthenticated-loopback",
     );
   const check = await checkIngressTailscale(options);
-  if (!check.ok) throw new OrcaError("CONFIG_INVALID", `tailnet ingress stays disabled: ${check.detail}`);
+  if (!check.ok) throw new OrreryError("CONFIG_INVALID", `tailnet ingress stays disabled: ${check.detail}`);
   const cli = options.cliPath ?? TAILSCALE_CLI[options.platform ?? process.platform] ?? "tailscale";
   const serveCommand = ["sudo", cli, ...tailscaleServeArgs(socketPath, appCapability)].map(quote).join(" ");
   const warning = await httpsWarning(cli, options);

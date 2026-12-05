@@ -1,5 +1,5 @@
 {
-  "format": "orca-706-assertions/1",
+  "format": "orrery-706-assertions/1",
   "paths": {
     "claude-connected": {
       "L01": [

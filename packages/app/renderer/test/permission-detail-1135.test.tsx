@@ -66,7 +66,7 @@ describe("PermissionCard", () => {
     expect(shown.textContent).toBe(plan);
     expect(shown.querySelector("script")).toBeNull();
     // In its own scrolling box, reachable from the keyboard, so the answer stays on the card.
-    expect(shown.classList.contains("orca-card__detail")).toBe(true);
+    expect(shown.classList.contains("orrery-card__detail")).toBe(true);
     expect(shown.getAttribute("tabindex")).toBe("0");
     expect(screen.getByRole("button", { name: /Allow once$/ })).toBeTruthy();
     expect(screen.queryByText(PERMISSION_DETAIL_CUT_NOTE)).toBeNull();

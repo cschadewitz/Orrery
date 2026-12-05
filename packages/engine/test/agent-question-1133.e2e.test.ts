@@ -8,7 +8,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost, openAcpSession, type OpenSessionOptions } from "@orca/agents";
+import { AgentRegistry, LocalHost, openAcpSession, type OpenSessionOptions } from "@orrery/agents";
 import {
   ELICITATION_DECLINE,
   encodeElicitationAnswer,
@@ -16,17 +16,17 @@ import {
   silentLogger,
   TemplateRegistry,
   WorkflowRegistry,
-  type OrcaEvent,
-} from "@orca/core";
+  type OrreryEvent,
+} from "@orrery/core";
 import {
   autoHumanInput,
   LocalWorkspaceProvider,
   Orchestrator,
   type HumanInputPort,
   type HumanInputQuery,
-} from "@orca/engine";
-import { memoryStores } from "@orca/store";
-import { scriptedAgentSpec } from "@orca/testing";
+} from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
+import { scriptedAgentSpec } from "@orrery/testing";
 
 const dirs: string[] = [];
 afterAll(async () => {
@@ -93,12 +93,12 @@ class Answering implements HumanInputPort {
 }
 
 async function run(elicit: Record<string, unknown>, humanInput: HumanInputPort) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-question-e2e-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-question-e2e-"));
   dirs.push(dir);
   const agent = scriptedAgentSpec({
     id: "scripted",
     playbookJson: { kinds: { note: [{ elicit, body: "answer={answer}\n" }] } },
-    stateFile: join(dir, ".orca-test", "state.json"),
+    stateFile: join(dir, ".orrery-test", "state.json"),
     roles: ["builder"],
   });
   const orchestrator = new Orchestrator({
@@ -120,7 +120,7 @@ async function run(elicit: Record<string, unknown>, humanInput: HumanInputPort) 
   return { events, answer: answer ? (JSON.parse(answer) as unknown) : undefined };
 }
 
-const requested = (events: OrcaEvent[]) =>
+const requested = (events: OrreryEvent[]) =>
   events.filter((e) => e.type === "human.requested").map((e) => e.payload as Record<string, unknown>);
 
 describe("an agent's question mid-turn (#1133, #1169)", () => {

@@ -6,7 +6,7 @@
  * schema is the contract: a field the daemon forgot, or one it invented, fails here and not
  * in a renderer. The two that would otherwise drift are pinned to their other implementation
  * instead of to a literal - `items.list`'s classification against `PlanService.schedule()`,
- * and `schedule.explain` against `PlanService.explain()`, which is what `orca plan explain`
+ * and `schedule.explain` against `PlanService.explain()`, which is what `orrery plan explain`
  * prints.
  */
 import { describe, expect, it } from "vitest";
@@ -29,7 +29,7 @@ import {
   ScheduleExplainResultSchema,
   ScheduleGetResultSchema,
   type NotificationMessage,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { ReadModel, Subscription, methodsFor, type MethodContext } from "../src/index.js";
 import { planFixture, planFixtureWithLiveClaim } from "./plan-fixture.js";
 
@@ -132,7 +132,7 @@ describe("plan reads", () => {
     expect(schedule.openDecisions.map((d) => d.key)).toEqual(["datastore"]);
   });
 
-  it("schedule.explain is `orca plan explain`'s output, line for line", async () => {
+  it("schedule.explain is `orrery plan explain`'s output, line for line", async () => {
     const f = await planFixture();
     for (const slug of ["auth-api", "auth-ui", "auth-store", "auth-crypto", "auth-legacy"]) {
       const { lines } = ScheduleExplainResultSchema.parse(
@@ -278,7 +278,7 @@ describe("plan reads", () => {
       await f.plans.risksList({ planId: f.planId }),
       await f.plans.decisionsList({ planId: f.planId }),
     ]);
-    // The only durations, completion percentages or forecasts ORCA could put on the wire
+    // The only durations, completion percentages or forecasts Orrery could put on the wire
     // would be invented ones, so none of the field names that would carry them exists.
     for (const forbidden of ["eta", "etaMs", "readyBy", "estimatedAt", "percentComplete", "remainingMs", "dueAt"])
       expect(everything).not.toContain(`"${forbidden}"`);
@@ -421,7 +421,7 @@ describe("plan writes", () => {
 
 describe("the plan surface in the handshake", () => {
   const base = (f: Awaited<ReturnType<typeof planFixture>>, readOnly: boolean): MethodContext => ({
-    orcaVersion: "0.5.0",
+    orreryVersion: "0.5.0",
     capabilities: readOnly ? ["runs.read", "plan.read"] : ["runs.read", "runs.control", "plan.read", "plan.write"],
     reads: f.reads,
     // Both switches, because `--read-only` is one switch over both halves: the run controls
@@ -449,7 +449,7 @@ describe("the plan surface in the handshake", () => {
     const f = await planFixture();
     const runsOnly = new ReadModel({ orchestrator: f.orchestrator, clock: f.clock });
     expect(runsOnly.plans).toBeUndefined();
-    const table = methodsFor({ orcaVersion: "0.5.0", capabilities: ["runs.read"], reads: runsOnly });
+    const table = methodsFor({ orreryVersion: "0.5.0", capabilities: ["runs.read"], reads: runsOnly });
     for (const method of PLAN_READ_METHODS) expect(Object.keys(table)).not.toContain(method);
   });
 });

@@ -8,7 +8,7 @@
  *   main makes a fresh one and runs nothing unless it is the same.
  * - **The person's paths.** The updater's paths are what the person typed, saved with the
  *   host key and workspace they were approved on, and apply to that server only. The file
- *   must be `orca-release.py`. The daemon's `hello.deployment` is a hint that must match them.
+ *   must be `orrery-release.py`. The daemon's `hello.deployment` is a hint that must match them.
  * - **Only forward, only this app's release.** Main checks that the target is a release, is
  *   this app's own version, and is newer than what the server runs; the command carries the
  *   release the preview saw (`--expect-current`), which the updater checks again under its
@@ -22,13 +22,13 @@
  */
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
-import type { ManagedDeployment } from "@orca/protocol";
+import type { ManagedDeployment } from "@orrery/protocol";
 import {
   RemoteCommandRefused,
   TunnelRefusal,
   type RemoteCommand,
   type TunnelRefusalCode,
-} from "@orca/protocol/remote-access";
+} from "@orrery/protocol/remote-access";
 import {
   classifyServerUpdate,
   samePaths,
@@ -76,7 +76,7 @@ export interface ServerUpdaterDeps {
     onLine: (stream: "stdout" | "stderr", line: string) => void,
   ): { command: RemoteCommand } | undefined;
   /** A fresh authenticated hello on the current connection. */
-  hello(): Promise<{ orcaVersion: string; workspaceId?: string }>;
+  hello(): Promise<{ orreryVersion: string; workspaceId?: string }>;
   onProgress(progress: ServerUpdateProgress): void;
   /** How long a restarted server has to answer with its new version. */
   confirm?: { attempts: number; delayMs: number };
@@ -248,7 +248,7 @@ export class ServerUpdater {
     for (let attempt = 0; attempt < attempts && !this.stopped; attempt++) {
       if (attempt > 0) await sleep(delayMs);
       if (!same()) break;
-      let hello: { orcaVersion: string; workspaceId?: string };
+      let hello: { orreryVersion: string; workspaceId?: string };
       try {
         hello = await this.deps.hello();
       } catch {
@@ -256,8 +256,8 @@ export class ServerUpdater {
       }
       // The connection may have moved while the hello was in flight: its answer is not this server's.
       if (!same() || hello.workspaceId !== server.workspaceId) break;
-      serverVersion = hello.orcaVersion;
-      if (hello.orcaVersion === version) return { status: "updated", version };
+      serverVersion = hello.orreryVersion;
+      if (hello.orreryVersion === version) return { status: "updated", version };
     }
     return { status: "unknown", reason, ...(serverVersion !== undefined ? { serverVersion } : {}) };
   }

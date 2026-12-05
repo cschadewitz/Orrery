@@ -25,7 +25,7 @@ def write_fixture(destination, producer_output=None, daemon=None):
         raise ValueError("producer output and daemon must be supplied together")
     if producer_output is not None:
         producer_output = Path(producer_output)
-        identity_bytes = (producer_output / "orca-build.json").read_bytes()
+        identity_bytes = (producer_output / "orrery-build.json").read_bytes()
         receipt = json.loads((producer_output / "fixture-provenance.json").read_bytes())
         if (not isinstance(receipt, dict) or receipt.get("kind") != "fixture"
                 or receipt.get("identitySha256") != sha(identity_bytes)):
@@ -43,14 +43,14 @@ def write_fixture(destination, producer_output=None, daemon=None):
     # not regenerated: changing a template must fail until deliberately reviewed.
     shutil.copytree(SOURCE, destination)
     destination = Path(destination)
-    resources = destination / "ORCA.app/Contents/Resources"
-    (resources / "daemon/orca-daemon.mjs.txt").rename(resources / "daemon/orca-daemon.mjs")
+    resources = destination / "Orrery.app/Contents/Resources"
+    (resources / "daemon/orrery-daemon.mjs.txt").rename(resources / "daemon/orrery-daemon.mjs")
     if producer_output is None:
         return
 
-    (resources / "orca-build.json").write_bytes(identity_bytes)
-    (resources / "daemon/orca-daemon.mjs").write_bytes(daemon_bytes)
-    plist_path = destination / "ORCA.app/Contents/Info.plist"
+    (resources / "orrery-build.json").write_bytes(identity_bytes)
+    (resources / "daemon/orrery-daemon.mjs").write_bytes(daemon_bytes)
+    plist_path = destination / "Orrery.app/Contents/Info.plist"
     plist = plistlib.loads(plist_path.read_bytes())
     for key, value in (("CFBundleIdentifier", identity["bundleId"]),
                        ("CFBundleShortVersionString", identity["bundleShortVersion"]),
@@ -65,7 +65,7 @@ def write_fixture(destination, producer_output=None, daemon=None):
     manifest["identitySha256"] = sha(identity_bytes)
     for record in manifest["artifacts"]:
         old_path = delivery / record["path"]
-        record["path"] = f"ORCA-{identity['releaseVersion']}-mac-arm64.{record['format']}"
+        record["path"] = f"Orrery-{identity['releaseVersion']}-mac-arm64.{record['format']}"
         old_path.rename(delivery / record["path"])
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     paths = [record["path"] for record in manifest["artifacts"] + manifest["evidence"]]

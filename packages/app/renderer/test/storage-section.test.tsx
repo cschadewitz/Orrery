@@ -44,7 +44,7 @@ it("asks main to restart and switch only after confirming", async () => {
   const { restart } = mount({ phase: "ready", backend: "file" });
   fireEvent.click(screen.getByRole("button", { name: "Switch to SQLite" }));
   expect(restart).not.toHaveBeenCalled();
-  expect(screen.getByText(/ORCA restarts to switch/)).toBeTruthy();
+  expect(screen.getByText(/Orrery restarts to switch/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(restart).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Switch to SQLite" }));

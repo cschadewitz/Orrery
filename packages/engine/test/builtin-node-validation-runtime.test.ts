@@ -1,7 +1,7 @@
 /** Exercise parsed builtin defaults and templates through the real planning service. */
 import { describe, expect, it, vi } from "vitest";
-import { FakeClock, renderTemplate, silentLogger, type NodeDef } from "@orca/core";
-import { memoryStores } from "@orca/store";
+import { FakeClock, renderTemplate, silentLogger, type NodeDef } from "@orrery/core";
+import { memoryStores } from "@orrery/store";
 import { builtinExecutors, PlanService, type StepContext } from "../src/index.js";
 import { PlanDispatchNodeSchema, PlanAwaitNodeSchema } from "../src/plan/nodes.js";
 
@@ -87,9 +87,9 @@ describe("builtin parsing during execution", () => {
       });
       expect(schedule.mock.calls[0]![1]?.policy).toEqual("strategy" in policy ? {} : policy);
       expect(recordArtifact).toHaveBeenCalledWith(
-        expect.objectContaining({ path: ".orca/plans/roadmap/schedule.md" }),
+        expect.objectContaining({ path: ".orrery/plans/roadmap/schedule.md" }),
         expect.any(String),
-        { path: "/tmp/.orca/plans/roadmap/schedule.md" },
+        { path: "/tmp/.orrery/plans/roadmap/schedule.md" },
       );
     },
   );

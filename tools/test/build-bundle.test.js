@@ -14,7 +14,7 @@ let work;
 let root;
 
 beforeEach(() => {
-  work = mkdtempSync(join(tmpdir(), "orca-build-bundle-"));
+  work = mkdtempSync(join(tmpdir(), "orrery-build-bundle-"));
   root = join(work, "checkout");
   mkdirSync(join(root, "packages", "app", "src"), { recursive: true });
   mkdirSync(join(root, "tools"), { recursive: true });
@@ -109,7 +109,7 @@ it.each([
   ["a dot segment", "packages/app/./dist/x.js"],
   ["the package directory itself", "packages/app/package.json"],
   ["an uppercase package name", "packages/APP/dist/x.js"],
-  ["a file in the builder output directory", "packages/app/dist/release/x64/ORCA-Setup.exe"],
+  ["a file in the builder output directory", "packages/app/dist/release/x64/Orrery-Setup.exe"],
   ["the builder output directory, differently cased", "packages/app/dist/Release/latest-x64.yml"],
   ["a segment with a trailing dot", "packages/app/dist/release./x.exe"],
   ["a segment with a trailing space", "packages/app/dist/release /x.exe"],

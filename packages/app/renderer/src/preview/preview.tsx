@@ -21,7 +21,7 @@ import {
   THEMES,
   type ConnectionState,
   type ThemeId,
-} from "@orca/design";
+} from "@orrery/design";
 import {
   Button,
   CanvasControls,
@@ -95,7 +95,7 @@ export default Preview;
 
 function ThemeColumn({ theme }: { theme: ThemeId }): JSX.Element {
   return (
-    <section className="preview__theme orca-surface" data-theme={theme} aria-label={`${theme} theme`}>
+    <section className="preview__theme orrery-surface" data-theme={theme} aria-label={`${theme} theme`}>
       <Text style="eyebrow">{theme}</Text>
 
       <Section title="Type styles">
@@ -153,7 +153,7 @@ function ThemeColumn({ theme }: { theme: ThemeId }): JSX.Element {
           ))}
           <span>
             <StatusChip status="succeeded" aligned="schedule" />
-            <button type="button" className={`orca-badge__why ${textClass("caption")}`} onClick={noop}>
+            <button type="button" className={`orrery-badge__why ${textClass("caption")}`} onClick={noop}>
               why
             </button>
           </span>
@@ -229,13 +229,13 @@ function ThemeColumn({ theme }: { theme: ThemeId }): JSX.Element {
 
       <Section title="Surfaces">
         <Card tone="gate" eyebrow="Gate · waiting 4m">
-          <p className={`orca-card__q ${textClass("body-strong")}`}>
+          <p className={`orrery-card__q ${textClass("body-strong")}`}>
             Ship the migration behind a flag, or hold for review?
           </p>
-          <p className={`orca-card__sub ${textClass("caption")}`}>
+          <p className={`orrery-card__sub ${textClass("caption")}`}>
             <ObjectId id="run_01M4M8A1WDAQMMX98Q6KJH7X8P" name="Database schema" />
           </p>
-          <div className="orca-card__options">
+          <div className="orrery-card__options">
             <Button tone="primary">Ship behind a flag</Button>
             <Button>Hold for review</Button>
           </div>
@@ -251,17 +251,17 @@ function ThemeColumn({ theme }: { theme: ThemeId }): JSX.Element {
         <ConfigField
           label="Daemon URL"
           path="daemon.url"
-          help="Where the app attaches. ORCA_DAEMON_URL overrides it."
+          help="Where the app attaches. ORRERY_DAEMON_URL overrides it."
           onShowRaw={noop}
         >
           {(control) => (
-            <input className={`orca-input ${textClass("mono-body")}`} defaultValue="127.0.0.1:6722" {...control} />
+            <input className={`orrery-input ${textClass("mono-body")}`} defaultValue="127.0.0.1:6722" {...control} />
           )}
         </ConfigField>
         <ConfigField label="Max attempts" path="engine.retries.max" error="Must be a whole number." onShowRaw={noop}>
           {(control) => (
             <input
-              className={`orca-input ${textClass("mono-body")} orca-input--invalid`}
+              className={`orrery-input ${textClass("mono-body")} orrery-input--invalid`}
               defaultValue="two"
               {...control}
             />
@@ -293,7 +293,7 @@ function ThemeColumn({ theme }: { theme: ThemeId }): JSX.Element {
             items={MENU_ITEMS}
             onChoose={noop}
             note={MENU_NOTE}
-            triggerClassName={`orca-btn orca-btn--sm ${textClass("caption")}`}
+            triggerClassName={`orrery-btn orrery-btn--sm ${textClass("caption")}`}
           >
             Open the menu
           </Menu>
@@ -385,7 +385,7 @@ const NARROW_TRAIL: TrailMeasurer = () => ({ available: 420, crumbs: [96, 200, 2
 const MENU_ITEMS: readonly MenuItem[] = [
   { id: "runs", label: "Runs that attempted this", hint: "run" },
   { id: "run", label: "Nightly build", labelId: "run_01M4M8A1WDAQMMX98Q6KJH7X8P" },
-  { id: "link", label: "Copy link", hintMachine: "orca://item/seed-rate-limit" },
+  { id: "link", label: "Copy link", hintMachine: "orrery://item/seed-rate-limit" },
   { id: "id", label: "Copy id", hintMachine: idText("wi_01M4M899VKJZRZSBHNDY5M579G") },
   { id: "release", label: "Release claim", danger: true },
 ];
@@ -398,13 +398,15 @@ const MENU_NOTE = "Nightly build holds this item, and another run may claim it o
 function MenuPicture(): JSX.Element {
   return (
     <div className="preview__menu">
-      <ul className="orca-menu" role="presentation">
-        <li className={`orca-menu__note ${textClass("caption")}`}>{MENU_NOTE}</li>
+      <ul className="orrery-menu" role="presentation">
+        <li className={`orrery-menu__note ${textClass("caption")}`}>{MENU_NOTE}</li>
         {MENU_ITEMS.map((item) => (
           <li key={item.id}>
-            <span className={`orca-menu__item${item.danger ? " orca-menu__item--danger" : ""} ${textClass("label")}`}>
+            <span
+              className={`orrery-menu__item${item.danger ? " orrery-menu__item--danger" : ""} ${textClass("label")}`}
+            >
               {item.danger ? (
-                <span className="orca-menu__glyph" aria-hidden="true">
+                <span className="orrery-menu__glyph" aria-hidden="true">
                   {CHROME_GLYPHS.danger}
                 </span>
               ) : null}
@@ -414,9 +416,9 @@ function MenuPicture(): JSX.Element {
                 <ObjectId id={item.labelId} name={item.label} />
               )}
               {item.hintMachine !== undefined ? (
-                <MachineText text={item.hintMachine} className="orca-menu__machine" />
+                <MachineText text={item.hintMachine} className="orrery-menu__machine" />
               ) : item.hint === undefined ? null : (
-                <span className={`orca-menu__type ${textClass("eyebrow")}`}>{item.hint}</span>
+                <span className={`orrery-menu__type ${textClass("eyebrow")}`}>{item.hint}</span>
               )}
             </span>
           </li>
@@ -439,21 +441,21 @@ function ArmedRowPicture(): JSX.Element {
   const consequence = `Database schema goes back to the scheduler. ${idText(run)} loses its claim on it, and another run may claim it.`;
   const row = (armed: boolean): JSX.Element => (
     <li
-      className={`orca-agents__claim${armed ? " orca-agents__claim--note orca-agents__claim--armed" : ""}`}
+      className={`orrery-agents__claim${armed ? " orrery-agents__claim--note orrery-agents__claim--armed" : ""}`}
       key={String(armed)}
     >
-      <span className={`orca-agents__claim-title ${textClass("label")}`}>
+      <span className={`orrery-agents__claim-title ${textClass("label")}`}>
         <ObjectId id={item} name="Database schema" />
       </span>
       <StatusChip status="succeeded" aligned />
-      <span className={`orca-agents__claim-run ${textClass("label")}`}>
+      <span className={`orrery-agents__claim-run ${textClass("label")}`}>
         <ObjectId id={run} name="Nightly build" />
       </span>
       {armed ? (
-        <span role="group" className="orca-agents__claim-ask" aria-label="Release Database schema?">
+        <span role="group" className="orrery-agents__claim-ask" aria-label="Release Database schema?">
           <Button size="sm">Keep</Button>
           <Button size="sm" tone="danger">
-            <span className="orca-agents__claim-glyph" aria-hidden="true">
+            <span className="orrery-agents__claim-glyph" aria-hidden="true">
               {CHROME_GLYPHS.danger}
             </span>
             Confirm release
@@ -464,7 +466,7 @@ function ArmedRowPicture(): JSX.Element {
       )}
       {armed && (
         <span
-          className={`orca-agents__claim-note orca-agents__claim-consequence ${textClass("caption")}`}
+          className={`orrery-agents__claim-note orrery-agents__claim-consequence ${textClass("caption")}`}
           title={consequence}
         >
           Database schema goes back to the scheduler. <MachineText text={idText(run)} /> loses its claim on it, and
@@ -473,7 +475,7 @@ function ArmedRowPicture(): JSX.Element {
       )}
     </li>
   );
-  return <ul className="orca-agents__claim-list">{[row(false), row(true)]}</ul>;
+  return <ul className="orrery-agents__claim-list">{[row(false), row(true)]}</ul>;
 }
 
 /**
@@ -505,11 +507,11 @@ function TextThatDoesNotFit(): JSX.Element {
       <div className="preview__narrow">
         <Text style="caption">{counts.join(" · ")}</Text>
       </div>
-      <div className="preview__narrow orca-chips">
+      <div className="preview__narrow orrery-chips">
         <Chip>agent</Chip>
         <Chip>{`up to ${counted(3, "attempt")}`}</Chip>
         <Chip>custom:release-train</Chip>
-        <span className={`orca-pinned ${textClass("caption")}`}>
+        <span className={`orrery-pinned ${textClass("caption")}`}>
           <span aria-hidden="true">◷</span> pinned
         </span>
       </div>

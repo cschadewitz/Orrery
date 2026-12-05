@@ -31,7 +31,7 @@ afterEach(async () => {
 describe("diagnostics on a platform with no diagnostics storage (#1205)", () => {
   it("shows nothing pending on a fresh profile, after Keep off and retry, and after reopening", async () => {
     vi.spyOn(process, "platform", "get").mockReturnValue("linux");
-    const profile = await mkdtemp(join(tmpdir(), "orca-diagnostics-linux-"));
+    const profile = await mkdtemp(join(tmpdir(), "orrery-diagnostics-linux-"));
     roots.push(profile);
     const root = join(profile, "diagnostics");
     for (const session of [1, 2]) {
@@ -62,17 +62,17 @@ describe("diagnostics on a platform with no diagnostics storage (#1205)", () => 
 
   it("marks only a platform without a backend as storage-less, not a missing addon", () => {
     vi.spyOn(process, "platform", "get").mockReturnValue("linux");
-    expect(loadNativeDiagnosticsStorage(resolve("orca-unused-diagnostics-data")).platform).toBe(false);
+    expect(loadNativeDiagnosticsStorage(resolve("orrery-unused-diagnostics-data")).platform).toBe(false);
     const original = Object.getOwnPropertyDescriptor(process, "resourcesPath");
     const electron = Object.getOwnPropertyDescriptor(process.versions, "electron");
     try {
       vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
       Object.defineProperty(process.versions, "electron", { value: "44.4.5", configurable: true });
       Object.defineProperty(process, "resourcesPath", {
-        value: resolve("orca-missing-diagnostics-resources"),
+        value: resolve("orrery-missing-diagnostics-resources"),
         configurable: true,
       });
-      expect(loadNativeDiagnosticsStorage(resolve("orca-unused-diagnostics-data")).platform).toBeUndefined();
+      expect(loadNativeDiagnosticsStorage(resolve("orrery-unused-diagnostics-data")).platform).toBeUndefined();
     } finally {
       if (original) Object.defineProperty(process, "resourcesPath", original);
       else Reflect.deleteProperty(process, "resourcesPath");

@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { afterEach, expect, it as platformIt, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { PROTOCOL_VERSION } from "@orca/protocol";
+import { PROTOCOL_VERSION } from "@orrery/protocol";
 import {
   MacRestartVerification,
   MacUpdateOwnedStop,
@@ -64,7 +64,7 @@ it("cleanly stops the exact owned old process, verifies a fresh closed replaceme
   const hello = await f.replacement()!.client.hello("synthetic-authenticated-check", false);
   expect(hello).toMatchObject({
     protocol: PROTOCOL_VERSION,
-    orcaVersion: f.manifest.identity.releaseVersion,
+    orreryVersion: f.manifest.identity.releaseVersion,
     processId: f.replacement()!.child.child.pid,
     identity: { workspaceId: receipt.target.workspaceId, instanceId: f.replacement()!.ready.target.instanceId },
   });
@@ -521,7 +521,7 @@ it.each(["version", "protocol", "pid", "workspace", "boot", "store-dir", "capabi
       ...process,
       hello: async (signal) => {
         const result = (await process.hello(signal)) as {
-          orcaVersion: string;
+          orreryVersion: string;
           protocol: { major: number; minor: number };
           processId: number;
           identity: { workspaceId: string; instanceId: string };
@@ -529,7 +529,7 @@ it.each(["version", "protocol", "pid", "workspace", "boot", "store-dir", "capabi
           capabilities: string[];
           methods: string[];
         };
-        if (kind === "version") result.orcaVersion = "other";
+        if (kind === "version") result.orreryVersion = "other";
         if (kind === "protocol") result.protocol.minor++;
         if (kind === "pid") result.processId++;
         if (kind === "workspace") result.identity.workspaceId = randomUUID();

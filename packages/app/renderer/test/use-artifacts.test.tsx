@@ -2,7 +2,7 @@
 /** Artifact metadata refresh ordering and request bounds at the real notification seam. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import type { ArtifactsListResult, ArtifactView, NotificationMessage } from "@orca/protocol";
+import type { ArtifactsListResult, ArtifactView, NotificationMessage } from "@orrery/protocol";
 import type { BridgeResult } from "../../src/bridge.js";
 import { useArtifactsList, type ArtifactsListQuery } from "../src/artifacts/use-artifacts.js";
 import { artifactRecorded } from "./artifact-events.js";

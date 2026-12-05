@@ -1,9 +1,9 @@
 /**
  * Command steps on the Codex app-server route (#1180), against the real pinned
- * `codex app-server`, when ORCA_CODEX_BIN names the pinned Codex (skipped otherwise). No model
+ * `codex app-server`, when ORRERY_CODEX_BIN names the pinned Codex (skipped otherwise). No model
  * turn is involved:
  *
- * - a command ORCA's policy allows runs with Codex's `command/exec` in the thread's own sandbox,
+ * - a command Orrery's policy allows runs with Codex's `command/exec` in the thread's own sandbox,
  *   its exit code and output captured: it writes in the workspace, and a write outside the
  *   sandbox's writable roots fails;
  * - a command a rule denies, or a person declines, does not run, and only the person's ask is asked;
@@ -15,11 +15,11 @@ import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, silentLogger } from "@orca/core";
-import { LocalHost, openCodexAppServerSession, type OpenCodexAppServerSessionOptions } from "@orca/agents";
+import { AgentSpecSchema, silentLogger } from "@orrery/core";
+import { LocalHost, openCodexAppServerSession, type OpenCodexAppServerSessionOptions } from "@orrery/agents";
 import { modelStandIn, type ModelStandIn } from "./codex-model-stand-in.js";
 
-const CODEX = process.env.ORCA_CODEX_BIN;
+const CODEX = process.env.ORRERY_CODEX_BIN;
 
 describe.skipIf(!CODEX)("command steps against the real pinned Codex", () => {
   let model: ModelStandIn;
@@ -32,10 +32,10 @@ describe.skipIf(!CODEX)("command steps against the real pinned Codex", () => {
   });
   afterAll(() => model?.server.close());
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "orca-1180-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1180-")));
     workspace = join(root, "work");
     // Outside every writable root of the thread: not the workspace, and not under /tmp.
-    outside = await realpath(await mkdtemp(join(homedir(), ".orca-1180-outside-")));
+    outside = await realpath(await mkdtemp(join(homedir(), ".orrery-1180-outside-")));
     codexHome = join(root, "codex-home");
     await mkdir(workspace);
     await mkdir(codexHome);
@@ -48,7 +48,7 @@ describe.skipIf(!CODEX)("command steps against the real pinned Codex", () => {
         `name = "standin"`,
         `base_url = "${model.url}"`,
         `wire_api = "responses"`,
-        `env_key = "ORCA_1180_KEY"`,
+        `env_key = "ORRERY_1180_KEY"`,
       ].join("\n") + "\n",
     );
     return async () => {
@@ -66,7 +66,7 @@ describe.skipIf(!CODEX)("command steps against the real pinned Codex", () => {
         driver: "codex-app-server",
         env: {
           CODEX_HOME: codexHome,
-          ORCA_1180_KEY: "sk-orca-1180-test",
+          ORRERY_1180_KEY: "sk-orrery-1180-test",
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },
@@ -137,7 +137,7 @@ describe.skipIf(!CODEX)("command steps against the real pinned Codex", () => {
         driver: "codex-app-server",
         env: {
           CODEX_HOME: codexHome,
-          ORCA_1180_KEY: "sk-orca-1180-test",
+          ORRERY_1180_KEY: "sk-orrery-1180-test",
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },

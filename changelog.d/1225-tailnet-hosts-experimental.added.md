@@ -3,4 +3,4 @@
   workspace steps turn on with **Tailnet hosts (experimental)** in Config's App preferences
   (after a restart); a daemon's pools, tailnet-bound remotes and the command line's `--tailnet`,
   `push-repo` and `agent` commands turn on with `experimental: { tailnet-hosts: true }` in
-  `orca.config.yaml` (read when the daemon starts), or `ORCA_EXPERIMENTAL=tailnet-hosts`.
+  `orrery.config.yaml` (read when the daemon starts), or `ORRERY_EXPERIMENTAL=tailnet-hosts`.

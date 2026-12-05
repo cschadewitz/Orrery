@@ -23,7 +23,7 @@ vi.mock("../src/config/configuration-studio-context.js", () => ({ useConfigurati
 
 const { HostWorkflowsSection, workflowCopyPlan } = await import("../src/config/host-workflows-section.js");
 
-const root = "/home/a/.local/share/orca-server";
+const root = "/home/a/.local/share/orrery-server";
 const buildPath = `${root}/copied/workflows/build.0123456789abcdef.yaml`;
 const makePath = `${root}/copied/templates/build_make.fedcba9876543210.md`;
 const build: HostWorkflowOfferView = {
@@ -73,7 +73,7 @@ function connect(report: HostWorkflowsView, profile?: typeof lab) {
     snapshot = { ...snapshot, ...next };
     for (const listener of listeners) listener(snapshot);
   };
-  vi.stubGlobal("orca", {
+  vi.stubGlobal("orrery", {
     daemonConnection: {
       read: () => snapshot,
       subscribe: (listener: (target: DaemonTargetSnapshot) => void) => {
@@ -118,7 +118,7 @@ describe("the plan for copying a workflow", () => {
   it("never copies over a workflow the server has from anywhere else, whatever it holds", () => {
     expect(workflowCopyPlan(draft(), view, { ...build, onServer: true })).toEqual({
       kind: "conflict",
-      reason: "The server already has a workflow called build. ORCA does not copy over it, whatever it holds.",
+      reason: "The server already has a workflow called build. Orrery does not copy over it, whatever it holds.",
     });
   });
 

@@ -7,9 +7,9 @@
  * format's epoch. That is what keeps one populated workspace from ever being opened by both
  * backends:
  *
- * - an ORCA from before SQLite does not know that epoch, so it refuses the store as newer than
+ * - an Orrery from before SQLite does not know that epoch, so it refuses the store as newer than
  *   it can open, instead of reading file metadata the switch left behind and has not kept up;
- * - this ORCA's file backend ({@link refuseOtherBackend} in `fileStores`) refuses a store
+ * - this Orrery's file backend ({@link refuseOtherBackend} in `fileStores`) refuses a store
  *   recorded for SQLite, and its SQLite backend refuses a store recorded for files, unless the
  *   caller is a maintenance tool that builds or checks a database beside the files (an import
  *   before the switch, a backup, a verify) and says so;
@@ -20,7 +20,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 
 export const STORE_FORMAT_FILE = "store-format.json";
 
@@ -74,11 +74,11 @@ export function recordedSqliteBinding(dir: string): string | undefined {
 export function refuseOtherBackend(dir: string, opening: StoreBackend): void {
   const recorded = recordedStoreBackend(dir);
   if (recorded === undefined || recorded === opening) return;
-  throw new OrcaError(
+  throw new OrreryError(
     "STORE_FORMAT",
     recorded === "sqlite"
       ? `${dir} keeps its metadata in SQLite (metadata.sqlite); the file-backed metadata beside it is no longer current and is not opened.`
-      : `${dir} keeps its metadata in files; its SQLite database is not what the workspace runs on. Switch the store with \`orca store sqlite switch\` first.`,
+      : `${dir} keeps its metadata in files; its SQLite database is not what the workspace runs on. Switch the store with \`orrery store sqlite switch\` first.`,
     { reason: "OTHER_BACKEND", storeDir: dir, recorded, opening },
   );
 }

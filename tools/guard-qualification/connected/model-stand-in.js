@@ -2,7 +2,7 @@
  * A local stand-in for the model behind a real Claude Code (#706 connected proof). It answers
  * a prompt that ends in `CALL:{"name":…,"input":…}` with exactly that tool call (or, for
  * `CALL:[…]`, those calls in one message), and anything
- * that follows a tool result with "done", so the agent, its adapter and ORCA run for real while
+ * that follows a tool result with "done", so the agent, its adapter and Orrery run for real while
  * no account, key or model spend is involved. It streams, as Claude Code asks it to.
  *
  * It also records what the agent handed back: the tool names offered (on the latest request,

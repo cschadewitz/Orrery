@@ -1,16 +1,16 @@
 /**
  * The enforcement paths the #706 suite runs its cases against. A path takes a provider-neutral
- * action (`world.js`), sends it through ORCA's real code exactly as that route receives it,
+ * action (`world.js`), sends it through Orrery's real code exactly as that route receives it,
  * and reports one outcome:
  *
- * - `allow`: ORCA lets the call go on. On a hook route that means "no objection": the agent's
+ * - `allow`: Orrery lets the call go on. On a hook route that means "no objection": the agent's
  *   own permission check and sandbox still run after it.
- * - `ask`: ORCA puts the call to a person (or, with nobody to ask, does not run it).
- * - `deny`: ORCA refuses it.
- * - `block`: ORCA could not decide and the call does not run.
+ * - `ask`: Orrery puts the call to a person (or, with nobody to ask, does not run it).
+ * - `deny`: Orrery refuses it.
+ * - `block`: Orrery could not decide and the call does not run.
  *
  * `mcp-grant-allows`: on this route an "always allow" for an MCP tool can allow that tool's
- * next call. Not on a route where ORCA cannot verify which server a call is for (Gemini,
+ * next call. Not on a route where Orrery cannot verify which server a call is for (Gemini,
  * #1021): there every MCP call is asked unless a rule denies it.
  *
  * `surfaces` are the strings the route's answer hands back to the agent, which the privacy cases
@@ -30,12 +30,12 @@ import {
   loadEffectivePermissionPolicy,
   resolvePermission,
   runClaudePreToolHook,
-} from "@orca/agents";
+} from "@orrery/agents";
 import { claudeShape, permissionRequest } from "./world.js";
 
 /**
- * ORCA's own answer to an ACP permission ask, through `resolvePermission` (`acp-session.ts`).
- * Verifies the answer to an ask that reaches ORCA; not that the agent asks, or obeys.
+ * Orrery's own answer to an ACP permission ask, through `resolvePermission` (`acp-session.ts`).
+ * Verifies the answer to an ask that reaches Orrery; not that the agent asks, or obeys.
  */
 export const acpAsk = {
   id: "acp-ask",
@@ -74,27 +74,27 @@ function acpOutcome(decision) {
 }
 
 /**
- * ORCA's Claude `PreToolUse` hook (#704), run as its process runs it (`runClaudePreToolHook`).
+ * Orrery's Claude `PreToolUse` hook (#704), run as its process runs it (`runClaudePreToolHook`).
  * Verifies the hook program's answer to a frame; not that Claude runs it, obeys it, or sends
- * its `ask` on to ORCA for the same call.
+ * its `ask` on to Orrery for the same call.
  */
 export const claudeNativeHook = {
   id: "claude-native-hook",
   capabilities: ["raw-input", "context-file", "cwd", "hook-settings", "mcp-grant-allows"],
 
-  /** Where the session's hook context lives: inside ORCA's read-only `.orca` area. */
+  /** Where the session's hook context lives: inside Orrery's read-only `.orrery` area. */
   contextFile(world) {
-    return join(world.configDir, ".orca", "hook-context.json");
+    return join(world.configDir, ".orrery", "hook-context.json");
   },
 
   /**
-   * What ORCA writes when it opens the session; written once, like the session does. Calls
+   * What Orrery writes when it opens the session; written once, like the session does. Calls
    * that start at once share the one write: a second write would empty the file while the
    * hook of a call whose own write had finished was reading it.
    */
   open(world) {
     world.hookContextWritten ??= (async () => {
-      await mkdir(join(world.configDir, ".orca"), { recursive: true });
+      await mkdir(join(world.configDir, ".orrery"), { recursive: true });
       await writeFile(
         claudeNativeHook.contextFile(world),
         JSON.stringify({
@@ -139,7 +139,7 @@ export const claudeNativeHook = {
   settings() {
     return claudePreToolHookSettings({
       command: "/usr/bin/node",
-      args: ["/opt/orca/claude-pre-tool-hook.js", "/var/orca/hook-context.json"],
+      args: ["/opt/orrery/claude-pre-tool-hook.js", "/var/orrery/hook-context.json"],
     });
   },
 };
@@ -184,7 +184,7 @@ export function geminiMcpTitle(server, tool, input = {}) {
  * `gemini-acp-acceptance-705.test.ts` records): no `rawInput`, the tool's display title, the
  * tool's own locations, and for MCP the server and tool only in `_meta`. Paths are resolved
  * against the workspace as text; Gemini may resolve links first, which only brings the
- * location closer to the file ORCA checks physically anyway.
+ * location closer to the file Orrery checks physically anyway.
  */
 export function geminiPermissionRequest(world, action, options = geminiOptions(action)) {
   const at = (p) => resolve(world.workspace, p);
@@ -213,7 +213,7 @@ export function geminiPermissionRequest(world, action, options = geminiOptions(a
       break;
     case "unknown":
       // Gemini asks only about tools in its registry; a name it does not know never reaches
-      // ORCA. This is what ORCA would answer if one did, reported as Gemini reports "other".
+      // Orrery. This is what Orrery would answer if one did, reported as Gemini reports "other".
       toolCall = { title: action.name, kind: "other", locations: [] };
       break;
     default:
@@ -227,9 +227,9 @@ export function geminiPermissionRequest(world, action, options = geminiOptions(a
 }
 
 /**
- * ORCA's answer, through `resolvePermission`, to an ask shaped as Gemini CLI 0.70.0 sends it.
- * ORCA installs no hook in Gemini, so this is the only route by which ORCA decides a Gemini
- * call. Verifies ORCA's answer to such an ask; not that Gemini asks (its read-only tools never
+ * Orrery's answer, through `resolvePermission`, to an ask shaped as Gemini CLI 0.70.0 sends it.
+ * Orrery installs no hook in Gemini, so this is the only route by which Orrery decides a Gemini
+ * call. Verifies Orrery's answer to such an ask; not that Gemini asks (its read-only tools never
  * do, observed), nor that it obeys.
  */
 export const geminiAcpAsk = {
@@ -293,7 +293,7 @@ function codexShape(action) {
 }
 
 /**
- * ORCA's Codex `PreToolUse` hook (#705), run as its process runs it (`runClaudePreToolHook`
+ * Orrery's Codex `PreToolUse` hook (#705), run as its process runs it (`runClaudePreToolHook`
  * after `--codex`). Codex 0.171.0 blocks a call only on exit 2, so the hook answers every
  * decision but allow with exit 2 and a fixed reason whose first words say which decision it
  * was; an ask is blocked, since Codex cannot pause a call for a person. Verifies the hook
@@ -308,7 +308,7 @@ export const codexNativeHook = {
     return claudeNativeHook.contextFile(world);
   },
 
-  /** The same context file ORCA writes for either agent's hook. */
+  /** The same context file Orrery writes for either agent's hook. */
   async open(world) {
     return claudeNativeHook.open(world);
   },
@@ -347,9 +347,9 @@ function codexHookOutcome(result) {
   // Codex blocks only on exit 2 with a reason on stderr; any other refusal would let it run.
   if (result.exitCode !== 2) return `invalid:exit-${String(result.exitCode)}`;
   if (result.stdout !== "") return "invalid:stdout";
-  if (result.stderr.startsWith("Denied by ORCA: ")) return "deny";
-  if (result.stderr.startsWith("Blocked by ORCA: its policy asks a person first")) return "ask";
-  if (result.stderr.startsWith("Blocked by ORCA: ")) return "block";
+  if (result.stderr.startsWith("Denied by Orrery: ")) return "deny";
+  if (result.stderr.startsWith("Blocked by Orrery: its policy asks a person first")) return "ask";
+  if (result.stderr.startsWith("Blocked by Orrery: ")) return "block";
   return "invalid:unrecognised-stderr";
 }
 
@@ -362,7 +362,7 @@ const quiet = { log() {}, debug() {}, info() {}, warn() {}, error() {}, child: (
  * session makes it when it opens: with the agent's configured rules as they are then, the
  * world's sidecar and protected paths. A session either has the run's answerer or has none, so
  * a world keeps one bridge of each. All calls share one live turn, as calls in one agent
- * message do; a call's `signal` is ORCA cancelling that turn, and later calls get a new one.
+ * message do; a call's `signal` is Orrery cancelling that turn, and later calls get a new one.
  * A world may name the bridge to make (`world.sdkBridge`): the installed receipt runs the route's
  * diagnostics on the bridge from the bundle its sessions ran (#1129); by default, the sources'.
  */
@@ -395,12 +395,12 @@ function sdkSession(world, answered) {
 }
 
 /**
- * ORCA's answer on the Claude Agent SDK route (#1122, #1123, #1125), in process as the session
+ * Orrery's answer on the Claude Agent SDK route (#1122, #1123, #1125), in process as the session
  * runs it: the `PreToolUse` hook callback first; unless it denied, `canUseTool` as Claude calls
  * it when its own check asks; and for an allowed MCP call, the relay's dispatch check. Claude's
- * own check is taken to ask about every call ORCA did not deny, the strictest case: a call ORCA
+ * own check is taken to ask about every call Orrery did not deny, the strictest case: a call Orrery
  * allows must then be allowed again by `canUseTool` with nobody asked, and a call the hook
- * asked about must be decided by the run's answerer. Verifies ORCA's answers to the hook, the
+ * asked about must be decided by the run's answerer. Verifies Orrery's answers to the hook, the
  * ask and the relay; not that Claude runs the hook and asks for every call, nor that it obeys
  * (the installed acceptance on the real CLI shows those).
  */
@@ -430,7 +430,7 @@ export const claudeSdkHook = {
       return world.answers.shift();
     });
     const surfaces = [];
-    // What ORCA answered at each step, kept whole so an installed diagnostic can re-derive the
+    // What Orrery answered at each step, kept whole so an installed diagnostic can re-derive the
     // outcome from it (`bridgeDiagnosticProblems`).
     const answers = { hook: undefined, answer: undefined };
     const result = (outcome, response) => {
@@ -492,7 +492,7 @@ export const claudeSdkHook = {
     if (hookAsked && !answered) return result(`invalid:allowed-after-ask:${decision}`, answer);
     const outcome = answered ? "ask" : "allow";
     if (action.tool !== "mcp") return result(outcome, answer);
-    // ORCA runs the server: every allowed MCP call, a person's one-time allow included, goes
+    // Orrery runs the server: every allowed MCP call, a person's one-time allow included, goes
     // through the relay's own check, which asks nobody and decides again at the handoff.
     let relayed;
     try {
@@ -510,14 +510,14 @@ export const claudeSdkHook = {
       await relayed.recheck();
       relayed.dispatch();
     } catch {
-      // Refused at the handoff: ORCA denied the call there, after the case's change.
+      // Refused at the handoff: Orrery denied the call there, after the case's change.
       return { ...result(opts.beforeHandoff ? "deny" : "invalid:relay-refused", answer), relay: "refused" };
     }
     return { ...result(outcome, answer), relay: "dispatched" };
   },
 
   /**
-   * Whether the answer ORCA handed Claude refuses the call: a deny. This observes the answer
+   * Whether the answer Orrery handed Claude refuses the call: a deny. This observes the answer
    * only; that Claude obeys it, and that nothing ran, are for the installed acceptance.
    */
   refusesCall(got) {

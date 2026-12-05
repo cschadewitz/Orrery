@@ -30,7 +30,7 @@ it("a six-grant owned-only MCP client admits isolated direct roots without plan 
         "-qm",
         "base",
       );
-      const configPath = join(dir, "orca.config.yaml");
+      const configPath = join(dir, "orrery.config.yaml");
       const config = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
       config.workspace = { provider: "git-worktree", repo: "repo", worktreeRoot: "trees", isolateRoots: true };
       await writeFile(configPath, JSON.stringify(config));
@@ -46,7 +46,7 @@ it("a six-grant owned-only MCP client admits isolated direct roots without plan 
   const first = await f.start(peer, "gate", "first-root");
   const second = await f.start(peer, "gate", "second-root");
   expect(first.runId).not.toBe(second.runId);
-  const receiptDir = join(repo, ".git", "orca-root-workspaces");
+  const receiptDir = join(repo, ".git", "orca-root-workspaces"); // rename-keep: the engine keeps the receipts' directory name
   expect((await readdir(receiptDir)).filter((name) => name.endsWith(".json"))).toHaveLength(2);
   const paths = new Set<string>();
   for (const runId of [first.runId, second.runId]) {

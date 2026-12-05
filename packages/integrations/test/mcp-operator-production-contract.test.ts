@@ -6,7 +6,7 @@ import {
   OperatorBoundaryPageResultSchema,
   PROTOCOL_VERSION,
   OPERATOR_MAX_RESULT_BYTES,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { MCP_OPERATIONS, type AuthenticatedOperatorBackend } from "../src/mcp/contracts.js";
 import { createOperatorServer } from "../src/mcp/server.js";
 import { DaemonOperatorBackend } from "../src/mcp/backend.js";
@@ -28,7 +28,7 @@ const page = () => ({
 const discovery = () => ({
   target: f.params.target,
   protocol: PROTOCOL_VERSION,
-  orcaVersion: "test",
+  orreryVersion: "test",
   principalId: "caller",
   authentication: "credential",
   scope: { runs: "all", workflows: "*", permissions: ["runs.read"] },
@@ -99,7 +99,7 @@ it("keeps absent aliases undiscoverable and refuses calls before argument diagno
     operation === "discover" ? { ...discovery(), operations: ["operator.discover"] } : page(),
   );
   const client = await connect(calls);
-  expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["discover_orca"]);
+  expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["discover_orrery"]);
   const response = await client.callTool({ name: "revise_input", arguments: { invalid: "PRIVATE" } });
   expect(JSON.stringify(response)).toContain("NOT_SUPPORTED");
   expect(calls.mock.calls.every(([op]) => op === "discover")).toBe(true);
@@ -179,11 +179,11 @@ it("bounds authenticated HTTP request bodies before tool execution", async () =>
   );
   const handler = createOperatorHttpHandler({
     daemonEndpoint: "https://daemon",
-    origin: "https://orca.example",
+    origin: "https://orrery.example",
     fetch: fetcher,
   });
   const response = await handler(
-    new Request("https://orca.example/mcp", {
+    new Request("https://orrery.example/mcp", {
       method: "POST",
       headers: {
         Authorization: "Bearer token",

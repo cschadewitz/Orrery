@@ -10,7 +10,7 @@ import { newPromptUrl, promptsUrl } from "../route-table.js";
 
 export function PalettePrompts({ onOpen }: { onOpen: (url: string) => void }): null {
   const keyboard = useKeyboard();
-  const present = useMethodPresent("templates.get") && window.orca.templates !== undefined;
+  const present = useMethodPresent("templates.get") && window.orrery.templates !== undefined;
   useEffect(() => {
     if (!present) return;
     return keyboard.register({
@@ -29,7 +29,7 @@ export function PalettePrompts({ onOpen }: { onOpen: (url: string) => void }): n
  */
 export function PaletteNewPrompt({ onOpen }: { onOpen: (url: string) => void }): null {
   const keyboard = useKeyboard();
-  const present = useMethodPresent("templates.create") && window.orca.templates !== undefined;
+  const present = useMethodPresent("templates.create") && window.orrery.templates !== undefined;
   useEffect(() => {
     if (!present) return;
     return keyboard.register({

@@ -1,7 +1,7 @@
 /**
  * The #706 enforcement cases against the neutral call shape (#1155): every case in
  * tools/guard-qualification/cases.json runs on the ACP, Claude Agent SDK and Codex app-server
- * mappings into `PolicyCall` (`neutral-paths.js`), through ORCA's real decision code, or is
+ * mappings into `PolicyCall` (`neutral-paths.js`), through Orrery's real decision code, or is
  * excluded for that path with a reason. The cases and the world are the #706 suite's own.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

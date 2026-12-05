@@ -1,7 +1,7 @@
 # Bounded persistence baseline
 
-This is the profiling slice [#423](https://github.com/cschadewitz/Project_Orca/issues/423)
-of [#408](https://github.com/cschadewitz/Project_Orca/issues/408). The harness owns only
+This is the profiling slice [#423](https://github.com/cschadewitz/Orrery/issues/423)
+of [#408](https://github.com/cschadewitz/Orrery/issues/408). The harness owns only
 `tools/benchmarks/persistence-baseline/`; evidence and instructions live here. No runtime,
 API, store format, credentials, shared test timeout, coverage threshold or CI changes.
 See [the recorded baseline](baseline.md) and [report template](evidence-template.md).
@@ -141,7 +141,7 @@ not a paired comparison with it. The historical 55.7% allowance is not a current
   12,000 files and 2 MiB per stdout/stderr stream. Fixed dimensions cap generated work.
   A supervisor scans scratch and process-group RSS every second, so limits are sampled
   stop thresholds with possible overshoot, not kernel quotas. These scans add host I/O.
-- Only a new `orca-persistence-*` child under the selected scratch parent is populated
+- Only a new `orrery-persistence-*` child under the selected scratch parent is populated
   and removed. No existing store path can be passed to the runner. No production data,
   credentials or provider environment is forwarded. Interrupting the supervisor itself
   with SIGKILL can leave scratch state; remove only its known disposable child after

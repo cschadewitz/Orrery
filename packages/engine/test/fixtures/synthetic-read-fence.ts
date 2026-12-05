@@ -6,8 +6,8 @@ import {
   type PolicyEvaluationV1,
   type PolicyPortV1,
   type PolicyVerdictV1,
-} from "@orca/core";
-import { InMemoryExecutionStore, InMemoryLeaseStore, lapsed } from "@orca/store";
+} from "@orrery/core";
+import { InMemoryExecutionStore, InMemoryLeaseStore, lapsed } from "@orrery/store";
 import type { AgentHost } from "../../../agents/src/host.js";
 import { SyntheticReadBoundary, type SyntheticTextRead } from "../../../agents/src/synthetic-read-boundary.js";
 import {

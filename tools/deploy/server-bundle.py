@@ -6,28 +6,28 @@
 
 writes, into OUT:
 
-  orca-server-X.Y.Z-PLATFORM.tar.xz (linux-x64) or .zip (win-x64)   the bundle
-  orca-server-X.Y.Z-PLATFORM.manifest.json                         its SHA-256 manifest (signed)
+  orrery-server-X.Y.Z-PLATFORM.tar.xz (linux-x64) or .zip (win-x64)   the bundle
+  orrery-server-X.Y.Z-PLATFORM.manifest.json                         its SHA-256 manifest (signed)
 
-The bundle holds one top-level directory, orca-server-X.Y.Z-PLATFORM/, with:
+The bundle holds one top-level directory, orrery-server-X.Y.Z-PLATFORM/, with:
 
-  orca-daemon.mjs           the CLI, daemon and ACP facade, bundled (build-daemon.js --server)
+  orrery-daemon.mjs           the CLI, daemon and ACP facade, bundled (build-daemon.js --server)
   native-io-worker.js       the host-resources worker the daemon starts beside itself
-  claude-pre-tool-hook.mjs  ORCA's Claude tool-call hook, run by the agent beside the daemon (#704)
-  scripted-agent/main.js    the scripted agent `orca demo` starts beside itself
+  claude-pre-tool-hook.mjs  Orrery's Claude tool-call hook, run by the agent beside the daemon (#704)
+  scripted-agent/main.js    the scripted agent `orrery demo` starts beside itself
   runtime/bin/node          the pinned Node runtime the release workflow built and tested with
                             (runtime/node.exe in the Windows bundle, #1238)
   runtime/LICENSE           Node's licence
-  workflows/, templates/    the shipped workflows and templates (${ORCA_RELEASE}/...)
-  release-compatibility.json, package.json, LICENSE, orca-server.json
+  workflows/, templates/    the shipped workflows and templates (${ORRERY_RELEASE}/...)
+  release-compatibility.json, package.json, LICENSE, orrery-server.json
 
 The archive is deterministic for its inputs: sorted entries, one fixed mtime (the source
 commit's), uid/gid 0, and only 0644/0755 modes. The Windows zip is deflated with the same
 order, time (to the zip format's two seconds) and modes, recorded as Unix modes. Only regular files and directories go in;
-tools/deploy/orca-release.py refuses anything else on the way out.
+tools/deploy/orrery-release.py refuses anything else on the way out.
 
 Signing is not done here: release-server-bundle.yml signs the manifest keylessly
-(Sigstore/cosign over GitHub OIDC), and orca-release.py `stage --bundle` verifies that
+(Sigstore/cosign over GitHub OIDC), and orrery-release.py `stage --bundle` verifies that
 signature against the workflow identity it pins before it reads the archive.
 """
 import argparse
@@ -42,8 +42,8 @@ import tarfile
 import time
 import zipfile
 
-SCHEMA = "orca-server-bundle/1"
-ENTRY = "orca-daemon.mjs"
+SCHEMA = "orrery-server-bundle/1"
+ENTRY = "orrery-daemon.mjs"
 # Each platform's archive format and where its Node runtime lies in the bundle.
 PLATFORMS = {
     "linux-x64": {"extension": ".tar.xz", "node": "runtime/bin/node"},
@@ -55,7 +55,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 def names(version, platform=PLATFORM):
-    stem = f"orca-server-{version}-{platform}"
+    stem = f"orrery-server-{version}-{platform}"
     return stem, stem + PLATFORMS[platform]["extension"], stem + ".manifest.json"
 
 
@@ -81,7 +81,7 @@ def collect(version, sha, node, daemon_dir, node_version, platform=PLATFORM):
             raise RuntimeError(f"duplicate bundle path {target}")
         files[target] = (source, executable)
 
-    add(ENTRY, daemon_dir / "orca-daemon.mjs")
+    add(ENTRY, daemon_dir / "orrery-daemon.mjs")
     add("native-io-worker.js", daemon_dir / "native-io-worker.js")
     add("claude-pre-tool-hook.mjs", daemon_dir / "claude-pre-tool-hook.mjs")
     add("scripted-agent/main.js", daemon_dir / "scripted-agent" / "main.js")
@@ -100,9 +100,9 @@ def collect(version, sha, node, daemon_dir, node_version, platform=PLATFORM):
     add("release-compatibility.json", REPO / "release-compatibility.json")
     add("LICENSE", REPO / "LICENSE")
     # The two `.js` programs beside the entry are ESM whatever lies above the release directory.
-    add("package.json", json.dumps({"name": "orca-server", "version": version, "private": True,
+    add("package.json", json.dumps({"name": "orrery-server", "version": version, "private": True,
                                     "type": "module"}, indent=2).encode() + b"\n")
-    add("orca-server.json", json.dumps({"schema": SCHEMA, "version": version, "sourceSha": sha,
+    add("orrery-server.json", json.dumps({"schema": SCHEMA, "version": version, "sourceSha": sha,
                                         "platform": platform, "entry": ENTRY, "node": runtime,
                                         "nodeVersion": node_version}, indent=2).encode() + b"\n")
     for target, (source, _) in files.items():
@@ -174,7 +174,7 @@ def assemble(version, sha, node, daemon_dir, out, mtime, node_version, platform=
     compatibility = json.loads((REPO / "release-compatibility.json").read_text())
     manifest = {
         "schema": SCHEMA,
-        "name": "orca-server",
+        "name": "orrery-server",
         "version": version,
         "sourceSha": sha,
         "platform": platform,

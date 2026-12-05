@@ -71,7 +71,7 @@ export default {
     schema: [],
     messages: {
       colour:
-        "Literal colour `{{text}}` in `style.{{prop}}`. Reference a token — `var(--status-failed)`, or `v('status-failed')` from @orca/design. If none names it, add it to packages/design/tokens.json and run `pnpm run design:build`.",
+        "Literal colour `{{text}}` in `style.{{prop}}`. Reference a token — `var(--status-failed)`, or `v('status-failed')` from @orrery/design. If none names it, add it to packages/design/tokens.json and run `pnpm run design:build`.",
       size: "Literal size `{{text}}` in `style.{{prop}}`. Use a spacing or size token — `var(--space-3)`.",
       numeric:
         "Numeric `style.{{prop}}` renders as `{{text}}px`. Use a spacing or size token — `var(--space-3)` — or a class from components.css.",

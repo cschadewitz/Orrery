@@ -8,9 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { afterEach, expect, it, vi } from "vitest";
-import { InputsAnswerParamsSchema } from "@orca/protocol";
-import { systemClock, type ActionEvidenceV1 } from "@orca/core";
-import { fileStores, workspaceIdentity, lapsed } from "@orca/store";
+import { InputsAnswerParamsSchema } from "@orrery/protocol";
+import { systemClock, type ActionEvidenceV1 } from "@orrery/core";
+import { fileStores, workspaceIdentity, lapsed } from "@orrery/store";
 import {
   askHumanInput,
   LiveHumanInput,
@@ -18,8 +18,8 @@ import {
   claimOriginalDelivery,
   readOriginalDelivery,
   type HumanInputQuery,
-} from "@orca/engine";
-import { createStrictPermissionSource, createStrictPolicyPort } from "@orca/agents";
+} from "@orrery/engine";
+import { createStrictPermissionSource, createStrictPolicyPort } from "@orrery/agents";
 import { CredentialStore } from "../../daemon/src/auth/credentials.js";
 import { Authorizer, OwnershipStore, authInvalid, bindPrincipal } from "../../daemon/src/auth/index.js";
 import { scopedPermissionMethods } from "../../daemon/src/scoped-permission-bridge.js";
@@ -39,13 +39,13 @@ const unavailable = (): never => {
 };
 const complete = <T>(value: T) => ({ state: "complete" as const, value });
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "orca-protected-owner-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-protected-owner-"));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const config = join(root, "workspace"),
     control = join(root, "control"),
     releases = join(root, "releases");
-  const storeDir = join(config, ".orca"),
-    sidecar = join(config, "orca.permissions.json");
+  const storeDir = join(config, ".orrery"),
+    sidecar = join(config, "orrery.permissions.json");
   for (const path of [config, control, releases, storeDir]) await mkdir(path, { mode: 0o700 });
   await workspaceIdentity(storeDir);
   const roots = resolveManagedRootBinding(
@@ -271,7 +271,7 @@ async function fixture() {
       coverageAndState: complete(true),
       mandatoryHuman: complete(false),
       profile: complete({
-        profileRef: "orca-owned-file-read-v1",
+        profileRef: "orrery-owned-file-read-v1",
         minimumCoverage: "policy-per-ask",
         facts: {
           rawDuplicateKeyValidation: "complete-or-absent",
@@ -355,7 +355,7 @@ async function fixture() {
     dispatch(
       JSON.stringify({ kind: "request", id: 1, method, params }),
       methods,
-      bindPrincipal({ orcaVersion: "test", capabilities: [] }, principal, { transport: "http" }),
+      bindPrincipal({ orreryVersion: "test", capabilities: [] }, principal, { transport: "http" }),
     );
   return {
     root,

@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { JudgeStatusResultSchema, type JudgeKeyState, type JudgeStatusResult } from "@orca/protocol";
+import { JudgeStatusResultSchema, type JudgeKeyState, type JudgeStatusResult } from "@orrery/protocol";
 import { JudgeSetup } from "../src/config/judge-setup.js";
 import { judgeSetupSteps } from "../src/config/judge-setup-model.js";
 import { AS_OF, HELLO } from "./fixtures.js";
@@ -97,11 +97,11 @@ describe("#701 judge setup steps", () => {
   it("names the budget command for each state", () => {
     expect(byId(status({ budget: { state: "uninitialized" } })).budget).toMatchObject({
       state: "todo",
-      command: "orca judge budget init",
+      command: "orrery judge budget init",
     });
     expect(byId(status({ budget: { state: "refused" } })).budget).toMatchObject({
       state: "todo",
-      command: "orca judge budget reset",
+      command: "orrery judge budget reset",
     });
     expect(byId(status({ budget: { state: "unsupported", reason: "platform" } })).budget).toMatchObject({
       state: "blocked",
@@ -122,7 +122,7 @@ describe("#701 judge setup on the Config surface", () => {
       connection: {
         state: "live",
         since: AS_OF,
-        orcaVersion: HELLO.orcaVersion,
+        orreryVersion: HELLO.orreryVersion,
         capabilities: HELLO.capabilities,
         methods: [...methods],
       },
@@ -145,7 +145,7 @@ describe("#701 judge setup on the Config surface", () => {
 
   it("lists the steps, with the owner command for one still to do", async () => {
     const read = show([...(HELLO.methods ?? []), "judge.status"], status({ budget: { state: "uninitialized" } }));
-    await waitFor(() => expect(screen.getByText("orca judge budget init")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("orrery judge budget init")).toBeTruthy());
     expect(screen.getByLabelText("Judge setup steps").querySelectorAll("[data-judge-step]").length).toBe(5);
     expect(screen.getByText("inactive")).toBeTruthy();
     expect(read.reads()).toBeGreaterThan(0);
@@ -156,7 +156,7 @@ describe("#701 judge setup on the Config surface", () => {
       connection: {
         state: "live",
         since: AS_OF,
-        orcaVersion: HELLO.orcaVersion,
+        orreryVersion: HELLO.orreryVersion,
         capabilities: HELLO.capabilities,
         methods: [...(HELLO.methods ?? []), "judge.status"],
       },
@@ -183,18 +183,18 @@ describe("#701 judge setup on the Config surface", () => {
     await waitFor(() => expect(replies.length).toBe(1));
     // The first daemon answers: casey's grants are shown.
     await act(async () => replies[0]!({ ok: true, result: status({ budget: { state: "uninitialized" } }) }));
-    await waitFor(() => expect(screen.getByText("orca judge budget init")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("orrery judge budget init")).toBeTruthy());
 
     // Switch daemons: what was shown goes at once, before the new read answers.
     target = { epoch: 2, identity: { workspaceId: "w2", instanceId: "i2" } };
     act(() => listeners.forEach((listener) => listener()));
     await waitFor(() => expect(replies.length).toBe(2));
-    expect(screen.queryByText("orca judge budget init")).toBeNull();
+    expect(screen.queryByText("orrery judge budget init")).toBeNull();
 
     // The new daemon refuses the read: the first daemon's status is not shown again.
     await act(async () => replies[1]!({ ok: false, error: { code: "AUTH_FORBIDDEN", message: "no" } }));
     expect(screen.getByText("The judge's setup could not be read.")).toBeTruthy();
-    expect(screen.queryByText("orca judge budget init")).toBeNull();
+    expect(screen.queryByText("orrery judge budget init")).toBeNull();
   });
 
   it("drops a reply that arrives after a switch, even if it is the newer request's twin", async () => {
@@ -202,7 +202,7 @@ describe("#701 judge setup on the Config surface", () => {
       connection: {
         state: "live",
         since: AS_OF,
-        orcaVersion: HELLO.orcaVersion,
+        orreryVersion: HELLO.orreryVersion,
         capabilities: HELLO.capabilities,
         methods: [...(HELLO.methods ?? []), "judge.status"],
       },
@@ -232,10 +232,10 @@ describe("#701 judge setup on the Config surface", () => {
     await waitFor(() => expect(replies.length).toBe(2));
     // Out of order: the new daemon answers first, then the old one's reply arrives late.
     await act(async () => replies[1]!({ ok: true, result: status({ budget: { state: "refused" } }) }));
-    await waitFor(() => expect(screen.getByText("orca judge budget reset")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("orrery judge budget reset")).toBeTruthy());
     await act(async () => replies[0]!({ ok: true, result: status({ budget: { state: "uninitialized" } }) }));
-    expect(screen.getByText("orca judge budget reset")).toBeTruthy();
-    expect(screen.queryByText("orca judge budget init")).toBeNull();
+    expect(screen.getByText("orrery judge budget reset")).toBeTruthy();
+    expect(screen.queryByText("orrery judge budget init")).toBeNull();
   });
 
   it("is not offered by a daemon that does not list judge.status", () => {

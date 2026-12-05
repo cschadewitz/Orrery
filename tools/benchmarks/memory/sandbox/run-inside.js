@@ -1,11 +1,11 @@
 /**
  * Runs one command inside a sandbox of its own, as the agents' account, and ends the sandbox
  * with it (#1390, #1392). It is how the memory benchmark's diagnostics start real agents on a
- * runner: the ORCA daemon, the agents and the stand-in model are all processes of the command,
+ * runner: the Orrery daemon, the agents and the stand-in model are all processes of the command,
  * so all of them are inside.
  *
  *   sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-inside.js \
- *     --account orca-bench [--read-only <dir>]... [--env NAME=VALUE]... [--cwd <dir>] \
+ *     --account orrery-bench [--read-only <dir>]... [--env NAME=VALUE]... [--cwd <dir>] \
  *     [--output <file outside>] [--collect <file inside>=<file outside>]... \
  *     [--report report.json] -- command...
  *
@@ -303,7 +303,7 @@ async function run(
 
   // The files are this invocation's: one left by another is not there to be read in its place.
   for (const file of [outputFile, ...collect.map((each) => each.outside)]) if (file) rmSync(file, { force: true });
-  const stateDir = mkdtempSync(join(tmpdir(), "orca-run-inside-"));
+  const stateDir = mkdtempSync(join(tmpdir(), "orrery-run-inside-"));
   let sandbox;
   try {
     at("sandbox");

@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OrcaEventSchema, parseWorkflow, readJsonl, type WorkflowDefinition } from "@orca/core";
+import { OrreryEventSchema, parseWorkflow, readJsonl, type WorkflowDefinition } from "@orrery/core";
 import { FileExecutionStore, publicInputVars } from "../src/execution-store.js";
 import { FileWorkflowVersionStore } from "../src/workflow-store.js";
 import { JsonlEventStore } from "../src/jsonl-event-store.js";
@@ -16,7 +16,7 @@ export const CANDIDATE = "synthetic-candidate-a";
 const secret = "synthetic-recovery-private-input-8934";
 const digest = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
 export async function recoveryFixture() {
-  const base = await mkdtemp(join(tmpdir(), "orca-recovery-validation-"));
+  const base = await mkdtemp(join(tmpdir(), "orrery-recovery-validation-"));
   const roots = ["store-app", "store-cli-acp", "app", "configuration"].map((id) => join(base, id));
   const plan: RecoveryInventoryPlan = {
     candidateRef: CANDIDATE,
@@ -114,15 +114,15 @@ export async function recoveryFixture() {
         ],
       });
     } else {
-      await writeFile(join(path, "orca.config.yaml"), "storeDir: ../store-cli-acp\n", { mode: 0o600 });
-      await writeFile(join(path, "orca.permissions.json"), '{"version":1,"agents":{}}', { mode: 0o600 });
+      await writeFile(join(path, "orrery.config.yaml"), "storeDir: ../store-cli-acp\n", { mode: 0o600 });
+      await writeFile(join(path, "orrery.permissions.json"), '{"version":1,"agents":{}}', { mode: 0o600 });
       plan.roots.push({
         id,
         role: "configuration",
         path,
         components: [
-          { id: "configuration", paths: ["orca.config.yaml"], state: "present", candidateRef: CANDIDATE },
-          { id: "permissions", paths: ["orca.permissions.json"], state: "present", candidateRef: CANDIDATE },
+          { id: "configuration", paths: ["orrery.config.yaml"], state: "present", candidateRef: CANDIDATE },
+          { id: "permissions", paths: ["orrery.permissions.json"], state: "present", candidateRef: CANDIDATE },
           { id: "assets", paths: ["assets"], state: "not-applicable", candidateRef: CANDIDATE },
           { id: "credentials", paths: ["auth"], state: "not-applicable", candidateRef: CANDIDATE },
         ],
@@ -153,7 +153,7 @@ export async function readSyntheticStores(
       const workflow = await workflows.get("workflow", "1");
       const generation = await execution.getGeneration("generation");
       // readJsonl has no mkdir, lock, repair or recovery; all synthetic lines are committed.
-      const events = await readJsonl(join(root.path, "runs/run.jsonl"), OrcaEventSchema, {
+      const events = await readJsonl(join(root.path, "runs/run.jsonl"), OrreryEventSchema, {
         onCorrupt: () => {
           throw new Error("SEMANTIC_UNREADABLE");
         },

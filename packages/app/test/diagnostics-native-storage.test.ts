@@ -22,7 +22,7 @@ it("serializes native work and retains ownership until a delayed operation settl
     if (operation === "remove") await wait;
     return undefined;
   });
-  const root = join(tmpdir(), "orca-native-port-fixture");
+  const root = join(tmpdir(), "orrery-native-port-fixture");
   const storage = createHandleRelativeStorage(root, { abi: 1, platform: "posix-fixture", call });
   expect(await storage.native.verifyRoot(root)).toBe(true);
   const pending = storage.native.remove(join(root, "setting.json"));
@@ -39,7 +39,7 @@ it("serializes native work and retains ownership until a delayed operation settl
 it.runIf(process.platform !== "darwin")(
   "fixed production loader and initializer remain unavailable without file/key/picker work",
   async () => {
-    const directory = await mkdtemp(join(tmpdir(), "orca-disabled-native-"));
+    const directory = await mkdtemp(join(tmpdir(), "orrery-disabled-native-"));
     try {
       const root = join(directory, "diagnostics");
       const available = vi.fn(async () => true);
@@ -75,7 +75,7 @@ it.runIf(process.platform !== "darwin")(
 it.runIf(process.platform === "linux")(
   "compiles and exercises actual handle-relative syscalls, lock exclusion, unsafe files, no-clobber and parent replacement",
   async () => {
-    const directory = await mkdtemp(join(tmpdir(), "orca-storage-syscalls-"));
+    const directory = await mkdtemp(join(tmpdir(), "orrery-storage-syscalls-"));
     try {
       const executable = join(directory, "fixture");
       const source = fileURLToPath(new URL("./recovery-preparation/native-storage-syscalls.c", import.meta.url));

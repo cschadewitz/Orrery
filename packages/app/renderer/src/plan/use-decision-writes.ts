@@ -8,7 +8,7 @@
  * naming the items whose dependencies it reopens.
  */
 import { useMemo, useRef } from "react";
-import type { DecisionView } from "@orca/protocol";
+import type { DecisionView } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import type { PaletteChoice } from "../keyboard-map.js";
 import { usePaletteWrites, type PaletteWrite } from "../palette/use-write-actions.js";
@@ -50,7 +50,7 @@ export function useDecisionWrites(planId: string, decision: DecisionView | undef
           tone: "danger",
           confirm: reopenQuestion(d),
           action: () => {
-            void window.orca.plan.reopen({ planId, key: d.key }).then((result) => {
+            void window.orrery.plan.reopen({ planId, key: d.key }).then((result) => {
               say.current(
                 result.ok
                   ? `${d.key} is open again; ${result.result.reopenedDependencyIds.length} reopened with it.`
@@ -80,7 +80,7 @@ export function useDecisionWrites(planId: string, decision: DecisionView | undef
               })),
             ),
           choose: (option) => {
-            void window.orca.plan.decide(decideParams(planId, d.key, option, "")).then((result) => {
+            void window.orrery.plan.decide(decideParams(planId, d.key, option, "")).then((result) => {
               say.current(
                 result.ok
                   ? `${d.key} is decided: ${optionName(d, result.result.choice)}.`

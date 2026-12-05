@@ -24,8 +24,8 @@ let root: string;
 let compiled: ReturnType<typeof compileRetryWorker>;
 const workers: Worker[] = [];
 beforeAll(() => {
-  mkdirSync(join(retrySourceRoot, ".orca"), { recursive: true });
-  root = mkdtempSync(join(retrySourceRoot, ".orca/retry-source-regression-"));
+  mkdirSync(join(retrySourceRoot, ".orrery"), { recursive: true });
+  root = mkdtempSync(join(retrySourceRoot, ".orrery/retry-source-regression-"));
   for (const path of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json", "tsconfig.base.json"])
     cpSync(join(retrySourceRoot, path), join(root, path));
   symlinkSync(join(retrySourceRoot, "node_modules"), join(root, "node_modules"), "junction");
@@ -53,13 +53,13 @@ afterAll(() => {
 
 describe("compiled retry worker contract", () => {
   it("retains source aliases, direct-import identity and dynamic imports without a loader", async () => {
-    const code = `import * as alias from '@orca/core';
+    const code = `import * as alias from '@orrery/core';
       import * as direct from '../../core/src/index.js';
-      if (alias.OrcaError !== direct.OrcaError || alias.parseWorkflow !== direct.parseWorkflow)
+      if (alias.OrreryError !== direct.OrreryError || alias.parseWorkflow !== direct.parseWorkflow)
         throw new Error('Split source module identity');
-      if ((await import('@orca/core')).extractStructuredData !== direct.extractStructuredData)
+      if ((await import('@orrery/core')).extractStructuredData !== direct.extractStructuredData)
         throw new Error('Split dynamic module identity');
-      console.log(JSON.stringify({alias: import.meta.resolve('@orca/core'), direct: import.meta.resolve('../../core/src/index.js')}));`;
+      console.log(JSON.stringify({alias: import.meta.resolve('@orrery/core'), direct: import.meta.resolve('../../core/src/index.js')}));`;
     const { stdout } = await run(process.execPath, ["--input-type=module", "--eval", code], {
       cwd: join(compiled.directory, "packages/engine/src"),
       timeout: 15_000,
@@ -139,7 +139,7 @@ describe("compiled retry worker contract", () => {
   });
 
   it("fails closed on a replaced source-alias link", () => {
-    const path = join(compiled.directory, "node_modules/@orca/core");
+    const path = join(compiled.directory, "node_modules/@orrery/core");
     rmSync(path);
     try {
       symlinkSync(join(compiled.directory, "packages/store"), path, "junction");
@@ -154,8 +154,8 @@ describe("compiled retry worker contract", () => {
   it.each([
     "packages/engine/src/package.json",
     "packages/engine/test/admission-retry-multiprocess/package.json",
-    "packages/engine/node_modules/@orca/core",
-    "packages/engine/src/program/node_modules/@orca/core",
+    "packages/engine/node_modules/@orrery/core",
+    "packages/engine/src/program/node_modules/@orrery/core",
   ])("rejects an added resolution-changing entry at %s", (name) => {
     const path = join(compiled.directory, name);
     mkdirSync(dirname(path), { recursive: true });
@@ -165,7 +165,7 @@ describe("compiled retry worker contract", () => {
       expect(() => compiled.verify()).toThrow("Stale retry worker tree");
     } finally {
       // Remove only added parents, stopping at the original package/source directory.
-      const addition = name.includes("/node_modules/@orca/")
+      const addition = name.includes("/node_modules/@orrery/")
         ? join(compiled.directory, name.split("/node_modules/")[0]!, "node_modules")
         : path;
       if (name.startsWith("packages/engine/node_modules/")) rmSync(dirname(path), { recursive: true });
@@ -201,9 +201,9 @@ describe("compiled retry worker contract", () => {
     expect(await initial.kill()).toEqual({ code: null, signal: "SIGKILL" });
     const emitted = resolve(dirname(initial.child.spawnargs[1]!), "../../../..");
     const scope = join(emitted, "packages/engine/src");
-    const shadow = join(scope, "node_modules/@orca/core");
+    const shadow = join(scope, "node_modules/@orrery/core");
     const marker = join(root, "unverified-module-executed");
-    const code = "console.log(import.meta.resolve('@orca/core'));";
+    const code = "console.log(import.meta.resolve('@orrery/core'));";
     const original = await run(process.execPath, ["--input-type=module", "--eval", code], {
       cwd: scope,
       timeout: 15_000,
@@ -211,7 +211,7 @@ describe("compiled retry worker contract", () => {
     mkdirSync(shadow, { recursive: true });
     writeFileSync(
       join(shadow, "package.json"),
-      JSON.stringify({ name: "@orca/core", type: "module", exports: "./index.js" }),
+      JSON.stringify({ name: "@orrery/core", type: "module", exports: "./index.js" }),
     );
     writeFileSync(
       join(shadow, "index.js"),

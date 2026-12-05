@@ -53,7 +53,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
-import { CHROME_GLYPHS, type ObjectKind } from "@orca/design";
+import { CHROME_GLYPHS, type ObjectKind } from "@orrery/design";
 import { useOptionalKeyboard } from "../keyboard-context.js";
 import { useTransientLayer } from "../layers-context.js";
 import { scopeProps, type KeyboardMap, type Shortcut } from "../keyboard-map.js";
@@ -79,7 +79,7 @@ export interface MenuItem {
   hint?: string;
   /**
    * The same trailing meta when it is machine text — an id, `ai-sdlc · v3 · 7 nodes`,
-   * `orca://` — set in mono and never re-cased. A token from `idText` is drawn as one: its
+   * `orrery://` — set in mono and never re-cased. A token from `idText` is drawn as one: its
    * glyph as decoration, its kind as a word. Takes the place of `hint`; give one or the other.
    */
   hintMachine?: string;
@@ -149,7 +149,7 @@ export interface MenuProps {
   measure?: MenuMeasurer;
   /**
    * Controlled disclosure, for the one case a surface cannot press the trigger itself:
-   * `orca://item/<slug>` lands on Plan **with the explanation open** (#165, #170), and a
+   * `orrery://item/<slug>` lands on Plan **with the explanation open** (#165, #170), and a
    * link that arrives is not a click.
    *
    * Pass both or neither. Everything else stays the primitive's — focus in on open and
@@ -176,11 +176,11 @@ export interface MenuProps {
 }
 
 /** The marker `menu`-scope shortcuts use to find the open menu around the focused item. */
-const MENU_ATTRIBUTE = "data-orca-menu";
+const MENU_ATTRIBUTE = "data-orrery-menu";
 /** The item's label, for typeahead: its text node also carries the hint. */
-const LABEL_ATTRIBUTE = "data-orca-menu-label";
+const LABEL_ATTRIBUTE = "data-orrery-menu-label";
 /** On a destructive item, so the open menu can step past it when it chooses where to land. */
-const DANGER_ATTRIBUTE = "data-orca-menu-danger";
+const DANGER_ATTRIBUTE = "data-orrery-menu-danger";
 
 const rectOf = (element: Element): Rect => {
   const { top, left, width, height } = element.getBoundingClientRect();
@@ -468,7 +468,7 @@ export function Menu({
   if (items.length === 0 && note === undefined) return null;
 
   return (
-    <span className="orca-menu-anchor" ref={anchor}>
+    <span className="orrery-menu-anchor" ref={anchor}>
       <button
         {...triggerProps}
         type="button"
@@ -496,7 +496,7 @@ export function Menu({
           {...scopeProps("menu")}
         >
           {note === undefined ? null : (
-            <li className={`orca-menu__note ${textClass("caption")}`} role="none">
+            <li className={`orrery-menu__note ${textClass("caption")}`} role="none">
               {note}
             </li>
           )}
@@ -505,7 +505,7 @@ export function Menu({
               <button
                 type="button"
                 role="menuitem"
-                className={`orca-menu__item${item.danger ? " orca-menu__item--danger" : ""} ${textClass("label")}`}
+                className={`orrery-menu__item${item.danger ? " orrery-menu__item--danger" : ""} ${textClass("label")}`}
                 /* Roving focus: the menu is one tab stop, and focus inside it moves with
                    the arrow keys. Tab leaves the menu rather than walking it. */
                 tabIndex={-1}
@@ -524,12 +524,12 @@ export function Menu({
                     which the label already makes, so typeahead and a screen reader both
                     meet the word first — the palette's danger row does the same. */}
                 {item.danger ? (
-                  <span className="orca-menu__glyph" aria-hidden="true">
+                  <span className="orrery-menu__glyph" aria-hidden="true">
                     {CHROME_GLYPHS.danger}
                   </span>
                 ) : null}
                 {item.labelId === undefined ? (
-                  <span className="orca-menu__label" title={item.label}>
+                  <span className="orrery-menu__label" title={item.label}>
                     {item.label}
                   </span>
                 ) : (
@@ -543,9 +543,9 @@ export function Menu({
                   />
                 )}
                 {item.hintMachine !== undefined ? (
-                  <MachineText text={item.hintMachine} className="orca-menu__machine" />
+                  <MachineText text={item.hintMachine} className="orrery-menu__machine" />
                 ) : item.hint === undefined ? null : (
-                  <span className={`orca-menu__type ${textClass("eyebrow")}`}>{item.hint}</span>
+                  <span className={`orrery-menu__type ${textClass("eyebrow")}`}>{item.hint}</span>
                 )}
               </button>
             </li>

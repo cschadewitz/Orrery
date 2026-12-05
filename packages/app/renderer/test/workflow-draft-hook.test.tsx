@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 /**
  * The editor's connection to its draft (#180, #181): `useWorkflowDraft` over a scripted
- * `window.orca.workflowDrafts`. What it must get right is the refusals - a stale revision
+ * `window.orrery.workflowDrafts`. What it must get right is the refusals - a stale revision
  * re-reads the draft and says so, any other refusal is said and the draft kept - and that
  * every call names the revision the previous one produced.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { WorkflowDraftView } from "@orca/protocol";
+import type { WorkflowDraftView } from "@orrery/protocol";
 import type { WorkflowDraftBridge } from "../../src/workflow-draft-bridge.js";
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import { useWorkflowDraft } from "../src/workflow/editor/use-workflow-draft.js";

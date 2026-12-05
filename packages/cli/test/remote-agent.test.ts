@@ -1,21 +1,21 @@
 /**
- * `orca remote agent` (#1236): agents on a server `remote add` set up, only through the host key
+ * `orrery remote agent` (#1236): agents on a server `remote add` set up, only through the host key
  * it pinned. The tunnel is a fake whose "server" is a temporary home on this machine, where each
- * remote command runs as its words, so `orca-host-agents.py` really runs there.
+ * remote command runs as its words, so `orrery-host-agents.py` really runs there.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { SshTunnelOptions } from "@orca/protocol/remote-access";
+import type { SshTunnelOptions } from "@orrery/protocol/remote-access";
 import { remoteCommand } from "../src/commands/remote.js";
 import type { CommandContext } from "../src/commands/index.js";
 
 const dirs: string[] = [];
 const saved = process.env.XDG_CONFIG_HOME;
 const temp = () => {
-  const dir = mkdtempSync(join(tmpdir(), "orca-remote-agent-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-remote-agent-"));
   dirs.push(dir);
   return dir;
 };
@@ -28,7 +28,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-const ON = { features: { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } } };
+const ON = { features: { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } } };
 
 function ctx(positionals: string[], flags: CommandContext["flags"] = {}) {
   const lines: string[] = [];
@@ -45,7 +45,7 @@ function ctx(positionals: string[], flags: CommandContext["flags"] = {}) {
 
 function setup() {
   const home = temp();
-  mkdirSync(join(home, ".local/share/orca-server"), { recursive: true });
+  mkdirSync(join(home, ".local/share/orrery-server"), { recursive: true });
   const opened: SshTunnelOptions[] = [];
   const tunnel = (options: SshTunnelOptions) => ({
     pinnedKeys: "k",
@@ -67,7 +67,7 @@ function setup() {
   return { home, tunnel, opened };
 }
 
-describe("orca remote agent", () => {
+describe("orrery remote agent", () => {
   it("reports each agent over a pinned-only connection", async () => {
     const { tunnel, opened } = setup();
     const { context, lines } = ctx(["agent", "status", "casey@lab"]);
@@ -103,7 +103,7 @@ describe("orca remote agent", () => {
     };
     const run = ctx(["agent", "login", "casey@lab"], { agent: ["claude"] });
     await expect(remoteCommand(run.context, { tunnel, tailnet: ON })).rejects.toThrow(
-      /ORCA does not sign Claude Code in/,
+      /Orrery does not sign Claude Code in/,
     );
     expect(made).toBe(0);
     expect(run.errs).toEqual([]);

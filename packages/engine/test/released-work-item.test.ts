@@ -1,8 +1,8 @@
 /** Claim-release recovery projects durable outcomes without disturbing resumable children. */
 import { describe, expect, it } from "vitest";
-import { recoverReleasedWorkItem } from "@orca/engine";
-import { memoryStores } from "@orca/store";
-import type { RunOutcome, RunStatus, WorkItemStatus } from "@orca/core";
+import { recoverReleasedWorkItem } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
+import type { RunOutcome, RunStatus, WorkItemStatus } from "@orrery/core";
 
 describe("released work item recovery", () => {
   it.each<[RunStatus, RunOutcome | undefined, WorkItemStatus]>([

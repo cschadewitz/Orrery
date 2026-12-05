@@ -109,7 +109,7 @@ static int rename_handle(HANDLE file,HANDLE parent,const wchar_t *name,int repla
   memcpy(&set,&address,sizeof(set));
   if(!set) { errno=EACCES; return 0; }
   IO_STATUS_BLOCK result;
-  NTSTATUS status=set(file,&result,rename,(ULONG)(sizeof(FILE_RENAME_INFO)+size),ORCA_FILE_RENAME_INFORMATION);
+  NTSTATUS status=set(file,&result,rename,(ULONG)(sizeof(FILE_RENAME_INFO)+size),ORRERY_FILE_RENAME_INFORMATION);
   if(status<0) { errno=status==(NTSTATUS)0xc0000035?EEXIST:EACCES; return 0; }
   return 1;
 }
@@ -377,7 +377,7 @@ static napi_value dispatch(napi_env env,napi_callback_info info) {
         j->buffer_size>MAX_BYTES || j->offset>j->buffer_size || j->length>j->buffer_size-j->offset ||
         napi_create_reference(env,argv[5],1,&j->buffer_ref)!=napi_ok)goto invalid;
   }
-  if(napi_create_string_utf8(env,"orca-diagnostics-storage",NAPI_AUTO_LENGTH,&resource)!=napi_ok ||
+  if(napi_create_string_utf8(env,"orrery-diagnostics-storage",NAPI_AUTO_LENGTH,&resource)!=napi_ok ||
       napi_create_async_work(env,NULL,resource,execute,complete,j,&j->work)!=napi_ok || napi_queue_async_work(env,j->work)!=napi_ok)goto invalid;
   return promise;
 invalid:

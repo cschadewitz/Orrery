@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import WebSocket from "ws";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseOrcaConfig, sha256 } from "@orca/core";
-import { PROTOCOL_VERSION } from "@orca/protocol";
+import { parseOrreryConfig, sha256 } from "@orrery/core";
+import { PROTOCOL_VERSION } from "@orrery/protocol";
 import { ConfigurationGenerations } from "../../engine/src/configuration-generation.js";
-import { ConfigModel, ControlModel, ReadModel, startDaemon } from "@orca/daemon";
+import { ConfigModel, ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
 import {
   CredentialStore,
   MemoryAuditSink,
@@ -38,11 +38,11 @@ async function fixture(
   transport: "http" | "socket",
   permissions: readonly Permission[] = ["config.read", "config.write"],
 ) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-config-authority-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-config-authority-"));
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
-  await writeFile(join(dir, "orca.config.yaml"), text);
+  await writeFile(join(dir, "orrery.config.yaml"), text);
   const sidecar = '{"version":1,"agents":{}}\n';
-  await writeFile(join(dir, "orca.permissions.json"), sidecar);
+  await writeFile(join(dir, "orrery.permissions.json"), sidecar);
   const { orchestrator, stores } = emptyFixture();
   const loading = vi.fn(async () => ({ workflows: [], templates: [] }));
   const generations = new ConfigurationGenerations({
@@ -55,7 +55,7 @@ async function fixture(
     },
   });
   await generations.initialize(
-    parseOrcaConfig({ agents: [{ id: "worker", command: "synthetic", env: { API_TOKEN: SECRET } }] }),
+    parseOrreryConfig({ agents: [{ id: "worker", command: "synthetic", env: { API_TOKEN: SECRET } }] }),
     sha256(text),
   );
   const model = new ConfigModel({ configDir: dir, generations });
@@ -73,7 +73,7 @@ async function fixture(
     reads,
     source: orchestrator,
     control: new ControlModel({ orchestrator, reads }),
-    orcaVersion: "configuration-authority-test",
+    orreryVersion: "configuration-authority-test",
     capabilities: [],
     auth: {
       mode: "token",
@@ -99,7 +99,7 @@ async function fixture(
       return reply;
     };
   } else {
-    const socket = new WebSocket(daemon.socketUrl!, ["orca.v1"], {
+    const socket = new WebSocket(daemon.socketUrl!, ["orrery.v1"], {
       headers: { authorization: `Bearer ${issued.token}` },
     });
     await new Promise<void>((resolve, reject) => {
@@ -111,7 +111,8 @@ async function fixture(
     socket.on("message", (bytes: Buffer) => {
       const reply = JSON.parse(bytes.toString("utf8")) as Reply & { id?: number };
       frames.push(reply);
-      if (reply.id !== undefined) waiting.get(reply.id)?.(reply);
+      const settle = reply.id === undefined ? undefined : waiting.get(reply.id);
+      if (typeof settle === "function") settle(reply);
     });
     socket.on("close", () => {
       for (const resolve of waiting.values())
@@ -153,7 +154,7 @@ describe.each(["http", "socket"] as const)("configuration authority over %s", (t
     expect(hello.ok).toBe(true);
     expect((hello.result as { methods: string[] }).methods).not.toContain("config.set");
     expect((hello.result as { methods: string[] }).methods).toContain("config.apply");
-    expect(await readFile(join(f.dir, "orca.config.yaml"), "utf8")).toBe(text);
+    expect(await readFile(join(f.dir, "orrery.config.yaml"), "utf8")).toBe(text);
     expect(JSON.stringify(f.frames)).not.toContain(SECRET);
     expect(JSON.stringify(f.audit.records)).not.toMatch(/legacy-config-secret|private-diagnostics-canary/);
   });
@@ -211,7 +212,7 @@ describe.each(["http", "socket"] as const)("configuration authority over %s", (t
       });
       await finished.ready;
       expect(
-        await readFile(join(f.dir, document === "config" ? "orca.config.yaml" : "orca.permissions.json"), "utf8"),
+        await readFile(join(f.dir, document === "config" ? "orrery.config.yaml" : "orrery.permissions.json"), "utf8"),
       ).toBe(document === "config" ? text : f.sidecar);
       expect(changed).not.toHaveBeenCalled();
       expect((await readdir(f.dir)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
@@ -254,7 +255,7 @@ describe.each(["http", "socket"] as const)("configuration authority over %s", (t
     const f = await fixture(transport);
     const current = f.generations.current;
     const candidate = text + "roles: {}\n";
-    await writeFile(join(f.dir, "orca.config.yaml"), candidate);
+    await writeFile(join(f.dir, "orrery.config.yaml"), candidate);
     const entered = barrier(),
       resume = barrier(),
       finished = barrier();
@@ -294,7 +295,7 @@ describe.each(["http", "socket"] as const)("configuration authority over %s", (t
         patch: [{ path: "roles", value: {} }],
       }),
     ).toMatchObject({ ok: true, result: { written: true } });
-    const saved = await readFile(join(f.dir, "orca.config.yaml"), "utf8");
+    const saved = await readFile(join(f.dir, "orrery.config.yaml"), "utf8");
     expect(saved).toContain(`API_TOKEN: ${SECRET}`);
     expect(saved).toContain("# Retain this comment");
     expect(f.generations.current).toBe(current);
@@ -346,7 +347,7 @@ it.each(["config", "permissions"] as const)(
     ).rejects.toMatchObject({ code: "AUTH_FORBIDDEN" });
     expect(staged).toBe(true);
     expect(
-      await readFile(join(f.dir, document === "config" ? "orca.config.yaml" : "orca.permissions.json"), "utf8"),
+      await readFile(join(f.dir, document === "config" ? "orrery.config.yaml" : "orrery.permissions.json"), "utf8"),
     ).toBe(document === "config" ? text : f.sidecar);
     expect((await readdir(f.dir)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
     expect(changed).not.toHaveBeenCalled();

@@ -1,13 +1,13 @@
 # SHA-bound PR selection and advisory evidence (#509)
 
-This implements [#509](https://github.com/cschadewitz/Project_Orca/issues/509).
+This implements [#509](https://github.com/cschadewitz/Orrery/issues/509).
 The supported Node floor and CI lane are **Node 24**. Casey authorized practical
 pre-beta reductions, including ordinary documentation and affected feature packages.
 The current policy supersedes
 the earlier two-literal island certificate described in the historical sections below.
 The `check (node 24)` name, worker limits, retry acceptance, test assertions
 and timeouts, credentials, release/deployment behavior and production fixtures stay
-unchanged. The separate [#510](https://github.com/cschadewitz/Project_Orca/issues/510)
+unchanged. The separate [#510](https://github.com/cschadewitz/Orrery/issues/510)
 worker continues to own fixture optimization.
 
 ## Current PR execution
@@ -83,7 +83,7 @@ CI. A changed opt-in source forces full so new assertions cannot disappear behin
 
 Reviewed runner skips (`RUNNER_SKIPS` in `tools/ci-shadow/evidence.js`) are cases the Linux
 runner cannot exercise: Windows-only behaviour, the no-POSIX-owner path and the two native
-suites that opt in through `ORCA_REPLACEMENT_NATIVE_TEST_HEADERS`. Unlike the opt-ins, their
+suites that opt in through `ORRERY_REPLACEMENT_NATIVE_TEST_HEADERS`. Unlike the opt-ins, their
 files stay selected, so every other assertion in them still has to pass. A selected file may
 skip exactly its listed names, by `fullName` hash, no more and no fewer, and a file made only
 of listed assertions may pass none. No retry file is listed, so the retry lane still allows
@@ -278,10 +278,10 @@ candidate; missing base-side consumers from candidate discovery force full.
 
 ## Artifact and consumer contract
 
-Artifact kind: `orca-ci-shadow-plan`; schema version **1**; selector version
+Artifact kind: `orrery-ci-shadow-plan`; schema version **1**; selector version
 **1.1.1**; manifest/graph version **1**. Proposed artifact filename:
 `ci-shadow-plan-v1-<candidate-sha>.json`. The shape is specified by
-`tools/ci-shadow/plan.schema.v1.json` (`urn:orca:ci-shadow-plan:1`). A matching
+`tools/ci-shadow/plan.schema.v1.json` (`urn:orrery:ci-shadow-plan:1`). A matching
 filename or valid JSON Schema shape is insufficient for acceptance.
 
 Each deterministic plan carries:
@@ -327,7 +327,7 @@ for those lanes or platform coverage.
 
 `ci.yml` retains its original full matrix and adds Vitest JSON alongside the
 default reporter. It captures checkout identity before tests and publishes one
-`orca-ci-full-evidence` v1 sidecar per run/attempt/Node, using `record.js`. It never
+`orrery-ci-full-evidence` v1 sidecar per run/attempt/Node, using `record.js`. It never
 launches another suite. Capture, normalization and upload are advisory; existing
 failures remain blocking. Partial/malformed/missing reports remain null. Artifacts
 contain paths, statuses, counts and skipped-name SHA-256 hashes, with no assertion
@@ -409,7 +409,7 @@ pilot are later #509 work.
 ## Existing authority and remaining integration gates
 
 The full/fallback PR and main contract remains build-before-tests on Node 24, explicit
-CLI/ACP retry acceptance with no skips, `ORCA_MCP_REQUIRE_PRODUCTION=1`, emitted
+CLI/ACP retry acceptance with no skips, `ORRERY_MCP_REQUIRE_PRODUCTION=1`, emitted
 CLI demo, Node 24 whole-repository typecheck/lint/format/design freshness and full
 coverage with unchanged global/app ratchets. Worker bounds stay unchanged. Selected PRs
 defer full coverage to main under the current pre-beta policy above;

@@ -3,14 +3,14 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  OrcaError,
+  OrreryError,
   parseWorkflow,
   RequestSchema,
   SUBMISSION_CORRELATION_VAR,
   type SubmissionCommand,
-} from "@orca/core";
-import { fileStores } from "@orca/store";
-import { ProgramService } from "@orca/engine";
+} from "@orrery/core";
+import { fileStores } from "@orrery/store";
+import { ProgramService } from "@orrery/engine";
 import { RequestSubmissionService } from "../src/program/request-submission.js";
 import { FileAdmissionStore, type Admission } from "../src/program/submission-store.js";
 import { submissionFixture } from "./request-submission-fixture.js";
@@ -68,7 +68,7 @@ it.each([
 
 it("checks authority before invalid-input diagnostics and capture", async () => {
   const f = submissionFixture();
-  vi.mocked(f.authority.authorize).mockRejectedValue(new OrcaError("NOT_SUPPORTED", "denied"));
+  vi.mocked(f.authority.authorize).mockRejectedValue(new OrreryError("NOT_SUPPORTED", "denied"));
   await expect(f.service.submit({ title: "", body: "" }, f.authority)).rejects.toThrow("denied");
   expect(f.capture).not.toHaveBeenCalled();
   expect(await f.admissions.records.list()).toEqual([]);
@@ -239,7 +239,7 @@ it("the configured ProgramService compatibility wrapper uses the same admission 
 });
 
 it("recovers from actual file stores after restart, retaining ciphertext and original run", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-submission-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-submission-"));
   dirs.push(dir);
   const f = submissionFixture(fileStores(dir), new FileAdmissionStore(dir));
   vi.mocked(f.authority.onRunAdmitted).mockRejectedValueOnce(new Error("crash before owner"));
@@ -403,7 +403,7 @@ it.each(["recorded", "request-link", "neither-link"])(
 );
 
 it("retains an unlinked root without manufacturing missing policy after file-store restart", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-root-correlation-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-root-correlation-"));
   dirs.push(dir);
   const f = submissionFixture(fileStores(dir), new FileAdmissionStore(dir));
   const start = f.orc.startRun.bind(f.orc);
@@ -432,7 +432,7 @@ it("retains an unlinked root without manufacturing missing policy after file-sto
 });
 
 it("never replaces a recorded root whose protected inputs are missing", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-root-missing-inputs-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-root-missing-inputs-"));
   dirs.push(dir);
   const f = submissionFixture(fileStores(dir), new FileAdmissionStore(dir));
   const initial = await f.service.submit(command, f.authority);
@@ -446,7 +446,7 @@ it("never replaces a recorded root whose protected inputs are missing", async ()
 it.each(["completed", "failed", "cancelled"] as const)(
   "preserves concurrent %s settlement across file-store reconciliation and restart",
   async (status) => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-reconcile-settlement-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-reconcile-settlement-"));
     dirs.push(dir);
     const f = submissionFixture(fileStores(dir), new FileAdmissionStore(dir));
     const workflow = parseWorkflow(
@@ -518,7 +518,7 @@ it.each([{ unexpected: "caller-value" }, { token: 42 }])(
 it.each(["before-root", "after-root"])(
   "recovers strict workflow inputs after %s crash and file-store restart",
   async (boundary) => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-strict-correlation-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-strict-correlation-"));
     dirs.push(dir);
     const f = submissionFixture(fileStores(dir), new FileAdmissionStore(dir), { strictInputs: true });
     const start = f.orc.startRun.bind(f.orc);
@@ -584,7 +584,7 @@ it("refuses an uncorrelated root returned by a broken provider without replacing
 });
 
 it.each(["public-tamper", "private-missing"])("authenticates root correlation during %s recovery", async (fault) => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-authenticated-correlation-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-authenticated-correlation-"));
   dirs.push(dir);
   const f = submissionFixture(fileStores(dir), new FileAdmissionStore(dir), {
     strictInputs: true,
@@ -664,7 +664,7 @@ it("refuses a legacy v1 admission without fabricating first-attachment policy", 
 });
 
 it("admits fresh work without scanning an unrelated unreadable protected run", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-unrelated-run-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-unrelated-run-"));
   dirs.push(dir);
   const f = submissionFixture(fileStores(dir), new FileAdmissionStore(dir));
   const unrelated = await f.orc.startRun({ workflowId: "program", vars: { token: "unrelated-secret" } });
@@ -686,7 +686,7 @@ it("filters admissions no longer in workflow scope but propagates current-author
   const record = (await f.admissions.records.get(accepted.admissionId))!;
   await f.admissions.records.put({ ...record, id: "hidden-admission", workflowId: "hidden" });
   vi.mocked(f.authority.authorize).mockImplementation(async (candidate) => {
-    if (candidate.workflowId === "hidden") throw new OrcaError("WORKFLOW_NOT_FOUND", "unavailable");
+    if (candidate.workflowId === "hidden") throw new OrreryError("WORKFLOW_NOT_FOUND", "unavailable");
   });
   expect(await f.service.list(f.authority)).toEqual([accepted]);
   vi.mocked(f.authority.authorize).mockImplementation(async (candidate) => {

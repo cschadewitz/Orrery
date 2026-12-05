@@ -1,5 +1,5 @@
 /**
- * #701 item 2: the daemon's qualified judge budget. Durable only on Linux and macOS, with an anchor directory ORCA
+ * #701 item 2: the daemon's qualified judge budget. Durable only on Linux and macOS, with an anchor directory Orrery
  * chose, physically separate from the store (real paths, and device and inode up to the root), outside every
  * supported restore, and unchanged before each reservation. Real temporary directories; no network.
  */
@@ -26,7 +26,7 @@ import {
   JUDGE_BUDGET_FILENAME,
   judgeBudgetKey,
   type JudgeBudgetIo,
-} from "@orca/agents/judge-budget";
+} from "@orrery/agents/judge-budget";
 import {
   describeJudgeBudgetUnavailable,
   judgeBudgetAnchorDir,
@@ -47,23 +47,23 @@ const DAY3 = Date.parse("2026-11-24T10:00:00Z");
 describe("#701 judge budget: where the anchor lives", () => {
   it("Linux uses $XDG_STATE_HOME, else ~/.local/state; macOS uses Application Support; Windows has none", () => {
     expect(judgeBudgetAnchorRoot({ platform: "linux", home: "/home/a", env: { XDG_STATE_HOME: "/state" } })).toBe(
-      "/state/orca-judge-budget-anchors",
+      "/state/orca-judge-budget-anchors", // rename-keep: persisted name kept on purpose
     );
     expect(judgeBudgetAnchorRoot({ platform: "linux", home: "/home/a", env: { XDG_STATE_HOME: "rel" } })).toBe(
-      "/home/a/.local/state/orca-judge-budget-anchors",
+      "/home/a/.local/state/orca-judge-budget-anchors", // rename-keep: persisted name kept on purpose
     );
     expect(judgeBudgetAnchorRoot({ platform: "darwin", home: "/Users/a", env: {} })).toBe(
-      "/Users/a/Library/Application Support/orca-judge-budget-anchors",
+      "/Users/a/Library/Application Support/orca-judge-budget-anchors", // rename-keep: persisted name kept on purpose
     );
     expect(judgeBudgetAnchorRoot({ platform: "win32", home: "C:\\Users\\a", env: {} })).toBeUndefined();
     expect(judgeBudgetAnchorDir(WORKSPACE.toUpperCase(), { platform: "linux", home: "/h", env: {} })).toBe(
-      `/h/.local/state/orca-judge-budget-anchors/${WORKSPACE}`,
+      `/h/.local/state/orca-judge-budget-anchors/${WORKSPACE}`, // rename-keep: persisted name kept on purpose
     );
     expect(judgeBudgetAnchorDir("../x", { platform: "linux", home: "/h", env: {} })).toBeUndefined();
   });
 
   it("every supported restore writes in the store or the store converted beside it", () => {
-    expect(supportedRestoreRoots("/w/.orca")).toEqual(["/w/.orca", "/w/.orca-sqlite"]);
+    expect(supportedRestoreRoots("/w/.orrery")).toEqual(["/w/.orrery", "/w/.orrery-sqlite"]);
   });
 
   it("Windows, and any other platform, is unavailable: the judge stays off there", async () => {
@@ -84,8 +84,8 @@ describe.skipIf(process.platform === "win32")("#701 judge budget: qualified on t
   const platform = process.platform;
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "orca-701-qualified-"));
-    storeDir = join(root, "workspace", ".orca");
+    root = mkdtempSync(join(tmpdir(), "orrery-701-qualified-"));
+    storeDir = join(root, "workspace", ".orrery");
     anchorDir = join(root, "state", "anchors", WORKSPACE);
     mkdirSync(storeDir, { recursive: true });
     now = DAY1;
@@ -168,10 +168,13 @@ describe.skipIf(process.platform === "win32")("#701 judge budget: qualified on t
 
   it("a store reached through a link is compared at its real path", async () => {
     symlinkSync(join(root, "workspace"), join(root, "ws-alias"));
-    const q = await durable({ storeDir: join(root, "ws-alias", ".orca") });
+    const q = await durable({ storeDir: join(root, "ws-alias", ".orrery") });
     expect(q.storeDir).toBe(realpathSync(storeDir));
     refused(
-      await qualify({ storeDir: join(root, "ws-alias", ".orca"), anchorDir: join(root, "workspace", ".orca", "a") }),
+      await qualify({
+        storeDir: join(root, "ws-alias", ".orrery"),
+        anchorDir: join(root, "workspace", ".orrery", "a"),
+      }),
       "not-separate",
     );
   });

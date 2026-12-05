@@ -10,8 +10,8 @@
 # the signed artifacts' lifetime, so a dispatch that was dropped or failed is retried. A failed
 # feed-publish run shows red in Actions; rerun it, or let the next reconcile dispatch it again.
 #
-# Off unless ORCA_FEED_AUTO is `true` (and the feed itself is on, ORCA_FEED_BUCKET). This job
-# holds no feed credentials: it only reads and dispatches. ORCA_FEED_PAUSE=true skips it.
+# Off unless ORRERY_FEED_AUTO is `true` (and the feed itself is on, ORRERY_FEED_BUCKET). This job
+# holds no feed credentials: it only reads and dispatches. ORRERY_FEED_PAUSE=true skips it.
 name: Desktop feed (automatic)
 
 on:
@@ -29,15 +29,15 @@ permissions:
 jobs:
   dispatch:
     name: feed published, signed versions
-    if: vars.ORCA_FEED_AUTO == 'true' && vars.ORCA_FEED_BUCKET != ''
+    if: (vars.ORRERY_FEED_AUTO || vars.ORCA_FEED_AUTO) == 'true' && (vars.ORRERY_FEED_BUCKET || vars.ORCA_FEED_BUCKET) != ''
     runs-on: ubuntu-24.04
     steps:
-      # ORCA_FEED_PAUSE=true means nothing new is offered (docs/UPDATING.md, "Pulling a bad
+      # ORRERY_FEED_PAUSE=true means nothing new is offered (docs/UPDATING.md, "Pulling a bad
       # build"); this then dispatches nothing, and says so.
       - name: Skip while the feed is paused
         id: pause
-        if: vars.ORCA_FEED_PAUSE == 'true'
-        run: echo "The feed is paused (ORCA_FEED_PAUSE=true); nothing dispatched." | tee -a "$GITHUB_STEP_SUMMARY"
+        if: (vars.ORRERY_FEED_PAUSE || vars.ORCA_FEED_PAUSE) == 'true'
+        run: echo "The feed is paused (ORRERY_FEED_PAUSE=true); nothing dispatched." | tee -a "$GITHUB_STEP_SUMMARY"
 
       # The script comes from main, whatever commit triggered the event.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -8,7 +8,7 @@ PR → …). Forwarding chat transcripts between agents is lossy, expensive and 
 
 ## Decision
 A step's outputs are files with YAML front matter, declared in `produces:` with a path
-template and validation rules. ORCA appends a machine‑readable **deliverables block** to
+template and validation rules. Orrery appends a machine‑readable **deliverables block** to
 every prompt, collects the files from the agent's host after the turn, validates front
 matter, stores them content‑addressed with provenance, and renders the *next* prompt from
 `template ⊕ artifacts`. Decisions read front‑matter fields.

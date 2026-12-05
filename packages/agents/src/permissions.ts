@@ -2,19 +2,19 @@
  * Permission policy evaluation for ACP `session/request_permission`, and the sidecar file
  * that "allow always" writes to.
  *
- * ORCA is usually unattended, so an agent that declares no policy gets the conservative one
- * (`DEFAULT_PERMISSION_POLICY` in `@orca/core`): reads, searches and edits inside the run's
+ * Orrery is usually unattended, so an agent that declares no policy gets the conservative one
+ * (`DEFAULT_PERMISSION_POLICY` in `@orrery/core`): reads, searches and edits inside the run's
  * workspace are allowed and logged, and everything else — `execute`, the network, a path in
  * a sibling checkout — is `ask`. Rules can deny, allow or route specific tool kinds/paths to
- * a human (or, in ACP-facade mode, to the upstream client that launched ORCA).
+ * a human (or, in ACP-facade mode, to the upstream client that launched Orrery).
  *
  * An `ask` nobody can answer is refused, not parked: `resolvePermission` with no `ask`
  * callback, and a `PausingHumanInput` that declines to persist a permission question,
  * both come back `cancelled`, which ends the tool call rather than the run.
  *
  * A policy has two halves and a floor. The configured half is `agents[].permissions` in
- * `orca.config.yaml`: hand-curated, and no place for a machine to append. The written half
- * is `orca.permissions.json` beside it — the workspace sidecar, added to whenever someone
+ * `orrery.config.yaml`: hand-curated, and no place for a machine to append. The written half
+ * is `orrery.permissions.json` beside it — the workspace sidecar, added to whenever someone
  * answers a prompt with "always", and layered *under* the configured rules so configuration
  * always outranks it. The file is plain JSON with provenance on every rule because a
  * standing permission grant ought to be something a teammate can read in a diff. The floor
@@ -28,12 +28,12 @@
  * deep and an ask is already a round trip to an agent, so re-reading it costs nothing worth
  * caching against.
  *
- * Ahead of every layer sit ORCA's own files (`ProtectedPaths`, C4-01). With no `workspace:`
+ * Ahead of every layer sit Orrery's own files (`ProtectedPaths`, C4-01). With no `workspace:`
  * configured the run's workspace *is* the config directory, so the config, the sidecar, the
  * store and `auth/` are all "inside the workspace" — and an agent allowed to edit the sidecar
  * could allow itself everything. No rule reaches them: configured, written or default.
  *
- * The schemas, the layering and the derivation are in `@orca/core`
+ * The schemas, the layering and the derivation are in `@orrery/core`
  * (`model/agent.ts`), which is node-free; the reading, writing, locking and the physical
  * path checks are here.
  */
@@ -58,8 +58,10 @@ import {
   isJudgedPermissionRule,
   isSidecarJudgedRule,
   isWildcardPermissionRule,
-  OrcaError,
+  OrreryError,
   PERMISSION_POLICY_FILENAME,
+  LEGACY_PERMISSION_POLICY_FILENAME,
+  legacyFallbackPath,
   PermissionPolicyFileSchema,
   permissionPathForms,
   permissionPolicyFileVersion,
@@ -70,7 +72,7 @@ import {
   SidecarJudgedPermissionRuleSchema,
   workspaceRelativePath,
   WritablePermissionPolicyFileSchema,
-} from "@orca/core";
+} from "@orrery/core";
 import type {
   CommandPart,
   ConfiguredPermissionPolicy,
@@ -87,7 +89,7 @@ import type {
   RecordedPermissionRule,
   SidecarJudgedPermissionRule,
   SidecarPermissionRule,
-} from "@orca/core";
+} from "@orrery/core";
 
 export interface PermissionContext {
   /** The ask as a person is shown it, and the options an answer is picked from. */
@@ -117,14 +119,14 @@ export interface PermissionContext {
 }
 
 /**
- * What a rule's paths are relative to. Rules ORCA writes are workspace-relative so that the
+ * What a rule's paths are relative to. Rules Orrery writes are workspace-relative so that the
  * same grant still fires in the next run's git worktree, which sits at a different absolute
  * path; without a workspace only absolute rules can match.
  */
 export interface PermissionEvalContext {
   /** Absolute path of the run's workspace (`Run.workspace.cwd`). */
   workspaceCwd?: string | undefined;
-  /** ORCA's own files: a call that would touch one is denied ahead of every rule (C4-01). */
+  /** Orrery's own files: a call that would touch one is denied ahead of every rule (C4-01). */
   protectedPaths?: ProtectedPaths | undefined;
 }
 
@@ -138,7 +140,7 @@ export function decidePermission(
 }
 
 /**
- * `decidePermission`'s answer with what decided it (#702): ORCA's protected paths, the rule
+ * `decidePermission`'s answer with what decided it (#702): Orrery's protected paths, the rule
  * that matched (its index in `policy.rules` and, when the loader recorded one, its origin), the
  * fallthrough, or the command restriction. This is the one evaluation; `decidePermission` is
  * its decision. It reads only the neutral call (`PolicyCall`, #1119), so every route that maps
@@ -281,7 +283,7 @@ function decideByRules(policy: PermissionPolicy, call: PolicyCall, ctx?: Permiss
   const matchesCall = (m: PermissionRule["match"], decision: PermissionDecision) => matches(m, decision, byClaim, form);
   // Once commands are restricted by their words, no allow decides an `execute`, an
   // unclassified call or one whose input carries a command (#702 review): skipping them lets a restriction later in the list still
-  // be reached, and nothing approves a call whose command ORCA cannot vouch for.
+  // be reached, and nothing approves a call whose command Orrery cannot vouch for.
   const restricted = (kind === "execute" || commandLike) && !unverifiedExecuteAllowed(policy);
   const decide = (part: CommandPart | undefined): PermissionExplanation => {
     // In a pass by another route's form of the title, only the title restrictions that form
@@ -375,7 +377,7 @@ export function callFacts(
   kind: string;
   commandLike: boolean;
   /**
-   * The call claims an MCP tool ORCA cannot verify (#1021), or is `approximate` (#1119 review):
+   * The call claims an MCP tool Orrery cannot verify (#1021), or is `approximate` (#1119 review):
    * no allow decides it.
    */
   claimed: boolean;
@@ -391,7 +393,7 @@ export function callFacts(
 } {
   const call = asPolicyCall(request);
   // An MCP tool the call's own metadata names (#1021): Gemini CLI leaves the server out of its
-  // title and puts it only there. The agent wrote it and ORCA cannot check it, so it is a
+  // title and puts it only there. The agent wrote it and Orrery cannot check it, so it is a
   // claim: a deny or ask rule is tested against the claimed `server: tool` as well as the
   // agent's title, so a restriction written for either form holds, but no allow of any kind
   // decides the call. It stays on the one-time path, asked each time unless something denies
@@ -403,7 +405,7 @@ export function callFacts(
   const kind = call.kind;
   // A call the agent did not classify could be a command under another name, and so could one
   // that carries a command in its input whatever kind it claims: the kind is the adapter's
-  // advice, not a fact ORCA checked (#702 review).
+  // advice, not a fact Orrery checked (#702 review).
   const raw = call.input;
   const rawCommand = raw !== null && typeof raw === "object" ? (raw as { command?: unknown }).command : undefined;
   const commandLike = kind === "other" || (rawCommand !== undefined && rawCommand !== null && rawCommand !== "");
@@ -431,7 +433,7 @@ export function callFacts(
     // Another route's form of the title (#1119 review): it may restrict, never allow.
     if (form !== undefined) return decision !== "allow" && test(form);
     if (!byClaim) {
-      // A title ORCA reconstructed for another route (#1119 review): a title rule cannot be
+      // A title Orrery reconstructed for another route (#1119 review): a title rule cannot be
       // shown not to hold, so every restriction holds and no allow does.
       if (call.approximate) return decision !== "allow";
       return test(title);
@@ -513,7 +515,7 @@ async function answerPermission(
     case "allow": {
       // Only a one-time option (#702). `allow_always` would have the *agent* remember the
       // grant and stop asking, so a rule that later expires, is removed or is narrowed would
-      // never be consulted again for that tool: ORCA's own rule is the standing grant, and
+      // never be consulted again for that tool: Orrery's own rule is the standing grant, and
       // the agent is told yes for this one call. An ask that offers no one-time allow is
       // refused and says why, rather than widened.
       const once = pick(options, ["allow_once"]);
@@ -571,7 +573,7 @@ function permissionWhileLive(
  * -------------------------------------------------------------------------- */
 
 /**
- * ORCA's own files, which no permission rule can open to an agent (C4-01).
+ * Orrery's own files, which no permission rule can open to an agent (C4-01).
  *
  * With no `workspace:` configured, a run's workspace is the config directory, and that holds
  * what decides what an agent may do and who may answer it: the config, the permission
@@ -584,7 +586,7 @@ function permissionWhileLive(
  * sidecar rule, the defaults or `default: allow`. Changing them is a person's job, in the
  * config or on the Config surface, never an agent's through a tool call. The ACP session
  * checks its `fs/*` handlers against the same list. An agent's own native tools can still
- * reach these files without asking ORCA at all; the answer to that is keeping the config
+ * reach these files without asking Orrery at all; the answer to that is keeping the config
  * directory out of every agent root (`workspace:`, `isolateRoots`), and for a hard boundary
  * an operating-system one (ADR 0009).
  */
@@ -595,7 +597,7 @@ export interface ProtectedPaths {
   readonly noAccess: readonly string[];
   /**
    * Directories inside a read-only path that are the agent's after all, and so the policy's
-   * to decide — the store's `work/` and `program/`, where ORCA's own workflows have agents
+   * to decide — the store's `work/` and `program/`, where Orrery's own workflows have agents
    * write their deliverables when the store sits in the workspace. Each is placed by its
    * parent, so a link standing in its place does not carry the rest of the store with it.
    */
@@ -610,7 +612,7 @@ export interface ProtectedPaths {
  * Both sides are compared as the file system resolves them — symlinks followed, and `..` taken
  * from where a link leads rather than from where it was written, the way the agent's own open
  * would — and segment by segment. So a link to `auth/` is `auth/`,
- * `sub/../orca.permissions.json` is the sidecar, and `.orca-notes` is not `.orca`. A relative
+ * `sub/../orrery.permissions.json` is the sidecar, and `.orrery-notes` is not `.orrery`. A relative
  * path is taken against the workspace, as a rule's is; the ACP session always passes one.
  *
  * What a path *is* depends on the access (#706 review):
@@ -741,7 +743,7 @@ const errorCode = (error: unknown): unknown =>
  * A link whose target does not exist yet is followed too (#706, B05): `realpath` fails on it,
  * but an open that creates a file follows it and creates the target. Taking the link's own name
  * as "a file about to be created" would let a write through `work/innocent.json ->
- * ../orca.permissions.json` create the sidecar while being judged a write inside the workspace.
+ * ../orrery.permissions.json` create the sidecar while being judged a write inside the workspace.
  *
  * Throws `UnresolvablePathError` for anything but absence: no permission, too many links, a
  * component that is not a directory.
@@ -803,9 +805,24 @@ function pathSegments(path: string): string[] {
 
 const EMPTY_POLICY_FILE: PermissionPolicyFile = { version: 1, agents: {} };
 
-/** Where the workspace sidecar lives: beside `orca.config.yaml`, in the config directory. */
+/**
+ * Where the workspace sidecar lives: beside `orrery.config.yaml`, in the config directory. A
+ * workspace that has only the sidecar's name from before the rename to Orrery is read and added
+ * to under that name until 0.10, with a warning, the same file the daemon's config editor uses;
+ * a workspace with neither gets the current name.
+ */
 export function permissionPolicyPath(configDir: string): string {
-  return join(configDir, PERMISSION_POLICY_FILENAME);
+  return legacyFallbackPath(configDir, PERMISSION_POLICY_FILENAME, LEGACY_PERMISSION_POLICY_FILENAME);
+}
+
+/**
+ * Every name the workspace sidecar may have in `configDir`, current first: what an agent must
+ * not write, since either one would be read.
+ */
+export function permissionPolicyPaths(configDir: string): [string] | [string, string] {
+  const path = join(configDir, PERMISSION_POLICY_FILENAME);
+  const legacy = join(configDir, LEGACY_PERMISSION_POLICY_FILENAME);
+  return legacy === path ? [path] : [path, legacy];
 }
 
 /**
@@ -843,18 +860,18 @@ function parsePolicyFileText(file: string, text: string): PermissionPolicyFile {
   try {
     raw = JSON.parse(text);
   } catch (e) {
-    throw new OrcaError("CONFIG_INVALID", `${file}: ${(e as Error).message}`, {}, { cause: e });
+    throw new OrreryError("CONFIG_INVALID", `${file}: ${(e as Error).message}`, {}, { cause: e });
   }
   const parsed = PermissionPolicyFileSchema.safeParse(raw);
   if (!parsed.success)
-    throw new OrcaError("CONFIG_INVALID", `${file}: ${parsed.error.issues[0]?.message ?? "invalid"}`);
+    throw new OrreryError("CONFIG_INVALID", `${file}: ${parsed.error.issues[0]?.message ?? "invalid"}`);
   return parsed.data;
 }
 
 /**
  * The rules a sidecar contributes for one agent, in file order, without their provenance —
- * less any wildcard `allow` (`isWildcardPermissionRule` in `@orca/core`), which is reported
- * to `onIgnored` and never evaluated. ORCA only ever writes scoped grants, and a wildcard in
+ * less any wildcard `allow` (`isWildcardPermissionRule` in `@orrery/core`), which is reported
+ * to `onIgnored` and never evaluated. Orrery only ever writes scoped grants, and a wildcard in
  * this file is how an agent that reached it would allow itself everything (C4-01); a person
  * who means one writes it in the config. A rule whose `expiresAt` has passed at `now` is
  * left out too (#702).
@@ -922,7 +939,7 @@ export function sidecarJudgedRules(
  * is one entry, the workspace sidecar. A user-scoped file layers *under* it by being passed
  * after it; nothing else about this has to change.
  *
- * The ordering and the "if they apply" are both `effectivePermissionPolicy`'s in `@orca/core`,
+ * The ordering and the "if they apply" are both `effectivePermissionPolicy`'s in `@orrery/core`,
  * not this function's, which only adds the file reading. This is the one production path to
  * an evaluated policy: `acp-session.ts` calls it per ask (#271), with no files when nothing
  * wired a sidecar, so "no sidecar" is the same code reaching the same answer rather than a
@@ -1063,24 +1080,24 @@ export interface RecordAlwaysResult {
  * Append the rules an "always" answer justifies, and say what was written.
  *
  * The derivation — what generalises and what this refuses to generalise — is
- * `derivePermissionRules` in `@orca/core`. Everything here is the file: read, append,
+ * `derivePermissionRules` in `@orrery/core`. Everything here is the file: read, append,
  * rewrite, under a lock, so that two runs answering "always" at the same moment both land
  * instead of the second silently overwriting the first.
  */
 export async function recordAlwaysDecision(opts: RecordAlwaysOptions): Promise<RecordAlwaysResult> {
   const call = asPolicyCall(opts.request);
-  // An MCP tool the agent claims but ORCA cannot verify is never granted standing (#1021),
+  // An MCP tool the agent claims but Orrery cannot verify is never granted standing (#1021),
   // whichever way the rules arrive: derived here, or handed in already chosen.
   const mcpClaim = call.mcpClaim;
   const unverified =
     mcpClaim !== undefined && opts.decision === "allow"
       ? derivePermissionRules({ mcpClaim }, "allow")
-      : // Nor is a call whose ACP form ORCA could not reproduce (#1119 review): no allow holds for it.
+      : // Nor is a call whose ACP form Orrery could not reproduce (#1119 review): no allow holds for it.
         call.approximate === true && opts.decision === "allow"
         ? ({
             ok: false,
             reason: "unverified-identity",
-            detail: "ORCA cannot vouch for how this call would be described, so it is allowed only once",
+            detail: "Orrery cannot vouch for how this call would be described, so it is allowed only once",
           } as const)
         : undefined;
   const derived: ReturnType<typeof derivePermissionRules> =
@@ -1113,7 +1130,7 @@ export async function recordAlwaysDecision(opts: RecordAlwaysOptions): Promise<R
   const addedAt = at.toISOString();
   const expiresAt = opts.expiresAt;
   if (expiresAt !== undefined && !(Date.parse(expiresAt) > at.getTime()))
-    throw new OrcaError("CONFIG_INVALID", `a standing rule cannot expire at ${expiresAt}: that is not after now`);
+    throw new OrreryError("CONFIG_INVALID", `a standing rule cannot expire at ${expiresAt}: that is not after now`);
   const grantedFor = call.title.trim();
   /** How long a rule lasts, for "does this answer outlast the one on file". */
   const until = (rule: SidecarPermissionRule): number =>
@@ -1210,7 +1227,7 @@ export async function saveJudgedRule(opts: SaveJudgedRuleOptions): Promise<SaveJ
   const at = opts.now?.() ?? new Date();
   const expiresAt = opts.expiresAt;
   if (expiresAt !== undefined && !(Date.parse(expiresAt) > at.getTime()))
-    throw new OrcaError("CONFIG_INVALID", `a saved rule cannot expire at ${expiresAt}: that is not after now`);
+    throw new OrreryError("CONFIG_INVALID", `a saved rule cannot expire at ${expiresAt}: that is not after now`);
   const parsed = SidecarJudgedPermissionRuleSchema.safeParse({
     match: opts.match,
     judge: { criterion: opts.criterion },
@@ -1218,7 +1235,7 @@ export async function saveJudgedRule(opts: SaveJudgedRuleOptions): Promise<SaveJ
     ...(expiresAt === undefined ? {} : { expiresAt }),
   });
   if (!parsed.success)
-    throw new OrcaError("CONFIG_INVALID", parsed.error.issues[0]?.message ?? "invalid judged rule", {
+    throw new OrreryError("CONFIG_INVALID", parsed.error.issues[0]?.message ?? "invalid judged rule", {
       issues: parsed.error.issues,
     });
   const rule = parsed.data;
@@ -1279,7 +1296,7 @@ function sameJudgedRule(a: SidecarJudgedPermissionRule, b: SidecarJudgedPermissi
  *
  * The document is validated with `WritablePermissionPolicyFileSchema`, which refuses a
  * `default`, and serialised with the same fixed key order a machine write uses, so an
- * operator's save and ORCA's own append produce the same shape of diff.
+ * operator's save and Orrery's own append produce the same shape of diff.
  *
  * It is a replace and not a merge. The caller read a revision, edited it and sends the whole
  * document back; deciding here which of two concurrent versions of a rule list was meant is
@@ -1311,7 +1328,7 @@ export async function replacePermissionPolicyFile(
     const actual = await revisionOf(file);
     if (expected !== undefined) {
       if (actual !== expected)
-        throw new OrcaError(
+        throw new OrreryError(
           "CONFIG_STALE",
           `${file} has changed since you read it: write again against the current revision`,
           { file, expectedRevision: expected, actualRevision: actual },
@@ -1355,7 +1372,7 @@ async function refuseUnsupportedPolicyReplacement(file: string): Promise<void> {
     raw.version !== PERMISSION_LIFETIME_VERSION &&
     raw.version !== PERMISSION_JUDGED_VERSION
   )
-    throw new OrcaError("CONFIG_INVALID", `${file}: refusing to replace an unsupported permission document version`);
+    throw new OrreryError("CONFIG_INVALID", `${file}: refusing to replace an unsupported permission document version`);
 }
 
 /**
@@ -1365,7 +1382,7 @@ async function refuseUnsupportedPolicyReplacement(file: string): Promise<void> {
 export function parsePermissionPolicyDocument(doc: unknown): PermissionPolicyFile {
   const parsed = WritablePermissionPolicyFileSchema.safeParse(doc ?? {});
   if (!parsed.success)
-    throw new OrcaError("CONFIG_INVALID", parsed.error.issues[0]?.message ?? "invalid permission document", {
+    throw new OrreryError("CONFIG_INVALID", parsed.error.issues[0]?.message ?? "invalid permission document", {
       issues: parsed.error.issues,
     });
   const { default: _refused, ...rest } = parsed.data;
@@ -1423,7 +1440,7 @@ async function writePolicyFile(
     await commit.checkOwnership();
     const now = await revisionOf(file);
     if (now !== commit.revision)
-      throw new OrcaError("CONFIG_STALE", `${file} changed under this write; nothing was written`, {
+      throw new OrreryError("CONFIG_STALE", `${file} changed under this write; nothing was written`, {
         file,
         expectedRevision: commit.revision,
         actualRevision: now,

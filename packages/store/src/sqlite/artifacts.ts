@@ -7,7 +7,7 @@
  */
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { ArtifactSchema, type Artifact } from "@orca/core";
+import { ArtifactSchema, type Artifact } from "@orrery/core";
 import { FileArtifactStore, type ArtifactQuery } from "../artifact-store.js";
 import type { SqliteDatabase } from "./database.js";
 

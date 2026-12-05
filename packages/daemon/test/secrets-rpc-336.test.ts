@@ -4,10 +4,10 @@
  */
 import WebSocket from "ws";
 import { afterEach, expect, it, vi } from "vitest";
-import { secretHostBinding, type AgentHost } from "@orca/agents";
-import { HostSpecSchema, type HostSpec, type SecretsConfig } from "@orca/core";
-import { PROTOCOL_VERSION } from "@orca/protocol";
-import { MAX_REMOTE_CHECKS, ReadModel, startDaemon, type SecretsSource } from "@orca/daemon";
+import { secretHostBinding, type AgentHost } from "@orrery/agents";
+import { HostSpecSchema, type HostSpec, type SecretsConfig } from "@orrery/core";
+import { PROTOCOL_VERSION } from "@orrery/protocol";
+import { MAX_REMOTE_CHECKS, ReadModel, startDaemon, type SecretsSource } from "@orrery/daemon";
 import { CredentialStore, OwnershipStore, UNRESTRICTED, orchestratorResolver } from "../src/auth/index.js";
 import { emptyFixture } from "./fixture.js";
 
@@ -17,8 +17,8 @@ afterEach(async () => {
 });
 
 const catalog: SecretsConfig = {
-  key: { host: "box", provider: "file", path: "/etc/orca/key" },
-  other: { host: "box", provider: "env", name: "ORCA_OTHER" },
+  key: { host: "box", provider: "file", path: "/etc/orrery/key" },
+  other: { host: "box", provider: "env", name: "ORRERY_OTHER" },
 };
 
 async function setup() {
@@ -51,7 +51,7 @@ async function setup() {
   });
   const daemon = await startDaemon({
     capabilities: ["runs.read", "runs.subscribe"],
-    orcaVersion: "test",
+    orreryVersion: "test",
     reads: new ReadModel({ orchestrator: orc }),
     source: orc,
     secretsSource,
@@ -78,7 +78,7 @@ async function setup() {
 }
 
 async function socket(url: string, token: string) {
-  const ws = new WebSocket(url, ["orca.v1"], { headers: { authorization: `Bearer ${token}` } });
+  const ws = new WebSocket(url, ["orrery.v1"], { headers: { authorization: `Bearer ${token}` } });
   closers.push(() => ws.close());
   await new Promise<void>((resolve, reject) => {
     ws.once("open", resolve);

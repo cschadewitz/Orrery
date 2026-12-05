@@ -1,6 +1,6 @@
 /**
  * The two configuration documents the fake bridge serves (#174, #266): a small
- * `orca.config.yaml` with comments in it, and the ADR 0009 sidecar beside it holding one
+ * `orrery.config.yaml` with comments in it, and the ADR 0009 sidecar beside it holding one
  * machine-written grant for the same agent.
  *
  * The comment in the YAML is load-bearing for anything testing a `patch` write: the whole
@@ -9,14 +9,14 @@
  * catch a fake that forgot.
  *
  * `schema` is written out by hand here rather than derived. The real one is walked off
- * `OrcaConfigSchema` by the daemon, which the app may not import (ADR 0008); this is a
+ * `OrreryConfigSchema` by the daemon, which the app may not import (ADR 0008); this is a
  * plausible subset, enough for a form test to have fields to draw.
  */
-import type { ConfigGetResult } from "@orca/protocol";
+import type { ConfigGetResult } from "@orrery/protocol";
 import { AS_OF } from "./fixtures.js";
 
 export const CONFIG_TEXT = `version: 1
-storeDir: .orca
+storeDir: .orrery
 
 # The agent that does the work. Keep this comment: a patch write must not eat it.
 agents:
@@ -31,7 +31,7 @@ agents:
  * fixture with a single rule could not tell a save that preserved the rest from one that
  * rewrote them.
  *
- * The bytes are what `@orca/agents`' own writer produces: fixed key order, two spaces, a
+ * The bytes are what `@orrery/agents`' own writer produces: fixed key order, two spaces, a
  * trailing newline. That matters because the app composes the same bytes when it saves an
  * edited grant, and a fixture formatted some other way would let a client that formatted it
  * some third way pass.
@@ -72,19 +72,19 @@ export const PERMISSIONS_REVISION = "fixture-permissions-revision";
 export const CONFIG_GET: ConfigGetResult = {
   config: {
     document: "config",
-    path: "/workspace/orca.config.yaml",
+    path: "/workspace/orrery.config.yaml",
     exists: true,
     revision: CONFIG_REVISION,
     text: CONFIG_TEXT,
     parsed: {
       version: 1,
-      storeDir: ".orca",
+      storeDir: ".orrery",
       agents: [{ id: "claude", command: "claude-code", roles: ["developer"] }],
     },
   },
   permissions: {
     document: "permissions",
-    path: "/workspace/orca.permissions.json",
+    path: "/workspace/orrery.permissions.json",
     exists: true,
     revision: PERMISSIONS_REVISION,
     text: PERMISSIONS_TEXT,
@@ -112,7 +112,7 @@ export const CONFIG_GET: ConfigGetResult = {
   },
   schema: [
     { path: "version", type: "number", required: false, default: 1 },
-    { path: "storeDir", type: "string", required: false, default: ".orca" },
+    { path: "storeDir", type: "string", required: false, default: ".orrery" },
     { path: "agents", type: "array", required: false, default: [] },
     { path: "agents[]", type: "object", required: false },
     { path: "agents[].id", type: "string", required: true },
@@ -122,7 +122,7 @@ export const CONFIG_GET: ConfigGetResult = {
       type: "enum",
       enum: ["acp", "claude-agent-sdk"],
       required: false,
-      help: "How ORCA runs this agent. claude-agent-sdk (experimental) runs your own signed-in claude through the Claude Agent SDK: bring your own Claude subscription or API key, one subscription per person; ORCA never signs you in.",
+      help: "How Orrery runs this agent. claude-agent-sdk (experimental) runs your own signed-in claude through the Claude Agent SDK: bring your own Claude subscription or API key, one subscription per person; Orrery never signs you in.",
     },
     { path: "agents[].roles", type: "array", required: false, default: [] },
     { path: "humanInput", type: "object", required: false },
@@ -150,7 +150,7 @@ export const CONFIG_GET: ConfigGetResult = {
             addedAt: "2026-09-20T11:00:00.000Z",
             grantedFor: "Run git status",
           },
-          /* ORCA's own floor, appended after the sidecar and tagged `default` by the daemon
+          /* Orrery's own floor, appended after the sidecar and tagged `default` by the daemon
              (#140, ADR 0009's 2026-09-21 correction). It is in the fixture because a
              surface that folded it into `config` would be reporting a rule nobody wrote as
              one a person wrote, and no fixture without a default-sourced rule could catch

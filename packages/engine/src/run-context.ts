@@ -6,15 +6,15 @@
  */
 import {
   applyEvent,
-  isOrcaError,
+  isOrreryError,
   latestStepForNode,
-  OrcaError,
+  OrreryError,
   reduceRun,
   type Artifact,
   type Clock,
   type Logger,
-  type OrcaEvent,
-  type OrcaEventInput,
+  type OrreryEvent,
+  type OrreryEventInput,
   type Request,
   type Run,
   type RunState,
@@ -22,7 +22,7 @@ import {
   type WorkItem,
   type WorkflowDefinition,
   type Workspace,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   executionEvents,
   protectedNeedles,
@@ -31,7 +31,7 @@ import {
   type ExecutionInputs,
   type Lease,
   type Stores,
-} from "@orca/store";
+} from "@orrery/store";
 import { executionLogger } from "./execution-inputs.js";
 import type { ResolvedArtifact } from "./executors/types.js";
 import { projectWorkItems, type ProjectedWorkItem } from "./program/work-items.js";
@@ -77,7 +77,7 @@ export class RunContext {
    */
   leaseLost = false;
   /** Verified actor of an explicit cancellation while this context is live. */
-  cancelActor: import("@orca/core").MutationActor | undefined;
+  cancelActor: import("@orrery/core").MutationActor | undefined;
   /** Installed by the interpreter before any execution write. */
   lease: Lease | undefined;
   /** Serialize private sensitivity promotions from parallel children. */
@@ -105,7 +105,7 @@ export class RunContext {
 
   static async load(id: string, definition: WorkflowDefinition, deps: RunContextDeps): Promise<RunContext> {
     const events = await deps.stores.events.read(id);
-    if (events.length === 0) throw new OrcaError("RUN_NOT_FOUND", `run ${id} has no events`);
+    if (events.length === 0) throw new OrreryError("RUN_NOT_FOUND", `run ${id} has no events`);
     const first = events[0];
     const inputs = await deps.stores.execution.getInputs(id);
     if (first?.type === "run.created" && first.payload.executionInputsStored && !inputs) throw unavailable();
@@ -197,7 +197,7 @@ export class RunContext {
 
   /** Caller already holds this context's mutation fence; never nest withOwnership. */
   async inheritSensitivityOwned(child: ExecutionInputs): Promise<void> {
-    if (this.leaseLost) throw new OrcaError("RUN_LEASED", `ownership of run ${this.id} was lost`);
+    if (this.leaseLost) throw new OrreryError("RUN_LEASED", `ownership of run ${this.id} was lost`);
     let inputs = await this.deps.stores.execution.getInputs(this.id);
     if (!inputs) {
       const first = (await this.deps.stores.events.readRange(this.id, { limit: 1 }))[0];
@@ -222,11 +222,11 @@ export class RunContext {
   }
 
   async withOwnership<T>(write: () => Promise<T>): Promise<T> {
-    if (this.leaseLost) throw new OrcaError("RUN_LEASED", `ownership of run ${this.id} was lost`);
+    if (this.leaseLost) throw new OrreryError("RUN_LEASED", `ownership of run ${this.id} was lost`);
     try {
       return this.lease ? await this.deps.stores.leases.withOwnership(this.lease, write) : await write();
     } catch (error) {
-      if (error instanceof OrcaError && error.code === "RUN_LEASED") {
+      if (error instanceof OrreryError && error.code === "RUN_LEASED") {
         this.leaseLost = true;
         this.abort.abort(error.message);
       }
@@ -234,7 +234,7 @@ export class RunContext {
     }
   }
 
-  async emit(input: Omit<OrcaEventInput, "runId">, prepare?: () => Promise<void>): Promise<OrcaEvent> {
+  async emit(input: Omit<OrreryEventInput, "runId">, prepare?: () => Promise<void>): Promise<OrreryEvent> {
     return this.withOwnership(async () => {
       await prepare?.();
       return this.emitOwned(input);
@@ -242,24 +242,24 @@ export class RunContext {
   }
 
   /** Only within withOwnership: live answers and their standing write share one mutex. */
-  async emitOwned(input: Omit<OrcaEventInput, "runId">): Promise<OrcaEvent> {
+  async emitOwned(input: Omit<OrreryEventInput, "runId">): Promise<OrreryEvent> {
     // A secret value never reaches the log, nor the interpreter's own projection (#336).
     // Keys are structure (ids, field names), so only values are rewritten.
     if (this.runtimeSecrets.size) input = { ...input, payload: this.redactRuntimeSecrets(input.payload) };
-    const e = await this.deps.stores.events.append({ ...input, runId: this.id } as OrcaEventInput);
+    const e = await this.deps.stores.events.append({ ...input, runId: this.id } as OrreryEventInput);
     // The returned event is public; the interpreter keeps its exact authoritative payload.
-    applyEvent(this.state, { ...e, payload: input.payload } as OrcaEvent);
+    applyEvent(this.state, { ...e, payload: input.payload } as OrreryEvent);
     applyEvent(this.publicProjection, e);
     // A turn record is the evidence that a prompt may have been sent, and the prompt goes out
     // right after it: it must survive a crash or power loss first, or a lost record would
     // let a step that acted look as if it never had (#357). A store that cannot sync an exact
     // event cannot carry that evidence, so the prompt is not sent. The record is applied first:
     // it is in the log either way, so a failed sync never lets this attempt look undispatched.
-    // The same holds for ORCA's own file executor (#703): an authorization is the evidence
+    // The same holds for Orrery's own file executor (#703): an authorization is the evidence
     // that a file may have been read or written, and the I/O starts right after it.
     if (e.type === "agent.turn.started" || e.type === "agent.fs.authorized") {
       if (!this.deps.stores.events.synchronizeEvent)
-        throw new OrcaError(
+        throw new OrreryError(
           "NOT_SUPPORTED",
           e.type === "agent.turn.started"
             ? "this event store cannot make an agent turn durable before it is sent"
@@ -348,7 +348,7 @@ export class RunContext {
       if (link.runId === run.id) break; // everything from here on was spawned after us
       if (!link.status || !FINISHED.has(link.status)) continue;
       const state = await this.deps.loadState(link.runId).catch((error: unknown) => {
-        if (isOrcaError(error, "RUN_NOT_FOUND")) return undefined;
+        if (isOrreryError(error, "RUN_NOT_FOUND")) return undefined;
         throw error; // Missing/corrupt protected execution material is never an absent sibling.
       });
       if (state?.run.completedAt && state.run.completedAt <= run.createdAt && state.run.workItemId === run.workItemId)
@@ -372,7 +372,7 @@ export class RunContext {
     if (!body) {
       const read: Promise<string> = this.deps.stores.artifacts.content(a.id).catch((cause: unknown) => {
         if (this.contentByHash.get(a.contentHash) === read) this.contentByHash.delete(a.contentHash);
-        throw new OrcaError(
+        throw new OrreryError(
           "ARTIFACT_MISSING",
           `artifact '${a.name}' v${a.version} (${a.id}) is in the index but its body could not be read: ${
             cause instanceof Error ? cause.message : String(cause)
@@ -436,13 +436,13 @@ export class RunContext {
           (!Array.isArray(item.acceptanceCriteria) ||
             !item.acceptanceCriteria.every((criterion) => typeof criterion === "string")))
       )
-        throw new OrcaError("WORKFLOW_INVALID", "vars.workItem requires a safe slug, title and description");
+        throw new OrreryError("WORKFLOW_INVALID", "vars.workItem requires a safe slug, title and description");
       contextItem = item;
     }
     if (this.state.run.workItemId && !workItem)
-      throw new OrcaError("WORKFLOW_INVALID", `work item ${this.state.run.workItemId} is missing`);
+      throw new OrreryError("WORKFLOW_INVALID", `work item ${this.state.run.workItemId} is missing`);
     if ("workItem" in this.definition.inputs && !contextItem)
-      throw new OrcaError(
+      throw new OrreryError(
         "WORKFLOW_INVALID",
         "workflow requires workItem; use submit or pass --var workItem with slug, title and description",
       );

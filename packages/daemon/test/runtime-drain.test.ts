@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { request } from "node:http";
-import { RuntimeDrainResultSchema, RuntimeMaintenanceResultSchema, type ResponseMessage } from "@orca/protocol";
+import { RuntimeDrainResultSchema, RuntimeMaintenanceResultSchema, type ResponseMessage } from "@orrery/protocol";
 import { barrier, runtimeMaintenanceFixture } from "./runtime-maintenance-fixture.js";
 
 const closers: (() => Promise<void>)[] = [];

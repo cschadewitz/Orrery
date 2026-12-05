@@ -62,7 +62,7 @@ jobs:
           # The managed report: open, labelled, opened by this workflow's bot, carrying the marker.
           issue=$(gh issue list --repo "$REPO" --state open --label workstream-report --limit 100 \
             --json number,author,body \
-            --jq '[.[] | select(.author.is_bot and (.body | contains("<!-- orca:workstream-report -->")))] | sort_by(.number) | .[0].number // ""')
+            --jq '[.[] | select(.author.is_bot and (.body | contains("<!-- orrery:workstream-report -->")))] | sort_by(.number) | .[0].number // ""')
           if [ -n "$issue" ]; then
             gh issue edit "$issue" --repo "$REPO" --body-file "$RUNNER_TEMP/report.md" >/dev/null
           else

@@ -1,6 +1,6 @@
 /** Ephemeral pre-approval intent binding. No JSON restoration, execution permit or provider resume. */
 import { isDeepStrictEqual } from "node:util";
-import type { ActionEvidenceV1, MutationActor } from "@orca/core";
+import type { ActionEvidenceV1, MutationActor } from "@orrery/core";
 import type { HumanInputQuery } from "./human-input.js";
 import {
   assertOriginalDelivery,

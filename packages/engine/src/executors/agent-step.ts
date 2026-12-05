@@ -18,7 +18,7 @@ import type {
   OpenSessionSubagent,
   SessionUpdateEvent,
   TurnContext,
-} from "@orca/agents";
+} from "@orrery/agents";
 import type { StepFork } from "../orchestrator.js";
 import {
   checkStepOutput,
@@ -26,7 +26,7 @@ import {
   composeAgentPrompt,
   describeError,
   evaluateVars,
-  OrcaError,
+  OrreryError,
   renderDeliverablesBlock,
   sha256,
   type AgentNode,
@@ -40,7 +40,7 @@ import {
   type StepCommand,
   type StepOutput,
   type StepReview,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   completed,
   failed,
@@ -65,7 +65,7 @@ export interface AgentTurnSpec {
   fork?: StepFork | undefined;
   /** A typed result (#1172): the final answer must match this schema and is recorded as an artifact. */
   output?: StepOutput;
-  /** ORCA roles the step's agent may hand work to as its subagents (#1141). */
+  /** Orrery roles the step's agent may hand work to as its subagents (#1141). */
   subagents?: readonly OpenSessionSubagent[] | undefined;
 }
 
@@ -103,7 +103,7 @@ export async function planDeliverables(
     // output slot. Even an identical report must be written by this attempt to count.
     const parts = rel.replaceAll("\\", "/").split("/");
     const filename = parts.pop()!;
-    const attemptPath = host.joinPath(parts.join("/"), ".orca-attempts", ctx.run.id, ctx.step.id, filename);
+    const attemptPath = host.joinPath(parts.join("/"), ".orrery-attempts", ctx.run.id, ctx.step.id, filename);
     out.push({
       spec,
       kind: spec.kind,
@@ -148,7 +148,7 @@ async function collect(
   inputs: ResolvedArtifact[],
   session: AgentSession,
 ): Promise<{ artifacts: Artifact[]; problems: string[] }> {
-  const { extractStructuredData, parseFrontMatter } = await import("@orca/core");
+  const { extractStructuredData, parseFrontMatter } = await import("@orrery/core");
   const { host } = ctx.agents.resolve(session.agentId);
   const artifacts: Artifact[] = [];
   const problems: string[] = [];
@@ -344,15 +344,15 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
   // The run's template pack (#191), when it chose one: `<pack>/<id>` wins over `<id>`.
   const pack = ctx.run.state.run.overrides?.templatePack;
   const body = spec.template ? ctx.templates.get(spec.template, pack ? { pack } : {}).body : (spec.prompt ?? "");
-  // Project memory (#1396): composed once for the step. A delegated worker (`orca-daemon`) is
+  // Project memory (#1396): composed once for the step. A delegated worker (`orrery-daemon`) is
   // told nothing: delegation is #1410's. The brief never passes through the template engine: a
   // template that places `{{ memory }}` places a one-off mark, and the brief replaces the first
   // mark after rendering (any other copy of it is dropped), so a filter or a repeat cannot
   // transform or duplicate it. A template that places none gets it after its task. Never part
   // of the context conditions, routing or inputs read. Without the flag `memory` is not set.
-  const delegated = ctx.agents.resolve(spec.agent).agent.type === "orca-daemon";
+  const delegated = ctx.agents.resolve(spec.agent).agent.type === "orrery-daemon";
   const brief = ctx.memoryBrief && !delegated ? await ctx.memoryBrief() : undefined;
-  const mark = brief ? `[[orca-memory-${randomBytes(12).toString("hex")}]]` : undefined;
+  const mark = brief ? `[[orrery-memory-${randomBytes(12).toString("hex")}]]` : undefined;
   const memory = ctx.memoryBrief ? { memory: mark ?? "" } : {};
   const renderRaw = async (revision?: import("../revision-delivery.js").RevisionSlot) =>
     (await ctx.render(body, { ...extra, deliverables, ...memory, ...(revision ? { revision } : {}) })).trim();
@@ -424,7 +424,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
       };
     let prompt = basePrompt;
     for (let followUp = 0; followUp <= spec.completion.maxFollowUps; followUp++) {
-      if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+      if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
       // Claude Code's file checkpoint for this turn (#1139): its message's id, recorded before
       // the prompt is sent, so a review can wind the step's edits back even after a crash.
       const fileCheckpoint = session.fileCheckpoints
@@ -533,7 +533,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           },
         };
       }
-      if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+      if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
 
       // Only a turn that ended normally hands in a typed result (#1137). Any other stop fails the
       // step before anything is collected or asked again, whatever answer came with it; a
@@ -588,12 +588,12 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
               check: (stored) =>
                 "problem" in checkStepOutput(output.schema, stored)
                   ? `step ${ctx.nodeId}: the agent's final answer holds a secret value of this run, and once ` +
-                    `ORCA redacts it the answer no longer matches the output schema, so it is not recorded`
+                    `Orrery redacts it the answer no longer matches the output schema, so it is not recorded`
                   : undefined,
             },
           );
         } catch (error) {
-          if (!(error instanceof OrcaError) || error.code !== "ARTIFACT_INVALID") throw error;
+          if (!(error instanceof OrreryError) || error.code !== "ARTIFACT_INVALID") throw error;
           return {
             kind: "failed",
             error: { code: "ARTIFACT_INVALID", message: error.message, details: { nodeId: ctx.nodeId, stopReason } },
@@ -613,7 +613,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
       }
       prompt = `Your previous turn ended (${stopReason}) but the following deliverables are missing or invalid:\n\n${problems.map((p) => `- ${p}`).join("\n")}\n\nPlease fix them now. Do not start unrelated work.\n\n${renderDeliverablesBlock(deliverables)}`;
     }
-    throw new OrcaError("INTERNAL", "unreachable");
+    throw new OrreryError("INTERNAL", "unreachable");
   } finally {
     unsubscribe();
     unobserve?.();
@@ -667,7 +667,7 @@ export async function runReviewTurn(
         `step ${ctx.nodeId} is a code review step (review), but agent ${agent.id}'s session cannot run ` +
           `one; only the codex-app-server driver can`,
       );
-    if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+    if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
     const described = `code review: ${JSON.stringify(target)}`;
     await ctx.emit({
       type: "agent.turn.started",
@@ -721,7 +721,7 @@ export async function runReviewTurn(
         },
       };
     }
-    if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+    if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
     const stopReason = turn.stopReason;
     const findings = turn.finalAnswer;
     if (stopReason !== "end_turn" || findings === undefined || !findings.trim())
@@ -754,7 +754,7 @@ export async function runReviewTurn(
 
 /**
  * Run a command step (#1180): `command.run` in the agent's own sandbox, without a model turn,
- * once ORCA's policy (or a person it asks) allows it. Its exit code and output are recorded,
+ * once Orrery's policy (or a person it asks) allows it. Its exit code and output are recorded,
  * redacted, as the step's JSON artifact; a command not allowed fails the step unrun, and one
  * that exits non-zero fails it after its output is recorded.
  */
@@ -783,7 +783,7 @@ export async function runCommandStep(
           `only the codex-app-server driver can`,
         { agentId: agent.id },
       );
-    if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+    if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
     const line = spec.command.run.join(" ");
     await ctx.emit({
       type: "agent.turn.started",
@@ -815,7 +815,7 @@ export async function runCommandStep(
     } catch (error) {
       // A stopped command: the step's record says whether Codex confirmed it ended, or whether
       // it may still be running (#1180), before the cancel goes on.
-      if (error instanceof OrcaError && error.code === "CANCELLED" && error.details?.["cancel"] !== undefined) {
+      if (error instanceof OrreryError && error.code === "CANCELLED" && error.details?.["cancel"] !== undefined) {
         await recorder.flush();
         await ctx.emit({
           type: "agent.turn.completed",
@@ -849,7 +849,7 @@ export async function runCommandStep(
         { stepRunId: ctx.step.id, sessionId: session.id, cause: failure },
       );
     }
-    if (ctx.signal.aborted) throw new OrcaError("CANCELLED", "cancelled");
+    if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
     if (result.outcome === "denied")
       return fail(
         "COMMAND_DENIED",

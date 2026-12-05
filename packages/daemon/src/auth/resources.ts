@@ -6,7 +6,7 @@
  * `owned` principal) did this principal start the root? A child run, its steps, its events,
  * its artifacts and its gates are reachable exactly when its root is. That is the
  * inheritance rule. One root lends its readers to another, for reading only: a memory
- * consolidation run ORCA started for a request (#1402) carries that request's record, so it may be
+ * consolidation run Orrery started for a request (#1402) carries that request's record, so it may be
  * read exactly by who may read the request's program run (its audience), never by its own workflow
  * or ownership. Reading it confers nothing else: acting on it (control, answers, releases) is for
  * an unrestricted principal alone, as for any run nobody owns. Nothing else is reachable through a
@@ -19,8 +19,8 @@
  * everything, so the guard passes its calls straight through and the models answer exactly as
  * they always have.
  */
-import type { OrcaEvent } from "@orca/core";
-import { MEMORY_CONSOLIDATION_VAR } from "@orca/engine";
+import type { OrreryEvent } from "@orrery/core";
+import { MEMORY_CONSOLIDATION_VAR } from "@orrery/engine";
 import type { OwnershipStore } from "./ownership.js";
 import { runsUnrestricted, workflowAllowed, type Principal } from "./principal.js";
 
@@ -38,8 +38,8 @@ export interface RunFacts {
   audienceRunId?: string | undefined;
 }
 
-/** The run a root ORCA started borrows its readers from, from its `run.created`; see `RunFacts`. */
-export function audienceOf(created: Extract<OrcaEvent, { type: "run.created" }>): string | undefined {
+/** The run a root Orrery started borrows its readers from, from its `run.created`; see `RunFacts`. */
+export function audienceOf(created: Extract<OrreryEvent, { type: "run.created" }>): string | undefined {
   const p = created.payload;
   if (p.parentRunId !== undefined || p.actor !== undefined || p.origin !== undefined) return undefined;
   const launch = (p.vars as Record<string, unknown> | undefined)?.[MEMORY_CONSOLIDATION_VAR] as
@@ -71,7 +71,7 @@ export interface ResourceResolver {
 
 /** The slice of `Orchestrator` the resolver reads. `Orchestrator` satisfies it as it stands. */
 export interface ResolverSource {
-  eventsRange(runId: string, range?: { limit?: number | undefined }): Promise<OrcaEvent[]>;
+  eventsRange(runId: string, range?: { limit?: number | undefined }): Promise<OrreryEvent[]>;
   pendingInputs(runId?: string): Promise<{ id: string; runId: string }[]>;
   stores: {
     artifacts: { get(id: string): Promise<{ producedBy: { runId: string } } | undefined> };

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { OPERATOR_MAX_RESULT_BYTES, OperatorMutationContracts, RunsEventsResultSchema } from "@orca/protocol";
+import { OPERATOR_MAX_RESULT_BYTES, OperatorMutationContracts, RunsEventsResultSchema } from "@orrery/protocol";
 import { withFileLock } from "../../store/src/file-lock.js";
 import {
   ProductionFixture,

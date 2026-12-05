@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, expect, it as platformIt, vi } from "vitest";
-import type { HelloResult } from "@orca/protocol";
+import type { HelloResult } from "@orrery/protocol";
 import { AdmissionIntents } from "../src/main/admission-intents.js";
 import { createManagedMacNativeProviders, type MacNativePolicyRecord } from "../src/main/mac-native-providers.js";
 import { readMacManifest, sha256 } from "../src/main/mac-candidate-manifest.js";
@@ -22,7 +22,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "orca-native-bindings-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-native-bindings-"));
   roots.push(root);
   const appRoot = join(root, "data"),
     control = join(root, "control");
@@ -33,7 +33,7 @@ async function fixture() {
   manifest.kind = "candidate";
   manifest.signing.teamId = "Q2FP9UY5T4";
   const bytes = Buffer.from(JSON.stringify(manifest)),
-    identity = await readFile(new URL("ORCA.app/Contents/Resources/orca-build.json", source));
+    identity = await readFile(new URL("Orrery.app/Contents/Resources/orrery-build.json", source));
   const binding: MacCandidateBinding = {
     manifest,
     source: "https://delivery.invalid/invited/",
@@ -67,7 +67,7 @@ async function fixture() {
   const options = {
     appRoot,
     control,
-    executable: () => join(root, "ORCA.app/Contents/MacOS/ORCA"),
+    executable: () => join(root, "Orrery.app/Contents/MacOS/Orrery"),
     helper: () => "/controlled-native-helper",
     intents,
     storage,
@@ -237,7 +237,7 @@ it.each([false, true, "late-stop"])(
       attempt = randomUUID(),
       previous = { workspaceId: randomUUID(), instanceId: randomUUID(), processId: 1234 };
     const target = { ...previous, instanceId: randomUUID(), processId: child.pid },
-      storeDir = join(h.root, "workspace/.orca");
+      storeDir = join(h.root, "workspace/.orrery");
     const hello = vi.spyOn(DaemonClient.prototype, "hello").mockResolvedValue({
       identity: { workspaceId: target.workspaceId, instanceId: target.instanceId },
       processId: fault === true ? 99 : child.pid,
@@ -279,7 +279,7 @@ it.each([false, true, "late-stop"])(
       permit = { attempt, token: "one-use" };
     const process = await providers.startClosed(identity, permit, h.policy, signal());
     expect(start).toHaveBeenCalledTimes(1);
-    expect(hello).toHaveBeenCalledWith("orca-app/closed-startup", false);
+    expect(hello).toHaveBeenCalledWith("orrery-app/closed-startup", false);
     expect(child.signals).toEqual([]);
     expect(await providers.startClosed(identity, permit, h.policy, signal())).toBeUndefined();
     expect(start).toHaveBeenCalledTimes(1);

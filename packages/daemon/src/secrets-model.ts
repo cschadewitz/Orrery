@@ -8,9 +8,9 @@
  */
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
-import { OrcaError, secretSource, type SecretsConfig } from "@orca/core";
-import { secretHostBinding, secretSourceBinding, type AgentHost } from "@orca/agents";
-import type { SecretReferenceView, SecretsCheckResult, SecretsListResult } from "@orca/protocol";
+import { OrreryError, secretSource, type SecretsConfig } from "@orrery/core";
+import { secretHostBinding, secretSourceBinding, type AgentHost } from "@orrery/agents";
+import type { SecretReferenceView, SecretsCheckResult, SecretsListResult } from "@orrery/protocol";
 import { holds, type Principal } from "./auth/principal.js";
 
 /** The live catalog and its hosts: the current configuration generation's registry. */
@@ -82,7 +82,7 @@ export class SecretsReadModel {
   async check(principal: Principal, id: string): Promise<SecretsCheckResult> {
     const found = this.visible(principal).find(([candidate]) => candidate === id);
     if (!found)
-      throw new OrcaError("CONFIG_INVALID", `no secret reference '${id}'`, { secret: id, reason: "not-found" });
+      throw new OrreryError("CONFIG_INVALID", `no secret reference '${id}'`, { secret: id, reason: "not-found" });
     const [, ref] = found;
     const registry = this.source();
     const result = (available: boolean, reason?: SecretsCheckResult["reason"]): SecretsCheckResult => ({

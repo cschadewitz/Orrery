@@ -21,12 +21,12 @@ import { basename, dirname, join } from "node:path";
 import {
   expandPatterns,
   parseFrontMatter,
-  parseOrcaConfig,
+  parseOrreryConfig,
   parsePromptTemplate,
   parseWorkflow,
   sha256,
   templateReferences,
-} from "@orca/core";
+} from "@orrery/core";
 import type { HostWorkflowsView, HostWorkflowTemplateView } from "./host-config-plans.js";
 import { CourierRefused, dropCourier, pushCourier, type CourierTransport } from "./server-courier.js";
 import { SERVER_ROOT_FROM_HOME } from "./server-repository.js";
@@ -113,7 +113,7 @@ async function readBounded(file: string): Promise<{ text: string; digest: string
 export async function workflowCatalog(configPath: string, parsed: unknown): Promise<WorkflowCatalog> {
   let config;
   try {
-    config = parseOrcaConfig(parsed ?? {});
+    config = parseOrreryConfig(parsed ?? {});
   } catch {
     throw new WorkflowCopyRefused("This computer's workspace config is not valid, so its workflows cannot be read.");
   }
@@ -255,7 +255,7 @@ export async function serverRoot(transport: CourierTransport): Promise<string> {
   const located = await transport.exec(["realpath", "-e", "--", SERVER_ROOT_FROM_HOME], COMMAND_TIMEOUT_MS);
   const root = located.stdout.trim();
   if (located.code !== 0 || !ROOT.test(root) || root.split("/").includes(".."))
-    throw new WorkflowCopyRefused("This machine is not an ORCA server yet: set it up first.");
+    throw new WorkflowCopyRefused("This machine is not an Orrery server yet: set it up first.");
   return root;
 }
 
@@ -324,7 +324,7 @@ export async function copyWorkflowFiles(
   for (const file of files) {
     const name = basename(file.dest);
     if (!COPY_NAME.test(name) || !SHA256.test(file.sha256) || !name.includes(file.sha256.slice(0, 16)))
-      throw new WorkflowCopyRefused(`${file.dest} is not a place ORCA copies workflows to. Nothing was copied.`);
+      throw new WorkflowCopyRefused(`${file.dest} is not a place Orrery copies workflows to. Nothing was copied.`);
     const bytes = await readSource(file.file);
     if (bytes === undefined || sha256(bytes) !== file.sha256)
       throw new WorkflowCopyRefused(`${file.file} changed on this computer since it was listed. Nothing was copied.`);
@@ -337,14 +337,14 @@ export async function copyWorkflowFiles(
   const dirs = [`${root}/${COPIED_WORKFLOWS}`, `${root}/${COPIED_TEMPLATES}`];
   for (const { file } of checked)
     if (!dirs.includes(dirname(file.dest)))
-      throw new WorkflowCopyRefused(`${file.dest} is not a place ORCA copies workflows to. Nothing was copied.`);
+      throw new WorkflowCopyRefused(`${file.dest} is not a place Orrery copies workflows to. Nothing was copied.`);
   if ((await transport.exec(["mkdir", "-p", "--", ...dirs], COMMAND_TIMEOUT_MS)).code !== 0)
     throw new WorkflowCopyRefused("Could not make the copied workflow directories on the server.");
   // Both must be the server root's own directories, not links elsewhere, before anything lands there.
   for (const dir of dirs)
     if ((await transport.exec(["realpath", "-e", "--", dir], COMMAND_TIMEOUT_MS)).stdout.trim() !== dir)
       throw new WorkflowCopyRefused(
-        `${dir} on the server is not a directory of the ORCA server's own. Nothing was copied.`,
+        `${dir} on the server is not a directory of the Orrery server's own. Nothing was copied.`,
       );
   const exec = (command: readonly string[]) => transport.exec(command, COMMAND_TIMEOUT_MS);
   /** `absent`, `same` (a regular file, not a link, with these bytes), or `other`. */
@@ -370,7 +370,7 @@ export async function copyWorkflowFiles(
   }
   const notInstalled: WorkflowCopyResult["notInstalled"] = [];
   if (missing.length) {
-    const stage = await mkdtemp(join(tmpdir(), "orca-workflow-copy-"));
+    const stage = await mkdtemp(join(tmpdir(), "orrery-workflow-copy-"));
     try {
       await chmod(stage, 0o700);
       const staged = [];

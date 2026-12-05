@@ -40,7 +40,7 @@
  * running list.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { OpenInputView, ProtocolError, RunSummaryView, RunChangedParams } from "@orca/protocol";
+import type { OpenInputView, ProtocolError, RunSummaryView, RunChangedParams } from "@orrery/protocol";
 import { useAuthority, useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 import { applyRunChanged, mergeRun, orderRuns } from "../runs/run-rows.js";
@@ -166,7 +166,7 @@ export function useAttention(): AttentionFeed {
       }
       reconciling = true;
       const superseded = new Set(inputs.keys());
-      void window.orca.inputs.list().then((result) => {
+      void window.orrery.inputs.list().then((result) => {
         reconciling = false;
         if (!live) return;
         if (result.ok && snapshot) {
@@ -205,7 +205,7 @@ export function useAttention(): AttentionFeed {
       if (resolvingInputs.has(runId)) return;
       resolvingInputs.add(runId);
       const version = inputVersions.get(runId);
-      void window.orca.inputs.list({ runId }).then((result) => {
+      void window.orrery.inputs.list({ runId }).then((result) => {
         resolvingInputs.delete(runId);
         if (!live) return;
         if (result.ok) {
@@ -228,7 +228,7 @@ export function useAttention(): AttentionFeed {
     const resolveRun = (runId: string) => {
       if (resolvingRuns.has(runId) || runs.has(runId) || dryRuns.has(runId)) return;
       resolvingRuns.add(runId);
-      void window.orca.runs.get({ runId }).then((result) => {
+      void window.orrery.runs.get({ runId }).then((result) => {
         resolvingRuns.delete(runId);
         if (!live || !result.ok) return;
         if (result.result.run.dryRun) {
@@ -284,9 +284,9 @@ export function useAttention(): AttentionFeed {
       }),
     ];
     void Promise.all([
-      window.orca.inputs.list(),
-      window.orca.runs.list({ status: ["failed"] }),
-      window.orca.runs.list({ status: ["running"] }),
+      window.orrery.inputs.list(),
+      window.orrery.runs.list({ status: ["failed"] }),
+      window.orrery.runs.list({ status: ["running"] }),
     ]).then(([inputResult, failed, running]) => {
       if (!live) return;
       if (!inputResult.ok) {
@@ -317,7 +317,7 @@ export function useAttention(): AttentionFeed {
      because a component that re-rendered for its own reasons would re-send this. */
   useEffect(() => {
     if (state.phase !== "ready") return;
-    window.orca.alerts.update(
+    window.orrery.alerts.update(
       { waiting: state.waiting, items: alertItems(state.waits, state.failures) },
       state.authority,
     );

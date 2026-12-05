@@ -18,7 +18,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 async function fixture(outcome: "ready" | "refused" | "unknown" = "ready") {
-  const root = await mkdtemp(join(tmpdir(), "orca-native-handoff-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-native-handoff-"));
   closers.push(() => rm(root, { recursive: true, force: true }));
   const source = new URL("../../../tools/deploy/tests/native-mac/fixtures/valid/delivery/", import.meta.url);
   const manifest = readMacManifest(await readFile(new URL("native-mac-artifact.json", source)));

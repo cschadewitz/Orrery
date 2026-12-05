@@ -1,7 +1,7 @@
 /**
  * The places memory is scoped to, made concrete (ADR 0012).
  *
- * - A **project** is an ORCA workspace, named by its workspace identity.
+ * - A **project** is an Orrery workspace, named by its workspace identity.
  * - A **repo** is a repository, named by `repoIdentity` of the remote the workspace's checkout
  *   fetches from (`origin`).
  * - A session is in one workspace and in at most one repo. A session whose workspace has no
@@ -60,7 +60,7 @@ const DOCUMENTED_HOSTS: ReadonlyMap<string, { schemes: readonly string[]; segmen
  * login's home (`git@host:team/app`, `host:~/app`, `ssh://host/~/app`): the login is dropped, so
  * such a path cannot tell one account's repository from another's. Such a session is in no repo.
  * An SSH host alias stays as written (`work:/srv/app` is `scp:work:/srv/app`); git resolves it,
- * ORCA does not.
+ * Orrery does not.
  */
 export function repoIdentity(remote: string | undefined): string | undefined {
   const text = remote?.trim();

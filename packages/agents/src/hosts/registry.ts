@@ -2,7 +2,7 @@
 import {
   describeError,
   EMPTY_CAPABILITIES,
-  OrcaError,
+  OrreryError,
   systemClock,
   type AgentSelector,
   type AgentSpec,
@@ -11,7 +11,7 @@ import {
   type HostSpec,
   type RunOverrides,
   type SecretsConfig,
-} from "@orca/core";
+} from "@orrery/core";
 import type { AgentHost } from "../host.js";
 import { LocalHost } from "./local-host.js";
 import { SshHost } from "./ssh-host.js";
@@ -28,14 +28,14 @@ export function createHost(spec: HostSpec): AgentHost {
 // ------------------------------------------------------------ handshake health
 
 /**
- * How an agent answered the last time ORCA tried to talk to it.
+ * How an agent answered the last time Orrery tried to talk to it.
  *
  * - `unknown` - never contacted in this process. It is a real state, not a missing
  *   one: health is held in memory only (see `AgentHealthTracker`), so a freshly
  *   started daemon says `unknown` for every agent rather than claiming `ok`.
  * - `ok` - the handshake succeeded first time.
  * - `degraded` - the handshake succeeded, but only after a failed one. There is
- *   deliberately **no latency rule**: ORCA has no data yet for a defensible
+ *   deliberately **no latency rule**: Orrery has no data yet for a defensible
  *   round-trip bound over ssh, and a wrong bound paints healthy agents amber. The
  *   round trip is recorded regardless, so a bound can be added once real numbers
  *   exist.
@@ -290,7 +290,7 @@ export class AgentRegistry {
   }
 
   private writable(what: string): void {
-    if (this.readOnly) throw new OrcaError("NOT_SUPPORTED", `cannot ${what} on a run-scoped agent registry view`, {});
+    if (this.readOnly) throw new OrreryError("NOT_SUPPORTED", `cannot ${what} on a run-scoped agent registry view`, {});
   }
 
   addHost(host: AgentHost): this {
@@ -363,7 +363,7 @@ export class AgentRegistry {
     ];
     for (const id of named)
       if (!this.agents.has(id))
-        throw new OrcaError("AGENT_NOT_FOUND", `agent '${id}' not configured`, { known: [...this.agents.keys()] });
+        throw new OrreryError("AGENT_NOT_FOUND", `agent '${id}' not configured`, { known: [...this.agents.keys()] });
   }
   static fromConfig(
     cfg: {
@@ -387,7 +387,7 @@ export class AgentRegistry {
   host(id: string): AgentHost {
     const h = this.hosts.get(id);
     if (!h)
-      throw new OrcaError("AGENT_HOST_NOT_FOUND", `host '${id}' not configured`, { known: [...this.hosts.keys()] });
+      throw new OrreryError("AGENT_HOST_NOT_FOUND", `host '${id}' not configured`, { known: [...this.hosts.keys()] });
     return h;
   }
   hasHost(id: string): boolean {
@@ -432,14 +432,14 @@ export class AgentRegistry {
         this.roles.get(selector.role) ??
         [...this.agents.values()].find((a) => a.roles.includes(selector.role))?.id;
       if (!id)
-        throw new OrcaError("AGENT_NOT_FOUND", `no agent fills role '${selector.role}'`, {
+        throw new OrreryError("AGENT_NOT_FOUND", `no agent fills role '${selector.role}'`, {
           role: selector.role,
           known: [...this.agents.keys()],
         });
     }
     const agent = this.agents.get(id);
     if (!agent)
-      throw new OrcaError("AGENT_NOT_FOUND", `agent '${id}' not configured`, { known: [...this.agents.keys()] });
+      throw new OrreryError("AGENT_NOT_FOUND", `agent '${id}' not configured`, { known: [...this.agents.keys()] });
     return { agent, host: this.host(agent.hostId) };
   }
 }

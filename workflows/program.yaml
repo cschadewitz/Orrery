@@ -4,10 +4,10 @@
 id: program
 name: Program (request -> plan -> SDLC runs)
 version: "2"
-description: Decompose a feature/system request, plan it against everything else ORCA is tracking, and drive each piece through ai-sdlc.
+description: Decompose a feature/system request, plan it against everything else Orrery is tracking, and drive each piece through ai-sdlc.
 inputs:
   request: The Request record (title, body).
-  plan: Optional plan key to register the work in (defaults to orca.config.yaml `planning.plan`).
+  plan: Optional plan key to register the work in (defaults to orrery.config.yaml `planning.plan`).
 vars:
   itemWorkflow: ai-sdlc
   concurrency: 2
@@ -23,7 +23,7 @@ nodes:
     template: program/decompose
     produces:
       - kind: decomposition
-        path: ".orca/program/{{ request.id }}/decomposition.md"
+        path: ".orrery/program/{{ request.id }}/decomposition.md"
         validate: { requiredFields: [items] }
 
   register:
@@ -39,7 +39,7 @@ nodes:
     produces:
       - kind: risk-register
         name: riskRegister
-        path: ".orca/program/{{ request.id }}/risk-register.md"
+        path: ".orrery/program/{{ request.id }}/risk-register.md"
         validate: { requiredFields: [status] }
 
   decide:
@@ -63,7 +63,7 @@ nodes:
             produces:
               - kind: decision-matrix
                 name: decisionMatrix
-                path: ".orca/program/{{ request.id }}/decisions/{{ vars.decision.key }}.md"
+                path: ".orrery/program/{{ request.id }}/decisions/{{ vars.decision.key }}.md"
                 validate: { requiredFields: [options] }
           resolve:
             type: "custom:decision-matrix"
@@ -79,7 +79,7 @@ nodes:
   schedule:
     type: "custom:plan-schedule"
     name: "Compute the schedule"
-    artifactPath: ".orca/program/{{ request.id }}/schedule.md"
+    artifactPath: ".orrery/program/{{ request.id }}/schedule.md"
 
   plan-gate:
     type: gate
@@ -115,7 +115,7 @@ nodes:
     produces:
       - kind: generic
         name: programSummary
-        path: ".orca/program/{{ request.id }}/summary.md"
+        path: ".orrery/program/{{ request.id }}/summary.md"
 
   done: { type: end, outcome: success }
   rejected: { type: end, outcome: failure, message: "Plan rejected." }

@@ -3,14 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { consoleLogger, FakeClock, sha256, type Artifact } from "@orca/core";
+import { consoleLogger, FakeClock, sha256, type Artifact } from "@orrery/core";
 import {
   FileArtifactStore,
   InMemoryDocumentStore,
   InMemoryEventStore,
   JsonFileDocumentStore,
   JsonlEventStore,
-} from "@orca/store";
+} from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -23,7 +23,7 @@ describe("event stores", () => {
     [
       "jsonl",
       async () => {
-        const d = await mkdtemp(join(tmpdir(), "orca-store-"));
+        const d = await mkdtemp(join(tmpdir(), "orrery-store-"));
         dirs.push(d);
         return new JsonlEventStore(d, new FakeClock());
       },
@@ -58,7 +58,7 @@ describe("event stores", () => {
     [
       "jsonl",
       async () => {
-        const d = await mkdtemp(join(tmpdir(), "orca-store-"));
+        const d = await mkdtemp(join(tmpdir(), "orrery-store-"));
         dirs.push(d);
         return new JsonlEventStore(d, new FakeClock());
       },
@@ -92,7 +92,7 @@ describe("event stores", () => {
     });
   }
   it("jsonl store survives a restart", async () => {
-    const d = await mkdtemp(join(tmpdir(), "orca-store-"));
+    const d = await mkdtemp(join(tmpdir(), "orrery-store-"));
     dirs.push(d);
     const first = new JsonlEventStore(d);
     await first.append({
@@ -105,7 +105,7 @@ describe("event stores", () => {
     expect(e.seq).toBe(1);
   });
   it("two jsonl stores over one directory number one run consistently", async () => {
-    const d = await mkdtemp(join(tmpdir(), "orca-store-"));
+    const d = await mkdtemp(join(tmpdir(), "orrery-store-"));
     dirs.push(d);
     // Two processes over one store: an ACP facade beside a resume, or two CLI invocations.
     const a = new JsonlEventStore(d);
@@ -142,7 +142,7 @@ describe("event stores", () => {
     expect(await a.listRuns()).toEqual(["run_x"]);
   });
   it("jsonl store reads past a torn line and keeps appending after it", async () => {
-    const d = await mkdtemp(join(tmpdir(), "orca-store-"));
+    const d = await mkdtemp(join(tmpdir(), "orrery-store-"));
     dirs.push(d);
     const warnings: string[] = [];
     const store = new JsonlEventStore(
@@ -170,7 +170,7 @@ describe("event stores", () => {
 
 describe("file artifact store", () => {
   it("persists content by hash and lists by query", async () => {
-    const d = await mkdtemp(join(tmpdir(), "orca-art-"));
+    const d = await mkdtemp(join(tmpdir(), "orrery-art-"));
     dirs.push(d);
     const store = new FileArtifactStore(d);
     const a: Artifact = {
@@ -198,7 +198,7 @@ type Doc = z.infer<typeof DocSchema>;
 
 describe("document stores", () => {
   const makeFile = async () => {
-    const d = await mkdtemp(join(tmpdir(), "orca-doc-"));
+    const d = await mkdtemp(join(tmpdir(), "orrery-doc-"));
     dirs.push(d);
     return join(d, "nested", "docs.json");
   };

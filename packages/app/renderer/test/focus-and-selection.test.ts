@@ -60,7 +60,7 @@ function appStylesheets(): { name: string; css: string }[] {
 }
 
 interface Rule {
-  /** The selector list, whitespace collapsed: `.orca :focus-visible, .orca-focus`. */
+  /** The selector list, whitespace collapsed: `.orrery :focus-visible, .orrery-focus`. */
   selector: string;
   /** The declarations between the braces, as written. */
   body: string;
@@ -120,11 +120,11 @@ describe("the focus ring", () => {
        about whether the focus came from a keyboard. What the app has to get right is using
        it instead of bare `:focus`, and that is what this reads. */
     for (const part of RING!.selector.split(",").map((s) => s.trim())) {
-      expect(part.endsWith(":focus-visible") || part === ".orca-focus", part).toBe(true);
+      expect(part.endsWith(":focus-visible") || part === ".orrery-focus", part).toBe(true);
     }
-    // `.orca-focus` is the escape hatch for a ring the app has to draw itself (a composite
+    // `.orrery-focus` is the escape hatch for a ring the app has to draw itself (a composite
     // widget whose focus lives on a child); it is the same declarations, not a second look.
-    expect(RING!.selector).toContain(".orca-focus");
+    expect(RING!.selector).toContain(".orrery-focus");
   });
 
   it("is re-declared identically wherever a surface draws its own", () => {
@@ -157,7 +157,7 @@ describe("selection is a different visual from focus", () => {
     }
 
     // And the tree row — the one the spec describes by name — is both halves of it.
-    const treeRow = COMPONENT_RULES.find((rule) => rule.selector === ".orca-tree-row--selected")!;
+    const treeRow = COMPONENT_RULES.find((rule) => rule.selector === ".orrery-tree-row--selected")!;
     expect(treeRow).toBeDefined();
     expect(declaration(treeRow.body, "background")).toBe("var(--surface-selected)");
     expect(declaration(treeRow.body, "border-left-color")).toBe("var(--accent)");
@@ -168,7 +168,7 @@ describe("selection is a different visual from focus", () => {
        that appears with the selection — otherwise every row would shift 2px sideways as
        selection passed over it, which is the same layout bug the ring avoids by being an
        outline. */
-    const row = COMPONENT_RULES.find((rule) => rule.selector === ".orca-tree-row")!;
+    const row = COMPONENT_RULES.find((rule) => rule.selector === ".orrery-tree-row")!;
     expect(declaration(row.body, "border-left")).toBe("var(--stroke-rail) solid transparent");
   });
 });
@@ -177,8 +177,8 @@ describe("selection is a different visual from focus", () => {
  * The rules that switch the ring off. The spec says the ring is "never suppressed", so the
  * honest shape of this test is an allowlist of nil — and as of #260 it *is* nil.
  *
- * It held one entry until then: `.orca-palette__input:focus { outline: none }`, suppressed
- * against a ring on `.orca-palette` that the whole component layer never drew. #260 deleted
+ * It held one entry until then: `.orrery-palette__input:focus { outline: none }`, suppressed
+ * against a ring on `.orrery-palette` that the whole component layer never drew. #260 deleted
  * the suppression rather than inventing the compensating ring, so the palette's field takes
  * the same `:focus-visible` ring as everything else (`themes.test.tsx` measures it on a
  * focused field, which is the half of the claim text cannot make).

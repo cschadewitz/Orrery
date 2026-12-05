@@ -1,7 +1,7 @@
 /**
  * Delivery-v1 build identity and fixture producer. The native adapter observes actual
  * pre-signing resources separately. No signing, credentials or publishing.
- * See docs/preparation/native-mac-delivery/signing-foundation.md for the input seam.
+ * See docs/archive/preparation/native-mac-delivery/signing-foundation.md for the input seam.
  */
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -13,9 +13,9 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-export const APPROVED_BUNDLE_ID = "com.schadewitz.orca";
+export const APPROVED_BUNDLE_ID = "com.schadewitz.orrery";
 export const EXPECTED_TEAM_ID = "Q2FP9UY5T4";
-const daemonResource = "daemon/orca-daemon.mjs";
+const daemonResource = "daemon/orrery-daemon.mjs";
 const sha = /^[a-f0-9]{40}$/;
 const digest = /^[a-f0-9]{64}$/;
 const exactVersion = /^[0-9]+(?:\.[0-9]+)*(?:[-+][0-9A-Za-z.-]+)?$/;
@@ -128,7 +128,7 @@ function assembleIdentity(
     sameProtocol(compiledProtocol, source.protocol) && sameProtocol(hello?.protocol, compiledProtocol),
     "BUILD_PROTOCOL",
   );
-  requireValue(hello?.authenticated === true && hello.orcaVersion === source.releaseVersion, "DAEMON_VERSION");
+  requireValue(hello?.authenticated === true && hello.orreryVersion === source.releaseVersion, "DAEMON_VERSION");
   requireValue(Buffer.isBuffer(daemonBytes) && daemonBytes.length > 0, "DAEMON_BYTES");
   requireValue(
     typeof expectedDaemonSha256 === "string" &&
@@ -161,7 +161,7 @@ function assembleIdentity(
     appVersion: metadata.appVersion,
     bundleShortVersion: metadata.bundleShortVersion,
     bundleVersion: metadata.bundleVersion,
-    daemon: { path: daemonResource, sha256: hash(daemonBytes), version: hello.orcaVersion },
+    daemon: { path: daemonResource, sha256: hash(daemonBytes), version: hello.orreryVersion },
     protocol: { major: compiledProtocol.major, minor: compiledProtocol.minor },
     storeEpoch: source.storeEpoch,
     toolchain: {
@@ -219,11 +219,11 @@ export async function collectBuildIdentity({ source, metadata, daemonPath, expec
   requireValue(lstatSync(daemonPath).isFile(), "DAEMON_FILE");
   const daemonBytes = readFileSync(daemonPath);
   requireValue(digest.test(expectedDaemonSha256) && hash(daemonBytes) === expectedDaemonSha256, "DAEMON_HASH");
-  const scratch = mkdtempSync(join(tmpdir(), "orca-build-identity-"));
+  const scratch = mkdtempSync(join(tmpdir(), "orrery-build-identity-"));
   try {
     run("pnpm", ["exec", "tsc", "-b", "tsconfig.build.json", "--force"]);
-    if (candidate) run("pnpm", ["--filter", "@orca/app", "run", "build:renderer"]);
-    const freshBundle = join(scratch, "orca-daemon.mjs");
+    if (candidate) run("pnpm", ["--filter", "@orrery/app", "run", "build:renderer"]);
+    const freshBundle = join(scratch, "orrery-daemon.mjs");
     run(process.execPath, ["scripts/build-daemon.js", "--outfile", freshBundle], join(root, "packages/app"));
     requireValue(readFileSync(freshBundle).equals(daemonBytes), "STALE_DAEMON");
     const compiledProtocol = JSON.parse(
@@ -279,7 +279,7 @@ export async function produceFixtureIdentity({
   const { esbuild, typescript } = tools;
   // A new directory only: no overwriting an existing identity or a packaged app.
   mkdirSync(output);
-  writeFileSync(join(output, "orca-build.json"), `${JSON.stringify(identity, null, 2)}\n`, { flag: "wx" });
+  writeFileSync(join(output, "orrery-build.json"), `${JSON.stringify(identity, null, 2)}\n`, { flag: "wx" });
   writeFileSync(
     join(output, "fixture-provenance.json"),
     `${JSON.stringify(
@@ -287,7 +287,7 @@ export async function produceFixtureIdentity({
         kind: "fixture",
         sourceCommit,
         lockfileSha256: source.lockfileSha256,
-        identitySha256: hash(readFileSync(join(output, "orca-build.json"))),
+        identitySha256: hash(readFileSync(join(output, "orrery-build.json"))),
         expectedTeamId: EXPECTED_TEAM_ID,
         esbuild,
         typescript,

@@ -3,13 +3,13 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it, vi } from "vitest";
-import { parseOrcaConfig, silentLogger } from "@orca/core";
-import type { Stores } from "@orca/store";
-import { createRevisionRuntime, PausingHumanInput } from "@orca/engine";
+import { parseOrreryConfig, silentLogger } from "@orrery/core";
+import type { Stores } from "@orrery/store";
+import { createRevisionRuntime, PausingHumanInput } from "@orrery/engine";
 import { bootstrap } from "../src/bootstrap.js";
 
 it("creates the configured revision runtime once over the actual interpreter stores", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-revision-bootstrap-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-revision-bootstrap-"));
   try {
     await writeFile(
       join(dir, "tiny.yaml"),
@@ -20,7 +20,7 @@ it("creates the configured revision runtime once over the actual interpreter sto
     const factory = vi.fn((_stores: Stores) => ({ reserveStep, forStep }));
     const app = await bootstrap({
       configDir: dir,
-      config: parseOrcaConfig({ workflows: ["*.yaml"], templates: [] }),
+      config: parseOrreryConfig({ workflows: ["*.yaml"], templates: [] }),
       logger: silentLogger,
       revisionRuntime: factory,
     });
@@ -36,7 +36,7 @@ it("creates the configured revision runtime once over the actual interpreter sto
 });
 
 it("declares a protected boundary while the real pinned interpreter parks at a revision gate", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-protected-revision-bootstrap-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-protected-revision-bootstrap-"));
   try {
     await writeFile(
       join(dir, "revise.yaml"),
@@ -71,7 +71,7 @@ edges:
     });
     const app = await bootstrap({
       configDir: dir,
-      config: parseOrcaConfig({
+      config: parseOrreryConfig({
         workflows: ["*.yaml"],
         templates: [],
         agents: [{ id: "worker", command: process.execPath }],

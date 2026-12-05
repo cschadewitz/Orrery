@@ -14,7 +14,7 @@
  * before anything is sent, and the field says why when they do not parse.
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type JSX } from "react";
-import { draftGraphKey, type DraftGraphPath, type DraftIssue, type DraftOperation } from "@orca/protocol";
+import { draftGraphKey, type DraftGraphPath, type DraftIssue, type DraftOperation } from "@orrery/protocol";
 import {
   Button,
   Chip,
@@ -249,7 +249,7 @@ export const EditorInspector = forwardRef<InspectorHandle, EditorInspectorProps>
     const graphKey = draftGraphKey(props.path);
 
     return (
-      <aside ref={aside} className="orca-inspector orca-wfedit__inspector" aria-label="Inspector">
+      <aside ref={aside} className="orrery-inspector orrery-wfedit__inspector" aria-label="Inspector">
         {node ? (
           <NodeInspector
             key={graphKey}
@@ -364,23 +364,23 @@ function NodeInspector({
 
   return (
     <>
-      <div className="orca-inspector__head">
+      <div className="orrery-inspector__head">
         <Chip>{node.type}</Chip>
         {/* The title truncates at its end when the pane is narrower than the id, so the whole
-            id is in its title (components.css, `.orca-inspector__title`). */}
-        <span className={`orca-inspector__title ${textClass("mono-strong")}`} title={node.id}>
+            id is in its title (components.css, `.orrery-inspector__title`). */}
+        <span className={`orrery-inspector__title ${textClass("mono-strong")}`} title={node.id}>
           {node.id}
         </span>
         {node.state && <Text style="caption">{node.state}</Text>}
       </div>
-      <div className="orca-inspector__body">
+      <div className="orrery-inspector__body">
         {removed && (
           <p className={textClass("caption")}>
             This node is removed in the draft. Undo brings it back; its edges stay until you delete or reconnect them.
           </p>
         )}
         {nodeIssues.length > 0 && (
-          <ul className="orca-wfedit__issues" aria-label="Problems with this node">
+          <ul className="orrery-wfedit__issues" aria-label="Problems with this node">
             {nodeIssues.map((issue, index) => (
               <li key={index} className={textClass("caption")}>
                 <span aria-hidden="true">{SEVERITY_GLYPH[issue.severity]}</span> {SEVERITY_WORD[issue.severity]}:{" "}
@@ -390,7 +390,7 @@ function NodeInspector({
           </ul>
         )}
 
-        <div className="orca-inspector__group">Node</div>
+        <div className="orrery-inspector__group">Node</div>
         <ConfigField label="Id" path={at} help="Renaming updates every edge that names it.">
           {(control) => (
             <CommitInput
@@ -422,7 +422,7 @@ function NodeInspector({
                   onChoose={(item) =>
                     item.id !== node.type && void onApply([{ op: "changeType", id: node.id, type: item.id }])
                   }
-                  triggerClassName={`orca-input ${textClass("mono-body")}`}
+                  triggerClassName={`orrery-input ${textClass("mono-body")}`}
                   triggerProps={control}
                 >
                   {node.type}
@@ -432,7 +432,7 @@ function NodeInspector({
           </ConfigField>
         )}
 
-        <div className="orca-inspector__group">Configuration</div>
+        <div className="orrery-inspector__group">Configuration</div>
         {specs.map((spec) => (
           <FieldEditor
             key={JSON.stringify([node.id, spec.key])}
@@ -451,14 +451,14 @@ function NodeInspector({
           />
         ))}
         {node.type === "agent" && !removed && typeof node.raw.template === "string" && onOpenTemplate && (
-          <div className="orca-wfedit__row">
+          <div className="orrery-wfedit__row">
             <Button size="sm" onClick={() => onOpenTemplate(node.raw.template as string, node.id)}>
               Edit prompt template
             </Button>
           </div>
         )}
         {inlinePrompt !== undefined && !locked && saveAsReason !== null && (
-          <div className="orca-wfedit__row">
+          <div className="orrery-wfedit__row">
             <Button
               size="sm"
               onClick={() => setSavingAs(true)}
@@ -497,8 +497,8 @@ function NodeInspector({
 
         {inner.length > 0 && (
           <>
-            <div className="orca-inspector__group">Inside</div>
-            <div className="orca-wfedit__row">
+            <div className="orrery-inspector__group">Inside</div>
+            <div className="orrery-wfedit__row">
               {inner.map((step) => (
                 <Button
                   key={`${step.branch ?? ""}${step.forEach ? "*" : ""}`}
@@ -514,14 +514,14 @@ function NodeInspector({
 
         {node.type !== "end" && !removed && (
           <>
-            <div className="orca-inspector__group">Connections out</div>
+            <div className="orrery-inspector__group">Connections out</div>
             {outgoing.length === 0 && <Text style="caption">Nothing follows this node yet.</Text>}
-            <ul className="orca-wfedit__edges">
+            <ul className="orrery-wfedit__edges">
               {outgoing.map((edge) => (
-                <li key={edge.index} className="orca-wfedit__edge">
+                <li key={edge.index} className="orrery-wfedit__edge">
                   <button
                     type="button"
-                    className={`orca-bare orca-wfedit__edge-link ${textClass("mono-body")}`}
+                    className={`orrery-bare orrery-wfedit__edge-link ${textClass("mono-body")}`}
                     onClick={() => onSelect({ kind: "edge", index: edge.index })}
                   >
                     {`→ ${edge.to}`}
@@ -531,14 +531,14 @@ function NodeInspector({
               ))}
             </ul>
             {!readOnly && (
-              <div className="orca-wfedit__row">
+              <div className="orrery-wfedit__row">
                 <Menu
                   label="Connect to"
                   items={targets}
                   open={connectOpen}
                   onOpenChange={onConnectOpen}
                   onChoose={(item) => void onApply([{ op: "addEdge", from: node.id, to: item.id }])}
-                  triggerClassName={`orca-btn orca-btn--sm ${textClass("caption")}`}
+                  triggerClassName={`orrery-btn orrery-btn--sm ${textClass("caption")}`}
                 >
                   Connect to…
                 </Menu>
@@ -549,8 +549,8 @@ function NodeInspector({
 
         {!readOnly && (
           <>
-            <div className="orca-inspector__group">Actions</div>
-            <div className="orca-wfedit__row">
+            <div className="orrery-inspector__group">Actions</div>
+            <div className="orrery-wfedit__row">
               {!removed && node.type === "start" && node.id !== graph.start && (
                 <Button size="sm" onClick={() => void onApply([{ op: "setStart", id: node.id }])}>
                   Make this the start
@@ -607,14 +607,14 @@ function EdgeInspector({
 
   return (
     <>
-      <div className="orca-inspector__head">
+      <div className="orrery-inspector__head">
         <Chip>edge</Chip>
-        <span className={`orca-inspector__title ${textClass("mono-strong")}`} title={`${edge.from} → ${edge.to}`}>
+        <span className={`orrery-inspector__title ${textClass("mono-strong")}`} title={`${edge.from} → ${edge.to}`}>
           {`${edge.from} → ${edge.to}`}
         </span>
         {edge.added && <Text style="caption">added</Text>}
       </div>
-      <div className="orca-inspector__body">
+      <div className="orrery-inspector__body">
         {edgeIssues.map((issue, index) => (
           <p key={index} className={textClass("caption")}>
             <span aria-hidden="true">{SEVERITY_GLYPH[issue.severity]}</span> {SEVERITY_WORD[issue.severity]}:{" "}
@@ -633,7 +633,7 @@ function EdgeInspector({
                   label={end === "from" ? "Edge source" : "Edge target"}
                   items={nodes}
                   onChoose={(item) => update({ [end]: item.id })}
-                  triggerClassName={`orca-input ${textClass("mono-body")}`}
+                  triggerClassName={`orrery-input ${textClass("mono-body")}`}
                   triggerProps={control}
                 >
                   {edge[end]}
@@ -671,7 +671,7 @@ function EdgeInspector({
             back and only Review and publish writes. The selection moves to the node the edge
             left from, and focus to the canvas, as the node's Delete does. */}
         {!readOnly && (
-          <div className="orca-wfedit__row">
+          <div className="orrery-wfedit__row">
             <Button size="sm" onClick={() => onDelete(false)}>
               Delete edge
             </Button>
@@ -700,20 +700,20 @@ function WorkflowInspector({
   const title = path.length === 0 ? (workflow?.name ?? "") : path.map((step) => step.node).join(" ▸ ");
   return (
     <>
-      <div className="orca-inspector__head">
+      <div className="orrery-inspector__head">
         <Chip>{path.length === 0 ? "workflow" : "inline graph"}</Chip>
-        <span className={`orca-inspector__title ${textClass("mono-strong")}`} title={title}>
+        <span className={`orrery-inspector__title ${textClass("mono-strong")}`} title={title}>
           {title}
         </span>
       </div>
-      <div className="orca-inspector__body">
+      <div className="orrery-inspector__body">
         <Text style="caption">
           Select a node or an edge to edit it. Drag nodes from the palette onto the canvas, or onto an edge to insert
           one.
         </Text>
         {path.length === 0 && (
           <>
-            <div className="orca-inspector__group">Workflow</div>
+            <div className="orrery-inspector__group">Workflow</div>
             <ConfigField label="Name" path="name">
               {(control) => (
                 <CommitInput
@@ -737,7 +737,7 @@ function WorkflowInspector({
                 />
               )}
             </ConfigField>
-            <div className="orca-inspector__group">Capabilities</div>
+            <div className="orrery-inspector__group">Capabilities</div>
             {!workflowScope ? (
               <Text style="caption">Editing the workflow&apos;s capabilities here needs a newer daemon.</Text>
             ) : scope === undefined ? (
@@ -757,7 +757,7 @@ function WorkflowInspector({
               <LaunchInputsEditor workflow={workflow} issues={workflowIssues} readOnly={readOnly} onApply={onApply} />
             ) : (
               <>
-                <div className="orca-inspector__group">Launch inputs</div>
+                <div className="orrery-inspector__group">Launch inputs</div>
                 <Text style="caption">
                   Editing launch inputs and variables here needs a daemon on protocol 2.75 or newer. Upgrade the daemon,
                   or edit them in the YAML.
@@ -766,7 +766,7 @@ function WorkflowInspector({
             )}
           </>
         )}
-        <div className="orca-inspector__group">This graph</div>
+        <div className="orrery-inspector__group">This graph</div>
         <Text style="caption">
           {`${counted(graph.nodes.filter((n) => n.state !== "removed").length, "node")}, ${counted(graph.edges.length, "edge")}, starting at `}
           <span className={textClass("mono-body")}>{graph.start || "nothing"}</span>
@@ -850,7 +850,7 @@ function FieldEditor({
                     item.id === "" ? undefined : item.id === "true" ? true : item.id === "false" ? false : item.id,
                   )
                 }
-                triggerClassName={`orca-input ${textClass("mono-body")}`}
+                triggerClassName={`orrery-input ${textClass("mono-body")}`}
                 triggerProps={control}
               >
                 {value === undefined ? "(not set)" : display(value)}
@@ -866,7 +866,7 @@ function FieldEditor({
                 label="Workflow to run"
                 items={workflows.map((id) => ({ id, label: id }))}
                 onChoose={(item) => onCommit(item.id)}
-                triggerClassName={`orca-input ${textClass("mono-body")}`}
+                triggerClassName={`orrery-input ${textClass("mono-body")}`}
                 triggerProps={control}
               >
                 {display(value) || "Choose"}
@@ -1005,7 +1005,7 @@ function AgentControl({
     : [];
   return (
     <>
-      <span className="orca-wfedit__row">
+      <span className="orrery-wfedit__row">
         {!readOnly && (
           <Menu
             label="Agent by"
@@ -1014,7 +1014,7 @@ function AgentControl({
               { id: "id", label: "agent id" },
             ]}
             onChoose={(item) => current && onCommit({ [item.id]: current })}
-            triggerClassName={`orca-input ${textClass("mono-body")}`}
+            triggerClassName={`orrery-input ${textClass("mono-body")}`}
           >
             {kind === "id" ? "agent id" : "role"}
           </Menu>
@@ -1035,7 +1035,7 @@ function AgentControl({
               const name = rest.join(":");
               if (selector?.kind !== by || selector?.name !== name) onCommit({ [by === "id" ? "id" : "role"]: name });
             }}
-            triggerClassName={`orca-input ${textClass("body")}`}
+            triggerClassName={`orrery-input ${textClass("body")}`}
           >
             Choose
           </Menu>
@@ -1070,7 +1070,7 @@ function TemplateControl({
 }): JSX.Element {
   return (
     <>
-      <span className="orca-wfedit__row">
+      <span className="orrery-wfedit__row">
         <CommitInput
           control={control}
           value={display(value)}
@@ -1083,7 +1083,7 @@ function TemplateControl({
             label="Choose a prompt template"
             items={templates.map((id) => ({ id, label: id }))}
             onChoose={(item) => item.id !== value && onCommit(item.id)}
-            triggerClassName={`orca-input ${textClass("body")}`}
+            triggerClassName={`orrery-input ${textClass("body")}`}
           >
             Choose
           </Menu>

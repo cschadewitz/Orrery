@@ -4,7 +4,7 @@
  * last one repeats), which lets a test model "reviewer asks for changes, then
  * approves" without any LLM.
  */
-import { SessionConfigOptionSchema } from "@orca/core";
+import { SessionConfigOptionSchema } from "@orrery/core";
 import { z } from "zod";
 
 export const PlaybookEntrySchema = z.object({

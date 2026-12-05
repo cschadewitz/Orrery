@@ -4,7 +4,7 @@
  * history, and the history still there after each.
  *
  * The switch is off by default; this is the acceptance that gates offering it, so the app is
- * started with `ORCA_SQLITE_SWITCH=1` (which `app.relaunch` passes on to the restarted app). The
+ * started with `ORRERY_SQLITE_SWITCH=1` (which `app.relaunch` passes on to the restarted app). The
  * spec completes first-run setup, runs the harmless sample, and then, for each direction:
  *
  * - confirms the switch, which drains and stops the daemon and writes the request;
@@ -31,8 +31,8 @@ import {
   type Workspace,
 } from "./flows.js";
 
-const SAMPLE = "orca-beta-local-check";
-const ENABLED = { ORCA_SQLITE_SWITCH: "1" };
+const SAMPLE = "orca-beta-local-check"; // rename-keep: the first-run sample's id, kept so existing workspaces still match
+const ENABLED = { ORRERY_SQLITE_SWITCH: "1" };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test.describe.configure({ mode: "serial" });
@@ -42,7 +42,7 @@ let profile: string;
 let chosen: Workspace;
 let open: Launched | undefined;
 
-const store = () => join(chosen.workspace, ".orca");
+const store = () => join(chosen.workspace, ".orrery");
 const epoch = async () =>
   (JSON.parse(await readFile(join(store(), "store-format.json"), "utf8")) as { epoch: string }).epoch;
 const exists = (path: string) =>
@@ -72,9 +72,9 @@ async function succeededRuns(page: Page, count: number): Promise<string[]> {
  */
 async function recordRefusals(): Promise<void> {
   await open!.app.evaluate(({ ipcMain }) => {
-    const store = globalThis as unknown as { orcaRefusals?: unknown[] };
-    if (store.orcaRefusals) return;
-    const refusals: unknown[] = (store.orcaRefusals = []);
+    const store = globalThis as unknown as { orreryRefusals?: unknown[] };
+    if (store.orreryRefusals) return;
+    const refusals: unknown[] = (store.orreryRefusals = []);
     const handlers = (ipcMain as unknown as { _invokeHandlers?: Map<string, (...args: unknown[]) => unknown> })
       ._invokeHandlers;
     for (const [channel, handler] of handlers ?? [])
@@ -123,7 +123,7 @@ async function runSample(page: Page, count: number): Promise<string[]> {
     return await succeededRuns(page, count);
   } catch (error) {
     const refusals = await open!.app.evaluate(
-      () => (globalThis as unknown as { orcaRefusals?: unknown[] }).orcaRefusals ?? [],
+      () => (globalThis as unknown as { orreryRefusals?: unknown[] }).orreryRefusals ?? [],
     );
     await test.info().attach("bridge-refusals.json", {
       body: JSON.stringify({ refusals, runs: await runs(page).catch(String) }, null, 2),
@@ -160,10 +160,10 @@ async function switchAndRestart(button: string, want: (epoch: string) => boolean
     relaunched = (await mainProcesses(oldPid))[0];
     if (!relaunched) await sleep(250);
   }
-  expect(relaunched, "a new ORCA main process after the restart").toBeDefined();
+  expect(relaunched, "a new Orrery main process after the restart").toBeDefined();
   await expect.poll(async () => want(await epoch().catch(() => "")), { timeout: 120_000 }).toBe(true);
   expect(await readdir(store())).not.toContain(".sqlite-switch");
-  const [window] = await session.visibleWindows("^ORCA$");
+  const [window] = await session.visibleWindows("^Orrery$");
   if (window) await session.key(window, "ctrl+q");
   await noneLeft(30_000).catch(async (error: unknown) => {
     for (const pid of await installedProcesses()) process.kill(pid, "SIGKILL");
@@ -196,7 +196,7 @@ test.afterEach(async () => {
   const info = test.info();
   if (open && info.status !== info.expectedStatus) {
     const shot = await open.page.screenshot().catch(() => undefined);
-    if (shot) await info.attach("orca-window", { body: shot, contentType: "image/png" });
+    if (shot) await info.attach("orrery-window", { body: shot, contentType: "image/png" });
   }
   if (open) {
     await quit(session, open, "x11").catch(() => open?.app.close());

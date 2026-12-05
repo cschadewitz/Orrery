@@ -3,7 +3,7 @@
  * plan-graph/plan-decision. These controlled mounts exercise delayed writes and re-reads. */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { DecisionView, DependencyView } from "@orca/protocol";
+import type { DecisionView, DependencyView } from "@orrery/protocol";
 import { DecisionMode } from "../src/plan/decision-mode.js";
 import { RelationshipInspector } from "../src/plan/relationship-inspector.js";
 import { AS_OF } from "./fixtures.js";

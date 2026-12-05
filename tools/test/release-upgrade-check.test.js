@@ -1,6 +1,10 @@
 /** release-upgrade-check.yml (#566): the native Windows upgrade check that gates a final. */
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 
 const { parse } = createRequire(new URL("../../packages/cli/package.json", import.meta.url))("yaml");
@@ -111,4 +115,50 @@ it("keeps every waiting member of the shared draft-writes queue (none replaces a
 it("re-dispatches a missing upgrade check from the attach's reconcile", () => {
   const steps = workflow("release-attach-signed.yml").jobs.reconcile.steps;
   expect(steps.some((s) => s.run === "bash tools/deploy/release-attach.sh upgrade-reconcile")).toBe(true);
+});
+
+it("stages a Latest published before the rename under the name the Windows check opens", () => {
+  // The download runs for real against a stub `gh`: the Latest's only x64 installer carries the
+  // pre-rename name, and must reach the check job, through the artifact, as the bytes it verifies.
+  const root = mkdtempSync(join(tmpdir(), "upgrade-handoff-"));
+  try {
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    const oldName = "ORCA-0.8.2-win-x64.exe"; // rename-keep: a v0.8 installer name
+    writeFileSync(
+      join(bin, "gh"),
+      [
+        "#!/usr/bin/env bash",
+        'if [[ "$1" == api ]]; then printf "to bytes"; exit 0; fi',
+        'dir=; while [[ $# -gt 0 ]]; do [[ "$1" == --dir ]] && dir=$2; shift; done',
+        `printf "from bytes" > "$dir/${oldName}"`,
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const sha = (s) => `sha256:${createHash("sha256").update(s).digest("hex")}`;
+    const download = step("target", "Download both installers").run;
+    const result = spawnSync("bash", ["-c", download], {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        REPO: "o/r",
+        VERSION: "0.9.0",
+        ASSET: "1",
+        EXE: sha("to bytes"),
+        FROM: "0.8.2",
+        FROM_EXE: sha("from bytes"),
+      },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const opened = /\$from = "(installers\/from\/[^"]+)"/.exec(
+      step("check", "Both installers are the expected bytes, validly signed by the publisher").run,
+    )[1];
+    const path = join(root, opened.replace("$($env:FROM)", "0.8.2"));
+    expect(readFileSync(path, "utf8")).toBe("from bytes");
+    expect(existsSync(join(root, "installers", "from", oldName))).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

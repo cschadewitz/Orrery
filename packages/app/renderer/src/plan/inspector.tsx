@@ -18,7 +18,7 @@
  *   one of them would be hiding the difference that explains a row nobody can start.
  */
 import type { JSX } from "react";
-import type { DependencyView, PlanItemView, RiskView } from "@orca/protocol";
+import type { DependencyView, PlanItemView, RiskView } from "@orrery/protocol";
 import { Chip, ObjectId, ScheduleBadge, StatusChip, Text, textClass } from "../ui/index.js";
 import { classificationMark } from "./plan-model.js";
 
@@ -33,15 +33,15 @@ export function Inspector({ item, dependencies, risks, onOpenRun }: InspectorPro
   const mark = classificationMark(item.classification);
 
   return (
-    <div className="orca-plan__inspector" aria-label={`Work item ${item.slug}`}>
-      <div className="orca-plan__section">
+    <div className="orrery-plan__inspector" aria-label={`Work item ${item.slug}`}>
+      <div className="orrery-plan__section">
         <Text style="label-strong" as="h2">
           {item.title}
         </Text>
-        <span className={`orca-plan__id ${textClass("mono-id")}`}>{item.slug}</span>
+        <span className={`orrery-plan__id ${textClass("mono-id")}`}>{item.slug}</span>
       </div>
 
-      <div className="orca-plan__meta">
+      <div className="orrery-plan__meta">
         {mark.kind === "badge" ? (
           /* No disclosure here: the explanation is the table's popover, and a second
              trigger for it in the panel would be a second place to open one popover. */
@@ -59,12 +59,12 @@ export function Inspector({ item, dependencies, risks, onOpenRun }: InspectorPro
       </div>
 
       {item.priority !== undefined && item.priority.reasons.length > 0 && (
-        <section className="orca-plan__section" aria-label="Why it is in this position">
+        <section className="orrery-plan__section" aria-label="Why it is in this position">
           <Text style="eyebrow" as="h3">
             {`Priority ${item.priority.score.toFixed(1)}`}
           </Text>
           {/* The scheduler's lines, word for word. */}
-          <ul className={`orca-plan__lines ${textClass("caption")}`}>
+          <ul className={`orrery-plan__lines ${textClass("caption")}`}>
             {item.priority.reasons.map((reason) => (
               <li key={reason}>{reason}</li>
             ))}
@@ -73,7 +73,7 @@ export function Inspector({ item, dependencies, risks, onOpenRun }: InspectorPro
       )}
 
       {item.deferredReason !== undefined && (
-        <section className="orca-plan__section" aria-label="Why the plan is not dispatching it">
+        <section className="orrery-plan__section" aria-label="Why the plan is not dispatching it">
           <Text style="eyebrow" as="h3">
             Deferred
           </Text>
@@ -81,14 +81,14 @@ export function Inspector({ item, dependencies, risks, onOpenRun }: InspectorPro
         </section>
       )}
 
-      <section className="orca-plan__section" aria-label="Dependencies">
+      <section className="orrery-plan__section" aria-label="Dependencies">
         <Text style="eyebrow" as="h3">
           Dependencies
         </Text>
         {dependencies.length === 0 ? (
           <Text style="caption">Nothing blocks this item.</Text>
         ) : (
-          <ul className={`orca-plan__lines ${textClass("caption")}`}>
+          <ul className={`orrery-plan__lines ${textClass("caption")}`}>
             {dependencies.map((dependency) => (
               <li key={dependency.id}>
                 <span className={textClass("mono-id")}>{targetOf(dependency)}</span>
@@ -100,14 +100,14 @@ export function Inspector({ item, dependencies, risks, onOpenRun }: InspectorPro
         )}
       </section>
 
-      <section className="orca-plan__section" aria-label="Risks">
+      <section className="orrery-plan__section" aria-label="Risks">
         <Text style="eyebrow" as="h3">
           Risks
         </Text>
         {risks.length === 0 ? (
           <Text style="caption">No open risk names this item.</Text>
         ) : (
-          <ul className={`orca-plan__lines ${textClass("caption")}`}>
+          <ul className={`orrery-plan__lines ${textClass("caption")}`}>
             {risks.map((risk) => (
               <li key={risk.id}>
                 <span className={textClass("mono-id")}>{risk.key}</span>
@@ -118,7 +118,7 @@ export function Inspector({ item, dependencies, risks, onOpenRun }: InspectorPro
         )}
       </section>
 
-      <section className="orca-plan__section" aria-label="Claim">
+      <section className="orrery-plan__section" aria-label="Claim">
         <Text style="eyebrow" as="h3">
           Claim
         </Text>
@@ -127,7 +127,7 @@ export function Inspector({ item, dependencies, risks, onOpenRun }: InspectorPro
         ) : (
           /* The detail pane is where the whole id belongs: verbatim, with the tail the table
              showed lifted out of it so the two can be matched by eye. */
-          <button type="button" className="orca-bare orca-link" onClick={() => onOpenRun(item.claim!.runId)}>
+          <button type="button" className="orrery-bare orrery-link" onClick={() => onOpenRun(item.claim!.runId)}>
             <ObjectId id={item.claim.runId} kind="run" variant="full" />
           </button>
         )}

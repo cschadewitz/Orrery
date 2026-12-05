@@ -1,6 +1,6 @@
 // A child process that puts N documents into one collection file; see document-store-multiprocess.test.ts.
 import { z } from "zod";
-import { JsonFileDocumentStore } from "@orca/store";
+import { JsonFileDocumentStore } from "@orrery/store";
 
 const DocSchema = z.object({ id: z.string(), n: z.number() });
 type Doc = z.infer<typeof DocSchema>;

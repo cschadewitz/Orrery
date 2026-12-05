@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { realpath } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
-import type { ConfigGetResult } from "@orca/protocol";
+import type { ConfigGetResult } from "@orrery/protocol";
 import type { CheckoutEvidence, EditorTarget } from "../configuration-launch-contract.js";
 import type { DaemonTargetSnapshot } from "../daemon-connection.js";
 import type { WorkspaceSnapshot } from "../bridge.js";

@@ -23,24 +23,29 @@ function walk(node) {
 walk(semantics);
 const text = [...range(0x20, 0xff), ...range(0x2010, 0x206f), ...range(0x2190, 0x2193), ...range(0x2500, 0x257f)];
 const faces = [
-  ["DejaVuSans.ttf", "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e", "Orca Proof Sans", "400"],
+  ["DejaVuSans.ttf", "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e", "Orrery Proof Sans", "400"],
   [
     "DejaVuSans-Bold.ttf",
     "a4c5bc453ca281d90ea079e596da7ae0dfeb5777497c29ec254e76d97ff6f890",
-    "Orca Proof Sans",
+    "Orrery Proof Sans",
     "500 700",
   ],
-  ["DejaVuSansMono.ttf", "54bf827eb99404e8f430c330ad30f063334f637eba0109b6a18d4f566a8e9dd8", "Orca Proof Mono", "400"],
+  [
+    "DejaVuSansMono.ttf",
+    "54bf827eb99404e8f430c330ad30f063334f637eba0109b6a18d4f566a8e9dd8",
+    "Orrery Proof Mono",
+    "400",
+  ],
   [
     "DejaVuSansMono-Bold.ttf",
     "0d3c03d1b667192f91223660a3163325cf83132662fe4d9f7d6e596bf7a995c2",
-    "Orca Proof Mono",
+    "Orrery Proof Mono",
     "500 700",
   ],
   [
     "NotoSansSymbols2-Regular.ttf",
     "876598db5f1e3bef2bc77c4d94c5b0d5d2c1620be4878a06f18fb5434e331688",
-    "Orca Proof Supplement",
+    "Orrery Proof Supplement",
     "400",
     [0x23f8, 0x2442],
   ],

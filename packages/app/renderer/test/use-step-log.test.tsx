@@ -2,7 +2,7 @@
 /** Live tool state shares the output commit clock and reconciles public pages/pushes. */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import type { RunsEventsResult } from "@orca/protocol";
+import type { RunsEventsResult } from "@orrery/protocol";
 import type { BridgeResult } from "../../src/bridge.js";
 import { useStepLog } from "../src/step/use-step-log.js";
 import type { AgentUpdate, BufferOptions, LogEvent } from "../src/step/line-buffer.js";

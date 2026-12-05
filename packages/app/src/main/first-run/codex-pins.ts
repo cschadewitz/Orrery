@@ -1,6 +1,6 @@
 /**
- * The Codex native builds ORCA verified for the app-server driver (#1167), by version, then by
- * `<platform>-<arch>`: a copy of `CODEX_VERIFIED_IMAGES` in `@orca/agents`, which the app does
+ * The Codex native builds Orrery verified for the app-server driver (#1167), by version, then by
+ * `<platform>-<arch>`: a copy of `CODEX_VERIFIED_IMAGES` in `@orrery/agents`, which the app does
  * not depend on. `tools/test/codex-pins-1167.test.js` fails when the two differ.
  */
 export const CODEX_PINNED_IMAGES: Readonly<Record<string, Readonly<Record<string, string>>>> = Object.freeze({

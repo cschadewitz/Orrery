@@ -4,7 +4,7 @@
  * neither may hold an error's text (stopped.js).
  *
  *   sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/stopped-control.js \
- *     --agents-account orca-bench --trusted-account "$USER" --publish "$RUNNER_TEMP/stopped-control"
+ *     --agents-account orrery-bench --trusted-account "$USER" --publish "$RUNNER_TEMP/stopped-control"
  *
  * It stops run-outside.js on purpose, twice, by something that carries a marker made for this
  * one invocation: an agents' account that does not exist, which the system's `id` names in
@@ -61,7 +61,7 @@ export const CASES = Object.freeze([
 export const filesOf = (name) => ({ report: `stopped-${name}-report.json`, printed: `stopped-${name}-printed.txt` });
 
 /** A marker for one invocation: of the shape of an account's name, and random. */
-export const newMarker = () => `orca-none-${randomBytes(8).toString("hex")}`;
+export const newMarker = () => `orrery-none-${randomBytes(8).toString("hex")}`;
 
 const none = Buffer.alloc(0);
 const printedBy = (ran) => Buffer.concat([ran.stdout ?? none, ran.stderr ?? none]);
@@ -88,11 +88,11 @@ export function stoppedControl({
     return problem("the place to publish to is there already, and is left as it is");
   if (statSync(dirname(publish), { throwIfNoEntry: false })?.isDirectory() !== true)
     return problem("the directory to publish in is not there");
-  if (!/^orca-none-[0-9a-f]{16}$/.test(marker)) return problem("the marker is not of the shape of one");
+  if (!/^orrery-none-[0-9a-f]{16}$/.test(marker)) return problem("the marker is not of the shape of one");
   if (spawnSync("id", [marker], { stdio: "ignore" }).status === 0) return problem("the marker names an account");
 
   // This invocation's own, closed to every other account, and no place a job publishes from.
-  const staging = mkdtempSync(join(stagingIn, "orca-stopped-control-"));
+  const staging = mkdtempSync(join(stagingIn, "orrery-stopped-control-"));
   try {
     const verified = [];
     const run = (args) =>

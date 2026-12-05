@@ -87,7 +87,7 @@ it("captures only the current authenticated managed owner and retains it through
   const h = await fixture(false, false);
   const facts = h.f.workspace.captureMacUpdateOwnerFacts(h.f.target);
   expect(facts?.check()).toBe(true);
-  expect(facts?.storeDir).toBe(join(facts!.configDir, ".orca"));
+  expect(facts?.storeDir).toBe(join(facts!.configDir, ".orrery"));
   expect(facts?.previousTarget).toMatchObject({
     workspaceId: h.f.target.workspaceId,
     instanceId: h.f.target.instanceId,

@@ -1,5 +1,5 @@
 /**
- * The I/O of ORCA's own file executor on a local host, bound to the file it was authorized
+ * The I/O of Orrery's own file executor on a local host, bound to the file it was authorized
  * for (#703 review).
  *
  * A resolved path is a name, and a name can be pointed at another file between the decision

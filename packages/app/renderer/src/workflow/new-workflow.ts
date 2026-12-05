@@ -11,7 +11,7 @@
  *   pattern: a structured `config.set` insert against the revision just read (comments kept),
  *   then `config.apply`, whose outcome says when a restart is needed.
  */
-import type { ConfigApplyResult } from "@orca/protocol";
+import type { ConfigApplyResult } from "@orrery/protocol";
 
 /** `packages/protocol/src/workflow-drafts.ts`'s workflow id pattern and bound. */
 const WORKFLOW_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -56,7 +56,7 @@ export async function registerWorkflowFolder(
   pattern: string,
   key: "workflows" | "templates" = "workflows",
 ): Promise<RegisterOutcome> {
-  const config = window.orca.config;
+  const config = window.orrery.config;
   const read = await config.get({});
   if (!read.ok) return { ok: false, message: `Could not read the configuration: ${read.error.message}` };
   const parsed = read.result.config.parsed as Record<string, unknown> | undefined;
@@ -76,7 +76,7 @@ export async function registerWorkflowFolder(
 }
 
 async function activate(revision: string, generation: string | undefined): Promise<RegisterOutcome> {
-  const apply = window.orca.config.apply;
+  const apply = window.orrery.config.apply;
   if (!apply || generation === undefined)
     return { ok: false, message: "This daemon cannot apply a configuration change from the app." };
   const result = await apply({ expectedRevision: revision, expectedGeneration: generation });

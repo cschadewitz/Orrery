@@ -1,12 +1,12 @@
 /**
  * The top-level surfaces from docs/design/10-information-architecture.md, in sidebar
- * order — read from `@orca/design`, never re-declared here.
+ * order — read from `@orrery/design`, never re-declared here.
  *
  * The order, the word and the glyph are `packages/design/semantics.json`'s (#261). What is
  * this module's is the one thing the design system has no opinion about: which digit the
  * `⌘<n>` shortcut uses, which is the position in that same order, 1-indexed.
  */
-import { SURFACE_IDS, SURFACE_PRESENTATION, type SurfaceId } from "@orca/design";
+import { SURFACE_IDS, SURFACE_PRESENTATION, type SurfaceId } from "@orrery/design";
 
 export type { SurfaceId };
 
@@ -18,7 +18,7 @@ export interface SurfaceDef {
   shortcut: number;
   /**
    * Shown beside the label, and the whole of the navigation below the sidebar breakpoint
-   * where `.orca-nav__label` is hidden. Designed in `semantics.json` and bundled in the
+   * where `.orrery-nav__label` is hidden. Designed in `semantics.json` and bundled in the
    * symbol face (`tools/font-build/build-fonts.js`), so it is the same drawing on every
    * platform. It is `aria-hidden`; the label is what a screen reader says either way.
    */

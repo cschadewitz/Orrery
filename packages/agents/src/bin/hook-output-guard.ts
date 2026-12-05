@@ -36,7 +36,7 @@ process.on("exit", () => {
   process.exitCode = 2;
   // Codex lets a call through on an exit 2 with nothing on stderr, so a block always says why.
   try {
-    writeSync(2, "Blocked by ORCA: the hook stopped before it answered.\n");
+    writeSync(2, "Blocked by Orrery: the hook stopped before it answered.\n");
   } catch {
     // Nothing more can be done from here; the exit code still blocks Claude.
   }
@@ -64,7 +64,7 @@ export function answer(result: { exitCode: 0 | 2; stdout: string; stderr: string
     process.exitCode = 2;
     return flushed(
       writeStderr,
-      "Blocked by ORCA: the hook printed something besides its answer, so its answer is not trusted.\n",
+      "Blocked by Orrery: the hook printed something besides its answer, so its answer is not trusted.\n",
     );
   }
   process.exitCode = result.exitCode;

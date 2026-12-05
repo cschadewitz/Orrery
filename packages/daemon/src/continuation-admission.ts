@@ -3,16 +3,16 @@ import type { RuntimeActivity } from "./runtime-activity.js";
 import { z } from "zod";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
-import { OrcaError, applyEvent, reduceRun, type OrcaEvent, type RunState } from "@orca/core";
-import { executionEvents, ownsLease } from "@orca/store";
-import type { ExecutionResumeAuthority, Orchestrator } from "@orca/engine";
-import { workflowRevision, canonicalJson, type RegisteredRetryClaims } from "@orca/engine";
+import { OrreryError, applyEvent, reduceRun, type OrreryEvent, type RunState } from "@orrery/core";
+import { executionEvents, ownsLease } from "@orrery/store";
+import type { ExecutionResumeAuthority, Orchestrator } from "@orrery/engine";
+import { workflowRevision, canonicalJson, type RegisteredRetryClaims } from "@orrery/engine";
 import {
   ContinuationAdmissionService,
   ContinuationCommandSchema,
   type ContinuationCommit,
   type ContinuationEntry,
-} from "@orca/engine";
+} from "@orrery/engine";
 import type { ContinuationCommand, ContinuationReceipt } from "../../core/src/model/continuation-admission.js";
 import type { RetryAuthority, RetryOptions } from "../../core/src/model/admission-retry.js";
 import type { Authorizer } from "./auth/guard.js";
@@ -44,8 +44,8 @@ interface Scope {
   grant: "runs.read" | "runs.control";
 }
 type Boundary = ContinuationEntry["boundary"];
-const unavailable = () => new OrcaError("RUN_STATE", "Continuation is unavailable");
-const stale = () => new OrcaError("CONTINUATION_STALE", "Continuation boundary has changed");
+const unavailable = () => new OrreryError("RUN_STATE", "Continuation is unavailable");
+const stale = () => new OrreryError("CONTINUATION_STALE", "Continuation boundary has changed");
 const EntrySchema = z.strictObject({
   schemaVersion: z.literal(1),
   kind: z.literal("continuation"),
@@ -83,7 +83,7 @@ const MAX_EVENTS = 100_000;
 function authorityUnavailable(error: unknown): boolean {
   const code =
     error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : "";
-  return code.startsWith("AUTH_") || (error instanceof OrcaError && error.details?.executionResumeRequired === true);
+  return code.startsWith("AUTH_") || (error instanceof OrreryError && error.details?.executionResumeRequired === true);
 }
 
 export class ContinuationAdmissionModel {
@@ -285,7 +285,7 @@ export class ContinuationAdmissionModel {
         await this.authorize(runId, "runs.read");
         return token;
       } catch (error) {
-        if (error instanceof OrcaError && ["RUN_STATE", "CONTINUATION_STALE", "NOT_SUPPORTED"].includes(error.code))
+        if (error instanceof OrreryError && ["RUN_STATE", "CONTINUATION_STALE", "NOT_SUPPORTED"].includes(error.code))
           return undefined;
         throw error;
       }
@@ -325,15 +325,15 @@ export class ContinuationAdmissionModel {
       .update(canonicalJson({ workspaceId: this.context().access.workspaceId, runId, boundary }))
       .digest("base64url")}`;
   }
-  private async history(runId: string): Promise<OrcaEvent[]> {
+  private async history(runId: string): Promise<OrreryEvent[]> {
     if (((await this.stores.events.lastSeq(runId)) ?? -1) >= MAX_EVENTS)
-      throw new OrcaError("NOT_SUPPORTED", "Continuation history exceeds the bounded recovery limit");
-    const events: OrcaEvent[] = [];
+      throw new OrreryError("NOT_SUPPORTED", "Continuation history exceeds the bounded recovery limit");
+    const events: OrreryEvent[] = [];
     let after = -1;
     for (;;) {
       const page = await this.stores.events.readRange(runId, { after, limit: PAGE });
       if (events.length + page.length > MAX_EVENTS)
-        throw new OrcaError("NOT_SUPPORTED", "Continuation history exceeds the bounded recovery limit");
+        throw new OrreryError("NOT_SUPPORTED", "Continuation history exceeds the bounded recovery limit");
       events.push(...(await executionEvents(page, this.stores.execution)));
       if (page.length < PAGE) return events;
       const next = page.at(-1)!.seq;
@@ -419,11 +419,11 @@ export class ContinuationAdmissionModel {
     // A failed append sync can leave readable bytes. Never turn those bytes into
     // an accepted receipt without verifying and synchronizing the existing marker.
     if (!event.journal || !this.stores.events.synchronizeJournal)
-      throw new OrcaError("NOT_SUPPORTED", "Durable continuation inspection is unavailable");
+      throw new OrreryError("NOT_SUPPORTED", "Durable continuation inspection is unavailable");
     try {
       await this.stores.events.synchronizeJournal(runId, event.journal);
     } catch {
-      throw new OrcaError("RUN_STATE", "Continuation durability could not be verified", {
+      throw new OrreryError("RUN_STATE", "Continuation durability could not be verified", {
         continuationId: id,
         recovery: "reconcile",
         uncertain: true,
@@ -460,7 +460,7 @@ export class ContinuationAdmissionModel {
     if (admission?.active && admission.runId === runId) return work();
     const holder = `ct_${randomUUID()}`;
     const lease = await this.stores.leases.acquire({ resource: `run:${runId}`, holder });
-    if (!ownsLease(lease, holder)) throw new OrcaError("RUN_LEASED", "Run is already attached");
+    if (!ownsLease(lease, holder)) throw new OrreryError("RUN_LEASED", "Run is already attached");
     try {
       return await this.stores.leases.withOwnership(lease, work);
     } finally {
@@ -490,7 +490,7 @@ export class ContinuationAdmissionModel {
         });
       });
     } catch (error) {
-      if (entered || !(error instanceof OrcaError) || !["RUN_LEASED", "STORE_LOCK_TIMEOUT"].includes(error.code))
+      if (entered || !(error instanceof OrreryError) || !["RUN_LEASED", "STORE_LOCK_TIMEOUT"].includes(error.code))
         throw error;
       // Another same-key caller may have published while we waited for ownership.
       // Adopt that existing claim through the ordinary replay/recovery path. A
@@ -519,9 +519,9 @@ export class ContinuationAdmissionModel {
     } else if (snapshot.input.answer === undefined) throw stale();
     return snapshot;
   }
-  private async write(entry: ContinuationEntry, expectedSeq: number, decision = false): Promise<OrcaEvent> {
+  private async write(entry: ContinuationEntry, expectedSeq: number, decision = false): Promise<OrreryEvent> {
     const append = this.stores.events.appendDurableUnique?.bind(this.stores.events);
-    if (!append) throw new OrcaError("NOT_SUPPORTED", "Durable continuation publication is unavailable");
+    if (!append) throw new OrreryError("NOT_SUPPORTED", "Durable continuation publication is unavailable");
     const command = entry.command.decision;
     return append(
       {
@@ -725,7 +725,7 @@ export class ContinuationAdmissionModel {
           return;
         }
         const reason: NonNullable<ContinuationReceipt["blockedReason"]> =
-          code.startsWith("AUTH_") || (error instanceof OrcaError && error.details?.executionResumeRequired === true)
+          code.startsWith("AUTH_") || (error instanceof OrreryError && error.details?.executionResumeRequired === true)
             ? "authority-unavailable"
             : code === "CONTINUATION_STALE"
               ? "unsafe-boundary"

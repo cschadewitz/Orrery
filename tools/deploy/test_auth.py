@@ -9,14 +9,14 @@ import unittest
 from unittest.mock import patch
 import urllib.error
 
-spec = importlib.util.spec_from_file_location("release", Path(__file__).with_name("orca-release.py"))
+spec = importlib.util.spec_from_file_location("release", Path(__file__).with_name("orrery-release.py"))
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
 
 
 class SupervisorAuthTests(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory(prefix="orca-supervisor-auth-")
+        self.directory = tempfile.TemporaryDirectory(prefix="orrery-supervisor-auth-")
         self.addCleanup(self.directory.cleanup)
         self.file = Path(self.directory.name) / "local-client.token"
         self.file.write_text("old-token\n")
@@ -47,7 +47,7 @@ class SupervisorAuthTests(unittest.TestCase):
         self.assertNotIn("old-token", seen[0].full_url)
 
     def test_environment_precedence_and_no_reload_of_explicit_token(self):
-        with patch.dict(os.environ, {"ORCA_DAEMON_TOKEN": "explicit-token"}):
+        with patch.dict(os.environ, {"ORRERY_DAEMON_TOKEN": "explicit-token"}):
             with patch.object(release.urllib.request, "build_opener") as factory:
                 factory.return_value.open.return_value = self.response({"ok": False, "error": {"code": "AUTH_INVALID"}})
                 with self.assertRaisesRegex(RuntimeError, "AUTH_INVALID"):
@@ -64,7 +64,7 @@ class SupervisorAuthTests(unittest.TestCase):
             self.assertEqual(factory.return_value.open.call_count, 2)
 
     def test_staging_uses_only_its_fixture_token_not_operator_environment(self):
-        with patch.dict(os.environ, {"ORCA_DAEMON_TOKEN": "operator-token", "ORCA_DAEMON_TOKEN_FILE": "/unused/operator"}):
+        with patch.dict(os.environ, {"ORRERY_DAEMON_TOKEN": "operator-token", "ORRERY_DAEMON_TOKEN_FILE": "/unused/operator"}):
             with patch.object(release.urllib.request, "build_opener") as factory:
                 factory.return_value.open.return_value = self.response({"ok": True, "result": {}})
                 release.rpc("http://127.0.0.1:6722", "hello", {}, token_file=self.file, use_environment=False)
@@ -81,7 +81,7 @@ class SupervisorAuthTests(unittest.TestCase):
         root = Path(self.directory.name)
         config = {"root": str(root), "launchAudit": "all-cli-acp-and-daemon-launches-migrated",
                   "cwd": str(root), "cliConfig": str(root / "cli.yaml"),
-                  "acpConfig": str(root / "acp.yaml"), "daemonConfig": str(root / "daemon" / "orca.yaml"),
+                  "acpConfig": str(root / "acp.yaml"), "daemonConfig": str(root / "daemon" / "orrery.yaml"),
                   "url": "http://127.0.0.1:6722", "service": "fixture"}
         manifest = root / "deployment.json"
         manifest.write_text(json.dumps(config))
@@ -89,7 +89,7 @@ class SupervisorAuthTests(unittest.TestCase):
         deployment.systemctl = lambda *args: "42"
         meta = {"version": "fixture", "compatibility": {"protocol": {"major": 1, "minor": 9}, "capabilities": []}}
         with patch.object(release, "metadata", return_value=meta), patch.object(release, "rpc") as rpc:
-            rpc.side_effect = [{"orcaVersion": "fixture", "processId": 42,
+            rpc.side_effect = [{"orreryVersion": "fixture", "processId": 42,
                                 "protocol": {"major": 1, "minor": 9}, "methods": ["maintenance"]},
                                {"ready": True, "active": []}]
             deployment.health(root)
@@ -101,7 +101,7 @@ class SupervisorAuthTests(unittest.TestCase):
     def test_remote_plaintext_credentials_are_refused_before_network(self):
         with patch.object(release.urllib.request, "build_opener") as factory:
             with self.assertRaisesRegex(RuntimeError, "require HTTPS"):
-                release.rpc("http://orca.example", "hello", {}, token_file=self.file)
+                release.rpc("http://orrery.example", "hello", {}, token_file=self.file)
             factory.return_value.open.assert_not_called()
 
     def test_redirects_are_refused(self):

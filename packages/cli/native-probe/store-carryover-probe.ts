@@ -3,7 +3,7 @@
  * `.github/workflows/windows-store-carryover.yml` (bundled by
  * `packages/app/scripts/build-store-carryover-probe.js`) on a Windows runner AS A STANDARD USER.
  *
- * Bundled (esbuild, `__ORCA_FIRST_RUN_BUNDLED__`) beside the packaged first-run boundary, as the
+ * Bundled (esbuild, `__ORRERY_FIRST_RUN_BUNDLED__`) beside the packaged first-run boundary, as the
  * desktop app's daemon is. It builds a store the way the app does (private directories from the
  * boundary, files inheriting their owner-only DACL) and gives one source file an explicit ACE for
  * Everyone. Carrying it forward is refused (UNDURABLE) while Windows carryover is switched off,
@@ -28,7 +28,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, lstatSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { windowsDirectory, windowsPrivateChild } from "@orca/protocol/first-run-fence";
+import { windowsDirectory, windowsPrivateChild } from "@orrery/protocol/first-run-fence";
 import {
   CarryoverRefused,
   carryStoreForward,
@@ -40,7 +40,7 @@ import {
   STORE_FORMAT_EPOCH,
   STORE_FORMAT_FILE,
   windowsBootId,
-} from "@orca/store";
+} from "@orrery/store";
 import { windowsPrivateCopy } from "../src/store-privacy.js";
 
 const SYSTEM = "S-1-5-18";
@@ -98,7 +98,7 @@ ConvertTo-Json -InputObject @($out) -Depth 5 -Compress`;
 }
 /** Windows PowerShell, with `paths` listed in the file $env:PROBE_PATHS names. */
 function powershell(script: string, paths: string[]): string {
-  const list = join(profile, "orca-probe-paths.txt");
+  const list = join(profile, "orrery-probe-paths.txt");
   writeFileSync(list, paths.join("\r\n"));
   return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
     encoding: "utf8",
@@ -122,7 +122,7 @@ function appStore(name: string): string {
   const workspace = join(profile, name);
   rmSync(workspace, { recursive: true, force: true });
   windowsPrivateChild(workspace);
-  const store = join(workspace, ".orca");
+  const store = join(workspace, ".orrery");
   windowsPrivateChild(store);
   windowsPrivateChild(join(store, "private-execution"));
   writeFileSync(join(store, "private-execution", "payload"), "opaque");
@@ -183,7 +183,7 @@ const safely = (name: string) => {
   }
 };
 
-const store = safely("orca-carryover-probe");
+const store = safely("orrery-carryover-probe");
 // A source file readable by Everyone: its copy must not carry that ACE.
 grantEveryone(join(store, "runs", "run_old.jsonl"));
 const root = join(store, STORE_FORMAT_BACKUP_DIR);
@@ -235,7 +235,7 @@ check(
 check(readFileSync(slots[0]!).equals(archived), "carry-forward after a lost marker: slot 1 rewritten");
 // Windows' own Expand-Archive reads the archive back, byte for byte: a format check, not a
 // supported restore (extraction does not restore the store's access rules, #947).
-const restored = join(profile, "orca-carryover-probe-restored");
+const restored = join(profile, "orrery-carryover-probe-restored");
 rmSync(restored, { recursive: true, force: true });
 powershell(`Expand-Archive -LiteralPath '${slots[0]}' -DestinationPath '${restored}'`, []);
 for (const file of [".workspace-identified", "private-execution/payload", "runs/run_old.jsonl"])
@@ -269,7 +269,7 @@ for (const entry of entries) {
 }
 
 // An existing backups folder that others can read is refused before anything is copied.
-const shared = safely("orca-carryover-probe-shared");
+const shared = safely("orrery-carryover-probe-shared");
 mkdirSync(join(shared, STORE_FORMAT_BACKUP_DIR));
 grantEveryone(join(shared, STORE_FORMAT_BACKUP_DIR));
 const refusal = await stageCarryover(shared, "unmarked", STORE_FORMAT_EPOCH, new Date(), {

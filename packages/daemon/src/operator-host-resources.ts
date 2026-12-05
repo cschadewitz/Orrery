@@ -1,6 +1,6 @@
 /** Explicitly mounted, bounded telemetry projection; never constructs a collector or scans runs. */
 import { performance } from "node:perf_hooks";
-import { OrcaError, describeError } from "@orca/core";
+import { OrreryError, describeError } from "@orrery/core";
 import {
   HOST_RESOURCE_LIMITS,
   HostResourceSnapshotSchema,
@@ -15,7 +15,7 @@ import {
   type HostResourceSnapshot,
   type OperatorTarget,
   type WorkstreamSummary,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { authForbidden, authRequired } from "./auth/errors.js";
 import { holds, type Principal } from "./auth/principal.js";
 
@@ -47,8 +47,8 @@ export interface HostResourceReadAccess {
 }
 
 const invalid = () => new ProtocolFault("PROTOCOL_MESSAGE", "Invalid or oversized resource observation");
-const changed = () => new OrcaError("RUN_STATE", "Resource target or observation changed; discover again");
-const unavailable = () => new OrcaError("NOT_SUPPORTED", "Resource observation is unavailable; retry later");
+const changed = () => new OrreryError("RUN_STATE", "Resource target or observation changed; discover again");
+const unavailable = () => new OrreryError("NOT_SUPPORTED", "Resource observation is unavailable; retry later");
 const signature = (p: Principal) => JSON.stringify([p.id, p.credentialId, p.scope, [...p.permissions].sort()]);
 // Response-lifetime guards, never a reusable result cache; keys/closures disappear with the response.
 const publicationGuards = new WeakMap<object, () => void>();

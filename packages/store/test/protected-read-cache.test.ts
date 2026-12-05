@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readFile, rename, rm, stat, symlink, utimes, writeFile 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { FileExecutionStore } from "@orca/store";
+import { FileExecutionStore } from "@orrery/store";
 
 const calls = vi.hoisted(() => ({
   open: [] as string[],
@@ -37,7 +37,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-  const directory = await mkdtemp(join(tmpdir(), "orca-private-cache-"));
+  const directory = await mkdtemp(join(tmpdir(), "orrery-private-cache-"));
   dirs.push(directory);
   const store = new FileExecutionStore(directory);
   await store.putInputs({
@@ -163,7 +163,7 @@ it("rejects an in-place key rewrite when the filesystem reports identical nanose
 });
 
 it("authenticates current bytes after a fresh record is rewritten in place within one timestamp tick", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "orca-private-cache-"));
+  const directory = await mkdtemp(join(tmpdir(), "orrery-private-cache-"));
   dirs.push(directory);
   const store = new FileExecutionStore(directory);
   await store.putInputs({

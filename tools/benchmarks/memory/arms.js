@@ -6,7 +6,7 @@
  *   prepare(ctx)       before the daemon starts: returns `{ agents: { <agentId>: { env, record } } }`,
  *                      the extra environment for each agent and what was switched, for the report
  *   betweenRequests(ctx)  after each request and before the next: remove what must not carry
- *   briefBytes(ctx)    the size of the memory brief ORCA gave a request's sessions; 0 without one
+ *   briefBytes(ctx)    the size of the memory brief Orrery gave a request's sessions; 0 without one
  *   found(ctx)         optional, after the daemon stops and before anything is removed: returns
  *                      `{ agents: { <agentId>: { ... } } }`, what the run left behind, added to
  *                      what `prepare` recorded for that agent
@@ -15,7 +15,7 @@
  * `ctx` is `{ agents, agentHome(agentId), workspace, root, side }`, with `agents` the run's agent
  * definitions by id and `side` the agents' side (side.js), where the homes are: an arm changes
  * and reads them through it, and through nothing else. Two arms ship here: `no-memory`, the floor, and `agent-memory`, the agents'
- * own memory as their definitions switch it on (#1390). The two ORCA arms arrive with ORCA's
+ * own memory as their definitions switch it on (#1390). The two Orrery arms arrive with Orrery's
  * memory (#1400).
  */
 import { join } from "node:path";

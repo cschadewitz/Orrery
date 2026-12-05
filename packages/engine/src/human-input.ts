@@ -1,23 +1,23 @@
 /**
  * HumanInputPort - how the engine asks a person something (gate decisions,
  * `ask` permissions, free questions). Implementations: auto (tests/demos),
- * pausing (the run is parked in its event log until `orca answer` records an
- * answer and resumes it), CLI prompt, or an upstream ACP client when ORCA runs
+ * pausing (the run is parked in its event log until `orrery answer` records an
+ * answer and resumes it), CLI prompt, or an upstream ACP client when Orrery runs
  * as an agent inside Kepler/Zed.
  */
 import type { PermissionOption } from "@agentclientprotocol/sdk";
 import {
-  isOrcaError,
+  isOrreryError,
   newId,
-  OrcaError,
+  OrreryError,
   toGateOption,
   type Clock,
   type ElicitationForm,
   type GateOption,
   type GateOptionInput,
-  type OrcaEvent,
-  type OrcaEventInput,
-} from "@orca/core";
+  type OrreryEvent,
+  type OrreryEventInput,
+} from "@orrery/core";
 import type { LiveInputBinding } from "./live-input.js";
 
 export interface HumanInputQuery {
@@ -53,7 +53,7 @@ export interface HumanInputQuery {
   context: Record<string, unknown>;
   /**
    * What `human.requested` published: the same text with sensitive launch values withheld.
-   * A port that shows the question to a person shows this, as `orca answer` and the app
+   * A port that shows the question to a person shows this, as `orrery answer` and the app
    * do; ids and `options` order are unchanged. Absent until the request is published.
    */
   presentation?: Pick<HumanInputQuery, "question" | "options" | "context">;
@@ -81,8 +81,8 @@ export interface HumanInputPort {
 }
 
 /** The error a port should reject with once `query.signal` has fired. */
-export function humanInputCancelled(signal?: AbortSignal): OrcaError {
-  return new OrcaError("CANCELLED", String(signal?.reason ?? "cancelled"));
+export function humanInputCancelled(signal?: AbortSignal): OrreryError {
+  return new OrreryError("CANCELLED", String(signal?.reason ?? "cancelled"));
 }
 
 /**
@@ -136,7 +136,7 @@ export function abortableHumanInput(port: HumanInputPort, signal: AbortSignal): 
  * into `run.paused`; the request stays pending in the run state until
  * `Orchestrator.answer()` appends `human.answered` and the run is resumed.
  */
-export class HumanInputPending extends OrcaError {
+export class HumanInputPending extends OrreryError {
   override readonly name = "HumanInputPending";
   constructor(readonly query: HumanInputQuery) {
     super("HUMAN_INPUT_PENDING", `waiting for a human: ${query.question}`, {
@@ -147,13 +147,13 @@ export class HumanInputPending extends OrcaError {
 }
 
 export function isHumanInputPending(e: unknown): e is HumanInputPending {
-  return isOrcaError(e, "HUMAN_INPUT_PENDING");
+  return isOrreryError(e, "HUMAN_INPUT_PENDING");
 }
 
 /**
  * Persisted wait: decisions and questions park the run (see HumanInputPending)
  * so that any process with access to the store can answer later with
- * `orca answer <requestId> <option>`. Nothing stays live in this process, so
+ * `orrery answer <requestId> <option>`. Nothing stays live in this process, so
  * `query.signal` is irrelevant here: cancelling a parked run is an event-log
  * operation. Agent `ask` permissions cannot outlive the agent session that
  * raised them, so they are cancelled instead.
@@ -188,7 +188,7 @@ export function heldByAgentTurn(query: Pick<HumanInputQuery, "kind" | "elicitati
  */
 export async function askHumanInput(opts: {
   port: HumanInputPort;
-  emit: (input: Omit<OrcaEventInput, "runId">) => Promise<unknown>;
+  emit: (input: Omit<OrreryEventInput, "runId">) => Promise<unknown>;
   clock: Clock;
   runId: string;
   stepRunId: string;
@@ -270,7 +270,7 @@ export async function askHumanInput(opts: {
       },
     });
     requested = true;
-    const event = published as OrcaEvent | undefined;
+    const event = published as OrreryEvent | undefined;
     if (event?.type === "human.requested" && event.payload.requestId === query.requestId)
       query.presentation = {
         question: event.payload.question,

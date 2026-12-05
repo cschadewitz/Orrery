@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApprovedJudgePayloadV1, JudgeRequestV1, JudgeResultV1 } from "@orca/core";
+import type { ApprovedJudgePayloadV1, JudgeRequestV1, JudgeResultV1 } from "@orrery/core";
 import { LOCAL_ADVICE_SCHEMA, LOCAL_EVIDENCE_SCHEMA } from "../src/review-judge/adapter.js";
 import {
   ENDPOINT_FRAME_FIELDS,

@@ -12,7 +12,7 @@
  * `VirtualList`, which scrolls itself.
  */
 import { useCallback, useMemo, type JSX } from "react";
-import type { RiskView } from "@orca/protocol";
+import type { RiskView } from "@orrery/protocol";
 import { PaneSplitter } from "../chrome/pane-splitter.js";
 import { VirtualList } from "../list/index.js";
 import { Chip, RiskMatrix, StateView, Text, textClass, type RiskLevel } from "../ui/index.js";
@@ -84,8 +84,8 @@ function RiskSplit({ risks, total, scale, thresholds, appetite, selectedId, onSe
   }, [risks, selectedId]);
 
   return (
-    <div className="orca-plan__risk">
-      <div className="orca-plan__matrix">
+    <div className="orrery-plan__risk">
+      <div className="orrery-plan__matrix">
         <RiskMatrix
           scale={scale}
           thresholds={thresholds}
@@ -96,17 +96,17 @@ function RiskSplit({ risks, total, scale, thresholds, appetite, selectedId, onSe
         />
         {/* The appetite line in words, because an outline is a shape and a shape is not a
             sentence (rule 4). The thresholds are the plan's own, so they are said too. */}
-        <Text style="caption" className="orca-plan__legend">
+        <Text style="caption" className="orrery-plan__legend">
           {`Outlined cells are above the plan's risk appetite (${appetite}). Hatched cells are critical, from ${thresholds.critical}; high from ${thresholds.high}, medium from ${thresholds.medium}.`}
         </Text>
       </div>
 
       <PaneSplitter boundary="plan-risk" label="Resize the risk matrix" />
 
-      <div className="orca-plan__register">
-        <div className="orca-plan__bar">
+      <div className="orrery-plan__register">
+        <div className="orrery-plan__bar">
           <Text style="label-strong">Risks</Text>
-          <Text style="caption" className="orca-plan__count">
+          <Text style="caption" className="orrery-plan__count">
             {riskCountLabel(risks.length, total)}
           </Text>
         </div>
@@ -114,14 +114,14 @@ function RiskSplit({ risks, total, scale, thresholds, appetite, selectedId, onSe
           <StateView kind="empty" title="No risks here" body="No risk holds the items the filter leaves on screen." />
         ) : (
           <VirtualList
-            className="orca-plan__table"
+            className="orrery-plan__table"
             label="Risk register"
             noun="risk"
             scope="list"
             items={risks}
             rowId={(risk) => riskRowId(risk.id)}
             rowClassName={(_risk, _index, selected) =>
-              selected ? "orca-plan__risk-row orca-plan__row--selected" : "orca-plan__risk-row"
+              selected ? "orrery-plan__risk-row orrery-plan__row--selected" : "orrery-plan__risk-row"
             }
             renderRow={(risk) => <RiskRow risk={risk} />}
             selectedIndex={selectedIndex}
@@ -140,13 +140,13 @@ function RiskSplit({ risks, total, scale, thresholds, appetite, selectedId, onSe
 function RiskRow({ risk }: { risk: RiskView }): JSX.Element {
   return (
     <>
-      <span className={`orca-plan__id ${textClass("mono-id")}`}>{risk.key}</span>
-      <span className={`orca-plan__cell ${textClass("label")}`}>{risk.title}</span>
-      <span className={`orca-plan__score ${textClass("mono-id")}`}>{`L${risk.likelihood} × I${risk.impact}`}</span>
-      <span className="orca-plan__cell">
+      <span className={`orrery-plan__id ${textClass("mono-id")}`}>{risk.key}</span>
+      <span className={`orrery-plan__cell ${textClass("label")}`}>{risk.title}</span>
+      <span className={`orrery-plan__score ${textClass("mono-id")}`}>{`L${risk.likelihood} × I${risk.impact}`}</span>
+      <span className="orrery-plan__cell">
         <Chip>{risk.level}</Chip>
       </span>
-      <span className="orca-plan__cell">
+      <span className="orrery-plan__cell">
         <Chip>{risk.status}</Chip>
       </span>
     </>

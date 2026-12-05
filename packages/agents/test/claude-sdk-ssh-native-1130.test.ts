@@ -4,7 +4,7 @@
  * `claude` there is the SDK stand-in behind a script that also answers `--version` and
  * `auth status`. Both ends are on this machine, so a scan of every process's argument list
  * covers the client and the server side, and a process the remote side started can be checked
- * gone. Skipped without `/usr/sbin/sshd`, unless ORCA_REQUIRE_SSHD=1 (the Claude Agent SDK
+ * gone. Skipped without `/usr/sbin/sshd`, unless ORRERY_REQUIRE_SSHD=1 (the Claude Agent SDK
  * acceptance workflow sets it).
  */
 import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -13,8 +13,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { HostSpecSchema, OrcaError } from "@orca/core";
-import { loopbackSshd, type LoopbackSshd } from "@orca/testing/two-daemons";
+import { HostSpecSchema, OrreryError } from "@orrery/core";
+import { loopbackSshd, type LoopbackSshd } from "@orrery/testing/two-daemons";
 import {
   CLAUDE_SDK_REMOTE_HEARTBEAT,
   SshHost,
@@ -35,7 +35,7 @@ const sessions: AgentSession[] = [];
 
 beforeAll(async () => {
   sshd = await loopbackSshd({ commands: true });
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-ssh-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-ssh-")));
   claude = join(dir, "claude");
   await writeFile(
     claude,
@@ -81,7 +81,7 @@ async function open(
     host: on,
     agent: agent(env),
     cwd: dir,
-    orcaEnv: { STAND_IN_LOG: log },
+    orreryEnv: { STAND_IN_LOG: log },
   });
   const session = await openClaudeSdkSession({
     agent: { id: "claude-sdk", cancelGraceMs: 2_000 },
@@ -125,7 +125,7 @@ async function started(log: string): Promise<{ pid: number; descendant: number; 
 
 describe("Claude Code over a real sshd (#1130)", () => {
   it("hands claude its environment without a value in any argument list on either side", async (context) => {
-    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORCA_REQUIRE_SSHD=1 to require it");
+    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
     const log = join(dir, "env.log");
     const needles = [SECRET, Buffer.from(SECRET).toString("base64")];
     const leaks: string[] = [];
@@ -150,7 +150,7 @@ describe("Claude Code over a real sshd (#1130)", () => {
   }, 60_000);
 
   it("close stops claude there and what it started, even one that ignores the end of its input", async (context) => {
-    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORCA_REQUIRE_SSHD=1 to require it");
+    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
     const log = join(dir, "close.log");
     const session = await open(log, { STAND_IN_STUBBORN: "1", STAND_IN_DESCENDANT: "1" });
     await session.prompt("hello");
@@ -161,13 +161,13 @@ describe("Claude Code over a real sshd (#1130)", () => {
   }, 60_000);
 
   it("a lost connection does not leave claude running there: the stop reaches it over a new one", async (context) => {
-    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORCA_REQUIRE_SSHD=1 to require it");
+    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
     const log = join(dir, "lost.log");
     const session = await open(log, { STAND_IN_STUBBORN: "1", STAND_IN_DESCENDANT: "1" });
     await session.prompt("hello");
     const { pid, descendant } = await started(log);
-    // ORCA's own ssh, the session's connection, killed as a dropped link would end it.
-    const ssh = (await allArgv()).filter((p) => p.ppid === process.pid && p.argv.includes("orca_env"));
+    // Orrery's own ssh, the session's connection, killed as a dropped link would end it.
+    const ssh = (await allArgv()).filter((p) => p.ppid === process.pid && p.argv.includes("orrery_env"));
     expect(ssh).toHaveLength(1);
     process.kill(ssh[0]!.pid, "SIGKILL");
     await session.terminated;
@@ -176,13 +176,13 @@ describe("Claude Code over a real sshd (#1130)", () => {
   }, 60_000);
 
   it("an unreachable controller: the host stops claude by itself, with no connection back", async (context) => {
-    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORCA_REQUIRE_SSHD=1 to require it");
+    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
     const log = join(dir, "silent.log");
     const session = await open(log, { STAND_IN_STUBBORN: "1", STAND_IN_DESCENDANT: "1" }, {}, host, FAST);
     await session.prompt("hello");
     const { pid, descendant } = await started(log);
-    // ORCA's ssh frozen: the connection stays up and nothing arrives, no EOF and no stop.
-    const ssh = (await allArgv()).filter((p) => p.ppid === process.pid && p.argv.includes("orca_relay"));
+    // Orrery's ssh frozen: the connection stays up and nothing arrives, no EOF and no stop.
+    const ssh = (await allArgv()).filter((p) => p.ppid === process.pid && p.argv.includes("orrery_relay"));
     expect(ssh).toHaveLength(1);
     process.kill(ssh[0]!.pid, "SIGSTOP");
     try {
@@ -194,7 +194,7 @@ describe("Claude Code over a real sshd (#1130)", () => {
   }, 60_000);
 
   it("a cleanup connection that cannot be made: close reports it unconfirmed, and the host still stops claude", async (context) => {
-    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORCA_REQUIRE_SSHD=1 to require it");
+    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
     const own = (await loopbackSshd({ commands: true }))!;
     const box = new SshHost(
       HostSpecSchema.parse({
@@ -223,8 +223,8 @@ describe("Claude Code over a real sshd (#1130)", () => {
       const error = (await session.close().then(
         () => undefined,
         (e: unknown) => e,
-      )) as OrcaError | undefined;
-      expect(error).toBeInstanceOf(OrcaError);
+      )) as OrreryError | undefined;
+      expect(error).toBeInstanceOf(OrreryError);
       expect(error?.details).toMatchObject({ reason: "remote-cleanup-unconfirmed", host: "doomed" });
       await expect(session.terminated).rejects.toThrow(/could not confirm/);
       // The host's own stop: the session's connection ended, so after the grace nothing runs.
@@ -235,7 +235,7 @@ describe("Claude Code over a real sshd (#1130)", () => {
   }, 90_000);
 
   it("a claude that stopped reading: the host stops it, with no cleanup connection to be had", async (context) => {
-    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORCA_REQUIRE_SSHD=1 to require it");
+    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
     const own = (await loopbackSshd({ commands: true }))!;
     const box = new SshHost(
       HostSpecSchema.parse({
@@ -266,7 +266,7 @@ describe("Claude Code over a real sshd (#1130)", () => {
       );
       expect(mine).toHaveLength(1);
       process.kill(mine[0]!.pid, "SIGKILL");
-      // More than any pipe holds, to a claude that no longer reads: ORCA stays alive and beating.
+      // More than any pipe holds, to a claude that no longer reads: Orrery stays alive and beating.
       const turn = session.prompt("x".repeat(1 << 20)).then(
         () => undefined,
         (e: unknown) => e,
@@ -280,7 +280,7 @@ describe("Claude Code over a real sshd (#1130)", () => {
   }, 90_000);
 
   it("a cancelled open leaves nothing running there", async (context) => {
-    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORCA_REQUIRE_SSHD=1 to require it");
+    if (!sshd) return context.skip("no /usr/sbin/sshd; set ORRERY_REQUIRE_SSHD=1 to require it");
     const log = join(dir, "cancel.log");
     const ac = new AbortController();
     const opening = open(
@@ -290,8 +290,8 @@ describe("Claude Code over a real sshd (#1130)", () => {
     );
     const { pid, descendant } = await started(log);
     ac.abort();
-    const error = (await opening.catch((e: unknown) => e)) as OrcaError & { terminated?: Promise<void> };
-    expect(error).toBeInstanceOf(OrcaError);
+    const error = (await opening.catch((e: unknown) => e)) as OrreryError & { terminated?: Promise<void> };
+    expect(error).toBeInstanceOf(OrreryError);
     await until(() => Promise.resolve(!alive(pid) && !alive(descendant)), 15_000);
   }, 60_000);
 });

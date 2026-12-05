@@ -4,8 +4,8 @@
  * single-authored - so attaching takes a lease that is heartbeated while the run is driven.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentRegistry, LocalHost } from "@orca/agents";
-import { OrcaError, parseWorkflow, TemplateRegistry, WorkflowRegistry, type Logger } from "@orca/core";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
+import { OrreryError, parseWorkflow, TemplateRegistry, WorkflowRegistry, type Logger } from "@orrery/core";
 import {
   LocalWorkspaceProvider,
   Orchestrator,
@@ -13,8 +13,8 @@ import {
   completed,
   runLeaseResource,
   type RunLeaseOptions,
-} from "@orca/engine";
-import { memoryStores, type EventStore, type LeaseStore, type Stores } from "@orca/store";
+} from "@orrery/engine";
+import { memoryStores, type EventStore, type LeaseStore, type Stores } from "@orrery/store";
 
 const WORKFLOW = `
 id: leased
@@ -211,11 +211,11 @@ describe("run leases", () => {
     await g.entered;
 
     const second = make(first.stores, noWait);
-    const refused = await second.orchestrator.run(runId).catch((e: unknown) => e as OrcaError);
+    const refused = await second.orchestrator.run(runId).catch((e: unknown) => e as OrreryError);
     // The refusal has to say where the other interpreter is, or an operator has nothing to act on.
-    expect(refused).toBeInstanceOf(OrcaError);
-    expect((refused as OrcaError).code).toBe("RUN_LEASED");
-    expect((refused as OrcaError).details).toMatchObject({
+    expect(refused).toBeInstanceOf(OrreryError);
+    expect((refused as OrreryError).code).toBe("RUN_LEASED");
+    expect((refused as OrreryError).details).toMatchObject({
       runId,
       pid: process.pid,
       holder: first.orchestrator.leaseHolder,
@@ -269,7 +269,7 @@ describe("run leases", () => {
     const g = gate();
     const app = make(memoryStores(), g.step, { renewMs: 2 });
     const runId = await openRun(app);
-    const driving = app.orchestrator.run(runId).catch((e: unknown) => e as OrcaError);
+    const driving = app.orchestrator.run(runId).catch((e: unknown) => e as OrreryError);
     await g.entered;
 
     const before = (await app.stores.events.read(runId)).map((e) => `${e.seq}:${e.type}`);
@@ -283,8 +283,8 @@ describe("run leases", () => {
     expect((await app.orchestrator.getSummary(runId)).status).toBe("running");
     // The caller is told rather than handed a state that stopped for no stated reason.
     const outcome = await driving;
-    expect(outcome).toBeInstanceOf(OrcaError);
-    expect((outcome as OrcaError).code).toBe("RUN_LEASED");
+    expect(outcome).toBeInstanceOf(OrreryError);
+    expect((outcome as OrreryError).code).toBe("RUN_LEASED");
     expect(app.logged).toContain("run lease lost; stopping without writing to the run's log");
     // The lease that was taken away is the new holder's now; stopping must not release it.
     expect(await app.stores.leases.get(runLeaseResource(runId))).toBeUndefined();
@@ -316,12 +316,12 @@ describe("run leases", () => {
     const before = (await base.events.read(runId)).map((e) => `${e.seq}:${e.type}`);
 
     const app = make(leaseLostWhileLoading(base), noWait, { renewMs: 1 });
-    const outcome = await app.orchestrator.run(runId).catch((e: unknown) => e as OrcaError);
+    const outcome = await app.orchestrator.run(runId).catch((e: unknown) => e as OrreryError);
 
     // Without the check after `loadContext` this run executes to completion with no lease: the
     // heartbeat fired too early for `onLost` to have an interpreter to stop.
-    expect(outcome).toBeInstanceOf(OrcaError);
-    expect((outcome as OrcaError).code).toBe("RUN_LEASED");
+    expect(outcome).toBeInstanceOf(OrreryError);
+    expect((outcome as OrreryError).code).toBe("RUN_LEASED");
     expect((await base.events.read(runId)).map((e) => `${e.seq}:${e.type}`)).toEqual(before);
     expect(app.logged).toContain("run lease lost; stopping this interpreter");
   });

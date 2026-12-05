@@ -13,7 +13,7 @@ import { applyDensities, focusedSurface, toggleDensity, surfaceId } from "./dens
 import { KeyboardMap } from "./keyboard-map.js";
 import { applyTheme, nextTheme } from "./theme.js";
 
-/** The slice of the bridge this needs: `window.orca.preferences`, or a fake in tests. */
+/** The slice of the bridge this needs: `window.orrery.preferences`, or a fake in tests. */
 export interface AppearanceStore {
   read: () => Preferences;
   write: (patch: PreferencesPatch) => Promise<BridgeResult<Preferences>>;
@@ -33,7 +33,7 @@ export interface Appearance {
   /**
    * Choose a theme, a density for a named surface, a size for a named pane boundary, or how
    * a named graph canvas is drawn, outright. Applied first and persisted after, exactly as the shortcuts are — and through
-   * this rather than through `window.orca.preferences` directly, so that the attribute on the
+   * this rather than through `window.orrery.preferences` directly, so that the attribute on the
    * document and the file on disk keep one owner (`density.ts` is the only code that touches
    * `data-density`).
    *

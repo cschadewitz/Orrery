@@ -27,7 +27,7 @@ The #713 excerpts `../gemini-permission.txt` (acpSession.ts 694-815) and
 [`source-pins.json`](../../../../../docs/preparation/provider-enforcement-704-705/source-pins.json),
 not copied or changed.
 
-`proposed-upstream.diff` is ORCA-authored: a proposed modification of the three named
+`proposed-upstream.diff` is Orrery-authored: a proposed modification of the three named
 upstream files, made with `diff -u` against the pinned blobs and checked with `git apply`.
 Blank context lines are stored empty rather than as a single space, which `git apply` and
 `patch` both accept. It has not been sent to, reviewed by or accepted by the upstream

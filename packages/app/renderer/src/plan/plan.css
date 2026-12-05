@@ -1,6 +1,6 @@
 /**
  * The Plan surface's layout (#170). Tokens only, like every other surface stylesheet — the
- * marks themselves (`.orca-badge`, `.orca-chip`, `.orca-seg`, `.orca-timeline-entry`) are
+ * marks themselves (`.orrery-badge`, `.orrery-chip`, `.orrery-seg`, `.orrery-timeline-entry`) are
  * the component layer's and are not restated here.
  *
  * The schedule table is a grid of rows rather than a `<table>`. It is virtualised, and the
@@ -10,7 +10,7 @@
  * giving this list.
  */
 
-.orca-plan {
+.orrery-plan {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -20,7 +20,7 @@
 /* The request rail, the boundary between it and the schedule or journal beside it, and them.
    The rail's default width is the sidebar token's and a dragged width overrides it (#276); the
    `auto` track is where the splitter sits. */
-.orca-plan__body {
+.orrery-plan__body {
   display: grid;
   grid-template-columns: var(--pane-plan-rail, var(--sidebar-width)) auto minmax(0, 1fr);
   min-height: 0;
@@ -29,7 +29,7 @@
 
 /* ---------- the sidebar: requests, then filters ---------- */
 
-.orca-plan__rail {
+.orrery-plan__rail {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -38,19 +38,19 @@
   /* No border — the splitter beside it draws the boundary's hairline (#276), and a pane that
      kept its own border next to one would put two lines two pixels apart. */
 }
-.orca-plan__group {
+.orrery-plan__group {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
 /* A filter is a control, so it is a button: pressed is the state, accent is the ground. A set
-   of them wraps in the component layer's `.orca-chips`, which is where this surface's own
+   of them wraps in the component layer's `.orrery-chips`, which is where this surface's own
    copy of that rule went.
 
    A request id is wider than the rail (`req_` and a 26-character ULID), and wrapping the set
    cannot help one button that is wider than the line, so a filter is never wider than the
    rail: its label truncates at its end and the id is whole in its title (plan-sidebar.tsx). */
-.orca-plan__filter {
+.orrery-plan__filter {
   border: var(--stroke-hairline) solid var(--border-control);
   border-radius: var(--radius-full);
   background: var(--surface-base);
@@ -63,37 +63,37 @@
 }
 /* The filter's font reset at zero specificity, so its type class wins over it (the controls'
    `:where()` rule in components.css says why). */
-:where(.orca-plan__filter) {
+:where(.orrery-plan__filter) {
   font: inherit;
 }
-.orca-plan__filter-label {
+.orrery-plan__filter-label {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.orca-plan__filter:hover {
+.orrery-plan__filter:hover {
   background: var(--surface-hover);
   color: var(--ink-primary);
 }
-.orca-plan__filter[aria-pressed="true"] {
+.orrery-plan__filter[aria-pressed="true"] {
   background: var(--accent-subtle);
   border-color: var(--accent);
   color: var(--accent);
 }
-.orca-plan__count {
+.orrery-plan__count {
   color: var(--ink-tertiary);
   font-variant-numeric: tabular-nums;
 }
 
 /* ---------- the primary pane ---------- */
 
-.orca-plan__pane {
+.orrery-plan__pane {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
-.orca-plan__bar {
+.orrery-plan__bar {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -101,7 +101,7 @@
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
 }
 /* The same measure the run list's text filter takes: wide enough for a slug and a title. */
-.orca-plan__text {
+.orrery-plan__text {
   flex: 1;
   min-width: 0;
   max-width: 44ch;
@@ -109,7 +109,7 @@
 
 /* ---------- the schedule table ---------- */
 
-.orca-plan__table {
+.orrery-plan__table {
   flex: 1;
   min-height: 0;
 }
@@ -121,8 +121,8 @@
    "Request". The slug, status and risk columns give way first, down to what their longest
    chip or a short slug needs, so the whole table fits a 1280px window beside the rail; below
    that the table is wider than its pane and scrolls sideways, heading and rows together. */
-.orca-plan__row,
-.orca-plan__head {
+.orrery-plan__row,
+.orrery-plan__head {
   display: grid;
   grid-template-columns:
     var(--col-classification) minmax(14ch, var(--col-slug)) minmax(14ch, 1fr)
@@ -131,46 +131,46 @@
   gap: var(--space-2);
   padding: 0 var(--space-3);
 }
-.orca-plan__row {
+.orrery-plan__row {
   height: var(--row-h);
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
   border-left: var(--stroke-rail) solid transparent;
 }
-.orca-plan__head {
+.orrery-plan__head {
   width: 100%;
   color: var(--ink-secondary);
   border-bottom: var(--stroke-hairline) solid var(--border-control);
 }
 /* A heading is cut at its end inside its own column, never drawn over the next one. */
-.orca-plan__head > span {
+.orrery-plan__head > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.orca-plan__row:hover {
+.orrery-plan__row:hover {
   background: var(--surface-hover);
 }
 /* Selection is a ground and an accent rail; focus is the ring, and they are different
    things that must both stay legible (rule 10). */
-.orca-plan__row--selected {
+.orrery-plan__row--selected {
   background: var(--surface-selected);
   border-left-color: var(--accent);
 }
 /* Rows never wrap: what does not fit truncates and is read in the inspector (rule 9). */
-.orca-plan__cell {
+.orrery-plan__cell {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.orca-plan__id {
+.orrery-plan__id {
   font-family: var(--font-mono);
   color: var(--ink-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.orca-plan__score {
+.orrery-plan__score {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -178,18 +178,18 @@
 
 /* ---------- the journal ---------- */
 
-.orca-plan__journal {
+.orrery-plan__journal {
   display: flex;
   flex-direction: column;
   min-height: 0;
   flex: 1;
 }
-.orca-plan__journal-list {
+.orrery-plan__journal-list {
   flex: 1;
   min-height: 0;
 }
 /* The origin, at the end of the row: which actor wrote the entry. */
-.orca-plan__origin {
+.orrery-plan__origin {
   justify-self: end;
 }
 
@@ -198,14 +198,14 @@
 /* The matrix over its register: a split layout of its own, so it bounds both rows and each
    says where it scrolls. The matrix's share is a fraction by default and a dragged one reads
    `--pane-plan-risk` (#281); the `auto` track is the splitter's. */
-.orca-plan__risk {
+.orrery-plan__risk {
   display: grid;
   grid-template-rows: var(--pane-plan-risk, minmax(0, 3fr)) auto minmax(0, 2fr);
   flex: 1;
   min-height: 0;
   min-width: 0;
 }
-.orca-plan__matrix {
+.orrery-plan__matrix {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -214,22 +214,22 @@
   min-height: 0;
   overflow: auto;
 }
-.orca-plan__legend {
+.orrery-plan__legend {
   color: var(--ink-secondary);
   max-width: var(--measure-prose);
 }
-.orca-plan__register {
+.orrery-plan__register {
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 /* A risk pin carrying the selection: the accent edge and the selection ground, the same two
    marks a selected row takes (rule 10). Focus stays the ring. */
-.orca-risk__pin[aria-pressed="true"] {
+.orrery-risk__pin[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--surface-selected);
 }
-.orca-plan__risk-row {
+.orrery-plan__risk-row {
   display: grid;
   grid-template-columns: var(--col-slug) minmax(0, 1fr) var(--col-score) var(--col-risk) var(--col-status);
   align-items: center;
@@ -239,7 +239,7 @@
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
   border-left: var(--stroke-rail) solid transparent;
 }
-.orca-plan__risk-row:hover {
+.orrery-plan__risk-row:hover {
   background: var(--surface-hover);
 }
 
@@ -247,14 +247,14 @@
 
 /* The decision list over the selected decision's matrix: stacked, bounded, each half with its
    own scroll. The list is a `VirtualList` and scrolls itself; the detail scrolls here. */
-.orca-plan__decision {
+.orrery-plan__decision {
   display: grid;
   grid-template-rows: var(--pane-plan-decision, minmax(0, 2fr)) auto minmax(0, 3fr);
   flex: 1;
   min-height: 0;
   min-width: 0;
 }
-.orca-plan__decision-detail {
+.orrery-plan__decision-detail {
   min-height: 0;
   overflow: auto;
 }
@@ -262,8 +262,8 @@
    supersedes link at fixed token widths the question came to two characters ("Ho…") while
    the outcome column beside it stood mostly empty. Every row is a grid of its own, so no track
    is sized by content: that would line up nothing from one row to the next. */
-.orca-plan__decision-row,
-.orca-plan__decision-head {
+.orrery-plan__decision-row,
+.orrery-plan__decision-head {
   display: grid;
   grid-template-columns:
     15ch minmax(14ch, var(--col-slug)) minmax(24ch, 3fr)
@@ -272,62 +272,62 @@
   gap: var(--space-3);
   padding: 0 var(--space-3);
 }
-.orca-plan__decision-head {
+.orrery-plan__decision-head {
   width: 100%;
   color: var(--ink-secondary);
   border-bottom: var(--stroke-hairline) solid var(--border-control);
 }
-.orca-plan__decision-head > span {
+.orrery-plan__decision-head > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.orca-plan__decision-row {
+.orrery-plan__decision-row {
   height: var(--row-h);
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
   border-left: var(--stroke-rail) solid transparent;
 }
-.orca-plan__decision-row:hover {
+.orrery-plan__decision-row:hover {
   background: var(--surface-hover);
 }
-.orca-plan__hint {
+.orrery-plan__hint {
   display: block;
   padding: var(--space-3);
   color: var(--ink-secondary);
 }
-.orca-plan__recommendation {
+.orrery-plan__recommendation {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   margin: 0;
 }
-.orca-plan__preview {
+.orrery-plan__preview {
   color: var(--ink-secondary);
 }
 /* The table is as wide as its options; a plan with many of them scrolls sideways here rather
    than pushing the detail past the pane. */
-.orca-plan__matrix-table {
+.orrery-plan__matrix-table {
   overflow-x: auto;
   /* Stated, because `overflow-x: auto` alone computes this axis to `auto` too, and the detail
      around it is the vertical scroller — never two for one scroll. */
   overflow-y: hidden;
 }
-.orca-plan__decide,
-.orca-plan__confirm {
+.orrery-plan__decide,
+.orrery-plan__confirm {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
-.orca-plan__field {
+.orrery-plan__field {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   color: var(--ink-secondary);
   max-width: var(--measure-prose);
 }
-.orca-plan__actions {
+.orrery-plan__actions {
   display: flex;
   gap: var(--space-2);
 }
@@ -336,14 +336,14 @@
 
 /* The graph-only rail, its boundary, and the canvas over the pinned strip. The rail shares
    the requests rail's remembered width; the canvas scrolls, the strip is one fixed row. */
-.orca-plan__deps {
+.orrery-plan__deps {
   display: grid;
   grid-template-columns: var(--pane-plan-rail, var(--sidebar-width)) auto minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   min-width: 0;
 }
-.orca-plan__graph-rail {
+.orrery-plan__graph-rail {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -351,16 +351,16 @@
   min-height: 0;
   overflow-y: auto;
 }
-.orca-plan__graph {
+.orrery-plan__graph {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   min-height: 0;
   min-width: 0;
 }
-.orca-plan__canvas {
+.orrery-plan__canvas {
   min-height: 0;
 }
-.orca-plan__strip {
+.orrery-plan__strip {
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -374,28 +374,28 @@
 
 /* ---------- the inspector, in the docked panel ---------- */
 
-/* No `overflow-y` here. The dock owns the scroll (`.orca-panel__body`, #275): this is a
+/* No `overflow-y` here. The dock owns the scroll (`.orrery-panel__body`, #275): this is a
    stack of sections handed up to the chrome, and a scroller of its own would need a height
    it cannot know — which is why the one it used to declare never scrolled anything. */
-.orca-plan__inspector {
+.orrery-plan__inspector {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-3);
 }
-.orca-plan__section {
+.orrery-plan__section {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
-.orca-plan__lines {
+.orrery-plan__lines {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   margin: 0;
   padding-left: var(--space-4);
 }
-.orca-plan__meta {
+.orrery-plan__meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

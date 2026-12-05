@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { parseOrcaConfig, silentLogger } from "@orca/core";
+import { parseOrreryConfig, silentLogger } from "@orrery/core";
 import {
   ControlModel,
   CredentialStore,
@@ -12,20 +12,20 @@ import {
   orchestratorResolver,
   startDaemon,
   daemonExecutionRuntime,
-} from "@orca/daemon";
-import { OperatorDiscoverySchema, RunsAdmitResultSchema, type ResponseMessage } from "@orca/protocol";
+} from "@orrery/daemon";
+import { OperatorDiscoverySchema, RunsAdmitResultSchema, type ResponseMessage } from "@orrery/protocol";
 import { AdmissionIntents, AdmissionIntentController } from "../../app/src/main/admission-intents.js";
 import { AdmissionRetryModel, neverAttached } from "../../daemon/src/admission-retry.js";
 import { RequestSubmissionModel } from "../../daemon/src/request-submission.js";
-import type { ExecutionResumeAuthority } from "@orca/engine";
+import type { ExecutionResumeAuthority } from "@orrery/engine";
 import type { DirectAdmissionService } from "../../engine/src/direct-admission.js";
 import type { RegisteredRetryClaims } from "../../engine/src/admission-retry.js";
 import type { RequestSubmissionService } from "../../engine/src/program/request-submission.js";
 import { bootstrap } from "../src/bootstrap.js";
-it.skipIf(process.env.ORCA_RETRY_INTEGRATION !== "1")(
+it.skipIf(process.env.ORRERY_RETRY_INTEGRATION !== "1")(
   "HTTP/WS and legacy start share one real admission, ownership and current authorization",
   async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-retry-wiring-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-retry-wiring-"));
     let close: (() => Promise<void>) | undefined;
     let socket: WebSocket | undefined;
     let runtime: ReturnType<typeof daemonExecutionRuntime> | undefined;
@@ -36,7 +36,7 @@ it.skipIf(process.env.ORCA_RETRY_INTEGRATION !== "1")(
       );
       const app = (await bootstrap({
         configDir: dir,
-        config: parseOrcaConfig({ program: { itemWorkflow: "program" }, workflows: ["*.yaml"], templates: [] }),
+        config: parseOrreryConfig({ program: { itemWorkflow: "program" }, workflows: ["*.yaml"], templates: [] }),
         logger: silentLogger,
       })) as Awaited<ReturnType<typeof bootstrap>> & {
         retryClaims: RegisteredRetryClaims;
@@ -91,7 +91,7 @@ it.skipIf(process.env.ORCA_RETRY_INTEGRATION !== "1")(
         executionFailed,
       });
       const options = {
-        orcaVersion: "test",
+        orreryVersion: "test",
         workspaceId,
         operatorSources: { events: app.orchestrator.stores.events },
         capabilities: [] as [],
@@ -123,7 +123,7 @@ it.skipIf(process.env.ORCA_RETRY_INTEGRATION !== "1")(
         ok: false,
         error: { code: "AUTH_FORBIDDEN" },
       });
-      socket = new WebSocket(daemon.socketUrl!, ["orca.v1", `orca.bearer.${owner.token}`]);
+      socket = new WebSocket(daemon.socketUrl!, ["orrery.v1", `orrery.bearer.${owner.token}`]);
       await new Promise<void>((resolve, reject) => {
         socket!.addEventListener("open", () => resolve(), { once: true });
         socket!.addEventListener("error", () => reject(new Error("socket failed")), { once: true });

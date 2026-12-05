@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, expect, it, vi } from "vitest";
-import { parseOrcaConfig, silentLogger } from "@orca/core";
+import { parseOrreryConfig, silentLogger } from "@orrery/core";
 import { bootstrap } from "../../packages/cli/src/bootstrap.ts";
 import { loadInstalledPluginRelease } from "../../packages/cli/src/plugin-release.ts";
 import { composePluginRelease, writePluginRelease } from "../plugin-release.js";
@@ -20,7 +20,7 @@ const source = `import { makeExecutor } from "fixture-dependency";
 const plugin = {
   name: "owned-candidate",
   register(api) {
-    const model = process.env.ORCA_PRODUCER_MODEL || "admitted";
+    const model = process.env.ORRERY_PRODUCER_MODEL || "admitted";
     api.executors.register(makeExecutor(model));
     if (api.restorationIdentity) plugin.restoration = {
       identity: api.restorationIdentity,
@@ -43,7 +43,7 @@ afterEach(async () => {
 });
 
 async function fixture(initial = source) {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "orca-release-producer-")));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "orrery-release-producer-")));
   dirs.push(root);
   const src = join(root, "source");
   const dep = join(src, "node_modules/fixture-dependency");
@@ -115,7 +115,7 @@ it("generated bundles pass real bootstrap recovery and remain unverified without
     `id: owned\nname: Owned\nstart: start\nnodes:\n  start: { type: start }\n  gate: { type: gate, question: Go?, options: [go] }\n  custom: { type: custom:owned-candidate }\n  end: { type: end }\nedges:\n  - { from: start, to: gate }\n  - { from: gate, to: custom }\n  - { from: custom, to: end }\n`,
   );
   const config = (logLevel) =>
-    parseOrcaConfig({
+    parseOrreryConfig({
       plugins: installed.entries.map((item) => item.spec),
       workflows: ["workflow.yaml"],
       templates: [],
@@ -129,13 +129,13 @@ it("generated bundles pass real bootstrap recovery and remain unverified without
     logger: silentLogger,
     installedPluginRelease: installed.reference,
   };
-  vi.stubEnv("ORCA_PRODUCER_MODEL", "info");
+  vi.stubEnv("ORRERY_PRODUCER_MODEL", "info");
   const first = await bootstrap(options);
   const launch = await first.generations.captureLaunch({ purpose: "workflow", workflowId: "owned" });
   const id = await launch.startRun({});
   expect((await first.orchestrator.run(id)).run.status).toBe("paused");
   const input = (await first.orchestrator.pendingInputs(id))[0];
-  vi.stubEnv("ORCA_PRODUCER_MODEL", "warn");
+  vi.stubEnv("ORRERY_PRODUCER_MODEL", "warn");
   const second = await bootstrap({ ...options, config: config("warn") });
   await second.orchestrator.answer(input.id, "go", id);
   expect((await second.orchestrator.resume(id)).run.status).toBe("completed");
@@ -146,7 +146,7 @@ it("generated bundles pass real bootstrap recovery and remain unverified without
   ).toEqual({ model: "info", implementation: "v1" });
 
   const { installedPluginRelease: _pin, ...unapproved } = options;
-  vi.stubEnv("ORCA_PLUGIN_RELEASE_SHA256", installed.reference.manifestSha256);
+  vi.stubEnv("ORRERY_PLUGIN_RELEASE_SHA256", installed.reference.manifestSha256);
   const third = await bootstrap(unapproved);
   expect(third.generations.current.snapshot.pluginRestoration).toBeUndefined();
   await expect(third.generations.restore(launch.generationId)).rejects.toMatchObject({

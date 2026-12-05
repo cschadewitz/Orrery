@@ -3,8 +3,8 @@
  * the answer it was written for, and only with an answer that was delivered.
  */
 import { expect, it, vi } from "vitest";
-import { FakeClock, type OrcaEventInput } from "@orca/core";
-import { memoryStores } from "@orca/store";
+import { FakeClock, type OrreryEventInput } from "@orrery/core";
+import { memoryStores } from "@orrery/store";
 import { askHumanInput, type HumanInputQuery } from "../src/human-input.js";
 import { LiveHumanInput, type LiveAnswerAuthority, type LiveDecisionTarget } from "../src/live-input.js";
 
@@ -12,8 +12,8 @@ async function fixture() {
   const stores = memoryStores();
   const lease = await stores.leases.acquire({ resource: "run:run", holder: "owner" });
   const port = new LiveHumanInput("boot");
-  const writes: Omit<OrcaEventInput, "runId">[] = [];
-  const emit = vi.fn(async (event: Omit<OrcaEventInput, "runId">) => {
+  const writes: Omit<OrreryEventInput, "runId">[] = [];
+  const emit = vi.fn(async (event: Omit<OrreryEventInput, "runId">) => {
     writes.push(event);
   });
   const turn = new AbortController();

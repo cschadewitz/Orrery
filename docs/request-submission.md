@@ -6,7 +6,7 @@ uses this shared service; “no MCP transport here” and protocol 1.10 below re
 to this feature's original scope/checkpoint. See [retry receipts](admission-retry.md)
 and the [capability ledger](ROADMAP.md) for current composition and residual acceptance.
 
-This feature slice implements the frozen [parallel contract](runtime-next-parallel-contract.md).
+This feature slice implements the frozen [parallel contract](archive/runtime-next-parallel-contract.md).
 The combined runtime wires daemon methods and CLI/ACP entry points to the real
 configuration-generation provider, historical `RestoreLaunch`, persistent workspace
 identity and durable admission store. The patch is a historical handoff; do not
@@ -27,7 +27,7 @@ Program item-workflow defaults must also be seeded by that generation's bound ca
 not by a mutable configuration read after capture.
 
 Caller-selected `requestId`, `workItemId`, `programRunId`, `admissionId`, `actor`,
-`principalId`, `vars.request` and `vars.__orcaAdmissionId` are rejected. This contract submits **new** Requests;
+`principalId`, `vars.request` and `vars.__orreryAdmissionId` are rejected. This contract submits **new** Requests;
 it does not attach a new program root to arbitrary existing documents. The integrated
 orchestrator separately validates associations on explicit `runs.start`: missing
 Requests, missing work items, missing work-item Requests and mismatched pairs fail before
@@ -61,7 +61,7 @@ its old methods. No new permissive principal or production generation is synthes
 
 ### Explicit local authority
 
-`orca submit`, `orca acp` and the demo explicitly select local-process admission.
+`orrery submit`, `orrery acp` and the demo explicitly select local-process admission.
 An embedder calling `bootstrap()` gets the service but cannot submit through
 `ProgramService` without explicit authority. RPC never uses the local factory.
 Where token authentication is configured, local entry points verify the existing
@@ -131,10 +131,10 @@ Daemon recovery RPCs require token-mode ownership and a wired submission provide
 Standalone admissions keep their original OS-user principal; a later daemon cannot
 impersonate it. Use the local recovery surface from the original workspace:
 
-- `orca admissions list` discovers prepared, accepted and recoverable admissions.
-- `orca admissions inspect <id>` reads the original safe receipt.
-- `orca admissions reconcile <id>` repairs its original admission without starting
-  execution; an accepted receipt prints the explicit `orca resume <runId>` next step.
+- `orrery admissions list` discovers prepared, accepted and recoverable admissions.
+- `orrery admissions inspect <id>` reads the original safe receipt.
+- `orrery admissions reconcile <id>` repairs its original admission without starting
+  execution; an accepted receipt prints the explicit `orrery resume <runId>` next step.
 - Configured ACP clients expose `/admissions list`, `/admissions inspect <id>` and
   `/admissions reconcile <id>` with the same receipt-only recovery semantics.
 
@@ -161,7 +161,7 @@ not declare it in `inputSchema`, and strict unknown-input rejection remains unch
 Even workflows without sensitive fields seal their creation payload using the existing
 protected execution store. Public metadata is never proof of correlation, including when
 it was redacted or altered. That marker is correlation, not authority. Previously prepared
-v1 admissions retain read compatibility with the old `vars.__orcaAdmissionId` marker;
+v1 admissions retain read compatibility with the old `vars.__orreryAdmissionId` marker;
 new v2 admissions never inject it.
 An unreadable/ambiguous scan or multiple roots carrying that exact correlation fails closed.
 Older incomplete admissions without the correlation version require explicit repair when
@@ -229,7 +229,7 @@ capability class; discovery and current operation grants still govern access.
 
 ## Integrated wiring and historical handoff
 
-[329-request-submission-integration.patch](patches/329-request-submission-integration.patch)
+[329-request-submission-integration.patch](archive/patches/329-request-submission-integration.patch)
 is retained as a historical handoff against preparation baseline
 `7abc2342aa672ee9d2f10d565ca4f8eb546184df`. Its wiring is reconciled in this tree;
 do not apply it to the integrated runtime. Bootstrap supplies the real generation
@@ -243,7 +243,7 @@ for nonsensitive workflows. Missing provider support refuses submission before
 admission side effects, and a returned root is verified before acceptance.
 
 Final combined checks remain necessary; see the unresolved findings and reconciliation
-checklist in [runtime-next integration](runtime-next-integration.md#review-status-and-final-reconciliation).
+checklist in [runtime-next integration](archive/runtime-next-integration.md#review-status-and-final-reconciliation).
 
 Dedicated tests cover admission/refusal, each durable write boundary, concurrent recovery,
 file-store restart, protected Request projections, configuration capture and fail-closed

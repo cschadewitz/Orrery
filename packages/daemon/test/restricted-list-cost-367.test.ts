@@ -10,8 +10,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import type { OrcaEvent } from "@orca/core";
-import type { MethodTable } from "@orca/daemon";
+import type { OrreryEvent } from "@orrery/core";
+import type { MethodTable } from "@orrery/daemon";
 import {
   Authorizer,
   OwnershipStore,
@@ -31,9 +31,9 @@ interface Row {
 /** Counts reads of whole logs by run, leaving out the one-line `run.created` lookups. */
 function countLogReads(h: Harness) {
   const events = h.stores.events as unknown as {
-    read(runId: string): Promise<OrcaEvent[]>;
-    readTypes(runId: string, types: readonly string[]): Promise<OrcaEvent[]>;
-    readRange(runId: string, range?: { limit?: number; before?: number }): Promise<OrcaEvent[]>;
+    read(runId: string): Promise<OrreryEvent[]>;
+    readTypes(runId: string, types: readonly string[]): Promise<OrreryEvent[]>;
+    readRange(runId: string, range?: { limit?: number; before?: number }): Promise<OrreryEvent[]>;
   };
   const full = new Map<string, number>();
   let headers = 0;
@@ -240,7 +240,7 @@ describe("restricted list reads cost the visible runs (#367)", () => {
 
   it("judges visible runs again after the read, so an ownership correction in flight discloses nothing", async () => {
     const events = h.stores.events as unknown as {
-      readTypes(runId: string, types: readonly string[]): Promise<OrcaEvent[]>;
+      readTypes(runId: string, types: readonly string[]): Promise<OrreryEvent[]>;
     };
     const readTypes = events.readTypes.bind(events);
     // The correction lands while the list is building alice's row, after the scope let it through.
@@ -366,7 +366,7 @@ describe("a table that does not apply the list scope (#367)", () => {
       permissions: new Set(PRESETS.client.permissions),
       scope: { workflows: "*", runs: "owned" },
     };
-    const ctx = bindPrincipal({ orcaVersion: "0.0.0", capabilities: [] }, alice, {
+    const ctx = bindPrincipal({ orreryVersion: "0.0.0", capabilities: [] }, alice, {
       transport: "http",
     });
     const listed = (await guarded["runs.list"]!.handle({ offset: 0, limit: 50 }, ctx)) as {

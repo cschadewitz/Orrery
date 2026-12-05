@@ -36,10 +36,10 @@ jobs:
       - name: Restore the machine base image
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/orca-machine-base.tar
-          key: orca-machine-base-${{ runner.os }}-${{ hashFiles('packages/testing/machine/base.Dockerfile') }}
+          path: ${{ runner.temp }}/orrery-machine-base.tar
+          key: orrery-machine-base-${{ runner.os }}-${{ hashFiles('packages/testing/machine/base.Dockerfile') }}
       - name: Load or build the machine base image
         env:
           # Nothing waits on this job, so a slow archive gets a long attempt rather than a restart.
-          ORCA_BASE_BUILD_TIMEOUT: "600"
-        run: packages/testing/machine/build-base.sh "$RUNNER_TEMP/orca-machine-base.tar"
+          ORRERY_BASE_BUILD_TIMEOUT: "600"
+        run: packages/testing/machine/build-base.sh "$RUNNER_TEMP/orrery-machine-base.tar"

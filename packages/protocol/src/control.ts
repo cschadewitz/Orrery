@@ -3,7 +3,7 @@
  *
  * Everything before them projected a store somebody else was driving. These make the daemon
  * one of the drivers, which is a real change of role and is why they are gated behind their
- * own capability (`runs.control`) and can be switched off (`orca serve --read-only`). The
+ * own capability (`runs.control`) and can be switched off (`orrery serve --read-only`). The
  * guard against two writers is the run's single-writer lease, not this table: a run another
  * live process is interpreting refuses here with `RUN_LEASED_ELSEWHERE` and the holder's pid
  * and host, immediately, rather than queueing behind it (ADR 0008, #101).
@@ -14,8 +14,8 @@
  *   and the answer, and what is compared against the options when the run is re-driven is
  *   what was recorded. `OpenInputView.options` carries both (protocol 1.4).
  * - **"Always" is stated, not inferred.** A permission ask answered "allow always" writes a
- *   standing rule into the workspace sidecar (`orca.permissions.json`, ADR 0009), and the
- *   client says which way the rule goes in `always.decision`. ORCA will not read an agent's
+ *   standing rule into the workspace sidecar (`orrery.permissions.json`, ADR 0009), and the
+ *   client says which way the rule goes in `always.decision`. Orrery will not read an agent's
  *   own option ids and guess that `allow_always` means allow: those ids are the agent's, a
  *   standing permission grant is the last place to guess, and the result says exactly what
  *   was written so a button can promise it honestly.
@@ -25,7 +25,7 @@
 import { z } from "zod";
 import { LiveDecisionTargetSchema } from "./live-input.js";
 // The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
-import { MAX_PERMISSION_RULE_LIFETIME_MS, PermissionRuleSchema } from "@orca/core/schemas";
+import { MAX_PERMISSION_RULE_LIFETIME_MS, PermissionRuleSchema } from "@orrery/core/schemas";
 import { RunSummaryViewSchema } from "./runs.js";
 
 export const INPUTS_ANSWER_METHOD = "inputs.answer";
@@ -88,7 +88,7 @@ export const InputsAnswerParamsSchema = z.object({
   always: AlwaysDecisionSchema.optional(),
   /**
    * Re-drive the run afterwards, under this daemon's lease, and return once it is parked
-   * again or finished. False answers without continuing, which is `orca answer --no-resume`.
+   * again or finished. False answers without continuing, which is `orrery answer --no-resume`.
    */
   resume: z.boolean().default(true),
 });
@@ -98,7 +98,7 @@ export type InputsAnswerParams = z.infer<typeof InputsAnswerParamsSchema>;
  * What an `always` answer actually wrote - `recordAlwaysDecision`'s own result, verbatim.
  * `added` is the subset this call appended and `refused` is set when nothing could be
  * derived at all, in which case the answer was honoured once and no rule exists. A client
- * that promises "ORCA will not ask again" must read both before saying so.
+ * that promises "Orrery will not ask again" must read both before saying so.
  */
 export const PermissionRecordViewSchema = z.object({
   /** Absolute path of the sidecar written, so the person can go and read the diff. */
@@ -173,7 +173,7 @@ export type RunsCancelResult = z.infer<typeof RunsCancelResultSchema>;
 export const RunsStartParamsSchema = z.object({
   idempotencyKey: z.string().optional(),
   workflowId: z.string().min(1),
-  /** Merged over the workflow's own `vars`, exactly as `orca run --var` merges them. */
+  /** Merged over the workflow's own `vars`, exactly as `orrery run --var` merges them. */
   vars: z.record(z.string(), z.unknown()).default({}),
   /** Exact version and revision returned by workflows.validateInputs. */
   workflowVersion: z.string().min(1).optional(),

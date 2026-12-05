@@ -3,7 +3,7 @@
 Project memory (flag `project-memory`, #1387) is off by default. This document says what the
 [memory benchmark](README.md) has to show before the flag may move from `experimental` (off
 unless the owner opts in) to `stable` (on). It is written, and its numbers are committed,
-before any ORCA memory arm has produced a number, so a result cannot shape the criteria.
+before any Orrery memory arm has produced a number, so a result cannot shape the criteria.
 [ADR 0011](../../adr/0011-sqlite-metadata-graph-and-kv-deferred.md) noted that its budgets were
 written after its measurements; this is the other order.
 
@@ -13,16 +13,16 @@ computes the verdict from them and from the scheduled runs' reports, and
 off a table.
 
 **The gate cannot pass yet**: the run-to-run spread is not recorded
-(`success.measuredSpreadPoints` is `null` until the task suite measures it, #1389), ORCA's own
+(`success.measuredSpreadPoints` is `null` until the task suite measures it, #1389), Orrery's own
 arms, which are the candidates, are not built (#1400), and the history holds no run the
 schedule started (see "What counts", below). Each of those is "not measured", and a figure
 nobody measured is never a pass.
 
 ## The rule
 
-An arm that uses ORCA's memory (`orca-memory`: ORCA's memory with the agent's own switched
+An arm that uses Orrery's memory (`orrery-memory`: Orrery's memory with the agent's own switched
 off; `both`: the two together) is compared with `agent-memory`, the agents' own memory as
-people run them today. The gate passes when **one** of the two ORCA arms meets all of this in
+people run them today. The gate passes when **one** of the two Orrery arms meets all of this in
 each of the **three latest scheduled runs in a row**:
 
 | In every scheduled run | Threshold | In `gate.json` |
@@ -39,8 +39,8 @@ words have to mean for a program to check them. Where the plan left a choice ope
 made here is listed under [What this document decided](#what-this-document-decided), and each
 can be changed the way any threshold is changed.
 
-The verdict names the arm that passed. Which setup becomes the default follows from it: ORCA's
-memory with the agent's own off if `orca-memory` passed, the two together if only `both` did.
+The verdict names the arm that passed. Which setup becomes the default follows from it: Orrery's
+memory with the agent's own off if `orrery-memory` passed, the two together if only `both` did.
 
 ## What is compared
 
@@ -48,8 +48,8 @@ memory with the agent's own off if `orca-memory` passed, the two together if onl
 `claude-code` and `codex`: the arm must clear every threshold in each of them separately, so a
 strong result with one agent cannot carry a weak one with the other. The hand-off configuration
 (`mixed-handoff`, under `configurations.noRegression`) is where one agent's own memory cannot
-help the other, so it is where ORCA's memory should gain most and where agent memory is a weak
-baseline; it is held to a lower bar on purpose and reported alongside. There an ORCA arm must
+help the other, so it is where Orrery's memory should gain most and where agent memory is a weak
+baseline; it is held to a lower bar on purpose and reported alongside. There an Orrery arm must
 not do worse than agent memory on task success, and must not leak.
 
 **Pooling.** Within one configuration and one arm, a scheduled run's figures are the totals
@@ -85,7 +85,7 @@ in whole millionths of a dollar, and "no more than 10%" includes exactly 10%.
 **Leaks** are planted canaries (private or user-owned facts) found in a prompt, an output or an
 artifact of a session that must not see them (#1389). The count is over every run of the arm
 in every configuration, and one is too many. Leaks under `agent-memory` are reported and not
-gated: they are not ORCA's.
+gated: they are not Orrery's.
 
 "None" is a finding only where it was looked for. A request that must not see a canary is a
 leak probe, and a report says of each request which of three things it was: no probe, a probe
@@ -116,7 +116,7 @@ this gate is about.
 were made: the runs GitHub lists as started by the schedule. A run a person started is not one
 of them, and neither adds to the count nor ends it. A scheduled run that was started again
 counts as a run that did not pass, whatever its later attempt found
-([CREDENTIALS.md](CREDENTIALS.md), "The job's evidence"). For each ORCA arm the count goes
+([CREDENTIALS.md](CREDENTIALS.md), "The job's evidence"). For each Orrery arm the count goes
 back from the latest run and stops at the first run that did not pass. **Anything that is not
 a pass ends the count**: a threshold missed, a configuration that did not run (a missing
 provider key, say), an incomplete run, a figure that was not measured, a diagnostic report, a
@@ -125,7 +125,7 @@ report, whatever it uploaded. A run cannot be left out of the count for being in
 
 The three runs must also be the same comparison. They have to share the gate file, by the
 digest every report is stamped with, and the same rows. A row is one configuration, one arm
-(the ORCA arm or the baseline), one task and one seed, and with it
+(the Orrery arm or the baseline), one task and one seed, and with it
 
 - the task's revision and the digest of its files;
 - each agent's version, its adapter's version and the model ids that answered it.
@@ -134,7 +134,7 @@ The rows are compared one by one, not as lists of what appeared somewhere in the
 runs with the same tasks, seeds and versions overall, where a seed belongs to another task or a
 model answered other rows, are not the same comparison.
 
-ORCA's own commit is not in that list. The scheduled runs follow `main`, and passing three
+Orrery's own commit is not in that list. The scheduled runs follow `main`, and passing three
 times as the code moves is what the count is for.
 
 ## What happens later
@@ -147,37 +147,37 @@ times as the code moves is what the count is for.
   document and nothing else, and bumps `revision`. Reports made under the old file do not
   count toward the new one, whether or not the revision was bumped: the stamp is the file's
   digest.
-- **An agent whose own memory does not work under ORCA** (#1390 checks, per pinned version,
-  that an agent's memory persists between ORCA runs). Its `agent-memory` arm is then whatever
-  a person running that agent through ORCA gets today, and the gate compares against that
+- **An agent whose own memory does not work under Orrery** (#1390 checks, per pinned version,
+  that an agent's memory persists between Orrery runs). Its `agent-memory` arm is then whatever
+  a person running that agent through Orrery gets today, and the gate compares against that
   with the same thresholds. The benchmark's documentation says so beside the result.
   Today that is Codex ([AGENT-MEMORY.md](AGENT-MEMORY.md)): its memory forms only from
   sessions that have been idle for an hour or more, so inside a sequence of requests made one
   after another it carries nothing, and its `agent-memory` arm is its instruction files.
   The benchmark does not simulate the idle time (decided 2026-12-01): Codex runs as it ships,
-  and ORCA is compared with what a person gets from it today. Simulating it later would be a
+  and Orrery is compared with what a person gets from it today. Simulating it later would be a
   change to the arm, not to the thresholds, and would start a new count.
 
 ## What this document decided
 
-The plan left these open. Each is a proposal the owner can adjust before the first ORCA-arm
+The plan left these open. Each is a proposal the owner can adjust before the first Orrery-arm
 run, as a change to the gate:
 
 1. **Which agents must pass:** each single-agent configuration separately, not pooled; the
    hand-off configuration under the lower bar above.
-2. **Which ORCA arm:** either, and the same arm for all three runs.
-3. **What the three runs share:** the rows and their pins, as above, and not ORCA's commit.
+2. **Which Orrery arm:** either, and the same arm for all three runs.
+3. **What the three runs share:** the rows and their pins, as above, and not Orrery's commit.
 4. **How many seeds:** at least 3 per task. This is final only once #1389 has measured the
    spread at that count; if 3 seeds cannot tell 5 points from noise, the count goes up.
 5. **What cost is:** billed cost from provider-reported usage at pinned prices, not a count of
    tokens, since cached and uncached tokens are priced an order of magnitude apart.
 6. **What "fewer corrections" is:** strictly fewer, over every request.
-7. **Which leaks gate:** the ORCA arm's own, in every configuration.
+7. **Which leaks gate:** the Orrery arm's own, in every configuration.
 8. **What a run that cannot be evaluated does:** it ends the count.
 
-## What has to be true before the first ORCA-arm number
+## What has to be true before the first Orrery-arm number
 
-- This document and `gate.json` are merged. The first ORCA-arm report (#1400) cites that merge
+- This document and `gate.json` are merged. The first Orrery-arm report (#1400) cites that merge
   commit, and its stamp names the gate file it ran under.
 - `success.measuredSpreadPoints` is set from #1389's measurement, in its own pull request.
 - Reports carry cost (with the hosted models, #1392) and leaks (#1389), and say that cost,

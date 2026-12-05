@@ -23,7 +23,7 @@
  *   move, and the size goes into state (and into the preferences file) once, on release. A
  *   `setState` per pointer move would put a render between a finger and a line. `pointerdown`
  *   stops propagating for a second reason: the workflow canvas pans on a drag of its own
- *   (`.orca-wfcanvas__viewport`) and its inspector's splitter is next door to it.
+ *   (`.orrery-wfcanvas__viewport`) and its inspector's splitter is next door to it.
  * - **What is remembered is what a person asked for, not what fitted.** A window too narrow
  *   for the remembered size shows the size the window allows, and widening it again brings
  *   their choice back — so the clamp is re-applied on every container resize and the
@@ -237,7 +237,7 @@ export function PaneSplitter({ boundary, label }: PaneSplitterProps): JSX.Elemen
   return (
     <div
       ref={handle}
-      className="orca-splitter"
+      className="orrery-splitter"
       role="separator"
       tabIndex={0}
       aria-label={label}

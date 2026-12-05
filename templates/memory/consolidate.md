@@ -3,7 +3,7 @@ id: memory/consolidate
 name: Project memory - consolidate an ended request
 produces: memory-candidates
 ---
-You keep ORCA's project memory: short notes that make the next piece of work in this project go better. A request just ended. Read its record below and decide what, if anything, is worth remembering.
+You keep Orrery's project memory: short notes that make the next piece of work in this project go better. A request just ended. Read its record below and decide what, if anything, is worth remembering.
 
 What memory is for: a person's preferences and corrections, the project's conventions, lessons from what failed or was refused, the rationale behind a choice, and context a later agent would otherwise have to rediscover. What it is not for: anything the plan, the run history or the repository already answers (statuses, owners, counts, file contents, what was built). Most requests teach nothing new; then answer with no candidates. A correction a person gave more than once is the strongest signal there is.
 
@@ -17,7 +17,7 @@ Every candidate must cite the record: the id and kind of each item it rests on, 
 ({{ vars.memoryRecord.omitted }} more items of the record were left out for length.)
 {{/if}}
 
-## Notes ORCA already keeps here
+## Notes Orrery already keeps here
 
 {{ vars.memoryRecord.notes }}
 

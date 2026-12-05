@@ -2,11 +2,11 @@
 /**
  * Search in the Runs console (#340 over #255): visibly unavailable on a daemon that does not
  * answer `search`, one daemon call per settled query with stale answers dropped, every hit a
- * canonical `orca://` URL opened through the route table, and a cut-short scan said out loud.
+ * canonical `orrery://` URL opened through the route table, and a cut-short scan said out loud.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { SEARCH_METHOD, type SearchResult } from "@orca/protocol";
+import { SEARCH_METHOD, type SearchResult } from "@orrery/protocol";
 import { RunsSurface } from "../src/runs/runs-surface.js";
 import { hitUrl, SEARCH_DELAY_MS } from "../src/runs/search/run-search.js";
 import { HELLO } from "./fixtures.js";
@@ -84,9 +84,9 @@ describe("search in the Runs console", () => {
     expect(hits).toHaveLength(3);
     for (const hit of hits) fireEvent.click(hit);
     expect(opened).toEqual([
-      "orca://run/run-parent/step/build.2",
-      "orca://run/run-gate",
-      "orca://artifact/notes%40v2?run=run-parent",
+      "orrery://run/run-parent/step/build.2",
+      "orrery://run/run-gate",
+      "orrery://artifact/notes%40v2?run=run-parent",
     ]);
     expect(opened[2]).toBe(hitUrl(RESULT.hits[2]!));
   });

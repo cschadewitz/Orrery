@@ -131,7 +131,7 @@ let copyRoot = null;
 export async function inCopy(names, action) {
   if (copyRoot !== null) throw new Error("a probe works in one copy at a time");
   const repository = process.cwd();
-  const copy = realpathSync(mkdtempSync(join(tmpdir(), "orca-memory-grade-")));
+  const copy = realpathSync(mkdtempSync(join(tmpdir(), "orrery-memory-grade-")));
   try {
     for (const name of names) {
       if (typeof name !== "string" || name === "" || name === "." || name === ".." || name !== basename(name))

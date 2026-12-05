@@ -22,7 +22,7 @@ interface PluginRestorationApi {
 }
 ```
 
-`OrcaPlugin.restoration` is optional. `PluginRestorationData` is a JSON object.
+`OrreryPlugin.restoration` is optional. `PluginRestorationData` is a JSON object.
 The loader records `contractVersion: 1`, ordered config spec, local entry SHA-256,
 identity, data and registered custom executor types in the existing protected
 generation store. Each data object is limited to 64 KiB of UTF-8 JSON, 4,096

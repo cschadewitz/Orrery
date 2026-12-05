@@ -35,7 +35,7 @@ const TOKENS = { internal: "i".repeat(43), preview: "p".repeat(43), stable: "s".
 const installer = (version) => Buffer.from(`synthetic installer ${version}, never executed`);
 
 function snapshot(version, channel) {
-  const name = `ORCA-${version}-win-x64.exe`;
+  const name = `Orrery-${version}-win-x64.exe`;
   const bytes = installer(version);
   const sha512 = createHash("sha512").update(bytes).digest("base64");
   return {
@@ -114,7 +114,7 @@ async function feed() {
 }
 
 async function client(version, token) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-feed-client-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-feed-client-"));
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
   await writeFile(join(dir, "app-update.yml"), "updaterCacheDirName: cache\npublisherName: Owned Fixture Publisher\n");
   await mkdir(join(dir, "cache"), { recursive: true });
@@ -148,7 +148,7 @@ async function client(version, token) {
 /** What update-driver's check() would report: the offered version, or undefined. */
 async function offered(updater, prerelease) {
   const result = await updater.checkForUpdates();
-  if (!result || !acceptsVersion(result.updateInfo.version, prerelease ? { ORCA_UPDATE_PRERELEASE: "1" } : {}))
+  if (!result || !acceptsVersion(result.updateInfo.version, prerelease ? { ORRERY_UPDATE_PRERELEASE: "1" } : {}))
     return undefined;
   return result.isUpdateAvailable ? result.updateInfo.version : undefined;
 }
