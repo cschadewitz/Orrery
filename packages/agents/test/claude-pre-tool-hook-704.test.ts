@@ -369,26 +369,26 @@ describe("the frame and the context", () => {
 
 describe("settings", () => {
   it("installs one exec-form hook for every tool that blocks when it fails", () => {
-    expect(claudePreToolHookSettings({ command: "/usr/bin/node", args: ["/opt/orrery/hook.js", "/x/ctx.json"] })).toEqual(
-      {
-        hooks: {
-          PreToolUse: [
-            {
-              matcher: "*",
-              hooks: [
-                {
-                  type: "command",
-                  command: "/usr/bin/node",
-                  args: ["/opt/orrery/hook.js", "/x/ctx.json"],
-                  timeout: 10,
-                  onFailure: "block",
-                },
-              ],
-            },
-          ],
-        },
+    expect(
+      claudePreToolHookSettings({ command: "/usr/bin/node", args: ["/opt/orrery/hook.js", "/x/ctx.json"] }),
+    ).toEqual({
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: "*",
+            hooks: [
+              {
+                type: "command",
+                command: "/usr/bin/node",
+                args: ["/opt/orrery/hook.js", "/x/ctx.json"],
+                timeout: 10,
+                onFailure: "block",
+              },
+            ],
+          },
+        ],
       },
-    );
+    });
     expect(() => claudePreToolHookSettings({ command: "node", args: [] })).toThrow(/absolute/);
   });
 });

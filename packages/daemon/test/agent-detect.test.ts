@@ -3,7 +3,12 @@ import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AGENTS_DETECT_METHOD, AGENT_DETECT_PRESET_IDS, AGENT_METHODS, AgentsDetectParamsSchema } from "@orrery/protocol";
+import {
+  AGENTS_DETECT_METHOD,
+  AGENT_DETECT_PRESET_IDS,
+  AGENT_METHODS,
+  AgentsDetectParamsSchema,
+} from "@orrery/protocol";
 
 const spawned = vi.hoisted(() => ({ calls: 0 }));
 vi.mock("node:child_process", async (original) => {

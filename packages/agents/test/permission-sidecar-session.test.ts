@@ -17,7 +17,13 @@ import { join } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import { describe, expect, it } from "vitest";
 import { AgentSpecSchema, type LogLevel, type Logger } from "@orrery/core";
-import { LocalHost, openAcpSession, permissionPolicyPath, recordAlwaysDecision, type AgentSession } from "@orrery/agents";
+import {
+  LocalHost,
+  openAcpSession,
+  permissionPolicyPath,
+  recordAlwaysDecision,
+  type AgentSession,
+} from "@orrery/agents";
 
 /**
  * A minimal ACP agent that raises two `session/request_permission` requests for the same

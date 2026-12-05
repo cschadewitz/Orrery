@@ -1203,10 +1203,14 @@ class DaemonSession implements AgentSession {
       }
       if (this.clock.now() > deadline) return "timeout";
       if (this.closing)
-        throw new OrreryError("AGENT_TRANSPORT", "the delegating session was closed while its remote run was followed", {
-          profile: this.options.profile,
-          remoteRunId: runId,
-        });
+        throw new OrreryError(
+          "AGENT_TRANSPORT",
+          "the delegating session was closed while its remote run was followed",
+          {
+            profile: this.options.profile,
+            remoteRunId: runId,
+          },
+        );
       if (current.failure !== undefined) {
         // The parent parked or failed on a forwarded question: the remote run must not go on
         // waiting for an answer nobody will send through this turn.

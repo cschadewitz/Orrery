@@ -402,7 +402,9 @@ function MenuPicture(): JSX.Element {
         <li className={`orrery-menu__note ${textClass("caption")}`}>{MENU_NOTE}</li>
         {MENU_ITEMS.map((item) => (
           <li key={item.id}>
-            <span className={`orrery-menu__item${item.danger ? " orrery-menu__item--danger" : ""} ${textClass("label")}`}>
+            <span
+              className={`orrery-menu__item${item.danger ? " orrery-menu__item--danger" : ""} ${textClass("label")}`}
+            >
               {item.danger ? (
                 <span className="orrery-menu__glyph" aria-hidden="true">
                   {CHROME_GLYPHS.danger}

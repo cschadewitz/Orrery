@@ -1299,7 +1299,8 @@ describe("memory benchmark: the scripted person and the checks", () => {
 });
 
 describe("memory benchmark: the stand-in model and the gateway", () => {
-  const prompt = (body) => `<!-- memory-bench step=work -->\n${body}\n\n- **report** at \`/run/ws/.orrery/report.md\`\n`;
+  const prompt = (body) =>
+    `<!-- memory-bench step=work -->\n${body}\n\n- **report** at \`/run/ws/.orrery/report.md\`\n`;
   const scripted = (standIn) => ({ requests: [{ id: "r", standIn }] });
   const ask = (model, body) =>
     model.handle({

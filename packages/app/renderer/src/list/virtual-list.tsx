@@ -320,7 +320,9 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
                 style={rowStyle?.(item, index, isSelected)}
                 role={ROW_ROLE[role]}
                 aria-selected={isSelected}
-                className={["orrery-list__row", rowClassName?.(item, index, isSelected) ?? ""].filter(Boolean).join(" ")}
+                className={["orrery-list__row", rowClassName?.(item, index, isSelected) ?? ""]
+                  .filter(Boolean)
+                  .join(" ")}
                 onClick={() => {
                   reveal(index);
                   onSelect(index);

@@ -151,7 +151,8 @@ type App = ReturnType<typeof setup>;
 async function interrupted(app: App, checkpoint: boolean = true): Promise<string> {
   writeFileSync(app.a, "export const a = 1;\n");
   const runId = await app.orchestrator.startRun({ workflowId: "single" });
-  const e = (event: Omit<OrreryEventInput, "runId">) => app.stores.events.append({ ...event, runId } as OrreryEventInput);
+  const e = (event: Omit<OrreryEventInput, "runId">) =>
+    app.stores.events.append({ ...event, runId } as OrreryEventInput);
   await e({ type: "run.started", payload: {} } as never);
   await e({ type: "step.scheduled", payload: { stepRunId: "s_w", nodeId: "work", nodeType: "agent", attempt: 1 } });
   await e({ type: "step.started", payload: { stepRunId: "s_w", inputArtifactIds: [] } });

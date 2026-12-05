@@ -252,7 +252,8 @@ export class SqliteEventStore extends BaseEventStore {
           .get(runId, maxEvents + 1) as { n: number; bytes: number };
         if (Number(size.n) === 0) throw new OrreryError("RUN_STATE", "Event observation requires an existing history");
         if (Number(size.n) > maxEvents) throw new OrreryError("RUN_STATE", "Event observation exceeds its event limit");
-        if (Number(size.bytes) > maxBytes) throw new OrreryError("RUN_STATE", "Event observation exceeds its byte limit");
+        if (Number(size.bytes) > maxBytes)
+          throw new OrreryError("RUN_STATE", "Event observation exceeds its byte limit");
         const rows = this.db
           .prepare("SELECT body FROM events WHERE run_id = ? ORDER BY seq")
           .all(runId) as unknown as Row[];

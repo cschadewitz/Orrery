@@ -75,7 +75,9 @@ describe("#701 plain-rule target check", () => {
     });
     // A read-only path can be read but never judged writable.
     expect(check({ locations: [".orrery/orrery.permissions.json"] })).toMatchObject({ targetsVerified: true });
-    expect(check({ kind: "edit", locations: [".orrery/orrery.permissions.json"] })).toMatchObject({ reason: "protected" });
+    expect(check({ kind: "edit", locations: [".orrery/orrery.permissions.json"] })).toMatchObject({
+      reason: "protected",
+    });
     expect(check({ kind: "edit", locations: ["secrets/key.pem"] })).toMatchObject({ reason: "protected" });
     // A new file is not an existing one: it stays with the person.
     expect(check({ kind: "edit", locations: ["src/new.ts"] })).toMatchObject({ reason: "missing" });

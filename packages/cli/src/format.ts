@@ -1,5 +1,11 @@
 /** Human-readable rendering of events and run state for the terminal. */
-import { EventPayload, pendingHumanInputs, type HumanInputRequest, type OrreryEvent, type RunState } from "@orrery/core";
+import {
+  EventPayload,
+  pendingHumanInputs,
+  type HumanInputRequest,
+  type OrreryEvent,
+  type RunState,
+} from "@orrery/core";
 
 export function formatEvent(e: Pick<OrreryEvent, "at" | "runId"> & { type: string; payload: unknown }): string {
   const t = e.at.slice(11, 19);

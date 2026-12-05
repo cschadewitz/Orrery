@@ -335,7 +335,12 @@ function RunTreeRow({ row, live, onToggle }: RunTreeRowProps): JSX.Element {
 
 /** Elapsed while it runs, total once it has stopped, empty when it never started. */
 function RowDuration({ row, accruing, stale }: { row: TreeRow; accruing: boolean; stale: boolean }): JSX.Element {
-  const className = ["orrery-tree-row__dur", textClass("mono-id"), "orrery-runs__dur", stale ? "orrery-stale-value" : ""]
+  const className = [
+    "orrery-tree-row__dur",
+    textClass("mono-id"),
+    "orrery-runs__dur",
+    stale ? "orrery-stale-value" : "",
+  ]
     .filter(Boolean)
     .join(" ");
 

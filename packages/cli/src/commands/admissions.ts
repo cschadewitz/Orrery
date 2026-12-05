@@ -11,7 +11,10 @@ export async function admissionsCommand(ctx: CommandContext): Promise<number> {
     extra.length ||
     (action === "list" ? id !== undefined : !id)
   )
-    throw new OrreryError("CONFIG_INVALID", "admissions expects list, inspect <admissionId>, or reconcile <admissionId>");
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      "admissions expects list, inspect <admissionId>, or reconcile <admissionId>",
+    );
   const app = await bootstrap({
     submissionAuthority: localSubmissionAuthority,
     cwd: ctx.cwd,

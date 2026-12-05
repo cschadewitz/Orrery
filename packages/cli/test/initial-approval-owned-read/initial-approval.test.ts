@@ -485,9 +485,9 @@ it("cancellation drains a started fresh capture write under the real lease befor
     expect(settled).toBe(false);
     expect(drained).toBe(false);
     expect(fs.existsSync(current.root)).toBe(true);
-    expect(fs.lstatSync(join(c.base, "workspace/.orrery/leases/run%3Acontrolled.json.mutation.lock")).isDirectory()).toBe(
-      true,
-    );
+    expect(
+      fs.lstatSync(join(c.base, "workspace/.orrery/leases/run%3Acontrolled.json.mutation.lock")).isDirectory(),
+    ).toBe(true);
     expect(c.observed).toEqual([]);
     release();
     await expect(running).rejects.toThrow();

@@ -44,7 +44,9 @@ describe("glob loaders", () => {
    * sidecar, and a config that claimed them as its own would put them ahead of it.
    */
   it("parses the shipped examples/orrery.config.yaml, policy and all", async () => {
-    const config = parseOrreryConfig(parseYaml(await readFile(join(repoRoot, "examples", "orrery.config.yaml"), "utf8")));
+    const config = parseOrreryConfig(
+      parseYaml(await readFile(join(repoRoot, "examples", "orrery.config.yaml"), "utf8")),
+    );
     const byId = (id: string) => config.agents.find((a) => a.id === id)!;
     // No `permissions:` block is no configured rules and no chosen fallthrough - `default`
     // absent, which is what opts the agent in to `DEFAULT_PERMISSION_POLICY` at evaluation.

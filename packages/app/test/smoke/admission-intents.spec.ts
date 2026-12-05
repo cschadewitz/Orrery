@@ -229,7 +229,9 @@ async function assertDiscovery(page: Page, found: Discovery | undefined): Promis
   expect(found!.authentication).toBe("credential");
   expect(found!.principalId.length).toBeGreaterThan(0);
   expect(found!.canAdmit).toBe(true);
-  const target = await page.evaluate(() => (window as unknown as IntentWindow).orrery.daemonConnection!.read().identity);
+  const target = await page.evaluate(
+    () => (window as unknown as IntentWindow).orrery.daemonConnection!.read().identity,
+  );
   expect(found!.target).toEqual(target);
   return found!;
 }
@@ -293,7 +295,10 @@ test("native encrypted intent recovers one server admission after a complete Ele
     ).toBe(true);
     expect(firstStorage.selectedStorageBackend).not.toBe("basic_text");
     const first = await bounded(
-      launched.page.evaluate((id) => (window as unknown as IntentWindow).orrery.admissionIntents!.start(id), workflowId),
+      launched.page.evaluate(
+        (id) => (window as unknown as IntentWindow).orrery.admissionIntents!.start(id),
+        workflowId,
+      ),
       "persisting and submitting the first native intent",
     );
     expect(first.ok).toBe(true);
@@ -339,7 +344,10 @@ test("native encrypted intent recovers one server admission after a complete Ele
     );
     expect(reopened).toEqual(retained);
     const second = await bounded(
-      launched.page.evaluate((id) => (window as unknown as IntentWindow).orrery.admissionIntents!.start(id), workflowId),
+      launched.page.evaluate(
+        (id) => (window as unknown as IntentWindow).orrery.admissionIntents!.start(id),
+        workflowId,
+      ),
       "recovering the original admission after restart",
     );
     expect(second).toEqual(first);
@@ -394,7 +402,10 @@ test("actual app refuses admission when the availability check is false", async 
     expect(negativeStorage.sameDirectoryIdentity).toBe(true);
     expect(negativeStorage.encryptionAvailable).toBe(false);
     const result = await bounded(
-      launched.page.evaluate((id) => (window as unknown as IntentWindow).orrery.admissionIntents!.start(id), workflowId),
+      launched.page.evaluate(
+        (id) => (window as unknown as IntentWindow).orrery.admissionIntents!.start(id),
+        workflowId,
+      ),
       "checking unavailable-storage refusal",
     );
     // The guidance names the cause (#857): the OS keychain, a locked or cancelled Linux keyring,

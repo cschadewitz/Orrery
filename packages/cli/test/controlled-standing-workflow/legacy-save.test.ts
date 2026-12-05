@@ -280,9 +280,9 @@ it("holds Save ownership until an already-started protected review publication s
     expect(settled).toBe(false);
     const lease = await fileStores(join(c.base, "workspace/.orrery")).leases.get("run:controlled");
     expect(Boolean(lease?.guardedId)).toBe(true);
-    expect(fs.lstatSync(join(c.base, "workspace/.orrery/leases/run%3Acontrolled.json.mutation.lock")).isDirectory()).toBe(
-      true,
-    );
+    expect(
+      fs.lstatSync(join(c.base, "workspace/.orrery/leases/run%3Acontrolled.json.mutation.lock")).isDirectory(),
+    ).toBe(true);
     await noSavedGrant(c.base);
   } finally {
     release();

@@ -52,7 +52,8 @@ class Client {
     url: string,
     opts: { token?: string; via?: "header" | "protocol"; origin?: string } = {},
   ): Promise<Client> {
-    const protocols = opts.token && opts.via === "protocol" ? ["orrery.v1", `orrery.bearer.${opts.token}`] : ["orrery.v1"];
+    const protocols =
+      opts.token && opts.via === "protocol" ? ["orrery.v1", `orrery.bearer.${opts.token}`] : ["orrery.v1"];
     const headers: Record<string, string> = {};
     if (opts.token && opts.via !== "protocol") headers.authorization = `Bearer ${opts.token}`;
     if (opts.origin) headers.origin = opts.origin;

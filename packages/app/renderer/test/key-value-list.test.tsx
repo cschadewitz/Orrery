@@ -456,7 +456,9 @@ describe("the run summary never scrolls sideways", () => {
     expect(declaration(componentsCssSource, ".orrery-kv__value", "overflow-wrap")).toBe("anywhere");
     expect(declaration(componentsCssSource, ".orrery-kv__value", "min-width")).toBe("0");
     expect(declaration(componentsCssSource, ".orrery-kv__name", "overflow-wrap")).toBe("anywhere");
-    expect(declaration(componentsCssSource, ".orrery-inspector .orrery-field__label", "overflow-wrap")).toBe("anywhere");
+    expect(declaration(componentsCssSource, ".orrery-inspector .orrery-field__label", "overflow-wrap")).toBe(
+      "anywhere",
+    );
     expect(declaration(stepCss, ".orrery-step__metric", "overflow-wrap")).toBe("anywhere");
     expect(declaration(stepCss, ".orrery-step__error", "overflow-wrap")).toBe("anywhere");
     // The three sunken blocks of machine text the pane can hold, alike.

@@ -420,7 +420,8 @@ const refused = spawnSync(process.execPath, [current, "store", "sqlite", "switch
 });
 if (refused.status === 0 || !/SWITCH_REFUSED|not available/.test(`${refused.stdout}${refused.stderr}`))
   fail(`the shipped \`orrery store sqlite switch\` did not refuse: ${refused.stdout}${refused.stderr}`);
-if (diff(freshBefore, snapshot(join(fresh.dir, ".orrery"))).length) fail("the refused shipped switch changed the store");
+if (diff(freshBefore, snapshot(join(fresh.dir, ".orrery"))).length)
+  fail("the refused shipped switch changed the store");
 
 // 6. The current build still has everything, on SQLite.
 const after = cli(current, workspace, ["runs"]);

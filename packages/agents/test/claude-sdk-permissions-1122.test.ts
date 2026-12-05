@@ -231,10 +231,12 @@ describe("Orrery answers Claude's permission asks (#1122)", () => {
       askPermission: people.askPermission,
     });
     expect(await call(session, fetchCall)).toEqual({ ran: "denied", answer: null });
-    expect(await call(session, { name: "Read", input: { file_path: join(dir, "orrery", "key") }, asks: true })).toEqual({
-      ran: "denied",
-      answer: null,
-    });
+    expect(await call(session, { name: "Read", input: { file_path: join(dir, "orrery", "key") }, asks: true })).toEqual(
+      {
+        ran: "denied",
+        answer: null,
+      },
+    );
     // Recursive searches stay denied, whatever the policy.
     expect(await call(session, { name: "Grep", input: { pattern: "x", path: ws } })).toEqual({
       ran: "denied",

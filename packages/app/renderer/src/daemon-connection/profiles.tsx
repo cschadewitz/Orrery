@@ -346,10 +346,10 @@ export function ConnectionProfiles({
         SSH profiles
       </h3>
       <Text style="caption" as="p">
-        Orrery opens its own SSH tunnel with your keys or agent, pins the server&apos;s host key on the first connect, and
-        signs in by having Orrery on the server issue this computer a credential, kept in the system keychain and renewed
-        before it expires. Your ssh config is not used: enter the user, port and key here. The daemon stays on the
-        server&apos;s loopback.
+        Orrery opens its own SSH tunnel with your keys or agent, pins the server&apos;s host key on the first connect,
+        and signs in by having Orrery on the server issue this computer a credential, kept in the system keychain and
+        renewed before it expires. Your ssh config is not used: enter the user, port and key here. The daemon stays on
+        the server&apos;s loopback.
       </Text>
       {list.length === 0 && !editing && (
         <Text style="caption" as="p">
@@ -584,8 +584,8 @@ export function ConnectionProfiles({
       )}
       {settingUp && (
         <Text style="caption" as="p" role="status">
-          Setting up the Orrery server on {list.find((p) => p.id === settingUp)?.destination ?? "the machine"}. This takes
-          a few minutes.
+          Setting up the Orrery server on {list.find((p) => p.id === settingUp)?.destination ?? "the machine"}. This
+          takes a few minutes.
         </Text>
       )}
       {steps.length > 0 && (
@@ -693,8 +693,8 @@ function SetUpNext({
       <ol>
         <li>
           <Text style="caption" as="span">
-            Install and sign in the agents it should run{showAgents ? " (Agents, below)" : ""}. Orrery carries each pinned
-            agent from this computer.
+            Install and sign in the agents it should run{showAgents ? " (Agents, below)" : ""}. Orrery carries each
+            pinned agent from this computer.
           </Text>
         </li>
         <li>
@@ -898,8 +898,8 @@ export function HostAgents({
       {settings && (
         <div className="orrery-connection-stack">
           <Text style="caption" as="p">
-            To run it there, add this to the server&apos;s orrery.config.yaml (Settings &gt; Edit YAML after connecting),
-            then apply it:
+            To run it there, add this to the server&apos;s orrery.config.yaml (Settings &gt; Edit YAML after
+            connecting), then apply it:
           </Text>
           <pre className={textClass("mono-id")} aria-label={`Server config for ${settings.agent}`}>
             {settings.text}

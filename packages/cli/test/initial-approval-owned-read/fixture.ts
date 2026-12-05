@@ -162,7 +162,9 @@ export async function bootstrap() {
       s.check();
       assert.equal(
         digest(
-          fs.readFileSync(join(s.base, "workspace/.orrery/private-execution", `${encodeURIComponent(ref)}.payload.json`)),
+          fs.readFileSync(
+            join(s.base, "workspace/.orrery/private-execution", `${encodeURIComponent(ref)}.payload.json`),
+          ),
         ),
         digest(protectedBytes),
       );

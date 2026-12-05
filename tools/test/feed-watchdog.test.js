@@ -188,7 +188,11 @@ describe("channel files", () => {
   });
 
   it.each([
-    ["files[0] names another installer", (c) => (c.files[0].url = "Orrery-0.6.0-win-x64.exe"), /files\[0\] Orrery-0\.6\.0/],
+    [
+      "files[0] names another installer",
+      (c) => (c.files[0].url = "Orrery-0.6.0-win-x64.exe"),
+      /files\[0\] Orrery-0\.6\.0/,
+    ],
     ["files[0] has another digest", (c) => (c.files[0].sha512 = sha512("other")), /legacy path\/sha512 disagree/],
     ["the legacy path points elsewhere", (c) => (c.path = "Orrery-0.6.0-win-x64.exe"), /legacy path\/sha512 disagree/],
     ["files[0] has no size", (c) => delete c.files[0].size, /no valid size/],

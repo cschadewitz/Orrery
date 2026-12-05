@@ -328,7 +328,9 @@ describe("copyWorkflowFiles", () => {
     const elsewhere = tmp();
     mkdirSync(join(host.root, "copied"));
     symlinkSync(elsewhere, join(host.root, "copied/workflows"));
-    await expect(copyWorkflowFiles(host.transport, [file])).rejects.toThrow(/not a directory of the Orrery server's own/);
+    await expect(copyWorkflowFiles(host.transport, [file])).rejects.toThrow(
+      /not a directory of the Orrery server's own/,
+    );
     expect(host.uploads).toEqual([]);
     await expect(serverRoot(server({ setUp: false }).transport)).rejects.toThrow(/not an Orrery server yet/);
   });

@@ -102,6 +102,9 @@ describe("the route from a step", () => {
       surface: "workflows",
       templateId: "sdlc/build",
     });
-    expect(resolveRoute("orrery://prompts?workflow=build&step=build")).toEqual({ kind: "prompts", surface: "workflows" });
+    expect(resolveRoute("orrery://prompts?workflow=build&step=build")).toEqual({
+      kind: "prompts",
+      surface: "workflows",
+    });
   });
 });

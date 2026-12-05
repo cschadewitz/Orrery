@@ -181,7 +181,9 @@ describe("usage on the Claude Agent SDK route (#1127)", () => {
 
     // A limit type Orrery does not know is not kept: it is just "the usage limit".
     const events = collect(session);
-    const unknown = (await session.prompt("limit 1795000000 SENTINEL_1127_type").catch((e: unknown) => e)) as OrreryError;
+    const unknown = (await session
+      .prompt("limit 1795000000 SENTINEL_1127_type")
+      .catch((e: unknown) => e)) as OrreryError;
     expect(unknown.details).toMatchObject({ reason: "usage-limit", resetsAt: RESETS });
     expect(unknown.details).not.toHaveProperty("limit");
     expect(unknown.message).toMatch(/reached the usage limit of its subscription/);

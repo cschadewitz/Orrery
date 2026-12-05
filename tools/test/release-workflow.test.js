@@ -414,7 +414,9 @@ it("signs the server bundle only from main, in a job that runs none of the relea
   // The staging user is a synthetic, named, non-root account added to the image's own account
   // files, never the runner's, and the container checks that its uid resolves to it.
   expect(staging).toContain('docker run --rm "$image" cat /etc/passwd > "$accounts/passwd"');
-  expect(staging).toContain('echo "orrery-stage:x:$uid:$gid:Orrery staging:$srv:/usr/sbin/nologin" >> "$accounts/passwd"');
+  expect(staging).toContain(
+    'echo "orrery-stage:x:$uid:$gid:Orrery staging:$srv:/usr/sbin/nologin" >> "$accounts/passwd"',
+  );
   expect(staging).toContain('-v "$accounts/passwd:/etc/passwd:ro" -v "$accounts/group:/etc/group:ro"');
   expect(staging).not.toContain("-v /etc/passwd");
   expect(staging).toContain('if [ "$name" != orrery-stage ] || [ "$(id -u)" = 0 ]; then');

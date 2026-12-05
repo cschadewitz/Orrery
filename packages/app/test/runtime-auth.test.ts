@@ -48,9 +48,9 @@ describe("local daemon credentials", () => {
     const file = join(dir, "auth", "local-client.token");
     writeFileSync(file, "local-token\n");
     expect(new LocalDaemonToken({ url: "https://orrery.example", workspace: dir, env: {} }).read()).toBeUndefined();
-    expect(new LocalDaemonToken({ url: "https://orrery.example", env: { ORRERY_DAEMON_TOKEN_FILE: file } }).read()).toBe(
-      "local-token",
-    );
+    expect(
+      new LocalDaemonToken({ url: "https://orrery.example", env: { ORRERY_DAEMON_TOKEN_FILE: file } }).read(),
+    ).toBe("local-token");
     const explicit = new LocalDaemonToken({
       url: "http://127.0.0.1:6722",
       tokenFile: file,
@@ -102,7 +102,10 @@ describe("local daemon credentials", () => {
     });
     await expect(client.hello("test")).rejects.toThrow("require HTTPS");
     expect(fetchImpl).not.toHaveBeenCalled();
-    const malformed = new LocalDaemonToken({ url: "http://localhost", env: { ORRERY_DAEMON_TOKEN: "fixture\nsecret" } });
+    const malformed = new LocalDaemonToken({
+      url: "http://localhost",
+      env: { ORRERY_DAEMON_TOKEN: "fixture\nsecret" },
+    });
     await expect(
       new DaemonClient("http://localhost", fetchImpl, { auth: malformed }).hello("test"),
     ).rejects.toMatchObject({ error: { code: "AUTH_INVALID", message: "Daemon authentication failed" } });

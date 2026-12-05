@@ -51,7 +51,8 @@ function make(stores: Stores = memoryStores()) {
 /** A run whose interpreter died inside `deploy`: started, never finished, lease long gone. */
 async function interrupted(app: ReturnType<typeof make>): Promise<string> {
   const runId = await app.orchestrator.startRun({ workflowId: "deploys" });
-  const e = (event: Omit<OrreryEventInput, "runId">) => app.stores.events.append({ ...event, runId } as OrreryEventInput);
+  const e = (event: Omit<OrreryEventInput, "runId">) =>
+    app.stores.events.append({ ...event, runId } as OrreryEventInput);
   await e({ type: "run.started", payload: {} } as never);
   await e({
     type: "step.scheduled",

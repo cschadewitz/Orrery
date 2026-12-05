@@ -275,9 +275,7 @@ describe("a Windows server (#1238)", () => {
       .digest("hex")
       .toUpperCase();
     expect(sha256).toBe(own);
-    expect(url).toBe(
-      "https://raw.githubusercontent.com/cschadewitz/Orrery/v0.9.0/tools/deploy/orrery-windows-ssh.ps1",
-    );
+    expect(url).toBe("https://raw.githubusercontent.com/cschadewitz/Orrery/v0.9.0/tools/deploy/orrery-windows-ssh.ps1");
     // Fetched into memory, checked, and exactly those bytes run: no file to swap, never `iex`.
     expect(command).not.toMatch(/\biex\b|Invoke-Expression|-OutFile|\$env:TEMP|-File /);
     const fetch = command.indexOf(`$b = (New-Object Net.WebClient).DownloadData('${url}');`);
@@ -362,7 +360,9 @@ describe("a Windows server (#1238)", () => {
   it("derives the launcher from the confirmed directory, and names it with / as a server command", () => {
     expect(managedLauncher(root, "windows")).toBe(`${root}\\orrery.cmd`);
     expect(launcherCommand(root, "windows")).toBe("C:/Users/casey/AppData/Local/orrery-server/orrery.cmd");
-    expect(launcherCommand("/home/casey/.local/share/orrery-server")).toBe("/home/casey/.local/share/orrery-server/orrery");
+    expect(launcherCommand("/home/casey/.local/share/orrery-server")).toBe(
+      "/home/casey/.local/share/orrery-server/orrery",
+    );
     const ready = readSetup(
       result(
         line({

@@ -155,7 +155,11 @@ export async function checkClaudeSdkInstall(o: {
     };
   const staged = await stageImage(o.executable, read, o.imageDir ?? claudeSdkImageDir(), o.signal);
   if ("error" in staged)
-    return { verified: false, sha256: read.sha256, reason: `Orrery could not keep its own copy of it (${staged.error})` };
+    return {
+      verified: false,
+      sha256: read.sha256,
+      reason: `Orrery could not keep its own copy of it (${staged.error})`,
+    };
   return { verified: true, claudeCode: pair.claudeCode, sha256: read.sha256, image: staged.image };
 }
 

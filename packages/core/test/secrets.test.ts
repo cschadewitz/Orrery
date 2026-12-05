@@ -41,7 +41,10 @@ describe("secret definitions", () => {
     });
     expect(config.agents[0]!.env).toEqual({ GITHUB_TOKEN: { secret: "github-token" } });
     expect(secretSource(config.secrets!["github-token"]!)).toEqual({ provider: "env", name: "GITHUB_TOKEN" });
-    expect(secretSource(config.secrets!["db-password"]!)).toEqual({ provider: "file", path: "/etc/orrery/db-password" });
+    expect(secretSource(config.secrets!["db-password"]!)).toEqual({
+      provider: "file",
+      path: "/etc/orrery/db-password",
+    });
   });
 
   it.each([
@@ -56,9 +59,9 @@ describe("secret definitions", () => {
   });
 
   it("accepts a Windows absolute path and refuses an id with spaces", () => {
-    expect(SecretsConfigSchema.safeParse({ t: { host: "local", provider: "file", path: "C:\\orrery\\t" } }).success).toBe(
-      true,
-    );
+    expect(
+      SecretsConfigSchema.safeParse({ t: { host: "local", provider: "file", path: "C:\\orrery\\t" } }).success,
+    ).toBe(true);
     expect(SecretsConfigSchema.safeParse({ "my token": { host: "local", provider: "env", name: "X" } }).success).toBe(
       false,
     );

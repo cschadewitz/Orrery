@@ -8,7 +8,13 @@
  * declared because there is nothing to set.
  */
 import type { AgentSession } from "@orrery/agents";
-import { configOptionValues, OrreryError, type AgentSpec, type RunOverrides, type SessionConfigOption } from "@orrery/core";
+import {
+  configOptionValues,
+  OrreryError,
+  type AgentSpec,
+  type RunOverrides,
+  type SessionConfigOption,
+} from "@orrery/core";
 
 /** The model a run wants from this agent, or undefined when it selects none. */
 export function selectedModel(overrides: RunOverrides | undefined, agent: AgentSpec): string | undefined {

@@ -144,7 +144,11 @@ export function isOrreryError(e: unknown, code?: OrreryErrorCode): e is OrreryEr
 }
 
 /** Convert anything thrown into a serialisable shape for events/logs. */
-export function describeError(e: unknown): { code: OrreryErrorCode; message: string; details?: Record<string, unknown> } {
+export function describeError(e: unknown): {
+  code: OrreryErrorCode;
+  message: string;
+  details?: Record<string, unknown>;
+} {
   if (e instanceof OrreryError) return e.toJSON();
   if (e instanceof Error) return { code: "INTERNAL", message: e.message };
   return { code: "INTERNAL", message: String(e) };

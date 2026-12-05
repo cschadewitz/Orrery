@@ -85,7 +85,8 @@ describe("hello", () => {
         .success,
     ).toBe(true);
     expect(
-      HelloResultSchema.safeParse({ protocol: PROTOCOL_VERSION, orreryVersion: "0.1.0", capabilities: ["nope"] }).success,
+      HelloResultSchema.safeParse({ protocol: PROTOCOL_VERSION, orreryVersion: "0.1.0", capabilities: ["nope"] })
+        .success,
     ).toBe(false);
   });
 

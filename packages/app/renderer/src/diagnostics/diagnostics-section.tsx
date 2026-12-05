@@ -46,11 +46,12 @@ export function DiagnosticsSection({ bridge: supplied }: { bridge?: DiagnosticsB
         Local diagnostics
       </Text>
       <Text style="caption" as="p">
-        Orrery keeps limited diagnostic metadata locally, encrypted on disk. The lookback defaults to five minutes and can
-        be set from one to fifteen minutes. Size limits can leave less history. After an app crash, one previous session
-        may be available for up to 24 hours during the same operating-system boot. Recovery after an operating-system
-        restart, power loss or unverifiable age is unavailable. This setting stays on across app restarts until you turn
-        it off. Orrery does not upload this data. Exporting requires an explicit choice of report, destination and Save.
+        Orrery keeps limited diagnostic metadata locally, encrypted on disk. The lookback defaults to five minutes and
+        can be set from one to fifteen minutes. Size limits can leave less history. After an app crash, one previous
+        session may be available for up to 24 hours during the same operating-system boot. Recovery after an
+        operating-system restart, power loss or unverifiable age is unavailable. This setting stays on across app
+        restarts until you turn it off. Orrery does not upload this data. Exporting requires an explicit choice of
+        report, destination and Save.
       </Text>
       <Text style="caption" as="p">
         Checkpoints are attempted about every five seconds. A crash can lose more than five seconds when writes are

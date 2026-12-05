@@ -351,7 +351,8 @@ const observationUncertain = () =>
 export function createRevisionRuntime(options: RevisionRuntimeOptions) {
   const { stores } = options;
   const clock = options.clock ?? systemClock;
-  const stale = options.stale ?? (() => new OrreryError("REVISION_STALE", "Revision destination is no longer available"));
+  const stale =
+    options.stale ?? (() => new OrreryError("REVISION_STALE", "Revision destination is no longer available"));
   if (!stores.events.appendDurableUnique || !stores.events.synchronizeJournal)
     throw new OrreryError("NOT_SUPPORTED", "Revision runtime requires durable protected journal publication");
   const contexts = new AsyncLocalStorage<RunContext>();

@@ -233,7 +233,9 @@ describe("authoritative cached revision receipts", () => {
     const f = await fixture();
     const first = await f.submit();
     const effects = f.sideEffects();
-    vi.spyOn(f.stores.events, "synchronizeJournal").mockRejectedValueOnce(new OrreryError("STORE_WRITE", "sync failed"));
+    vi.spyOn(f.stores.events, "synchronizeJournal").mockRejectedValueOnce(
+      new OrreryError("STORE_WRITE", "sync failed"),
+    );
     await expect(retry(f, first.operationId, mode)).rejects.toThrow("sync failed");
     noEffects(effects);
   });

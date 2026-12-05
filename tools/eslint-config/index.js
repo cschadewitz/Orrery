@@ -27,7 +27,8 @@ const appImportBoundary = {
       patterns: [
         {
           group: ["@orrery/*", "!@orrery/protocol", "!@orrery/design"],
-          message: "The app may only import @orrery/protocol and @orrery/design; everything else goes through the daemon.",
+          message:
+            "The app may only import @orrery/protocol and @orrery/design; everything else goes through the daemon.",
         },
       ],
     },

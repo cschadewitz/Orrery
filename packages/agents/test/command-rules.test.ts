@@ -293,9 +293,9 @@ describe("where command rules may be written", () => {
     expect(v1.success).toBe(false);
     expect(JSON.stringify(v1.error?.issues)).toContain("version: 2");
     expect(OrreryConfigSchema.safeParse({ version: 2, agents: [agent] }).success).toBe(true);
-    expect(OrreryConfigSchema.safeParse({ version: 2, agents: [{ ...agent, permissions: { rules: [] } }] }).success).toBe(
-      true,
-    );
+    expect(
+      OrreryConfigSchema.safeParse({ version: 2, agents: [{ ...agent, permissions: { rules: [] } }] }).success,
+    ).toBe(true);
   });
 
   it("refuses a command allow in the config, at any version", () => {

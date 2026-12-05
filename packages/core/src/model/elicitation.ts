@@ -208,7 +208,8 @@ function elicitationField(
       if (raw[bound] !== undefined && finite(raw[bound]) === undefined)
         return { refused: `field '${key}' has a '${bound}' Orrery cannot read` };
     if (kind === "multi") {
-      if (!isRecord(raw.items)) return { refused: `field '${key}' is a list without options, which Orrery cannot show` };
+      if (!isRecord(raw.items))
+        return { refused: `field '${key}' is a list without options, which Orrery cannot show` };
       const item = unenforced(raw.items, ITEM_KEYS);
       if (item !== undefined)
         return { refused: `field '${key}' sets '${item}' on its items, which Orrery does not enforce` };

@@ -13,7 +13,9 @@ export function ArtifactRefs({ input, ready }: { input: OpenInputView; ready: bo
   const panel = useArtifactPanel();
   if (!ready) {
     return (
-      <p className={`orrery-card__hint ${textClass("caption")}`}>The artifacts this decision is about have not loaded.</p>
+      <p className={`orrery-card__hint ${textClass("caption")}`}>
+        The artifacts this decision is about have not loaded.
+      </p>
     );
   }
   if (input.artifacts.length === 0) return null;

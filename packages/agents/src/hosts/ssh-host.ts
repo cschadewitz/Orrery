@@ -269,7 +269,9 @@ export class SshHost implements AgentHost {
       const timer = setTimeout(
         () =>
           finish(
-            new OrreryError("AGENT_TRANSPORT", `host '${this.id}' did not start the agent in time`, { hostId: this.id }),
+            new OrreryError("AGENT_TRANSPORT", `host '${this.id}' did not start the agent in time`, {
+              hostId: this.id,
+            }),
           ),
         this.spec.connectTimeoutMs + 15_000,
       );
@@ -650,7 +652,10 @@ export function secretPreamble(deliveries: readonly SecretDelivery[], withheld: 
   for (const name of withheld) parts.push(`unset ${name}`, `[ -z "\${${name}+x}" ] || ${failed}`);
   deliveries.forEach((d, i) => {
     for (const name of d.env)
-      parts.push(`export ${name}="$__orrery_s${i}" || ${failed}`, `[ "\${${name}-}" = "$__orrery_s${i}" ] || ${failed}`);
+      parts.push(
+        `export ${name}="$__orrery_s${i}" || ${failed}`,
+        `[ "\${${name}-}" = "$__orrery_s${i}" ] || ${failed}`,
+      );
     // An encoder that is missing or fails, whatever it printed, leaves nothing trustworthy to
     // report: stop rather than start an agent whose value the wrapper could not redact.
     parts.push(

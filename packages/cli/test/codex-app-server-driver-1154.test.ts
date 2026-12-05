@@ -64,11 +64,11 @@ describe("the option as config sees it", () => {
     expect(issuesOf({ id: "c", driver: "codex-app-server" })).toEqual([
       "command: driver: codex-app-server needs the Codex CLI to start (codex, or a path to it)",
     ]);
-    expect(issuesOf({ id: "c", type: "orrery-daemon", profile: "p", workflow: "w", driver: "codex-app-server" })).toEqual(
-      [
-        "driver: an orrery-daemon agent runs the remote daemon's own agents; the Codex app-server driver does not apply to it",
-      ],
-    );
+    expect(
+      issuesOf({ id: "c", type: "orrery-daemon", profile: "p", workflow: "w", driver: "codex-app-server" }),
+    ).toEqual([
+      "driver: an orrery-daemon agent runs the remote daemon's own agents; the Codex app-server driver does not apply to it",
+    ]);
     expect(issuesOf({ id: "c", command: "codex", driver: "codex-app-server", nativeToolHook: "experimental" })).toEqual(
       ["driver: driver: codex-app-server does not take nativeToolHook yet (#1161); an agent takes one of them"],
     );

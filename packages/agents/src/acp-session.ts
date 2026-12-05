@@ -1377,7 +1377,9 @@ async function openPlanned(
         // As for a permission ask: a late rejection of a retired question fails nothing.
         if (activeTurn !== turn || invocation.signal.aborted) return { action: "cancel" };
         const failure =
-          error instanceof Error ? error : new OrreryError("INTERNAL", "question callback failed", {}, { cause: error });
+          error instanceof Error
+            ? error
+            : new OrreryError("INTERNAL", "question callback failed", {}, { cause: error });
         turn.failure = failure;
         turn.fail(failure);
         requestCancel("question callback failed");

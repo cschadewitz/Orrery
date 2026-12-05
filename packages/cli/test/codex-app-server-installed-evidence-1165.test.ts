@@ -236,7 +236,12 @@ describe.skipIf(CODEX === undefined)("installed-session evidence for the Codex a
       id: "codex",
       command: more.command ?? CODEX,
       driver: "codex-app-server",
-      env: { CODEX_HOME: codexHome, ORRERY_1165_KEY: "sk-orrery-1165-test", NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" },
+      env: {
+        CODEX_HOME: codexHome,
+        ORRERY_1165_KEY: "sk-orrery-1165-test",
+        NO_PROXY: "127.0.0.1",
+        no_proxy: "127.0.0.1",
+      },
       permissions: { default: "ask", rules },
       mcpServers,
     });

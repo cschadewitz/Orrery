@@ -1065,7 +1065,9 @@ async function issueOver(
     throw fail(error instanceof TunnelRefusal ? `ssh ${error.code}` : "its command could not be run");
   }
   if (result.code !== 0)
-    throw fail(`\`${command[0]} auth issue\` exited ${result.code} (is Orrery installed there, and serverConfig right?)`);
+    throw fail(
+      `\`${command[0]} auth issue\` exited ${result.code} (is Orrery installed there, and serverConfig right?)`,
+    );
   let parsed: z.infer<typeof IssuedSchema>;
   try {
     parsed = IssuedSchema.parse(JSON.parse(result.stdout));

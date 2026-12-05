@@ -744,7 +744,9 @@ describe("credentials travel only on the tunnel's authenticated streams", () => 
       );
       await expect(client.hello("after-release")).rejects.toBeInstanceOf(CredentialTransportUnavailable);
       const closes = vi.fn();
-      first.transport.socket(client.socketUrl, { onOpen: () => {}, onMessage: () => {}, onClose: closes }, ["orrery.v1"]);
+      first.transport.socket(client.socketUrl, { onOpen: () => {}, onMessage: () => {}, onClose: closes }, [
+        "orrery.v1",
+      ]);
       await vi.waitFor(() => expect(closes).toHaveBeenCalled());
       expect(tunnels[0]!.connects).toBe(0);
 

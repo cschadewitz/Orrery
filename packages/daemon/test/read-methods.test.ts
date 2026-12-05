@@ -517,7 +517,9 @@ describe("artifacts.get", () => {
     expect(byVersion.ok).toBe(false);
     expect(byVersion.error?.code).toBe("ARTIFACT_MISSING");
 
-    await expect(artReads.artifactsGet({ runId: "run-art", name: "nothing", maxBytes: 1 })).rejects.toThrow(OrreryError);
+    await expect(artReads.artifactsGet({ runId: "run-art", name: "nothing", maxBytes: 1 })).rejects.toThrow(
+      OrreryError,
+    );
   });
 
   it("refuses a request that addresses nothing, or both ways at once", async () => {

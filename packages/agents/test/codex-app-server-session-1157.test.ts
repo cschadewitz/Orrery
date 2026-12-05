@@ -1092,7 +1092,9 @@ describe("the Codex image Orrery starts (#1162)", () => {
     const error = (await open(t.host, {
       imageDigest: async () => ({ error: "process 4242 is not running as a child Orrery started" }),
     }).catch((e: unknown) => e)) as OrreryError;
-    expect(error.message).toMatch(/Orrery could not attest the Codex it started: process 4242 is not running as a child/);
+    expect(error.message).toMatch(
+      /Orrery could not attest the Codex it started: process 4242 is not running as a child/,
+    );
     expect(t.peer.received).toEqual([]);
   });
 
@@ -4572,7 +4574,9 @@ describe("live controls and diagnostics (#1181)", () => {
   });
 
   it("cleans what Codex lists: hooks by event and source, model labels cut, rows with bad ids left out", () => {
-    expect(codexLiveHooks(ORRERY_HOOK_LISTED)).toEqual([{ event: "preToolUse", source: "sessionFlags", enabled: true }]);
+    expect(codexLiveHooks(ORRERY_HOOK_LISTED)).toEqual([
+      { event: "preToolUse", source: "sessionFlags", enabled: true },
+    ]);
     expect(codexLiveHooks({ data: [{ hooks: [{ eventName: "x y", source: "s", enabled: true }, "junk"] }] })).toEqual(
       [],
     );

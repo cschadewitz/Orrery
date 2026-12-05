@@ -132,7 +132,12 @@ export function NewWorkflowSheet({
   if (kept !== undefined)
     return (
       <div className="orrery-dialog-layer">
-        <div className="orrery-dialog orrery-newwf" role="dialog" aria-modal="true" aria-labelledby="new-workflow-title">
+        <div
+          className="orrery-dialog orrery-newwf"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="new-workflow-title"
+        >
           <h2 id="new-workflow-title" className={`orrery-dialog__title ${textClass("title")}`}>
             New workflow
           </h2>

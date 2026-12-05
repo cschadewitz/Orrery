@@ -216,7 +216,9 @@ describe("payload files", () => {
     expect(range.status).toBe(206);
     expect(await range.text()).toBe("orrery");
     // The old name still works beside it, and neither name reaches a file under the other.
-    expect(await (await handle(get("/Orrery-0.7.0-win-x64.exe", { token: TOKENS.stable }), e)).text()).toBe("0123456789");
+    expect(await (await handle(get("/Orrery-0.7.0-win-x64.exe", { token: TOKENS.stable }), e)).text()).toBe(
+      "0123456789",
+    );
     const before = "/ORCA-0.8.1-win-x64.exe"; // rename-keep: the old name of a pre-rename snapshot
     expect(await (await handle(get(before, { token: TOKENS.stable }), e)).text()).toBe("pre-rename");
     for (const path of [
@@ -285,7 +287,9 @@ describe("snapshot completion", () => {
     const done = env(rings, { ...partial, "0.8.0/complete.json": "{}" });
     expect((await handle(get("/Orrery-0.8.0-win-x64.exe", { token: TOKENS.internal }), done)).status).toBe(200);
     // Completed historical snapshots stay reachable for differential downloads.
-    expect((await handle(get("/Orrery-0.7.0-win-x64.exe.blockmap", { token: TOKENS.internal }), done)).status).toBe(200);
+    expect((await handle(get("/Orrery-0.7.0-win-x64.exe.blockmap", { token: TOKENS.internal }), done)).status).toBe(
+      200,
+    );
   });
 });
 
@@ -358,12 +362,19 @@ describe("served architectures", () => {
     }
     const e = env(RINGS, { ...ARM_OBJECTS, ...records });
     expect(await (await handle(get("/latest-x64.yml", { token: TOKENS.stable }), e)).text()).toBe("version: 0.7.0\n");
-    expect(await (await handle(get("/Orrery-0.7.0-win-x64.exe", { token: TOKENS.stable }), e)).text()).toBe("0123456789");
+    expect(await (await handle(get("/Orrery-0.7.0-win-x64.exe", { token: TOKENS.stable }), e)).text()).toBe(
+      "0123456789",
+    );
     expect((await handle(get("/Orrery-0.7.0-win-x64.exe.blockmap", { token: TOKENS.internal }), e)).status).toBe(200);
   });
 
   it("answers 404 for any other architecture without reading the bucket", async () => {
-    for (const path of ["/latest-ia32.yml", "/latest-arm.yml", "/Orrery-0.7.0-win-ia32.exe", "/Orrery-0.7.0-win-arm.exe"]) {
+    for (const path of [
+      "/latest-ia32.yml",
+      "/latest-arm.yml",
+      "/Orrery-0.7.0-win-ia32.exe",
+      "/Orrery-0.7.0-win-arm.exe",
+    ]) {
       const e = env(RINGS, BOTH);
       const response = await handle(get(path, { token: TOKENS.stable }), e);
       expect(response.status, path).toBe(404);

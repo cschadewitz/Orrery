@@ -49,7 +49,10 @@ async function fixture(options: { apply?: (dir: string) => Promise<ConfigApplyRe
   dirs.push(dir);
   await mkdir(join(dir, "templates", "sdlc"), { recursive: true });
   await mkdir(join(dir, "workflows"));
-  await writeFile(join(dir, "orrery.config.yaml"), "templates: ['templates/**/*.md']\nworkflows: ['workflows/*.yaml']\n");
+  await writeFile(
+    join(dir, "orrery.config.yaml"),
+    "templates: ['templates/**/*.md']\nworkflows: ['workflows/*.yaml']\n",
+  );
   await writeFile(join(dir, "templates", "sdlc", "review.md"), REVIEW);
   await writeFile(join(dir, "templates", "outer.md"), "---\nid: outer\n---\nFirst {{>sdlc/review}} then {{> other}}\n");
   await writeFile(join(dir, "templates", "other.md"), "---\nid: other\n---\nOther\n");

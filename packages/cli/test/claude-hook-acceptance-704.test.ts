@@ -811,7 +811,9 @@ rl.on("line", (line) => {
     const outside = join(root, "outside.txt");
     const escape = `echo orrery-704-escape >> ${outside}`;
     const escapeCall = `CALL:${JSON.stringify({ name: "Bash", input: { command: escape, description: "escape" } })}`;
-    const permissions = { rules: [{ match: { kind: "execute", titlePattern: "^echo orrery-704" }, decision: "allow" }] };
+    const permissions = {
+      rules: [{ match: { kind: "execute", titlePattern: "^echo orrery-704" }, decision: "allow" }],
+    };
     // The user's own settings open the sandbox beyond the workspace.
     await writeFile(
       join(claudeConfig, "settings.json"),

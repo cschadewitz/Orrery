@@ -654,7 +654,11 @@ function TreeBody(props: TreeBodyProps): JSX.Element {
         action={{ label: "Clear the filter", onClick: onClearFilter }}
       />
     ) : (
-      <StateView kind="empty" title="No runs yet" body="Start one with orrery run, and it appears here as it happens." />
+      <StateView
+        kind="empty"
+        title="No runs yet"
+        body="Start one with orrery run, and it appears here as it happens."
+      />
     );
   }
 

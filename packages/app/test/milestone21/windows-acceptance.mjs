@@ -787,7 +787,8 @@ async function launchApp(restart = false) {
   });
   await page.waitForLoadState("domcontentloaded");
   await page.waitForFunction(
-    () => window.orrery?.connection.read().state === "live" && window.orrery.daemonConnection.read().identity !== undefined,
+    () =>
+      window.orrery?.connection.read().state === "live" && window.orrery.daemonConnection.read().identity !== undefined,
   );
   const target = await page.evaluate(() => window.orrery.daemonConnection.read());
   check(

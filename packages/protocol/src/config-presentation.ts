@@ -125,7 +125,9 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "humanInput.option": hidden("Automatic option"),
 
   // Agents.
-  agents: basic("Agents", "The coding agents Orrery starts. Each needs an id and a command.", { addLabel: "Add agent" }),
+  agents: basic("Agents", "The coding agents Orrery starts. Each needs an id and a command.", {
+    addLabel: "Add agent",
+  }),
   "agents[].id": basic("Agent id", "How workflows and roles refer to this agent."),
   "agents[].name": basic("Display name"),
   "agents[].command": basic("Command", "The program that starts the agent, found on its host."),

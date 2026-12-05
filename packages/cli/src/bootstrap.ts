@@ -1182,9 +1182,13 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
 
   for (const problem of validateRemotes(config)) problems.push(problem);
   if (problems.length)
-    throw new OrreryError("CONFIG_INVALID", `remote validation failed:\n${problems.map((p) => "  - " + p).join("\n")}`, {
-      problems,
-    });
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      `remote validation failed:\n${problems.map((p) => "  - " + p).join("\n")}`,
+      {
+        problems,
+      },
+    );
   // `type: orrery-daemon` agents open a session on their remote daemon (#883); every other agent
   // goes to the ACP factory unchanged. The remotes are read at each open, so an applied config
   // edit reaches the next session.
@@ -1306,7 +1310,10 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp>
       const sameRuntime =
         runtimeFingerprint !== undefined && generation.snapshot.runtimeFingerprint === runtimeFingerprint;
       if (generation.snapshot.id !== bootGeneration && !sameRuntime)
-        throw new OrreryError("RUN_STATE", "plugin workspace provider cannot be restored for a different plugin runtime");
+        throw new OrreryError(
+          "RUN_STATE",
+          "plugin workspace provider cannot be restored for a different plugin runtime",
+        );
       return workspaceProvider;
     }
     const inputs = generation.snapshot.workspaceInputs;
@@ -1426,7 +1433,9 @@ export async function loadPlugins(
     if (installedRelease && (!identity || !entry)) throw pluginRestorationRefusal("identity_unverified");
     // A digest-qualified URL cannot adopt an earlier module-cache entry after bytes change at the same path.
     const importUrl =
-      installedRelease && entry ? `${entry.url}?orrery-plugin-release=${entry.digest}` : pluginSpecifier(spec, configDir);
+      installedRelease && entry
+        ? `${entry.url}?orrery-plugin-release=${entry.digest}`
+        : pluginSpecifier(spec, configDir);
     const mod = (await import(importUrl)) as { default?: OrreryPlugin };
     if (!mod.default?.register)
       throw new OrreryError("CONFIG_INVALID", `plugin ${spec} has no default OrreryPlugin export`);

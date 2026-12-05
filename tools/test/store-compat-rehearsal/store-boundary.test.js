@@ -72,7 +72,10 @@ async function oldShapedWorkspace() {
   bases.push(base);
   const workspace = join(base, "workspace");
   await mkdir(join(workspace, ".orrery", "runs"), { recursive: true });
-  await writeFile(join(workspace, "orrery.config.yaml"), "version: 1\nstoreDir: .orrery\nworkflows: []\ntemplates: []\n");
+  await writeFile(
+    join(workspace, "orrery.config.yaml"),
+    "version: 1\nstoreDir: .orrery\nworkflows: []\ntemplates: []\n",
+  );
   await writeFile(join(workspace, ".orrery", "runs", `${RUN}.jsonl`), jsonl(OLD_LINES));
   return { base, workspace, store: join(workspace, ".orrery") };
 }

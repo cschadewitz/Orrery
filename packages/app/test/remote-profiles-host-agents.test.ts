@@ -257,7 +257,9 @@ describe("agent work on a profile", () => {
     off.pin();
     await expect(off.profiles.installHostAgent("lab", "codex", scripts)).rejects.toThrow(/turned off/);
     const unpinned = store(ON, { fetch: held.fetch });
-    await expect(unpinned.profiles.installHostAgent("lab", "codex", scripts)).rejects.toThrow(/Set up the Orrery server/);
+    await expect(unpinned.profiles.installHostAgent("lab", "codex", scripts)).rejects.toThrow(
+      /Set up the Orrery server/,
+    );
     await expect(unpinned.profiles.installHostAgent("gone", "codex", scripts)).rejects.toThrow(/no longer exists/);
     expect(held.calls).toEqual([]);
     for (const { dir } of [off, unpinned]) expect(existsSync(join(dir, "courier"))).toBe(false);

@@ -425,7 +425,11 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
     ["a prerelease", { prerelease: true }, "is a prerelease"],
     ["an extra asset", { assets: [DEB, { name: "extra.zip", digest: "sha256:0" }] }, "unexpected assets"],
     ["a missing .deb", { assets: [] }, "unexpected assets"],
-    ["another run's record", { body: `<!-- orrery-signed-run: 99 sha256:${"f".repeat(64)} -->` }, "another signing run"],
+    [
+      "another run's record",
+      { body: `<!-- orrery-signed-run: 99 sha256:${"f".repeat(64)} -->` },
+      "another signing run",
+    ],
   ])("refuses %s before writing", (_label, over, message) => {
     const f = setup({ releases: [draft(over)] });
     const result = f.attach();
@@ -1496,9 +1500,9 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
         expect(result.status).not.toBe(0);
         expect(result.stderr).toContain("is no longer the final draft v0.8.0");
         expect(f.writes().filter((w) => w[0] === "delete")).toEqual([]);
-        expect(f.state().releases[0].assets.filter((a) => a.name.startsWith("orrery-server-0.8.0-win-x64"))).toHaveLength(
-          3,
-        );
+        expect(
+          f.state().releases[0].assets.filter((a) => a.name.startsWith("orrery-server-0.8.0-win-x64")),
+        ).toHaveLength(3);
       });
 
       it("never removes a recorded Windows bundle, even an incomplete one", () => {
@@ -1550,7 +1554,9 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
               winRecord(),
               winRecord(
                 66,
-                st.releases[0].assets.filter((a) => a.name.startsWith("orrery-server-") && a.name.includes("-win-x64.")),
+                st.releases[0].assets.filter(
+                  (a) => a.name.startsWith("orrery-server-") && a.name.includes("-win-x64."),
+                ),
               ),
             );
           },

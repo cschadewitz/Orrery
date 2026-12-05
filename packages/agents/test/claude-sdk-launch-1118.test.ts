@@ -153,7 +153,12 @@ describe("environment (#1118)", () => {
     const env = claudeSdkEnvironment(
       agent({ env: { TOKEN: { secret: "t" }, EXPLICIT_SOURCE: "agent-set" } }),
       { PATH: "/usr/bin" },
-      { ORRERY_SOURCE: "orrery-added", orrery_source_lower: "orrery-added", EXPLICIT_SOURCE: "orrery-added", ORRERY_OK: "1" },
+      {
+        ORRERY_SOURCE: "orrery-added",
+        orrery_source_lower: "orrery-added",
+        EXPLICIT_SOURCE: "orrery-added",
+        ORRERY_OK: "1",
+      },
       { env: { TOKEN: "delivered" }, withheld: ["ORRERY_SOURCE", "ORRERY_SOURCE_LOWER", "EXPLICIT_SOURCE"] },
     );
     expect(env).toEqual({ PATH: "/usr/bin", ORRERY_OK: "1", EXPLICIT_SOURCE: "agent-set", TOKEN: "delivered" });

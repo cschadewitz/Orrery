@@ -330,7 +330,9 @@ const bridge: OrreryBridge = {
             hostAgents: (id: string) =>
               ipcRenderer.invoke("orrery:profiles.hostAgents", id) as Promise<ProfileResult<HostAgentView[]>>,
             hostRepositories: (id: string) =>
-              ipcRenderer.invoke("orrery:profiles.hostRepositories", id) as Promise<ProfileResult<HostRepositoryView[]>>,
+              ipcRenderer.invoke("orrery:profiles.hostRepositories", id) as Promise<
+                ProfileResult<HostRepositoryView[]>
+              >,
             hostWorkflows: (id: string) =>
               ipcRenderer.invoke("orrery:profiles.hostWorkflows", id) as Promise<ProfileResult<HostWorkflowsView>>,
             copyHostWorkflow: (id: string, request: { workflow: string; sha256: string; paths: string[] }) =>

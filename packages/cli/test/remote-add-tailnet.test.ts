@@ -73,7 +73,10 @@ const INSPECTED: RemoteResult = {
   stdout: line({ inspected: true, account: "dev", root: "/home/dev/.local/share/orrery-server", current: null }),
 };
 
-function tailnet(peer: Record<string, unknown>, env: Record<string, string> = { ORRERY_EXPERIMENTAL: "tailnet-hosts" }) {
+function tailnet(
+  peer: Record<string, unknown>,
+  env: Record<string, string> = { ORRERY_EXPERIMENTAL: "tailnet-hosts" },
+) {
   const options: ReadTailnetOptions = {
     features: { env },
     cliPath: "/fake/tailscale",

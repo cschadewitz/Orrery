@@ -38,7 +38,9 @@ function renderAgents(connection: ConnectionSnapshot, state: "live" | "disconnec
 }
 
 const card = (id: string): HTMLElement => {
-  const found = screen.queryAllByRole("article").find((c) => c.querySelector(".orrery-agent__name")?.textContent === id);
+  const found = screen
+    .queryAllByRole("article")
+    .find((c) => c.querySelector(".orrery-agent__name")?.textContent === id);
   if (!found) throw new Error(`no card for ${id}`);
   return found;
 };
@@ -174,7 +176,9 @@ describe("Test connection on an agent card", () => {
   it("reports a rejected ping as a failure on the card and clears the in-progress state", async () => {
     renderAgents(withPing());
     await screen.findByText("4 agents on 2 hosts");
-    fake.script({ "agents.ping": () => Promise.reject(new Error("Error invoking remote method 'orrery:agents.ping'")) });
+    fake.script({
+      "agents.ping": () => Promise.reject(new Error("Error invoking remote method 'orrery:agents.ping'")),
+    });
 
     fireEvent.click(testButton("codex"));
     await waitFor(() => expect(card("codex").textContent).toContain("APP_IPC"));
@@ -190,7 +194,9 @@ describe("Test connection on an agent card", () => {
     const before = card("sandbox");
     expect(before.textContent).toContain("connection refused");
     expect(before.querySelector("[data-test-error]")).toBeNull();
-    fake.script({ "agents.ping": () => Promise.reject(new Error("Error invoking remote method 'orrery:agents.ping'")) });
+    fake.script({
+      "agents.ping": () => Promise.reject(new Error("Error invoking remote method 'orrery:agents.ping'")),
+    });
 
     fireEvent.click(testButton("sandbox"));
     await waitFor(() => expect(card("sandbox").querySelector("[data-test-error]")).not.toBeNull());

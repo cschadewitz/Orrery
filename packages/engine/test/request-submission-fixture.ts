@@ -62,7 +62,10 @@ edges: [{ from: s, to: e }]
   let initialization: Promise<void> | undefined;
   const ready = () =>
     (initialization ??= generations
-      .initialize(parseOrreryConfig({ agents: [], program: { workflow: "program", itemWorkflow: "program" } }), "fixture")
+      .initialize(
+        parseOrreryConfig({ agents: [], program: { workflow: "program", itemWorkflow: "program" } }),
+        "fixture",
+      )
       .then(() => {
         orc.generations = generations;
       }));

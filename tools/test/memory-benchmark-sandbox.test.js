@@ -830,9 +830,13 @@ describe.skipIf(unavailable() !== null)("a sandbox on this machine", () => {
     const out = join(scratch, "inside-not-made.json");
     writeFileSync(out, JSON.stringify({ status: "ran", command: { status: 0 } }));
     const cli = join(here, "../benchmarks/memory/sandbox/run-inside.js");
-    const ran = spawnSync(process.execPath, [cli, "--account", "orrery-no-such-account", "--report", out, "--", "true"], {
-      encoding: "utf8",
-    });
+    const ran = spawnSync(
+      process.execPath,
+      [cli, "--account", "orrery-no-such-account", "--report", out, "--", "true"],
+      {
+        encoding: "utf8",
+      },
+    );
     expect(ran.status).toBe(125);
     expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ status: "not-made", command: null });
     expect(ran.stderr).toBe(

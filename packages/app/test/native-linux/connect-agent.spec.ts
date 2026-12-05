@@ -108,7 +108,9 @@ test("connects Claude Code and Gemini CLI from a first-run workspace, each endin
     }
     await test.info().attach("agents-connected", { body: await page.screenshot(), contentType: "image/png" });
 
-    const saved = parseYaml(await readFile(join(chosen.workspace, "orrery.config.yaml"), "utf8")) as { agents: unknown };
+    const saved = parseYaml(await readFile(join(chosen.workspace, "orrery.config.yaml"), "utf8")) as {
+      agents: unknown;
+    };
     expect(saved.agents).toEqual([
       { id: "claude", name: "Claude Code", command: claude, roles: ["builder", "reviewer"] },
       {

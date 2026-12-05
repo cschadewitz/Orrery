@@ -92,12 +92,20 @@ it("strips Electron events from onShow and preserves explicit epoch fencing", as
   // A target notification above did not activate epoch 2. Opaque review commands
   // retain the same explicit target fence as every other authenticated RPC.
   await bridge.scopedPermissions!.call("scopedPermissions.inspect", params);
-  expect(invoke).toHaveBeenLastCalledWith("orrery:scopedPermissions", { method: "scopedPermissions.inspect", params }, 1);
+  expect(invoke).toHaveBeenLastCalledWith(
+    "orrery:scopedPermissions",
+    { method: "scopedPermissions.inspect", params },
+    1,
+  );
   await bridge.daemonConnection!.connect(null);
   expect(invoke).toHaveBeenLastCalledWith("orrery:daemon.connect", null, 1);
   bridge.daemonConnection!.activate(2);
   await bridge.scopedPermissions!.call("scopedPermissions.cancel", params);
-  expect(invoke).toHaveBeenLastCalledWith("orrery:scopedPermissions", { method: "scopedPermissions.cancel", params }, 2);
+  expect(invoke).toHaveBeenLastCalledWith(
+    "orrery:scopedPermissions",
+    { method: "scopedPermissions.cancel", params },
+    2,
+  );
   // The Machines surface (#882): watching is a main-process choice, never a write to a daemon,
   // and a pushed snapshot reaches the listener without Electron's event.
   await bridge.daemonConnection!.fleet!.watch("build-box", true);

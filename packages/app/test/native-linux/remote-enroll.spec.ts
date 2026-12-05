@@ -230,7 +230,9 @@ edges:
     const started = await page.evaluate(async () => {
       const bridge = (
         window as unknown as {
-          orrery: { runs: { start(p: object): Promise<{ ok: boolean; result?: { runId?: string; status?: string } }> } };
+          orrery: {
+            runs: { start(p: object): Promise<{ ok: boolean; result?: { runId?: string; status?: string } }> };
+          };
         }
       ).orrery;
       return bridge.runs.start({ workflowId: "delegate", vars: { target: "from the app workspace" } });

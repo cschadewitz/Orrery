@@ -172,7 +172,9 @@ function defineUpgradeTest(): void {
       // to recover without assuming this version can be reopened from /opt/Orrery.
       await expect(launched.page.getByRole("button", { name: `Restart to finish update to ${next}` })).toHaveAttribute(
         "title",
-        new RegExp(`could not be given this workspace's data safely.*reinstall Orrery ${current.replace(/\./g, "\\.")}`),
+        new RegExp(
+          `could not be given this workspace's data safely.*reinstall Orrery ${current.replace(/\./g, "\\.")}`,
+        ),
         { timeout: 30_000 },
       );
       await sleep(5_000);

@@ -88,7 +88,9 @@ export function deferred<T>() {
 
 /** The launch preview card, found by its eyebrow. */
 export function launchPreview(): HTMLElement {
-  const eyebrow = [...document.querySelectorAll(".orrery-card__eyebrow")].find((e) => e.textContent === "Launch preview");
+  const eyebrow = [...document.querySelectorAll(".orrery-card__eyebrow")].find(
+    (e) => e.textContent === "Launch preview",
+  );
   const card = eyebrow?.closest<HTMLElement>(".orrery-card");
   if (!card) throw new Error("no launch preview on screen");
   return card;

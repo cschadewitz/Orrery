@@ -321,12 +321,13 @@ describe("authenticated HTTP backend and transport", () => {
       origin: "https://orrery.example",
       fetch: fetcher,
     });
-    expect((await handler(new Request("https://orrery.example/mcp", { method: "POST", body: "malformed" }))).status).toBe(
-      401,
-    );
+    expect(
+      (await handler(new Request("https://orrery.example/mcp", { method: "POST", body: "malformed" }))).status,
+    ).toBe(401);
     expect((await handler(new Request("https://orrery.example/mcp?token=x"))).status).toBe(403);
     expect(
-      (await handler(new Request("https://orrery.example/mcp", { headers: { Origin: "https://evil.example" } }))).status,
+      (await handler(new Request("https://orrery.example/mcp", { headers: { Origin: "https://evil.example" } })))
+        .status,
     ).toBe(403);
     const transport = new StreamableHTTPClientTransport(new URL("https://orrery.example/mcp"), {
       requestInit: { headers: { Authorization: "Bearer caller-token" } },

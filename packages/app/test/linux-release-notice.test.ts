@@ -86,7 +86,9 @@ it("recognises only the installed package", () => {
 it("accepts only an HTTPS or loopback release URL override", () => {
   expect(releasesUrl({})).toBe(RELEASES_URL);
   expect(releasesUrl({ ORRERY_RELEASES_URL: "http://127.0.0.1:8123/releases" })).toBe("http://127.0.0.1:8123/releases");
-  expect(releasesUrl({ ORRERY_RELEASES_URL: "https://mirror.example/releases" })).toBe("https://mirror.example/releases");
+  expect(releasesUrl({ ORRERY_RELEASES_URL: "https://mirror.example/releases" })).toBe(
+    "https://mirror.example/releases",
+  );
   expect(releasesUrl({ ORRERY_RELEASES_URL: "http://mirror.example/releases" })).toBeUndefined();
   expect(releasesUrl({ ORRERY_RELEASES_URL: "not a url" })).toBeUndefined();
 });

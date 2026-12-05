@@ -490,7 +490,10 @@ export default {name:identity.id,register(api){
       : []),
   ];
   await writeFile(join(fixture.root, "restoration-verification.json"), JSON.stringify(verification), { mode: 0o600 });
-  const config = JSON.parse(await readFile(join(fixture.root, "orrery.config.json"), "utf8")) as Record<string, unknown>;
+  const config = JSON.parse(await readFile(join(fixture.root, "orrery.config.json"), "utf8")) as Record<
+    string,
+    unknown
+  >;
   config.plugins = plugins;
   await writeFile(join(fixture.root, "orrery.config.json"), JSON.stringify(config));
   // Always park before the custom effect, independently of human-input callback support.

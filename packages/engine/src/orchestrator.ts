@@ -485,7 +485,8 @@ export function inlineWorkflowDefinition(root: WorkflowDefinition, workflowId: s
   let graph: WorkflowGraph = root;
   for (let i = 0; i < path.length; i++) {
     const node: NodeDef | undefined = graph.nodes[path[i]!];
-    if (!node) throw new OrreryError("WORKFLOW_NOT_FOUND", `inline workflow ${workflowId}: node '${path[i]}' not found`);
+    if (!node)
+      throw new OrreryError("WORKFLOW_NOT_FOUND", `inline workflow ${workflowId}: node '${path[i]}' not found`);
     if (node.type === "loop") {
       if (!("graph" in node.body))
         throw new OrreryError("WORKFLOW_NOT_FOUND", `inline workflow ${workflowId}: loop body is a reference`);
@@ -503,7 +504,10 @@ export function inlineWorkflowDefinition(root: WorkflowDefinition, workflowId: s
         graph = ref.graph;
       }
     } else
-      throw new OrreryError("WORKFLOW_NOT_FOUND", `inline workflow ${workflowId}: node '${path[i]}' has no nested graph`);
+      throw new OrreryError(
+        "WORKFLOW_NOT_FOUND",
+        `inline workflow ${workflowId}: node '${path[i]}' has no nested graph`,
+      );
   }
   // A nested graph is part of its root's file, so it runs under the root's workflow scope (#335).
   return inlineDefinition(workflowId, graph, root.version, root.capabilities);
@@ -566,7 +570,9 @@ function assertDryRunMatches(runId: string, recorded: DryRun | undefined, driver
   if (recorded && !driver)
     throw new OrreryError("RUN_STATE", `run ${runId} is a dry run; only its dry run can drive it`, { runId });
   if (!recorded && driver)
-    throw new OrreryError("RUN_STATE", `run ${runId} is not a dry run; a dry run drives only simulated runs`, { runId });
+    throw new OrreryError("RUN_STATE", `run ${runId} is not a dry run; a dry run drives only simulated runs`, {
+      runId,
+    });
 }
 
 function versionCollision(def: WorkflowDefinition): OrreryError {
@@ -1553,7 +1559,8 @@ export class Orchestrator {
       await this.stores.leases.withOwnership(lease, async () => {
         const state = reduceRun(await this.stores.events.read(runId));
         const step = state.steps[stepRunId];
-        if (!step) throw new OrreryError("RUN_STATE", `run ${runId} has no step run ${stepRunId}`, { runId, stepRunId });
+        if (!step)
+          throw new OrreryError("RUN_STATE", `run ${runId} has no step run ${stepRunId}`, { runId, stepRunId });
         const recorded = step.effectReview?.decision;
         if (recorded !== undefined && recorded !== decision)
           throw new OrreryError("RUN_STATE", `step run ${stepRunId} was already reviewed: ${recorded}`, {
@@ -1569,7 +1576,9 @@ export class Orchestrator {
               { runId, stepRunId, status: step.status },
             );
           if (decision === "abandon" && isTerminal(state))
-            throw new OrreryError("RUN_STATE", `run ${runId} has already ended; there is nothing to abandon`, { runId });
+            throw new OrreryError("RUN_STATE", `run ${runId} has already ended; there is nothing to abandon`, {
+              runId,
+            });
           // From this append on, the abandon decision alone refuses every execution entry
           // (assertLastStepReviewed), even if the cancellation below never lands.
           await this.stores.events.append({
@@ -1641,7 +1650,8 @@ export class Orchestrator {
         const events = await this.stores.events.read(runId);
         const state = reduceRun(events);
         const step = state.steps[stepRunId];
-        if (!step) throw new OrreryError("RUN_STATE", `run ${runId} has no step run ${stepRunId}`, { runId, stepRunId });
+        if (!step)
+          throw new OrreryError("RUN_STATE", `run ${runId} has no step run ${stepRunId}`, { runId, stepRunId });
         const refusal = fileRestoreRefusal(state, step);
         if (refusal)
           throw new OrreryError("RUN_STATE", `step run ${stepRunId}: ${refusal}`, {

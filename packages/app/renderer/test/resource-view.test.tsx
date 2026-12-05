@@ -152,7 +152,9 @@ describe("resource cards", () => {
   it("uses the existing readable tokens in both themes", () => {
     installSurfaceStyles();
     inBothThemes(<ResourceView state={stateFor(hostResourceFixture("pressure"))} />, ({ container, theme }) => {
-      expect(resolved(container.querySelector(".orrery-resources")!, "color")).toBe(expectedToken(theme, "ink-primary"));
+      expect(resolved(container.querySelector(".orrery-resources")!, "color")).toBe(
+        expectedToken(theme, "ink-primary"),
+      );
       expect(resolved(container.querySelector(".orrery-card")!, "background-color")).toBe(
         expectedToken(theme, "surface-raised"),
       );

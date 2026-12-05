@@ -10,7 +10,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
 import { AgentSpecSchema, OrreryConfigSchema, PermissionPolicyFileSchema, type PermissionPolicy } from "@orrery/core";
-import { explainPermission, judgedLane, loadEffectivePermissionPolicy, type PermissionEvalContext } from "@orrery/agents";
+import {
+  explainPermission,
+  judgedLane,
+  loadEffectivePermissionPolicy,
+  type PermissionEvalContext,
+} from "@orrery/agents";
 import {
   createPlainRuleJudge,
   PLAIN_RULE_VERDICT_SCHEMA,
@@ -271,7 +276,9 @@ describe("where a network rule may be written", () => {
   });
 
   it("is switched on by `networkHosts` only, off unless written", () => {
-    const on = OrreryConfigSchema.parse({ review: { plainRules: { experimental: { kinds: { networkHosts: true } } } } });
+    const on = OrreryConfigSchema.parse({
+      review: { plainRules: { experimental: { kinds: { networkHosts: true } } } },
+    });
     expect(on.review?.plainRules?.experimental?.kinds).toEqual({ networkHosts: true });
     expect(OrreryConfigSchema.parse({}).review).toBeUndefined();
   });

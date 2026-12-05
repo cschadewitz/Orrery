@@ -641,7 +641,9 @@ handle("orrery:runs.get", (params: Parameters<DaemonClient["runsGet"]>[0]) => cl
 handle("orrery:runs.events", (params: Parameters<DaemonClient["runsEvents"]>[0]) => client().runsEvents(params));
 handle("orrery:inputs.list", (params: Parameters<DaemonClient["inputsList"]>[0]) => client().inputsList(params));
 handle("orrery:claims.list", (params: Parameters<DaemonClient["claimsList"]>[0]) => client().claimsList(params));
-handle("orrery:artifacts.list", (params: Parameters<DaemonClient["artifactsList"]>[0]) => client().artifactsList(params));
+handle("orrery:artifacts.list", (params: Parameters<DaemonClient["artifactsList"]>[0]) =>
+  client().artifactsList(params),
+);
 handle("orrery:artifacts.get", (params: Parameters<DaemonClient["artifactsGet"]>[0]) => client().artifactsGet(params));
 // `search` (#255): a read, bounded by the daemon; the palette asks `hello.methods` first.
 handle("orrery:search", (params: Parameters<DaemonClient["search"]>[0]) => client().search(params));
@@ -653,7 +655,9 @@ handle("orrery:agents.ping", (params: Parameters<DaemonClient["agentsPing"]>[0])
 handle("orrery:agents.detect", (params: Parameters<DaemonClient["agentsDetect"]>[0]) => client().agentsDetect(params));
 // The workflow viewer's two reads (#174, for #177). Reads like the ones above: a
 // `--read-only` daemon answers both, because a workflow is a file and not a run.
-handle("orrery:workflows.list", (params: Parameters<DaemonClient["workflowsList"]>[0]) => client().workflowsList(params));
+handle("orrery:workflows.list", (params: Parameters<DaemonClient["workflowsList"]>[0]) =>
+  client().workflowsList(params),
+);
 handle("orrery:workflows.get", (params: Parameters<DaemonClient["workflowsGet"]>[0]) => client().workflowsGet(params));
 handle("orrery:scopedPermissions", (command: { method: ScopedPermissionMethod; params: unknown }) =>
   callScopedPermission(client(), command.method, command.params),
@@ -695,7 +699,9 @@ handle("orrery:dependencies.list", (params: Parameters<DaemonClient["dependencie
   client().dependenciesList(params),
 );
 handle("orrery:risks.list", (params: Parameters<DaemonClient["risksList"]>[0]) => client().risksList(params));
-handle("orrery:decisions.list", (params: Parameters<DaemonClient["decisionsList"]>[0]) => client().decisionsList(params));
+handle("orrery:decisions.list", (params: Parameters<DaemonClient["decisionsList"]>[0]) =>
+  client().decisionsList(params),
+);
 handle("orrery:journal.list", (params: Parameters<DaemonClient["journalList"]>[0]) => client().journalList(params));
 
 // The four that write a run (#160, #161, #178). They reach the daemon the same way the
@@ -757,7 +763,9 @@ handle("orrery:remotes.binding", async (params: Parameters<DaemonClient["remotes
   const { remote, binding } = await client().remotesReview(params);
   return { remote, binding };
 });
-handle("orrery:remotes.enroll", (params: Parameters<DaemonClient["remotesEnroll"]>[0]) => client().remotesEnroll(params));
+handle("orrery:remotes.enroll", (params: Parameters<DaemonClient["remotesEnroll"]>[0]) =>
+  client().remotesEnroll(params),
+);
 // With the `tailnet-hosts` flag (#1229): the same enrollment, with the host keys this computer's
 // tailnet advertises for the remote, read here at the moment of the request.
 handle("orrery:remotes.enrollFromTailnet", (params: unknown) => {
@@ -784,7 +792,9 @@ handle("orrery:decisions.reopen", (params: Parameters<DaemonClient["decisionsReo
   client().decisionsReopen(params),
 );
 handle("orrery:risks.update", (params: Parameters<DaemonClient["risksUpdate"]>[0]) => client().risksUpdate(params));
-handle("orrery:claims.release", (params: Parameters<DaemonClient["claimsRelease"]>[0]) => client().claimsRelease(params));
+handle("orrery:claims.release", (params: Parameters<DaemonClient["claimsRelease"]>[0]) =>
+  client().claimsRelease(params),
+);
 
 /** Everything the main process pushes goes out the same way: every window, none destroyed. */
 function send(channel: string, payload: unknown): void {
@@ -1526,7 +1536,10 @@ const serverUpdater = new ServerUpdater({
   run: (command, onLine) => workspace.runOnServer(command, onLine),
   hello: async () => {
     const hello = await workspace.client.hello(`orrery-app/${app.getVersion()}`);
-    return { orreryVersion: hello.orreryVersion, ...(hello.identity ? { workspaceId: hello.identity.workspaceId } : {}) };
+    return {
+      orreryVersion: hello.orreryVersion,
+      ...(hello.identity ? { workspaceId: hello.identity.workspaceId } : {}),
+    };
   },
   onProgress: (progress) => send("orrery:server.update.progress", progress),
 });

@@ -66,7 +66,9 @@ export function ObjectId({ id, kind, variant = "row", name, tail, className }: O
     /* A tail longer than the id it came from is not this id's: draw the id whole. */
     const head = id.endsWith(shown) ? id.slice(0, id.length - shown.length) : id;
     return (
-      <span className={["orrery-objid", "orrery-objid--full", textClass("mono-id"), className].filter(Boolean).join(" ")}>
+      <span
+        className={["orrery-objid", "orrery-objid--full", textClass("mono-id"), className].filter(Boolean).join(" ")}
+      >
         <span className="orrery-objid__head">{head}</span>
         {head === id ? null : <span className="orrery-objid__tail">{shown}</span>}
       </span>

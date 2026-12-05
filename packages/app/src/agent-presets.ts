@@ -301,7 +301,8 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     docs: "docs/agents/cline.md",
     command: "",
     absoluteCommand: true,
-    commandHelp: "The absolute path to the pinned 3.0.75 platform binary. Orrery checks its SHA-256 before every start.",
+    commandHelp:
+      "The absolute path to the pinned 3.0.75 platform binary. Orrery checks its SHA-256 before every start.",
     install: "npm install --prefix /opt/orrery-providers/cline/3.0.75 --ignore-scripts @cline/cli-linux-x64@3.0.75",
     installNote: "Or @cline/cli-darwin-arm64, @cline/cli-windows-x64 for your platform.",
     fields: [

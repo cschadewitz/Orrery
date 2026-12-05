@@ -163,7 +163,11 @@ export function jevEvalExecutor(options: JevEvalOptions = {}): NodeExecutor {
   function modelFor(node: JevEvalNode): string {
     const model = node.model ?? options.model ?? env.ORRERY_JEV_MODEL;
     if (!model)
-      fail("JEV_NOT_CONFIGURED", "no model: set `model:` on the node, the plugin's `model`, or ORRERY_JEV_MODEL", false);
+      fail(
+        "JEV_NOT_CONFIGURED",
+        "no model: set `model:` on the node, the plugin's `model`, or ORRERY_JEV_MODEL",
+        false,
+      );
     if (MODEL_ALIASES.has(model))
       fail("WORKFLOW_INVALID", `model '${model}' is an alias; pin a version such as jev-1.13.0`, false);
     return model;

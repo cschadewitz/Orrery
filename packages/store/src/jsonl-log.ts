@@ -262,7 +262,9 @@ export class JsonlLogDir {
             try {
               raw = JSON.parse(line) as unknown;
             } catch {
-              throw new OrreryError("STORE_WRITE", `${file}: a record that is not JSON; nothing was rewritten`, { seq });
+              throw new OrreryError("STORE_WRITE", `${file}: a record that is not JSON; nothing was rewritten`, {
+                seq,
+              });
             }
             if ((raw as { seq?: unknown } | null)?.seq !== seq)
               throw new OrreryError("STORE_WRITE", `${file}: records out of sequence; nothing was rewritten`, { seq });
@@ -397,7 +399,8 @@ export class JsonlLogDir {
               const before = await handle.stat();
               if (!before.isFile() || before.size === 0)
                 throw new OrreryError("RUN_STATE", "Event observation requires an existing history");
-              if (before.size > maxBytes) throw new OrreryError("RUN_STATE", "Event observation exceeds its byte limit");
+              if (before.size > maxBytes)
+                throw new OrreryError("RUN_STATE", "Event observation exceeds its byte limit");
               const records: T[] = [];
               let pos = 0;
               let fragments: Buffer[] = [];

@@ -34,7 +34,12 @@
  * `DaemonSubscription`.
  */
 import type { ConnectionState } from "@orrery/design";
-import { formatProtocolVersion, type DaemonCapability, type HelloResult, type ManagedDeployment } from "@orrery/protocol";
+import {
+  formatProtocolVersion,
+  type DaemonCapability,
+  type HelloResult,
+  type ManagedDeployment,
+} from "@orrery/protocol";
 import { appDaemonRelation, appProtocolLabel } from "../client/protocol-window.js";
 import type { ConnectionSnapshot } from "../bridge.js";
 import { authenticationCode } from "../client/auth.js";

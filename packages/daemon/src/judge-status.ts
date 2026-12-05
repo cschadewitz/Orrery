@@ -16,7 +16,13 @@ import {
   type PlainRuleActionClass,
 } from "@orrery/agents/review-judge";
 import type { HostSpec, OrreryConfig } from "@orrery/core";
-import type { JudgeBudgetStatus, JudgeGrantStatus, JudgeKeyState, JudgeKind, JudgeStatusResult } from "@orrery/protocol";
+import type {
+  JudgeBudgetStatus,
+  JudgeGrantStatus,
+  JudgeKeyState,
+  JudgeKind,
+  JudgeStatusResult,
+} from "@orrery/protocol";
 import { disclosureGrantEntry, type Principal } from "./auth/principal.js";
 import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { PLAIN_RULE_JUDGE_ACTIVE } from "./plain-rule-judge.js";

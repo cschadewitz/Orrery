@@ -254,7 +254,10 @@ interface RunContents {
 function contentsOf(cache: Map<string, Promise<RunContents>>, run: RunSummaryView): Promise<RunContents> {
   const held = cache.get(run.id);
   if (held) return held;
-  const reading = Promise.all([window.orrery.runs.get({ runId: run.id }), window.orrery.artifacts.list({ runId: run.id })])
+  const reading = Promise.all([
+    window.orrery.runs.get({ runId: run.id }),
+    window.orrery.artifacts.list({ runId: run.id }),
+  ])
     .then(([detail, artifacts]) => ({
       run,
       steps: detail.ok ? detail.result.steps : [],

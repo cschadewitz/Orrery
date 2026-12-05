@@ -300,7 +300,8 @@ export function claudeSdkOrreryServer(o: {
     const name = request.params.name;
     if (name === ORRERY_READ_TOOL && read) return read(request.params.arguments, toolUseId, extra.signal);
     if (name === ORRERY_PLAN_TOOL && step) return updatePlan(step, request.params.arguments);
-    if (name === ORRERY_DELIVERABLE_TOOL && step) return reportDeliverable(step, request.params.arguments, extra.signal);
+    if (name === ORRERY_DELIVERABLE_TOOL && step)
+      return reportDeliverable(step, request.params.arguments, extra.signal);
     return refusal(`Orrery has no tool named ${JSON.stringify(String(name).slice(0, 64))}.`);
   });
   return { type: "sdk", name: ORRERY_SDK_SERVER, instance };
@@ -335,7 +336,11 @@ function updatePlan(o: OrreryStepToolsOptions, args: unknown): CallToolResult {
 }
 
 /** `report_deliverable`: one of this turn's deliverables, said on the step once its file is there. */
-async function reportDeliverable(o: OrreryStepToolsOptions, args: unknown, signal: AbortSignal): Promise<CallToolResult> {
+async function reportDeliverable(
+  o: OrreryStepToolsOptions,
+  args: unknown,
+  signal: AbortSignal,
+): Promise<CallToolResult> {
   // The turn the call came in: a report lands on that step or on none (a pooled session moves on).
   const turn = o.liveTurn();
   if (!turn || signal.aborted) return refusal(ORRERY_STEP_REFUSALS.noTurn);

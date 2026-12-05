@@ -359,7 +359,9 @@ describe("a session on the gate", () => {
     const lost = new AbortController();
     lost.abort();
     const s = scriptedHost(BASE);
-    await expect(open(s.host, { executor: { ...EXECUTOR, lost: lost.signal } })).rejects.toThrow(/Orrery's gate is gone/);
+    await expect(open(s.host, { executor: { ...EXECUTOR, lost: lost.signal } })).rejects.toThrow(
+      /Orrery's gate is gone/,
+    );
     expect(s.peer.received.map((m) => m.method)).not.toContain("environment/add");
     expect(s.peer.received.map((m) => m.method)).not.toContain("thread/start");
   });

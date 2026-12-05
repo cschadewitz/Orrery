@@ -42,7 +42,10 @@ describe("writeConfigStoreDir", () => {
     const edited = "version: 1\nagents: []\n";
     await writeFile(file, edited);
     await expect(
-      writeConfigStoreDir(file, dir, ".orrery-sqlite", { revision: configRevision(text), source: join(dir, ".orrery") }),
+      writeConfigStoreDir(file, dir, ".orrery-sqlite", {
+        revision: configRevision(text),
+        source: join(dir, ".orrery"),
+      }),
     ).rejects.toMatchObject(stale);
     expect(await readFile(file, "utf8")).toBe(edited);
   });
@@ -53,7 +56,10 @@ describe("writeConfigStoreDir", () => {
     const text = "version: 1\nstoreDir: elsewhere\n";
     await writeFile(file, text);
     await expect(
-      writeConfigStoreDir(file, dir, ".orrery-sqlite", { revision: configRevision(text), source: join(dir, ".orrery") }),
+      writeConfigStoreDir(file, dir, ".orrery-sqlite", {
+        revision: configRevision(text),
+        source: join(dir, ".orrery"),
+      }),
     ).rejects.toMatchObject(stale);
     expect(await readFile(file, "utf8")).toBe(text);
   });
@@ -65,7 +71,10 @@ describe("writeConfigStoreDir", () => {
     await writeFile(file, text);
     await rm(file);
     await expect(
-      writeConfigStoreDir(file, dir, ".orrery-sqlite", { revision: configRevision(text), source: join(dir, ".orrery") }),
+      writeConfigStoreDir(file, dir, ".orrery-sqlite", {
+        revision: configRevision(text),
+        source: join(dir, ".orrery"),
+      }),
     ).rejects.toMatchObject(stale);
     expect(await readdir(dir)).toEqual([]);
 

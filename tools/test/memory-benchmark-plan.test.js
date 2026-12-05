@@ -212,7 +212,9 @@ describe("memory benchmark: the plan's program", () => {
     });
     expect([keyed.status, keyed.stdout, keyed.stderr]).toEqual([0, "anthropic\n", ""]);
     const out = fresh();
-    const written = run(["--providers", "", "--out", out], { ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY: "a-key-in-a-test" });
+    const written = run(["--providers", "", "--out", out], {
+      ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY: "a-key-in-a-test",
+    });
     expect([written.status, written.stderr]).toEqual([0, ""]);
     expect(written.stdout.split("\n")[0]).toBe("NOT RUN: no configuration of the benchmark can be run in this job.");
     expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ started: [], run: [], providers: [] });

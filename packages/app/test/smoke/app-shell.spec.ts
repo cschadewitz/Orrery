@@ -680,7 +680,11 @@ async function statusMarks(region: Locator): Promise<StatusMark[]> {
         return {
           status: modifiers[0] ?? "",
           glyph: node.querySelector(".orrery-chip__glyph")?.textContent?.trim() ?? "",
-          word: (node.querySelector(".orrery-chip__label")?.textContent ?? node.getAttribute("aria-label") ?? "").trim(),
+          word: (
+            node.querySelector(".orrery-chip__label")?.textContent ??
+            node.getAttribute("aria-label") ??
+            ""
+          ).trim(),
         };
       })
       .filter((mark) => mark.status !== ""),

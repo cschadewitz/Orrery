@@ -1210,7 +1210,9 @@ function plan(
 }
 
 const refusal = (reason: string): string =>
-  reason.startsWith("Blocked by Orrery") || reason.startsWith("Denied by Orrery") ? reason : `Blocked by Orrery: ${reason}.`;
+  reason.startsWith("Blocked by Orrery") || reason.startsWith("Denied by Orrery")
+    ? reason
+    : `Blocked by Orrery: ${reason}.`;
 
 const NOT_CHECKED: CodexExecGateDecision = { allow: false, basis: "gate", reason: "Orrery could not check this call" };
 

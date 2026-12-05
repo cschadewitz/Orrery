@@ -33,7 +33,9 @@ export function Sidebar({ active, onSelect, waitingCount }: SidebarProps): JSX.E
             </span>
             <span className="orrery-nav__label">{surface.label}</span>
             {surface.id === "attention" && waitingCount ? (
-              <span className={`orrery-nav__count ${textClass("mono-id")} orrery-nav__count--waiting`}>{waitingCount}</span>
+              <span className={`orrery-nav__count ${textClass("mono-id")} orrery-nav__count--waiting`}>
+                {waitingCount}
+              </span>
             ) : null}
           </button>
         ))}

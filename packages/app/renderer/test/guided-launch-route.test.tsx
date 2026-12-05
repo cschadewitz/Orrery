@@ -207,7 +207,10 @@ function setup({
       ok: true,
       result: { intent: intent(), review: retainedReview! },
     })),
-    recover: vi.fn<NonNullable<OrreryBridge["guidedLaunch"]>["recover"]>(async () => ({ ok: true, result: response() })),
+    recover: vi.fn<NonNullable<OrreryBridge["guidedLaunch"]>["recover"]>(async () => ({
+      ok: true,
+      result: response(),
+    })),
     abandon: vi.fn(async () => ({ ok: true as const, result: { abandoned: false } })),
   } satisfies NonNullable<OrreryBridge["guidedLaunch"]>;
   bridge.guidedLaunch = guided;

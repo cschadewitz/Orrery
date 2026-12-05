@@ -576,7 +576,9 @@ describe("Config: a form of named fields, and one region that speaks", () => {
        things a person is not already looking at. The one sentence that is announced is the
        result of a Validate or a Save, and it goes to the app's one announcer (#175). */
     expect(
-      document.querySelectorAll(".orrery-config [role=alert], .orrery-config [role=status], .orrery-config [aria-live]"),
+      document.querySelectorAll(
+        ".orrery-config [role=alert], .orrery-config [role=status], .orrery-config [aria-live]",
+      ),
     ).toHaveLength(0);
     expect(announcers()).toHaveLength(1);
   });
@@ -708,7 +710,9 @@ describe("Plan: two lists, one tab stop each, and nothing that speaks", () => {
       expect(rows.some((row) => row.hasAttribute("tabindex"))).toBe(false);
       expect(
         [
-          ...document.querySelectorAll(".orrery-plan [role=status], .orrery-plan [role=alert], .orrery-plan [aria-live]"),
+          ...document.querySelectorAll(
+            ".orrery-plan [role=status], .orrery-plan [role=alert], .orrery-plan [aria-live]",
+          ),
         ].filter((element) => element.closest(".orrery-banner--stale") === null),
       ).toHaveLength(0);
       expect(announcers()).toHaveLength(1);

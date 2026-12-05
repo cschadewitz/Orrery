@@ -199,7 +199,8 @@ function Output({
   running: boolean;
   paneRef: RefObject<OutputPaneHandle | null>;
 }): JSX.Element {
-  if (log.phase === "loading") return <StateView kind="loading" title="Loading output" className="orrery-step__output" />;
+  if (log.phase === "loading")
+    return <StateView kind="loading" title="Loading output" className="orrery-step__output" />;
   if (log.phase === "error") {
     return (
       <StateView

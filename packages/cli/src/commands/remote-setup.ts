@@ -17,7 +17,12 @@ import { join } from "node:path";
 import { OrreryError, remoteIdFor, withRemote, type RemoteDaemonSpec } from "@orrery/core";
 import { ConfigModel } from "@orrery/daemon";
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
-import { hostSetupDone, markHostSetupStep, type HostSetupJournal, type HostSetupStep } from "@orrery/protocol/host-setup";
+import {
+  hostSetupDone,
+  markHostSetupStep,
+  type HostSetupJournal,
+  type HostSetupStep,
+} from "@orrery/protocol/host-setup";
 import type { ConnectionProfile } from "@orrery/protocol/remote-access";
 import { launcherCommand } from "@orrery/protocol/server-setup";
 import { loadConfig } from "../bootstrap.js";

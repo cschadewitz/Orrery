@@ -375,10 +375,14 @@ function checkClaudeSdkSubagents(agentId: string, subagents: readonly ClaudeSdkS
   const seen = new Set<string>();
   for (const s of subagents) {
     const refuse = (why: string) =>
-      new OrreryError("CONFIG_INVALID", `agent ${agentId}: cannot define role '${s.role}' as a Claude subagent: ${why}`, {
-        agentId,
-        role: s.role,
-      });
+      new OrreryError(
+        "CONFIG_INVALID",
+        `agent ${agentId}: cannot define role '${s.role}' as a Claude subagent: ${why}`,
+        {
+          agentId,
+          role: s.role,
+        },
+      );
     if (!SUBAGENT_ROLE.test(s.role)) throw refuse("a role name is letters, digits, '-' and '_'");
     if (seen.has(s.role)) throw refuse("it is defined twice");
     seen.add(s.role);
@@ -2258,7 +2262,10 @@ export function claudeContent(input: string | acp.ContentBlock[]): ClaudeContent
         return { type: "text", text: b.text };
       case "image":
         if (!IMAGE_TYPES.has(b.mimeType))
-          throw new OrreryError("NOT_SUPPORTED", `a Claude Agent SDK prompt cannot carry an image of type ${b.mimeType}`);
+          throw new OrreryError(
+            "NOT_SUPPORTED",
+            `a Claude Agent SDK prompt cannot carry an image of type ${b.mimeType}`,
+          );
         return { type: "image", source: { type: "base64", media_type: b.mimeType, data: b.data } };
       case "resource_link":
         return { type: "text", text: `[${b.name}](${b.uri})` };

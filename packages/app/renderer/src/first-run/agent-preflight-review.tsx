@@ -52,12 +52,12 @@ function CodexAppServerCaveats({ pin }: { pin: FirstRunAgentCheck["evidence"]["c
     <>
       {pin && <Text style="caption">Codex pin: {pinText(pin)}</Text>}
       <Text style="caption">
-        Experimental. Codex decides which commands run inside its own sandbox without asking, so Orrery's rules are never
-        consulted for those. A command Orrery allows can still connect to programs on this machine (a unix socket, a local
-        port or a named pipe) and make something happen that no rule decided; Orrery has not verified that Codex's sandbox
-        prevents this. Orrery's pre-tool hook on this driver is for developers and tests only, and keeps Codex's hook
-        runner, which lets a call through when the hook fails. Cancelling a turn does not prove a running command
-        stopped: Orrery says when it could not confirm that, and then takes no further prompt on the session.
+        Experimental. Codex decides which commands run inside its own sandbox without asking, so Orrery's rules are
+        never consulted for those. A command Orrery allows can still connect to programs on this machine (a unix socket,
+        a local port or a named pipe) and make something happen that no rule decided; Orrery has not verified that
+        Codex's sandbox prevents this. Orrery's pre-tool hook on this driver is for developers and tests only, and keeps
+        Codex's hook runner, which lets a call through when the hook fails. Cancelling a turn does not prove a running
+        command stopped: Orrery says when it could not confirm that, and then takes no further prompt on the session.
       </Text>
     </>
   );

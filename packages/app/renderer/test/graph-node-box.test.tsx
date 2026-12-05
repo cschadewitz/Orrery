@@ -139,7 +139,9 @@ describe("the node's box", () => {
     // A pill shorter than the slot is centred in it, so its middle is still the slot's.
     expect(declaration(slot, "display")).toBe("flex");
     expect(declaration(slot, "align-items")).toBe("center");
-    expect(declaration(rule(workflowCss(), ".orrery-wfcanvas__box > .orrery-node", "workflow.css"), "height")).toBe("100%");
+    expect(declaration(rule(workflowCss(), ".orrery-wfcanvas__box > .orrery-node", "workflow.css"), "height")).toBe(
+      "100%",
+    );
   });
 
   it("draws the start and end pills no taller than node-h, and no stylesheet lets any node grow", () => {
@@ -176,7 +178,9 @@ describe("the node's box", () => {
        hairline is a separator's width, not an icon's. */
     expect(px("stroke-icon")).toBe(1.5);
     expect(declaration(rule(componentsCssSource, ".orrery-node__icon"), "stroke-width")).toBe("var(--stroke-icon)");
-    expect(declaration(rule(componentsCssSource, ".orrery-canvasctl__icon"), "stroke-width")).toBe("var(--stroke-icon)");
+    expect(declaration(rule(componentsCssSource, ".orrery-canvasctl__icon"), "stroke-width")).toBe(
+      "var(--stroke-icon)",
+    );
   });
 
   it("is tall enough for the kind, a two-line name and a meta line whole, on the 16px grid", () => {

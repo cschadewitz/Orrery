@@ -113,7 +113,9 @@ describe("the connected server", () => {
     expect(b.fake.update).toHaveBeenCalledExactlyOnceWith({ preview: "preview-1" });
     expect(screen.getByText("Updating…")).toBeTruthy();
     b.say("/opt/orrery/releases/0.8.0");
-    expect(screen.getByRole("region", { name: "Server updater output" }).textContent).toBe("/opt/orrery/releases/0.8.0");
+    expect(screen.getByRole("region", { name: "Server updater output" }).textContent).toBe(
+      "/opt/orrery/releases/0.8.0",
+    );
     await b.finish({ status: "updated", version: "0.8.0" });
     expect(screen.getByRole("status").textContent).toContain("now runs 0.8.0");
   });

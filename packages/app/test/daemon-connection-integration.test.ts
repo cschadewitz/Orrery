@@ -268,16 +268,20 @@ it("mounts closed template commands and gates same-boot setup throughout an upda
   const review = "11111111-1111-4111-8111-111111111111";
   const inputs = [undefined, review, review, undefined, undefined, review];
   for (const [index, method] of operations.entries()) {
-    expect(await shell.handlers.get(`orrery:workspace.firstRun.${method}`)!(event, inputs[index], epoch)).toMatchObject({
-      ok: false,
-    });
+    expect(await shell.handlers.get(`orrery:workspace.firstRun.${method}`)!(event, inputs[index], epoch)).toMatchObject(
+      {
+        ok: false,
+      },
+    );
     expect(calls[index]).not.toHaveBeenCalled();
   }
   reserved.mockReturnValue(false);
   for (const [index, method] of operations.entries()) {
-    expect(await shell.handlers.get(`orrery:workspace.firstRun.${method}`)!(event, inputs[index], epoch)).toMatchObject({
-      ok: true,
-    });
+    expect(await shell.handlers.get(`orrery:workspace.firstRun.${method}`)!(event, inputs[index], epoch)).toMatchObject(
+      {
+        ok: true,
+      },
+    );
     expect(calls[index]).toHaveBeenCalledOnce();
   }
   const templates = shell.handlers.get("orrery:templates")!;
@@ -704,7 +708,13 @@ it.each(["env", "bundled", "store"] as const)(
     );
     expect(shell.notificationShow).toHaveBeenCalledTimes(2);
     const closed = shell.notificationClose.mock.calls.length;
-    shell.events!.emit("orrery:alerts.update", {}, { waiting: 0, items: [] }, workspace.connectionTarget.epoch, grant());
+    shell.events!.emit(
+      "orrery:alerts.update",
+      {},
+      { waiting: 0, items: [] },
+      workspace.connectionTarget.epoch,
+      grant(),
+    );
     expect(shell.badge).toHaveBeenLastCalledWith(0);
     expect(shell.notificationClose).toHaveBeenCalledTimes(closed + 1);
   },
@@ -927,7 +937,9 @@ it("native replacement bootstrap blocks protected main IPC before its journal in
   expect(await invoke("orrery:workspace.firstRun.prepare", "11111111-1111-4111-8111-111111111111")).toMatchObject({
     ok: false,
   });
-  expect(await invoke("orrery:diagnostics.setEnabled", { enabled: true, scopeVersion: 1 })).toMatchObject({ ok: false });
+  expect(await invoke("orrery:diagnostics.setEnabled", { enabled: true, scopeVersion: 1 })).toMatchObject({
+    ok: false,
+  });
   await expect(shell.workspace!.prepareConnection(null)).rejects.toThrow("closed");
   expect(shell.keyWrap).not.toHaveBeenCalled();
   expect(shell.stop).not.toHaveBeenCalled();

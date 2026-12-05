@@ -269,7 +269,8 @@ const passing = () => scheduled();
 /** The same report with no reason against any figure: every row of its evidence held, and it counts. */
 const counting = (options = {}) => scheduled({ ...options, diagnostic: [] });
 /** What stops `arm`'s figures from passing in the one report built from `options`. */
-const reasons = (options, arm = "orrery-memory", under = gate) => compareRun(under, scheduled(options)).arms[arm].reasons;
+const reasons = (options, arm = "orrery-memory", under = gate) =>
+  compareRun(under, scheduled(options)).arms[arm].reasons;
 /** The streaks of the arithmetic alone over `history`, every report taken as counted. */
 const arithmetic = (under, history) =>
   streaksOf(
@@ -490,9 +491,9 @@ describe("memory benchmark: the gate's arithmetic, on figures taken as counted",
     ]);
     const noisy = await gateWith({ success: { minMarginPoints: 5, measuredSpreadPoints: 6 } });
     const stamp = { stamp: noisy };
-    expect(reasons({ ...stamp, figures: { "codex/orrery-memory": { succeeded: 135 } } }, "orrery-memory", noisy)).toEqual([
-      "codex: task success 75.0% against 70.0% is within the measured spread of 6 points",
-    ]);
+    expect(
+      reasons({ ...stamp, figures: { "codex/orrery-memory": { succeeded: 135 } } }, "orrery-memory", noisy),
+    ).toEqual(["codex: task success 75.0% against 70.0% is within the measured spread of 6 points"]);
     expect(reasons(stamp, "both", noisy)).toEqual([]);
   });
 

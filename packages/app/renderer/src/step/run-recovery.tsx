@@ -499,7 +499,9 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
           style="caption"
           as="div"
           role="status"
-          className={report.failed ? "orrery-recovery__report orrery-recovery__report--failed" : "orrery-recovery__report"}
+          className={
+            report.failed ? "orrery-recovery__report orrery-recovery__report--failed" : "orrery-recovery__report"
+          }
         >
           {report.message}
         </Text>

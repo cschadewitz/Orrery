@@ -119,7 +119,10 @@ describe("bounded template authoring service", () => {
 
   it("does not attribute inline prompts to malformed template sources", async () => {
     const f = await fixture();
-    await writeFile(join(f.dir, "orrery.config.yaml"), "templates: ['templates/**/*.md']\nworkflows: [workflow.yaml]\n");
+    await writeFile(
+      join(f.dir, "orrery.config.yaml"),
+      "templates: ['templates/**/*.md']\nworkflows: [workflow.yaml]\n",
+    );
     await writeFile(join(f.dir, "templates", "review.md"), "---\nname: Missing ID\n---\nMalformed instruction\n");
     await writeFile(
       join(f.dir, "workflow.yaml"),

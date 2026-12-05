@@ -550,7 +550,8 @@ export interface SqliteVerifyReport {
 /** Check `<dir>/metadata.sqlite` and the artifact blobs it references, changing nothing. */
 export async function verifySqliteMetadata(dir: string): Promise<SqliteVerifyReport> {
   const file = join(dir, SQLITE_METADATA_FILE);
-  if (!(await exists(file))) throw new OrreryError("STORE_FORMAT", `${file} does not exist`, { reason: "MISSING", file });
+  if (!(await exists(file)))
+    throw new OrreryError("STORE_FORMAT", `${file} does not exist`, { reason: "MISSING", file });
   // Read-only all the way down: a read-only connection (no migration, no journal-mode change,
   // nothing created), one read transaction for a consistent snapshot, and blobs only read.
   const { DatabaseSync } = sqlite();

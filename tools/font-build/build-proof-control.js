@@ -30,7 +30,12 @@ const faces = [
     "Orrery Proof Sans",
     "500 700",
   ],
-  ["DejaVuSansMono.ttf", "54bf827eb99404e8f430c330ad30f063334f637eba0109b6a18d4f566a8e9dd8", "Orrery Proof Mono", "400"],
+  [
+    "DejaVuSansMono.ttf",
+    "54bf827eb99404e8f430c330ad30f063334f637eba0109b6a18d4f566a8e9dd8",
+    "Orrery Proof Mono",
+    "400",
+  ],
   [
     "DejaVuSansMono-Bold.ttf",
     "0d3c03d1b667192f91223660a3163325cf83132662fe4d9f7d6e596bf7a995c2",

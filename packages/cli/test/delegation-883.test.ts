@@ -20,7 +20,14 @@ import { connect, createServer, type Server, type Socket } from "node:net";
 import { hostname, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AgentSpecSchema, isOrreryError, OrreryError, RemoteDaemonSpecSchema, silentLogger, type Logger } from "@orrery/core";
+import {
+  AgentSpecSchema,
+  isOrreryError,
+  OrreryError,
+  RemoteDaemonSpecSchema,
+  silentLogger,
+  type Logger,
+} from "@orrery/core";
 import { helloOffer } from "@orrery/protocol";
 import { LocalHost } from "@orrery/agents";
 import {
@@ -2593,10 +2600,12 @@ describe("delegation through a proxy the test controls (#883)", () => {
     expect(takesGitRef({ admitFields: ["origin"] })).toBe(false);
     expect(takesGitRef({ admitFields: ["origin", "gitRef"] })).toBe(true);
     expect(
-      AgentSpecSchema.safeParse({ id: "a", type: "orrery-daemon", profile: "p", workflow: "w", gitRef: "a..b" }).success,
+      AgentSpecSchema.safeParse({ id: "a", type: "orrery-daemon", profile: "p", workflow: "w", gitRef: "a..b" })
+        .success,
     ).toBe(false);
     expect(
-      AgentSpecSchema.safeParse({ id: "a", type: "orrery-daemon", profile: "p", workflow: "w", gitRef: "main" }).success,
+      AgentSpecSchema.safeParse({ id: "a", type: "orrery-daemon", profile: "p", workflow: "w", gitRef: "main" })
+        .success,
     ).toBe(false);
     expect(AgentSpecSchema.safeParse({ id: "a", command: "x", gitRef: "refs/heads/main" }).success).toBe(false);
   });

@@ -114,7 +114,8 @@ export async function openUserMemoryHome(
   owner: string,
   options: { clock?: Clock; logger?: Logger } = {},
 ): Promise<UserMemoryHome> {
-  if (!isAbsolute(dir)) throw new OrreryError("MEMORY_INVALID", `the user-memory home must be an absolute path`, { dir });
+  if (!isAbsolute(dir))
+    throw new OrreryError("MEMORY_INVALID", `the user-memory home must be an absolute path`, { dir });
   if (!owner || owner.includes("\n"))
     throw new OrreryError("MEMORY_INVALID", "a user-memory home belongs to one principal", { dir });
   await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -201,7 +202,8 @@ export async function restoreUserMemoryHome(
   owner: string,
   options: { clock?: Clock; logger?: Logger } = {},
 ): Promise<UserMemoryHome> {
-  if (!isAbsolute(dir)) throw new OrreryError("MEMORY_INVALID", `the user-memory home must be an absolute path`, { dir });
+  if (!isAbsolute(dir))
+    throw new OrreryError("MEMORY_INVALID", `the user-memory home must be an absolute path`, { dir });
   let backup: UserMemoryHomeBackup;
   try {
     backup = UserMemoryHomeBackupSchema.parse(JSON.parse(await readFile(file, "utf8")));

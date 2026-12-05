@@ -13,7 +13,9 @@ const stanza = (pkg: string, version: string, status = "install ok installed") =
 
 describe("installedDebVersion", () => {
   it("reads the installed orrery-desktop version in the app's spelling", () => {
-    const status = [stanza("orrery", "3.0"), stanza("orrery-desktop", "0.8.0~rc.1"), stanza("zlib1g", "1:1.3")].join("\n");
+    const status = [stanza("orrery", "3.0"), stanza("orrery-desktop", "0.8.0~rc.1"), stanza("zlib1g", "1:1.3")].join(
+      "\n",
+    );
     expect(installedDebVersion(status)).toBe("0.8.0-rc.1");
     expect(installedDebVersion(stanza("orrery-desktop", "0.8.0"))).toBe("0.8.0");
   });

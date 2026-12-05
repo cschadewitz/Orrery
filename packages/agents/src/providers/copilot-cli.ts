@@ -168,7 +168,8 @@ export function copilotCliProfileProblems(
   const effective: Record<string, string | undefined> = { ...ambient, ...configured };
   const hidden = (variable: string) => fromSecrets.has(variable);
   for (const variable of ["COPILOT_HOME", "COPILOT_AUTO_UPDATE", ...GRANTING_VARIABLES])
-    if (hidden(variable)) problems.push(`env: ${variable} comes from a secret, so Orrery cannot check it; write it out`);
+    if (hidden(variable))
+      problems.push(`env: ${variable} comes from a secret, so Orrery cannot check it; write it out`);
   for (const variable of GRANTING_VARIABLES) {
     const value = effective[variable];
     if (value !== undefined && !hidden(variable) && !FALSEY.has(value.trim().toLowerCase()))

@@ -405,14 +405,20 @@ describe("content refusals", () => {
     expect(refusal(report, linux)).toMatch(/asar_link_escapes/);
   });
 
-  it.each(["orrery.EXE", "Orrery.exe.", "Orrery.exe ", "file:stream", "NUL", "dir/CON.txt", "SAFEFO~1/file", "extra/é"])(
-    "refuses Windows duplicate or ambiguous destination %j",
-    (name) => {
-      const report = run(archive("win", [{ name, body: "x" }]));
-      expect(report.status).toBe("refused");
-      expect(refusal(report, windows)).toMatch(/archive_(?:duplicate_entry|windows_path_invalid)/);
-    },
-  );
+  it.each([
+    "orrery.EXE",
+    "Orrery.exe.",
+    "Orrery.exe ",
+    "file:stream",
+    "NUL",
+    "dir/CON.txt",
+    "SAFEFO~1/file",
+    "extra/é",
+  ])("refuses Windows duplicate or ambiguous destination %j", (name) => {
+    const report = run(archive("win", [{ name, body: "x" }]));
+    expect(report.status).toBe("refused");
+    expect(refusal(report, windows)).toMatch(/archive_(?:duplicate_entry|windows_path_invalid)/);
+  });
 
   it("indexes Windows case aliases in member and raw link-target ancestors, in either order", () => {
     const cases = [

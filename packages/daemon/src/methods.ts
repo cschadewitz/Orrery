@@ -1010,9 +1010,13 @@ export const agentsPing: Method<AgentsPingParams, AgentsPingResult> = {
  * nowhere to push to - is told exactly that instead of "unknown method".
  */
 function socketOnly(name: string): never {
-  throw new OrreryError("NOT_SUPPORTED", `'${name}' needs a connection to push on: call it over the WebSocket endpoint`, {
-    method: name,
-  });
+  throw new OrreryError(
+    "NOT_SUPPORTED",
+    `'${name}' needs a connection to push on: call it over the WebSocket endpoint`,
+    {
+      method: name,
+    },
+  );
 }
 
 export const subscribe: Method<SubscribeParams, SubscribeResult> = {

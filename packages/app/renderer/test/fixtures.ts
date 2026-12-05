@@ -384,7 +384,8 @@ type EventSeed = { [K in OrreryEvent["type"]]: [K, Extract<OrreryEvent, { type: 
  */
 const log = (runId: string, from: number, seeds: readonly EventSeed[]): OrreryEvent[] =>
   seeds.map(
-    ([type, payload], i) => ({ id: `evt-${runId}-${i}`, seq: i, runId, at: at(from + i), type, payload }) as OrreryEvent,
+    ([type, payload], i) =>
+      ({ id: `evt-${runId}-${i}`, seq: i, runId, at: at(from + i), type, payload }) as OrreryEvent,
   );
 
 export const EVENTS: Readonly<Record<string, readonly OrreryEvent[]>> = {

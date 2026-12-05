@@ -87,7 +87,8 @@ async function connect(ctx: CommandContext, url: string): Promise<Call> {
     client: `orrery/${ORRERY_VERSION}`,
     ...helloOffer(),
   })) as { methods?: string[] } | undefined;
-  if (!hello) throw new OrreryError("NOT_SUPPORTED", `no daemon answers at ${url}: start one with 'orrery serve'`, { url });
+  if (!hello)
+    throw new OrreryError("NOT_SUPPORTED", `no daemon answers at ${url}: start one with 'orrery serve'`, { url });
   if (!hello.methods?.includes(MEMORY_LIST_METHOD))
     throw new OrreryError(
       "NOT_SUPPORTED",

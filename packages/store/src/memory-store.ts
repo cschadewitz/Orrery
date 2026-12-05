@@ -324,7 +324,10 @@ export function redactMemoryText(input: MemoryEventInput, secrets: readonly unkn
 function refusePurgeOnly(journalId: string, event: { type?: unknown }): void {
   const type = event.type;
   if (typeof type === "string" && PURGE_ONLY.has(type))
-    throw new OrreryError("MEMORY_INVALID", `a ${type} event is written by a purge, never appended`, { journalId, type });
+    throw new OrreryError("MEMORY_INVALID", `a ${type} event is written by a purge, never appended`, {
+      journalId,
+      type,
+    });
 }
 
 function checkJournalId(journalId: string): string {

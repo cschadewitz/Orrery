@@ -327,7 +327,9 @@ export class CodexAppServerClient {
         this.options.onNotification?.(message.method, message.params);
       } catch (error) {
         // A handler that cannot read what Codex sent ends the connection, never the stdio callback.
-        this.closeOnProtocolError(`a ${message.method} notification Orrery could not read (${(error as Error).message})`);
+        this.closeOnProtocolError(
+          `a ${message.method} notification Orrery could not read (${(error as Error).message})`,
+        );
       }
       return;
     }

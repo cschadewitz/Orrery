@@ -5,7 +5,14 @@
  */
 import { describe, expect, it } from "vitest";
 import { AgentRegistry, LocalHost, type AgentSession } from "@orrery/agents";
-import { AgentSpecSchema, FakeClock, OrreryError, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import {
+  AgentSpecSchema,
+  FakeClock,
+  OrreryError,
+  parseWorkflow,
+  TemplateRegistry,
+  WorkflowRegistry,
+} from "@orrery/core";
 import { LocalWorkspaceProvider, Orchestrator, sessionCancelledBeforeOpen, type SessionFactory } from "@orrery/engine";
 import { memoryStores } from "@orrery/store";
 

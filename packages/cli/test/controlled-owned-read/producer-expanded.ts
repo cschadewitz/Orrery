@@ -516,7 +516,8 @@ export async function runControlledOwnedReadTest(
     async reviewStandingGrant(capture, candidate, scope) {
       assert.ok(scope, "Save review requires its owned scope");
       scope.signal.throwIfAborted();
-      if (standingReviewerFault === "hanging") return new Promise<import("@orrery/agents").StandingGrantReview>(() => {});
+      if (standingReviewerFault === "hanging")
+        return new Promise<import("@orrery/agents").StandingGrantReview>(() => {});
       assert.notEqual(standingReviewerFault, "refusing", "Standing reviewer unavailable");
       return scope.withOwnedWork(async () => {
         const action = producer.port.snapshot(capture).action;

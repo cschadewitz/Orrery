@@ -4,7 +4,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentRegistry, LocalHost, type AgentSession } from "@orrery/agents";
-import { AgentSpecSchema, parseDeliverablesBlock, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import {
+  AgentSpecSchema,
+  parseDeliverablesBlock,
+  parseWorkflow,
+  TemplateRegistry,
+  WorkflowRegistry,
+} from "@orrery/core";
 import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
 import { memoryStores } from "@orrery/store";
 

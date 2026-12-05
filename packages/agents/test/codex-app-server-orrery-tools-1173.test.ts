@@ -148,7 +148,10 @@ describe("Orrery's own tools for Codex (#1173)", () => {
         () => answerCodexOrreryTool(options(), call("read_file", { file_path: "/etc/hostname" })),
         ORRERY_READ_REFUSALS.outside,
       ],
-      [() => answerCodexOrreryTool(options(), call("read_file", { file_path: "a.txt" })), ORRERY_READ_REFUSALS.badInput],
+      [
+        () => answerCodexOrreryTool(options(), call("read_file", { file_path: "a.txt" })),
+        ORRERY_READ_REFUSALS.badInput,
+      ],
       [
         () => answerCodexOrreryTool(options(), call("read_file", { file_path: file, limit: 0 })),
         ORRERY_READ_REFUSALS.badInput,

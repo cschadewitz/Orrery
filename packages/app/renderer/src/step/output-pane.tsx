@@ -325,7 +325,9 @@ function Line({ row, caret }: { row: LineRow; caret: boolean }): JSX.Element {
           boundary is not a thing the wire can name, and `seq` is what a `before` cursor
           and the trim marker are both written in. */}
       <span className="orrery-log__n">{row.seq}</span>
-      <span className={`orrery-log__t${row.tone === "out" ? "" : ` orrery-log__t--${row.tone === "dim" ? "dim" : "err"}`}`}>
+      <span
+        className={`orrery-log__t${row.tone === "out" ? "" : ` orrery-log__t--${row.tone === "dim" ? "dim" : "err"}`}`}
+      >
         {row.text}
         {row.folded > 0 && <span className={`orrery-log__fold ${textClass("caption")}`}>{foldLabel(row.folded)}</span>}
         {caret && <span className="orrery-log__caret" aria-hidden="true" />}

@@ -135,7 +135,10 @@ export function AgentCard({
           either one that runs out truncates at its end — so each carries its whole value in
           its title (components.css, `.orrery-agent`). */}
       {named ? (
-        <span className={`orrery-agent__name orrery-agent__name--display ${textClass("label-strong")}`} title={agent.name}>
+        <span
+          className={`orrery-agent__name orrery-agent__name--display ${textClass("label-strong")}`}
+          title={agent.name}
+        >
           {agent.name}
         </span>
       ) : (

@@ -5,7 +5,13 @@
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { OrreryError } from "@orrery/core";
-import { SearchResultSchema, READ_METHODS, SEARCH_METHOD, type SearchParams, type SearchResult } from "@orrery/protocol";
+import {
+  SearchResultSchema,
+  READ_METHODS,
+  SEARCH_METHOD,
+  type SearchParams,
+  type SearchResult,
+} from "@orrery/protocol";
 import { ReadModel, dispatch, methods, type MethodContext } from "@orrery/daemon";
 import { eventText, excerpt, searchStore } from "../src/search-model.js";
 import {

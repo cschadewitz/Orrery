@@ -275,7 +275,9 @@ test("#1557 the Event timeline keeps rows at 175% and in an 800 px window at 150
     expect(rows.length, `${name}: whole timeline rows on screen`).toBeGreaterThanOrEqual(2);
     await page.locator(".orrery-runs__tree").evaluate((el) => el.scrollIntoView({ block: "nearest" }));
     await settled();
-    const tree = (await shownHeights(".orrery-runs__tree .orrery-tree-row")).filter((row) => row.visible >= row.height - 1);
+    const tree = (await shownHeights(".orrery-runs__tree .orrery-tree-row")).filter(
+      (row) => row.visible >= row.height - 1,
+    );
     expect(tree.length, `${name}: whole tree rows on screen`).toBeGreaterThanOrEqual(1);
     await page.keyboard.press("Escape");
   }

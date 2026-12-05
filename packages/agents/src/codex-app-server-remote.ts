@@ -1135,7 +1135,9 @@ export function codexSshSeparation(
   local: CodexSshView | undefined,
 ): "same-view" | { problem: string } {
   if (!local)
-    return { problem: `Orrery cannot read its own machine's kernel and mount namespace to compare with host ${hostId}` };
+    return {
+      problem: `Orrery cannot read its own machine's kernel and mount namespace to compare with host ${hostId}`,
+    };
   if (remote.bootId !== local.bootId)
     return {
       problem:

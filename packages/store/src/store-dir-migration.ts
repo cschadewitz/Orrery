@@ -69,10 +69,14 @@ export async function adoptLegacyStoreDir(storeDir: string, options: AdoptLegacy
         throw new OrreryError("STORE_LOCK_LOST", `lock ${lock} is not held by this process`, { path: lock });
       const active = activeStoreSwitch(legacy);
       if (active)
-        throw new OrreryError("STORE_FORMAT", `${legacy} is being switched by process ${active.pid} on ${active.host}`, {
-          reason: "SWITCHING",
-          storeDir: legacy,
-        });
+        throw new OrreryError(
+          "STORE_FORMAT",
+          `${legacy} is being switched by process ${active.pid} on ${active.host}`,
+          {
+            reason: "SWITCHING",
+            storeDir: legacy,
+          },
+        );
       const announcement = beginStoreSwitch(legacy, options.appVersion ?? "unknown");
       try {
         const writers = liveStoreWriters(legacy);

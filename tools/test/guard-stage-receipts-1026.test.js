@@ -61,7 +61,9 @@ describe("staging receipts to sign", () => {
     expect(stageProblems("test-claude-native-hook.json", { ...receipt, scope: "trusted" }, build)).toEqual([
       "test-claude-native-hook.json: unknown scope trusted",
     ]);
-    expect(stageProblems("x.json", { format: "other" }, build)).toEqual(["x.json: not an orrery-enforcement-receipt/1"]);
+    expect(stageProblems("x.json", { format: "other" }, build)).toEqual([
+      "x.json: not an orrery-enforcement-receipt/1",
+    ]);
   });
 
   it("refuses to stage into a directory that already holds files, or nothing at all", () => {

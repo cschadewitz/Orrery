@@ -216,7 +216,9 @@ describe("the route's diagnostics keep evidence the checker re-derives (#1129)",
     const cases = await diagnosticCases();
     // A04's first call is allowed by canUseTool, so it carries an answer.
     const unbound = firstCall(cases, "A04", (x) => ({ ...x, answer: { ...x.answer, toolUseID: "toolu_other" } }));
-    expect(problems(unbound)).toEqual(["case A04 (bridge): call 1: Orrery's answers are invalid (invalid:answer-shape)"]);
+    expect(problems(unbound)).toEqual([
+      "case A04 (bridge): call 1: Orrery's answers are invalid (invalid:answer-shape)",
+    ]);
     const remembers = firstCall(cases, "A04", (x) => ({ ...x, answer: { ...x.answer, updatedPermissions: [] } }));
     expect(problems(remembers)).toEqual([
       "case A04 (bridge): call 1: Orrery's answers are invalid (invalid:answer-shape)",

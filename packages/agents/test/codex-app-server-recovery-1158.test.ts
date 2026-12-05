@@ -28,7 +28,12 @@ import {
 } from "./codex-config-fixture.js";
 
 const CWD = process.cwd();
-const INIT = { userAgent: "orrery/0.171.0 (test)", codexHome: "/h/.codex", platformFamily: "unix", platformOs: "linux" };
+const INIT = {
+  userAgent: "orrery/0.171.0 (test)",
+  codexHome: "/h/.codex",
+  platformFamily: "unix",
+  platformOs: "linux",
+};
 
 type Msg = { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown };
 

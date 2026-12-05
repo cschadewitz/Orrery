@@ -56,7 +56,9 @@ const vault = () => {
 
 async function saveProfile(page: Page): Promise<string> {
   const saved = await page.evaluate(() =>
-    (window as unknown as { orrery: { daemonConnection: { profiles: Profiles } } }).orrery.daemonConnection.profiles.save({
+    (
+      window as unknown as { orrery: { daemonConnection: { profiles: Profiles } } }
+    ).orrery.daemonConnection.profiles.save({
       name: "Keyring lab",
       destination: "tester@127.0.0.1",
     }),
@@ -130,7 +132,9 @@ test("the prompt held open while a credential is saved: Orrery keeps answering, 
   expect(Math.max(...answers)).toBeLessThan(1_000);
   // The window takes input and the main process serves it: the saved profile is listed.
   const listed = await page.evaluate(() =>
-    (window as unknown as { orrery: { daemonConnection: { profiles: Profiles } } }).orrery.daemonConnection.profiles.list(),
+    (
+      window as unknown as { orrery: { daemonConnection: { profiles: Profiles } } }
+    ).orrery.daemonConnection.profiles.list(),
   );
   expect(listed.map((p) => p.id)).toContain(id);
   await test.info().attach("window-while-prompt-open", { body: await page.screenshot(), contentType: "image/png" });

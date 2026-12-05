@@ -20,7 +20,10 @@ function service(ctx: MethodContext): {
   caller: DraftCaller;
 } {
   if (!ctx.config?.canApply || !ctx.identity)
-    throw new OrreryError("NOT_SUPPORTED", "Workflow drafts require a workspace identity and configuration generations.");
+    throw new OrreryError(
+      "NOT_SUPPORTED",
+      "Workflow drafts require a workspace identity and configuration generations.",
+    );
   const authority = ctx.configurationAuthority ?? (async () => {});
   return {
     model: ctx.config.workflowDrafts,

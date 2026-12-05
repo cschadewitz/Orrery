@@ -336,8 +336,8 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
 
             {held === undefined ? (
               <Text style="caption" className="orrery-policy__none">
-                The sidecar cannot be edited here: it is not valid JSON, or a rule in it is one Orrery would refuse. It is
-                left as it is. Open it in the configuration&apos;s raw view and fix it there.
+                The sidecar cannot be edited here: it is not valid JSON, or a rule in it is one Orrery would refuse. It
+                is left as it is. Open it in the configuration&apos;s raw view and fix it there.
               </Text>
             ) : typed.length === 0 ? (
               <Text style="caption" className="orrery-policy__none">
@@ -458,8 +458,8 @@ export function PolicyEditor({ agentId, feed, onOpen, onClose, live, now }: Poli
 
           {/* Said once, here, because the issue asks for it and the runtime cannot supply it. */}
           <Text style="caption" className="orrery-policy__none">
-            Orrery does not count how often a rule fired: permission decisions are evaluated per tool call and no running
-            total is kept, so there is no auto-approval count to show.
+            Orrery does not count how often a rule fired: permission decisions are evaluated per tool call and no
+            running total is kept, so there is no auto-approval count to show.
           </Text>
         </>
       )}

@@ -11,7 +11,13 @@ import { bootstrapLocalOwner, openAuthDirectory } from "@orrery/daemon";
 import { DaemonClient } from "../../app/src/client/daemon-client.js";
 import { LocalDaemonToken } from "../../app/src/client/auth.js";
 import { randomUUID } from "node:crypto";
-import { fenceBoot, fenceDirectory, fenceHash, fenceWrite, acquireFirstRunFence } from "@orrery/protocol/first-run-fence";
+import {
+  fenceBoot,
+  fenceDirectory,
+  fenceHash,
+  fenceWrite,
+  acquireFirstRunFence,
+} from "@orrery/protocol/first-run-fence";
 import { fencePorts, selectFenceDirectory } from "../../protocol/test/fixtures/fence-ports.js";
 
 // Only the bulk provisioning test turns flushes off: its 128 fixtures make about 1,150 synchronous

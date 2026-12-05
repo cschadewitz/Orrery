@@ -71,8 +71,8 @@ export async function firstRunSetup(
 export async function connected(page: Page): Promise<void> {
   await page.waitForFunction(
     () =>
-      (window as unknown as { orrery?: { connection: { read(): { state: string } } } }).orrery?.connection.read().state ===
-      "live",
+      (window as unknown as { orrery?: { connection: { read(): { state: string } } } }).orrery?.connection.read()
+        .state === "live",
     undefined,
     { timeout: 30_000 },
   );

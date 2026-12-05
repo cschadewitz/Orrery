@@ -100,9 +100,10 @@ describe("the schedule table", () => {
       const settled = item.classification === "done" || item.classification === "failed";
       const mark = cell.querySelector(settled ? ".orrery-chip" : ".orrery-badge")!;
       expect(mark, item.slug).toBeTruthy();
-      expect(mark.classList.contains(settled ? "orrery-chip--aligned-schedule" : "orrery-badge--aligned"), item.slug).toBe(
-        true,
-      );
+      expect(
+        mark.classList.contains(settled ? "orrery-chip--aligned-schedule" : "orrery-badge--aligned"),
+        item.slug,
+      ).toBe(true);
       // The mark comes first and the why after it, in the same cell.
       expect(mark.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING, item.slug).toBeTruthy();
     }

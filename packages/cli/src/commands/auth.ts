@@ -42,7 +42,8 @@ function secretGrant(ctx: CommandContext, config: OrreryConfig): SecretGrant | u
   const values = ctx.flags.secret as string[] | undefined;
   if (!values?.length) return undefined;
   if (values.includes("*")) {
-    if (values.length > 1) throw new OrreryError("CONFIG_INVALID", "--secret '*' grants every reference; give it alone");
+    if (values.length > 1)
+      throw new OrreryError("CONFIG_INVALID", "--secret '*' grants every reference; give it alone");
     return "*";
   }
   const grants = values.map((value) => {
@@ -171,7 +172,8 @@ function capabilityGrant(ctx: CommandContext, config: OrreryConfig, configDir: s
     const id = value.slice(0, at);
     const host = value.slice(at + 1);
     const server = config.capabilities?.mcpServers[id];
-    if (!server) throw new OrreryError("CONFIG_INVALID", `--mcp-server names '${id}', which is not a catalog MCP server`);
+    if (!server)
+      throw new OrreryError("CONFIG_INVALID", `--mcp-server names '${id}', which is not a catalog MCP server`);
     const spec = config.hosts.find((h) => h.id === host);
     if (!spec)
       throw new OrreryError("CONFIG_INVALID", `--mcp-server '${id}' names host '${host}', which is not configured`);
@@ -283,7 +285,10 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
         return parsed.data;
       });
       if (exact && preset === "owner")
-        throw new OrreryError("CONFIG_INVALID", "--permission narrows a bounded preset; it does not combine with owner");
+        throw new OrreryError(
+          "CONFIG_INVALID",
+          "--permission narrows a bounded preset; it does not combine with owner",
+        );
       const issued = await auth.credentials.issue({
         principal: value,
         preset,
@@ -345,7 +350,8 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
     }
     case "revoke": {
       const id = credentialId(value, sub);
-      if (!(await auth.credentials.revoke(id))) throw new OrreryError("CONFIG_INVALID", "no live credential has that id");
+      if (!(await auth.credentials.revoke(id)))
+        throw new OrreryError("CONFIG_INVALID", "no live credential has that id");
       ctx.out(ctx.flags.json ? JSON.stringify({ id, revoked: true }) : `revoked ${id}`);
       return 0;
     }

@@ -59,7 +59,9 @@ export function ToolCallRow({ call, expanded }: ToolCallRowProps): JSX.Element {
           <span>{STATE_WORD[call.state]}</span>
         </span>
       </summary>
-      {call.question !== undefined && <div className={`orrery-tool__body ${textClass("mono-log")}`}>{call.question}</div>}
+      {call.question !== undefined && (
+        <div className={`orrery-tool__body ${textClass("mono-log")}`}>{call.question}</div>
+      )}
       {body && (
         <div className={`orrery-tool__body ${textClass("mono-log")}`}>
           <Part label="args" body={call.args} />

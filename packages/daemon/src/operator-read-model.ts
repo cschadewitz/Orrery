@@ -343,7 +343,10 @@ export class OperatorReadModel {
       (d) => d.id === launch.workflow.id && d.version === launch.workflow.version,
     );
     if (!definition || workflowRevision(definition) !== launch.workflow.revision)
-      throw new OrreryError("NOT_SUPPORTED", "The captured workflow definition is unavailable for preflight validation");
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        "The captured workflow definition is unavailable for preflight validation",
+      );
     const request = params.request
       ? submissionRequest(
           params.request,
@@ -685,7 +688,9 @@ export function operatorEventCollections(options: {
   allowsRun(principal: Principal, runId: string): Promise<boolean>;
   /** The owning live input coordinator. Without it, callback identities are owner-unavailable. */
   liveRevision?: () => string;
-  liveState?: (target: import("@orrery/protocol").LiveDecisionTarget) => import("@orrery/protocol").LiveInputView["state"];
+  liveState?: (
+    target: import("@orrery/protocol").LiveDecisionTarget,
+  ) => import("@orrery/protocol").LiveInputView["state"];
 }): OperatorReadOptions["collections"] {
   const { events } = options;
   const leaseLapsed = async (id: string) => {

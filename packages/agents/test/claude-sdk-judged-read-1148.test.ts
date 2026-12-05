@@ -12,7 +12,12 @@ import type * as acp from "@agentclientprotocol/sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { silentLogger, type JudgedDecision } from "@orrery/core";
-import { LocalHost, claudeSdkOrreryServer, claudeSdkPermissionBridge, type PermissionRuleRecord } from "../src/index.js";
+import {
+  LocalHost,
+  claudeSdkOrreryServer,
+  claudeSdkPermissionBridge,
+  type PermissionRuleRecord,
+} from "../src/index.js";
 import type { JudgePermission, PlainRuleJudgeOutcome } from "../src/review-judge/plain-rule.js";
 
 const dirs: string[] = [];

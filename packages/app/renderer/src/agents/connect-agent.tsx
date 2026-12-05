@@ -963,7 +963,9 @@ function OutcomeView({
           <Text style="body" as="p">
             {outcome.message}
           </Text>
-          {outcome.command && <pre className={`orrery-connect__entry ${textClass("mono-body")}`}>{outcome.command}</pre>}
+          {outcome.command && (
+            <pre className={`orrery-connect__entry ${textClass("mono-body")}`}>{outcome.command}</pre>
+          )}
           <div className="orrery-connect__row">
             <Button size="sm" onClick={() => onRetry(outcome)}>
               Test connection

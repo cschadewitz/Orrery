@@ -83,7 +83,8 @@ it("observes allowlisted transport causes and HTTP status without inspecting sen
 
 it("drops raw, malformed, oversized and forged child stderr; retains only the last 16 safe observations", async () => {
   const diagnostics = new ReplayDiagnostics();
-  const emit = (record: unknown) => diagnostics.capture(Buffer.from(`ORRERY_TEST_TRANSPORT ${JSON.stringify(record)}\n`));
+  const emit = (record: unknown) =>
+    diagnostics.capture(Buffer.from(`ORRERY_TEST_TRANSPORT ${JSON.stringify(record)}\n`));
   diagnostics.capture(Buffer.from("SECRET_TOKEN\nORRERY_TEST_TRANSPORT not-json\n"));
   diagnostics.capture(Buffer.from("X".repeat(3000) + "ORRERY_TEST_TRANSPORT {}\n"));
   emit({ request: 1, outcome: "error", elapsedMs: 1, causes: [{ name: "Error", code: "SECRET_CODE" }] });

@@ -39,7 +39,8 @@ export class RuntimeActivity {
     }
   }
   beginDrain(token: string): boolean {
-    if (this.token && this.token !== token) throw new OrreryError("RUN_STATE", "Another updater owns runtime admission");
+    if (this.token && this.token !== token)
+      throw new OrreryError("RUN_STATE", "Another updater owns runtime admission");
     if (this.token && !this.draining) return true;
     if (!this.snapshot().available || this.admissionClosed?.()) return false;
     this.token = token;
@@ -47,7 +48,8 @@ export class RuntimeActivity {
     return true;
   }
   prepare(token: string, observedRevision?: number): { held: boolean; active: RuntimeActivityReason[] } {
-    if (this.token && this.token !== token) throw new OrreryError("RUN_STATE", "Another updater owns runtime admission");
+    if (this.token && this.token !== token)
+      throw new OrreryError("RUN_STATE", "Another updater owns runtime admission");
     const snapshot = this.snapshot();
     if (!snapshot.available || (this.admissionClosed?.() && !this.token))
       return { held: false, active: ["unavailable"] };

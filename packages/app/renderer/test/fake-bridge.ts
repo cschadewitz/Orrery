@@ -923,7 +923,9 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       liveSession: (params) =>
         call("runs.liveSession", params) as Promise<BridgeResult<import("@orrery/protocol").RunsLiveSessionResult>>,
       controlSession: (params) =>
-        call("runs.controlSession", params) as Promise<BridgeResult<import("@orrery/protocol").RunsControlSessionResult>>,
+        call("runs.controlSession", params) as Promise<
+          BridgeResult<import("@orrery/protocol").RunsControlSessionResult>
+        >,
     },
     recoveryIntents: {
       list: (params) => call("recoveryIntents.list", params) as Promise<BridgeResult<RecoveryIntentView[]>>,

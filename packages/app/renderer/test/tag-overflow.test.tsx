@@ -214,7 +214,9 @@ describe("a machine string with nowhere to wrap to", () => {
     expect(filter.textContent).not.toContain(REQUEST_ID);
     // The ellipsis is still the label's to draw, should a rail be narrower than a token: a
     // button's own `text-overflow` does not reach the anonymous box its text sits in.
-    expect(filter.querySelector(".orrery-plan__filter-label .orrery-objid__tail")?.textContent).toBe(REQUEST_ID.slice(-6));
+    expect(filter.querySelector(".orrery-plan__filter-label .orrery-objid__tail")?.textContent).toBe(
+      REQUEST_ID.slice(-6),
+    );
     expect(filter.parentElement?.classList.contains("orrery-chips")).toBe(true);
   });
 

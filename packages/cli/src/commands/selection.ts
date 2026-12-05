@@ -131,7 +131,8 @@ export function selectionOverrides(
   for (const raw of list(ctx.flags.agent)) {
     const [role, agentId] = pair("agent", raw);
     const known = knownRoles(agents, scope.config, usedRoles);
-    if (!known.includes(role)) throw new OrreryError("AGENT_NOT_FOUND", `no agent fills role '${role}'`, { role, known });
+    if (!known.includes(role))
+      throw new OrreryError("AGENT_NOT_FOUND", `no agent fills role '${role}'`, { role, known });
     requireAgent(agents, agentId);
     roles[role] = agentId;
   }

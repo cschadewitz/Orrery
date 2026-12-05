@@ -104,7 +104,9 @@ describe("experimental opt-ins in the configuration", () => {
       "claude-agent-sdk": true,
     });
     expect(parseOrreryConfig({}).experimental).toBeUndefined();
-    expect(() => parseOrreryConfig({ experimental: { "project-memory": true } })).toThrow(/incubating, not experimental/);
+    expect(() => parseOrreryConfig({ experimental: { "project-memory": true } })).toThrow(
+      /incubating, not experimental/,
+    );
     expect(() => parseOrreryConfig({ experimental: { "claude-sdk": true } })).toThrow(/not an experimental feature/);
     expect(() => parseOrreryConfig({ experimental: { "claude-agent-sdk": "yes" } })).toThrow();
   });

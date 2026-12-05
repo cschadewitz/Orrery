@@ -562,7 +562,9 @@ export const CODEX_PROBE_TOOL_USE_ID = /^orrery-hook-probe:([0-9a-f]{32})$/;
  * decided block: a hook that fails, or allows, writes none.
  */
 export function codexProbeReceipt(probeKey: string, nonce: string): string {
-  const mac = createHmac("sha256", Buffer.from(probeKey, "hex")).update(`orrery-hook-probe-block:${nonce}`).digest("hex");
+  const mac = createHmac("sha256", Buffer.from(probeKey, "hex"))
+    .update(`orrery-hook-probe-block:${nonce}`)
+    .digest("hex");
   return `orrery-hook-receipt: ${mac}`;
 }
 

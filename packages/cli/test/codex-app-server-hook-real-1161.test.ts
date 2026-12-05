@@ -90,7 +90,12 @@ describe.skipIf(!CODEX)("Orrery's hook on the Codex app-server route, against th
       command: CODEX,
       args,
       driver: "codex-app-server",
-      env: { CODEX_HOME: codexHome, ORRERY_1161_KEY: "sk-orrery-1161-test", NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" },
+      env: {
+        CODEX_HOME: codexHome,
+        ORRERY_1161_KEY: "sk-orrery-1161-test",
+        NO_PROXY: "127.0.0.1",
+        no_proxy: "127.0.0.1",
+      },
       permissions,
     });
     const layout = { configDir, storeDir: ".orrery" };

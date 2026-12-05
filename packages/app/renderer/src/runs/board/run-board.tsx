@@ -77,7 +77,10 @@ function BoardCard({ followed, run, live, onOpen, onRetry, recovery }: BoardCard
   const activity = followed.lastActivityAt ?? run?.operations?.lastActivityAt;
   const name = run?.name ?? followed.runId;
   return (
-    <article className={`orrery-board__card orrery-board__card--${phase}`} aria-label={`${name}, ${PHASE_WORDS[phase]}`}>
+    <article
+      className={`orrery-board__card orrery-board__card--${phase}`}
+      aria-label={`${name}, ${PHASE_WORDS[phase]}`}
+    >
       <div className="orrery-board__head">
         {run && <StatusChip status={run.status} {...(run.dryRun ? { dry: true } : {})} />}
         <button

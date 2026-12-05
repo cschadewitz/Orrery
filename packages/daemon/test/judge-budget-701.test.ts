@@ -171,7 +171,10 @@ describe.skipIf(process.platform === "win32")("#701 judge budget: qualified on t
     const q = await durable({ storeDir: join(root, "ws-alias", ".orrery") });
     expect(q.storeDir).toBe(realpathSync(storeDir));
     refused(
-      await qualify({ storeDir: join(root, "ws-alias", ".orrery"), anchorDir: join(root, "workspace", ".orrery", "a") }),
+      await qualify({
+        storeDir: join(root, "ws-alias", ".orrery"),
+        anchorDir: join(root, "workspace", ".orrery", "a"),
+      }),
       "not-separate",
     );
   });

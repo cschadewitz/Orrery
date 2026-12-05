@@ -78,10 +78,13 @@ describe("a bounded label", () => {
 });
 
 describe("a bar", () => {
-  it.each([".orrery-draftbar", ".orrery-statusbar", ".orrery-titlebar"])("%s is one line and never wraps", (selector) => {
-    expect(declared(selector, "white-space")).toBe("nowrap");
-    expect(declared(selector, "flex-wrap")).not.toBe("wrap");
-  });
+  it.each([".orrery-draftbar", ".orrery-statusbar", ".orrery-titlebar"])(
+    "%s is one line and never wraps",
+    (selector) => {
+      expect(declared(selector, "white-space")).toBe("nowrap");
+      expect(declared(selector, "flex-wrap")).not.toBe("wrap");
+    },
+  );
 
   it("gives way at its sentences, never at its count or its controls", () => {
     const note = "Editing a field replaces any raw text you had typed: the last edited wins.";

@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
 import { AgentRegistry } from "@orrery/agents";
-import { parseOrreryConfig, parseWorkflow, parsePromptTemplate, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import {
+  parseOrreryConfig,
+  parseWorkflow,
+  parsePromptTemplate,
+  TemplateRegistry,
+  WorkflowRegistry,
+} from "@orrery/core";
 import { fileStores, memoryStores, type Stores } from "@orrery/store";
 import { builtinExecutors, completed, LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
 import { ConfigurationGenerations } from "../src/configuration-generation.js";

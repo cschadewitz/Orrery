@@ -53,7 +53,9 @@ describe("the command", () => {
 
 describe("reading the updater's exit", () => {
   it("takes the last orrery-release line from stderr only", () => {
-    expect(updaterError([err("orrery-release: first"), { stream: "stdout", line: "orrery-release: no" }])).toBe("first");
+    expect(updaterError([err("orrery-release: first"), { stream: "stdout", line: "orrery-release: no" }])).toBe(
+      "first",
+    );
     expect(updaterError([err("orrery-release: one"), err("noise"), err("orrery-release:  two ")])).toBe("two");
     expect(updaterError([err("plain")])).toBeUndefined();
   });

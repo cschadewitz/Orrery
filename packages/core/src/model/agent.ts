@@ -1702,7 +1702,8 @@ export const AgentSpecSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["diagnostics", "toolCalls"],
-        message: "an orrery-daemon agent runs the remote daemon's own agents; keep their tool calls on the remote daemon",
+        message:
+          "an orrery-daemon agent runs the remote daemon's own agents; keep their tool calls on the remote daemon",
       });
     if (agent.ownMemory !== undefined)
       ctx.addIssue({

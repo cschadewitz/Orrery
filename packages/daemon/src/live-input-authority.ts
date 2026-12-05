@@ -34,7 +34,8 @@ export class LiveExecutionAuthorities {
   /** Children retain the admitted root's authority; configuration changes cannot replace it. */
   inherit(runId: string, parentRunId: string): void {
     const parent = this.runs.get(parentRunId);
-    if (!parent || this.runs.has(runId)) throw new OrreryError("RUN_STATE", "no unambiguous parent execution authority");
+    if (!parent || this.runs.has(runId))
+      throw new OrreryError("RUN_STATE", "no unambiguous parent execution authority");
     this.runs.set(runId, parent);
   }
 

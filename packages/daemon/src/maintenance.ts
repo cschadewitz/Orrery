@@ -1,6 +1,11 @@
 /** Atomic admission boundary shared by HTTP and socket method dispatch. */
 import { statSync } from "node:fs";
-import { ProtocolFault, MaintenanceParamsSchema, type MaintenanceParams, type MaintenanceResult } from "@orrery/protocol";
+import {
+  ProtocolFault,
+  MaintenanceParamsSchema,
+  type MaintenanceParams,
+  type MaintenanceResult,
+} from "@orrery/protocol";
 import {
   MAINTENANCE_RUNTIME_METHOD,
   RuntimeMaintenanceRequestSchema,

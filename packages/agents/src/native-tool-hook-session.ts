@@ -974,7 +974,8 @@ export function nativeToolHookSession(opts: NativeToolHookSessionOptions): Nativ
     if (!pair || pinned === undefined)
       throw refuse(`Orrery has no verified ${agent} image for adapter ${adapter} on ${target()}`);
     const image = await (opts.imageDigest ?? processImageDigest)(pid, agentProcess);
-    if ("error" in image) throw refuse(`Orrery could not attest the ${agent} the session runs (${image.error})`, { pid });
+    if ("error" in image)
+      throw refuse(`Orrery could not attest the ${agent} the session runs (${image.error})`, { pid });
     if (image.sha256 !== pinned)
       throw refuse(
         `the ${agent} the session runs is not the one Orrery verified with adapter ${adapter} (${agent} ${pair.runtime}, image ${pinned.slice(0, 12)}…, not ${image.sha256.slice(0, 12)}…)`,

@@ -96,7 +96,7 @@ try {
       keep: { type: "boolean", default: false },
       "request-timeout-ms": { type: "string" },
       "stop-after-minutes": { type: "string" },
-      "orrery": { type: "string", default: resolve(repo, "packages/cli/dist/main.js") },
+      orrery: { type: "string", default: resolve(repo, "packages/cli/dist/main.js") },
       output: { type: "string" },
       proxy: { type: "string", multiple: true, default: [] },
       job: { type: "string" },

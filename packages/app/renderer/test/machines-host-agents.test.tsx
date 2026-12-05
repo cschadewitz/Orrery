@@ -446,7 +446,9 @@ describe("host agent words", () => {
     expect(managedServer(profile("a", { hostKeyPinned: false }))).toBe(false);
     expect(managedServer(profile("a", { hostKeyMissing: true }))).toBe(false);
     expect(managedServer(profile("a", { serverCommand: "orrery" }))).toBe(false);
-    expect(managedServer(profile("a", { serverCommand: "/home/a/../b/.local/share/orrery-server/orrery" }))).toBe(false);
+    expect(managedServer(profile("a", { serverCommand: "/home/a/../b/.local/share/orrery-server/orrery" }))).toBe(
+      false,
+    );
     expect(managedServer(profile("a", { serverCommand: "/home/a/.local/share/orrery-server/orrery --x" }))).toBe(false);
   });
 

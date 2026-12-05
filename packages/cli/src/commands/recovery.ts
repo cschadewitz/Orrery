@@ -108,7 +108,10 @@ async function startCommand(ctx: CommandContext): Promise<number> {
       attemptId = response.result.runId;
     } else {
       if (key !== undefined)
-        throw new OrreryError("NOT_SUPPORTED", "this store has no retry claims, so --idempotency-key cannot be honoured");
+        throw new OrreryError(
+          "NOT_SUPPORTED",
+          "this store has no retry claims, so --idempotency-key cannot be honoured",
+        );
       attemptId = await app.orchestrator.startCheckpointAttempt({ runId, ...(checkpoint ? { checkpoint } : {}) });
     }
     ctx.err(`Checkpoint attempt ${attemptId} of ${runId}`);

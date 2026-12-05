@@ -2,7 +2,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { hostResourceFixture, workstreamSummaryFixture, PROTOCOL_VERSION, ResponseMessageSchema } from "@orrery/protocol";
+import {
+  hostResourceFixture,
+  workstreamSummaryFixture,
+  PROTOCOL_VERSION,
+  ResponseMessageSchema,
+} from "@orrery/protocol";
 import {
   CredentialStore,
   OwnershipStore,

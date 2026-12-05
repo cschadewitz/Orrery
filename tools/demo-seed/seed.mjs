@@ -81,7 +81,9 @@ if (!["prepare", "populate", "all"].includes(args.phase)) throw new Error(`--pha
 function assets() {
   const packed = existsSync(join(here, "assets"));
   const root = packed ? join(here, "assets") : resolve(here, "..", "..");
-  const agent = packed ? join(here, "scripted-agent.mjs") : join(here, "dist", "orrery-demo-seed", "scripted-agent.mjs");
+  const agent = packed
+    ? join(here, "scripted-agent.mjs")
+    : join(here, "dist", "orrery-demo-seed", "scripted-agent.mjs");
   if (!existsSync(agent)) throw new Error(`no scripted agent bundle at ${agent}; run: node tools/demo-seed/build.mjs`);
   return { workflows: join(root, "workflows"), templates: join(root, "templates"), agent };
 }

@@ -634,7 +634,11 @@ async function authorizeRead(
 }
 
 /** `update_plan`: the step's plan, replaced whole. */
-function updatePlan(o: CodexOrreryToolsOptions, turn: CodexOrreryTurn | undefined, args: unknown): DynamicToolCallResponse {
+function updatePlan(
+  o: CodexOrreryToolsOptions,
+  turn: CodexOrreryTurn | undefined,
+  args: unknown,
+): DynamicToolCallResponse {
   if (!turn?.live()) return refusal(ORRERY_STEP_REFUSALS.noTurn);
   const raw = isObject(args) ? args.entries : undefined;
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > ORRERY_PLAN_MAX_ENTRIES)

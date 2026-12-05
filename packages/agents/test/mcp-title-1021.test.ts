@@ -12,7 +12,12 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
 import { derivePermissionRules, mcpToolClaimOf, type PermissionPolicy } from "@orrery/core";
-import { decidePermission, explainPermission, loadEffectivePermissionPolicy, recordAlwaysDecision } from "@orrery/agents";
+import {
+  decidePermission,
+  explainPermission,
+  loadEffectivePermissionPolicy,
+  recordAlwaysDecision,
+} from "@orrery/agents";
 
 /** A Gemini-shaped MCP ask: the title has the tool and its arguments, the server is in `_meta`. */
 const gemini = (

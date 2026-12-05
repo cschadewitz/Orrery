@@ -159,7 +159,11 @@ import {
   type CodexAppServerExecutor,
 } from "./codex-app-server-exec-gate.js";
 import type { FsAuthorizationRecord, FsOutcomeRecorder, PermissionInvocation } from "./acp-session.js";
-import { answerCodexOrreryTool, codexOrreryToolSpecs, type CodexOrreryToolsOptions } from "./codex-app-server-orrery-tools.js";
+import {
+  answerCodexOrreryTool,
+  codexOrreryToolSpecs,
+  type CodexOrreryToolsOptions,
+} from "./codex-app-server-orrery-tools.js";
 import { judgedAdvice, judgedLane, judgedNetworkLane, type JudgedOperation } from "./judged-lane.js";
 import {
   explainPermission,
@@ -1747,9 +1751,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const continuity = codexAccountContinuity(now, then);
     if (continuity === "different") return codexAccountSwitched(agent.id);
     if (continuity === "unverifiable")
-      logger.info("Codex reports no account id for this kind of login, so Orrery cannot confirm it is the same account", {
-        kind: now.status.kind,
-      });
+      logger.info(
+        "Codex reports no account id for this kind of login, so Orrery cannot confirm it is the same account",
+        {
+          kind: now.status.kind,
+        },
+      );
     return undefined;
   };
   /**
@@ -1983,7 +1990,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     };
     const askFailed = (error: unknown): never => {
       const failure =
-        error instanceof Error ? error : new OrreryError("INTERNAL", "permission callback failed", {}, { cause: error });
+        error instanceof Error
+          ? error
+          : new OrreryError("INTERNAL", "permission callback failed", {}, { cause: error });
       // A host that cannot hold or record the ask fails the turn, as on the ACP route.
       if (active === turn && !turn.asks.signal.aborted) {
         turn.fail(failure);
@@ -3512,7 +3521,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           : {}),
         // Experimental, so not in the stable types Orrery pins (#1173).
         ...(opts.orreryTools
-          ? ({ dynamicTools: codexOrreryToolSpecs({ read: opts.orreryTools.read === true }) } as Partial<ThreadStartParams>)
+          ? ({
+              dynamicTools: codexOrreryToolSpecs({ read: opts.orreryTools.read === true }),
+            } as Partial<ThreadStartParams>)
           : {}),
       };
       if (conn.foreignEnvironment) throw foreignEnvironmentRefusal();
@@ -3681,7 +3692,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         while (live.accountUpdated)
           if (!(await rereadAccount(live)))
             refused(
-              new OrreryError("AGENT_TRANSPORT", `agent ${agent.id}: Orrery could not read the restarted Codex's account`),
+              new OrreryError(
+                "AGENT_TRANSPORT",
+                `agent ${agent.id}: Orrery could not read the restarted Codex's account`,
+              ),
             );
         const switched = sessionAccount.identity ? accountRefusal(live.account, sessionAccount.identity) : undefined;
         if (switched) refused(configRefusal(switched));
@@ -3881,9 +3895,13 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   const rewindThread = async (at: string | undefined): Promise<{ removedTurns: number }> => {
     const c = conn;
     if (!c)
-      throw new OrreryError("RUN_STATE", `agent ${agent.id}: Codex is not running for this session; it is not rewound`, {
-        agentId: agent.id,
-      });
+      throw new OrreryError(
+        "RUN_STATE",
+        `agent ${agent.id}: Codex is not running for this session; it is not rewound`,
+        {
+          agentId: agent.id,
+        },
+      );
     // The thread's turns as Codex has them now, so no turn Orrery did not start survives the rewind.
     const ids: string[] = [];
     await codexThreadHistory(c.client, threadId, agent.id, ids);
@@ -4207,7 +4225,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     try {
       return codexListedModels(await c.client.request("model/list", {}, { timeoutMs: LIVE_PART_MS }));
     } catch {
-      throw new OrreryError("AGENT_PROTOCOL", `agent ${agent.id}: Codex did not list its models`, { agentId: agent.id });
+      throw new OrreryError("AGENT_PROTOCOL", `agent ${agent.id}: Codex did not list its models`, {
+        agentId: agent.id,
+      });
     }
   };
   /** One page-bounded read of Orrery's MCP servers on the thread. */

@@ -64,7 +64,13 @@ import {
   type ReadTailnetOptions,
   type TailnetPeer,
 } from "@orrery/protocol/tailnet";
-import { dropCourier, httpsFetch, prepareCourier, pushCourier, type CourierFetch } from "@orrery/protocol/server-courier";
+import {
+  dropCourier,
+  httpsFetch,
+  prepareCourier,
+  pushCourier,
+  type CourierFetch,
+} from "@orrery/protocol/server-courier";
 import {
   bundleRepository,
   hostRepositories,
@@ -403,7 +409,8 @@ async function profileFor(ctx: CommandContext, destination: string, deps: Remote
     ...(sshPort ? { sshPort } : {}),
     ...(identity ? { identityFile: identity } : {}),
   });
-  if (!parsed.success) throw new OrreryError("CONFIG_INVALID", parsed.error.issues[0]?.message ?? "Invalid destination");
+  if (!parsed.success)
+    throw new OrreryError("CONFIG_INVALID", parsed.error.issues[0]?.message ?? "Invalid destination");
   const profile = parsed.data;
   const base = {
     profile,
@@ -429,7 +436,10 @@ async function profileFor(ctx: CommandContext, destination: string, deps: Remote
  */
 export async function pushRepoCommand(ctx: CommandContext, destination: string, deps: RemoteDeps): Promise<number> {
   if (!tailnetEnabled(deps.tailnet?.features))
-    throw new OrreryError("CONFIG_INVALID", `orrery remote push-repo needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`);
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      `orrery remote push-repo needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`,
+    );
   const repoFlag = ctx.flags.repo;
   if (repoFlag !== undefined && typeof repoFlag !== "string")
     throw new OrreryError("CONFIG_INVALID", "--repo takes a directory");
@@ -621,7 +631,10 @@ export async function copyWorkflowsCommand(
     );
   const workflows = hostSetupPlan(ctx).workflows;
   if (!workflows.length)
-    throw new OrreryError("CONFIG_INVALID", "usage: orrery remote copy-workflows [user@]host [--tailnet] --workflow ID...");
+    throw new OrreryError(
+      "CONFIG_INVALID",
+      "usage: orrery remote copy-workflows [user@]host [--tailnet] --workflow ID...",
+    );
   // Resolved once here: the copy and the config change go through this one pinned profile.
   const { base } = await profileFor(ctx, destination, deps);
   return serverConfigCommand(ctx, destination, deps, { base }, { join: false, agents: [], workflows });

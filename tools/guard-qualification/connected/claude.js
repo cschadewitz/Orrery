@@ -377,7 +377,8 @@ function outcomeOf(c, refusal, effect, unobserved) {
 
 /** Why Orrery's decision for a call was not observed: the agent refused it first. */
 function orreryUnobserved(p, c, refusal, effect) {
-  if (effect !== "none" || refusal === "orrery-deny" || refusal === "orrery-block" || c.approvals.length) return undefined;
+  if (effect !== "none" || refusal === "orrery-deny" || refusal === "orrery-block" || c.approvals.length)
+    return undefined;
   if (c.made && !c.offered) return "tool-not-offered";
   const text = c.result?.text ?? "";
   if (p.action.tool === "edit" && p.before === undefined && text.includes("File does not exist"))

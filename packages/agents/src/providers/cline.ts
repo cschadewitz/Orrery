@@ -50,7 +50,14 @@ import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSyn
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve as resolvePath, sep, win32 } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
-import { OrreryError, isSecretRef, literalEnv, quoteWord, type AgentSpec, type SessionConfigOption } from "@orrery/core";
+import {
+  OrreryError,
+  isSecretRef,
+  literalEnv,
+  quoteWord,
+  type AgentSpec,
+  type SessionConfigOption,
+} from "@orrery/core";
 import type { OpenSessionOptions } from "../acp-session.js";
 import type { AgentHost, SpawnAgentOptions } from "../host.js";
 import type { ProtectedPaths } from "../permissions.js";
