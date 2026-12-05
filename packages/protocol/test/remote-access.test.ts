@@ -1174,7 +1174,8 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
       sockets.push(socket);
       // Windows resets loopback sockets the tunnel tears down; that is not a test failure.
       socket.on("error", () => {});
-      socket.end("HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\norrery");
+      const body = "orrery";
+      socket.end(`HTTP/1.1 200 OK\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`);
     });
     await new Promise<void>((r) => server.listen(port, "127.0.0.1", r));
     servers.push(server);
@@ -1314,7 +1315,7 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
     expect(settings.get("stricthostkeychecking")).toEqual(["accept-new"]);
     expect(settings.get("batchmode")).toEqual(["yes"]);
     expect(settings.get("exitonforwardfailure")).toEqual(["yes"]);
-    expect(settings.get("hostkeyalias")).toEqual(["orrery-live"]);
+    expect(settings.get("hostkeyalias")).toEqual(["orca-live"]); // rename-keep: the alias pins were made under, kept
     expect(settings.get("forwardagent")).toEqual(["no"]);
     expect(settings.get("permitlocalcommand")).toEqual(["no"]);
     // A user config's LocalForward would show here: none applies.
@@ -1342,8 +1343,8 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
     expect(await (await fetch(url)).text()).toBe("orrery");
     expect(statSync(pins).size).toBeGreaterThan(0);
     expect(statSync(`${pins}.jump`).size).toBeGreaterThan(0);
-    expect(readFileSync(pins, "utf8")).toMatch(/^orrery-live /);
-    expect(readFileSync(`${pins}.jump`, "utf8")).toMatch(/^orrery-live-jump /);
+    expect(readFileSync(pins, "utf8")).toMatch(/^orca-live /); // rename-keep: the alias pins were made under, kept
+    expect(readFileSync(`${pins}.jump`, "utf8")).toMatch(/^orca-live-jump /); // rename-keep: the alias pins were made under, kept
   }, 60_000);
 
   it("tells a missing remote daemon apart from a broken tunnel", async () => {
