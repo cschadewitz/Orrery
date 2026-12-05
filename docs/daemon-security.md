@@ -3,7 +3,7 @@
 The daemon's HTTP `/rpc` endpoint and WebSocket `/socket` endpoint authenticate every caller
 and authorize every operation, every resource and every pushed notification (#328). This page
 is the reference for operators deploying the daemon and authors of clients that call it.
-Current `orca serve` wires the policy. The code is in
+Current `orrery serve` wires the policy. The code is in
 `packages/daemon/src/auth/`; each module's header explains its part.
 
 Three checks are kept separate, and every call passes all three:
@@ -51,20 +51,20 @@ and a revocation time.
 | Expire         | `expiresAt` / `ttlMs` at issue                         | Refused from that moment, just like a revoked credential.  |
 | Revoke         | `CredentialStore.revoke(id)`                           | Refused on the next request, and open sockets close (below). |
 
-From a shell, `orca auth` performs the same steps on the workspace's `auth/` directory.
+From a shell, `orrery auth` performs the same steps on the workspace's `auth/` directory.
 Only `issue` and `rotate` print a token, once; nothing else ever shows one.
 
 | Step      | Command                                                                                                                                  |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Provision | `orca auth issue <principal> [--preset client] [--workflow-scope <id>]... [--runs-scope owned\|all] [--secret <id>@<host>\|'*']... [--mcp-server <id>@<host>\|'*']... [--skill <id>\|'*']... [--expires-at <ISO>] [--label <text>]` |
-| Inspect   | `orca auth list`: id, principal, `active`/`expired`/`revoked`, scope and expiry                                                          |
-| Rotate    | `orca auth rotate <id> [--expires-at <ISO>]`: keeps the current expiry unless given. The bootstrap credential rotates only by restarting `orca serve`. |
-| Revoke    | `orca auth revoke <id>`                                                                                                                  |
+| Provision | `orrery auth issue <principal> [--preset client] [--workflow-scope <id>]... [--runs-scope owned\|all] [--secret <id>@<host>\|'*']... [--mcp-server <id>@<host>\|'*']... [--skill <id>\|'*']... [--expires-at <ISO>] [--label <text>]` |
+| Inspect   | `orrery auth list`: id, principal, `active`/`expired`/`revoked`, scope and expiry                                                          |
+| Rotate    | `orrery auth rotate <id> [--expires-at <ISO>]`: keeps the current expiry unless given. The bootstrap credential rotates only by restarting `orrery serve`. |
+| Revoke    | `orrery auth revoke <id>`                                                                                                                  |
 
 Credential ids are twelve characters and never start with `-`. An id issued before 0.8.0 may
 start with one; `rotate` and `revoke` accept it as typed, except an id that is exactly an
-`orca` option name (such as `--expires-at`), which needs a `--` before it:
-`orca auth revoke -- <id>`.
+`orrery` option name (such as `--expires-at`), which needs a `--` before it:
+`orrery auth revoke -- <id>`.
 
 `--json` prints the same records as JSON. The CLI issues a preset's permissions and has no
 flag for an arbitrary list; `CredentialStore.issue({ permissions })` is the only way to issue
@@ -108,7 +108,7 @@ holds:
 
 ### Agents and the auth directory
 
-`orca serve` keeps the auth directory at `<configDir>/auth`, and with no `workspace:`
+`orrery serve` keeps the auth directory at `<configDir>/auth`, and with no `workspace:`
 configured the config directory is also every run's agent workspace. The same user boundary
 that protects the token from other users does not protect it from a coding agent, which
 runs as the same user. So every agent session refuses `auth/` outright (no read, no write),
@@ -116,9 +116,9 @@ treats the config, the permission sidecar and the store as read-only with the st
 directories unreadable, and no permission rule can change that ([ADR 0009](adr/0009-permission-grants-in-a-workspace-sidecar.md),
 2026‑10‑14).
 
-That covers what an agent asks ORCA for: `session/request_permission` and the ACP
+That covers what an agent asks Orrery for: `session/request_permission` and the ACP
 `fs/read_text_file` and `fs/write_text_file` requests. It does not cover an agent's own
-tools, which read and write with the user's file permissions without asking ORCA. For a
+tools, which read and write with the user's file permissions without asking Orrery. For a
 hardened setup, keep the config directory out of every agent root (`workspace.root` set to
 a sub-directory, or the `git-worktree` provider with `isolateRoots: true`), and for a hard
 boundary run agents as a different user or in a sandbox that cannot reach the config
@@ -210,7 +210,7 @@ and they apply to the plan methods below for those plans only:
   run linked to a request or work item, and the operator `requests` and `items` collections
   still need the workspace-wide grants.
 
-`orca auth issue --plan-scope <id or key>` (repeatable) issues such a credential and adds
+`orrery auth issue --plan-scope <id or key>` (repeatable) issues such a credential and adds
 `plan.read` and `plan.write`. It fits the `client` preset: the other presets carry
 workspace-wide grants, which a plan-scoped credential cannot hold. A plan list does not narrow runs:
 a principal with `runs: "all"` and every workflow still reads runs as an unrestricted one does,
@@ -351,7 +351,7 @@ that the two match. A method that is missing from the table is refused with
 | `remotes.list` | `config.read` | workspace-wide; the active configuration's delegation remotes with their pinned fingerprints and enrollment record (credential id only, never a token) (#1206) | — |
 | `remotes.binding` | `config.read` | workspace-wide; one remote as it resolves now and an opaque hash over its entry, credential file, credential id, enrollment record and pins (never a token); `remotes.enroll` with it as `expect` refuses a remote that changed since, before contacting it (#1229) | — |
 | `remotes.tailnetBinding` | `config.read` | as `remotes.binding`, plus the tailnet node ID and name a remote is bound to (2.21, `tailnet-hosts` flag only); the only read a bound remote is reviewed through: `remotes.binding`, and `remotes.enroll` without `expect`, refuse one (reason `tailnet-bound`) (#1229) | — |
-| `remotes.enroll` | `config.write` | additionally config.read; workspace-wide; absent on `--read-only`; refused unless the daemon still holds a first-run workspace's writer fence; pins the host keys the caller gave and saves (pasted) or has the remote issue the credential under the enrollment lock, as `orca remote enroll` (#1206); with `expect`, refused before anything is contacted, saved or issued unless the remote still has that binding (#1229); the audit target is the remote `id` only | mutation |
+| `remotes.enroll` | `config.write` | additionally config.read; workspace-wide; absent on `--read-only`; refused unless the daemon still holds a first-run workspace's writer fence; pins the host keys the caller gave and saves (pasted) or has the remote issue the credential under the enrollment lock, as `orrery remote enroll` (#1206); with `expect`, refused before anything is contacted, saved or issued unless the remote still has that binding (#1229); the audit target is the remote `id` only | mutation |
 | `memory.list` | `memory.read` | workspace-wide; only with the `project-memory` flag on; shared entries and the caller's own person's, decided from the exact credential (memory-people.ts); another person's entries are never listed (#1397) | — |
 | `memory.get` | `memory.read` | as `memory.list`; another person's entry answers not found (#1397) | — |
 | `memory.add` | `memory.write` | flag on; absent on `--read-only`; the daemon owner's entry is active with trust `stated`, anyone else's is a shared proposal; the place is named by kind and filled in from the workspace identity and its configured `memory.repo`; redacted with the configured secrets; the audit target names no text (#1397) | mutation |
@@ -481,7 +481,7 @@ refused request's body is never read.
 
 Responses use the existing envelope, `{ "kind": "response", "id", "ok": false, "error" }`.
 Transport-level refusals use `id: 0`, as other transport failures already do. 401 responses
-carry `WWW-Authenticate: Bearer realm="orca"`. No auth error ever has `details`. All invalid
+carry `WWW-Authenticate: Bearer realm="orrery"`. No auth error ever has `details`. All invalid
 credentials get one identical response; the reason appears only in the audit log.
 
 `GET /health` is unauthenticated and always answers exactly `{ "ok": true }`.
@@ -491,9 +491,9 @@ credentials get one identical response; the reason appears only in the audit log
 Authenticate the upgrade request in one of two ways:
 
 - Send `Authorization: Bearer <token>`, for clients that can set headers.
-- Offer the subprotocols `orca.v1` and `orca.bearer.<token>`, for clients that cannot set
-  headers, such as `globalThis.WebSocket`. The daemon selects `orca.v1` and never echoes the
-  bearer protocol. Always offer `orca.v1`, because some clients reject a handshake that
+- Offer the subprotocols `orrery.v1` and `orrery.bearer.<token>`, for clients that cannot set
+  headers, such as `globalThis.WebSocket`. The daemon selects `orrery.v1` and never echoes the
+  bearer protocol. Always offer `orrery.v1`, because some clients reject a handshake that
   selects none of the offered protocols.
 
 A refused upgrade never becomes a connection. The daemon responds with the HTTP status and
@@ -560,7 +560,7 @@ for example `trustedProxies: ["10.0.0.10"]`.
 
 A client that cannot use SSH can reach a daemon over the owner's own tailnet through a
 **second, opt-in listener** on a Unix socket (#1644; design in
-[research/tailnet-https-ingress.md](research/tailnet-https-ingress.md)). The loopback
+[archive/research/tailnet-https-ingress.md](archive/research/tailnet-https-ingress.md)). The loopback
 listener above is unchanged. `tailscale serve` terminates TLS on the host and proxies to the
 socket: `tailscale serve --bg --https=443 [--accept-app-caps <name>] unix:<socket>`.
 
@@ -586,24 +586,24 @@ trusted-proxy and loopback `Host` rules (serve sends `Host: localhost` to a Unix
 | `Origin`, no credential in the URL, and a valid bearer credential, as on every listener. | as above |
 
 `X-Forwarded-For` (the tailnet peer's address, set by serve) is the audit record's `remote`.
-Tailscale identity is never an ORCA principal: the credential is the only identity, and the app
+Tailscale identity is never an Orrery principal: the credential is the only identity, and the app
 capability only narrows which tailnet devices may try.
 
 Only root (tailscaled) and the daemon's own user can connect to the socket. A process running
 as the daemon's user can also forge serve's headers on it; it can already read
 `local-client.token`, so this adds no exposure.
 
-From a shell: `orca serve --tailnet-ingress <socket> [--tailnet-app-capability <domain/name>]`
+From a shell: `orrery serve --tailnet-ingress <socket> [--tailnet-app-capability <domain/name>]`
 (with the experimental `tailnet-hosts` feature). It refuses to start unless token authentication is
 on and the running `tailscaled` (the process that terminates HTTPS) is a vetted release build,
 with the CLI on the same release. Both are read with `tailscale version --daemon --json` from the
 CLI's fixed install path; a daemon that does not answer, a development or unrecognized build, or
 a CLI and daemon on different releases refuse. Once listening it prints the one root command that points serve at
 the socket, `sudo /usr/bin/tailscale serve --bg --https=443 [--accept-app-caps=<name>]
-unix:<socket>`, and warns when the tailnet lists no HTTPS certificate domain yet. ORCA never
+unix:<socket>`, and warns when the tailnet lists no HTTPS certificate domain yet. Orrery never
 runs serve itself and never edits tailnet policy.
 
-The daemon itself does not check the Tailscale release; `orca serve` does. Serve's Unix-socket backends and app-capability forwarding had security
+The daemon itself does not check the Tailscale release; `orrery serve` does. Serve's Unix-socket backends and app-capability forwarding had security
 fixes in 2026 (TS-2026-005, TS-2026-016, TS-2026-017), so the minimum is Tailscale 1.104.4, and
 the CLI leaves the ingress disabled outside the vetted range (#1645). Windows hosts cannot use
 this route: serve does not proxy to Unix sockets there.
@@ -653,23 +653,23 @@ actors are excluded. Admission/continuation lookup reads are not mutation-audite
 
 | Client                                    | Change                                                                                      |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------- |
-| CLI in client mode                        | Read `<authDir>/local-client.token`, or `ORCA_DAEMON_TOKEN`; send `Authorization: Bearer`.   |
-| Desktop app main process                  | Read the token file of the daemon it spawned; send it on `/rpc` and as `orca.bearer.*` on `/socket`; re-read it once on `AUTH_INVALID`; treat close code 4401 as "re-authenticate", not as a network blip. |
+| CLI in client mode                        | Read `<authDir>/local-client.token`, or `ORRERY_DAEMON_TOKEN`; send `Authorization: Bearer`.   |
+| Desktop app main process                  | Read the token file of the daemon it spawned; send it on `/rpc` and as `orrery.bearer.*` on `/socket`; re-read it once on `AUTH_INVALID`; treat close code 4401 as "re-authenticate", not as a network blip. |
 | Update supervisor (`maintenance`)         | Same token file; `maintenance` needs `daemon.maintenance`, which only `owner` has.           |
-| MCP adapter (`orca mcp`)                  | Give it its own credential, never the local owner token. It reads the token from `ORCA_MCP_TOKEN` (or the variable `--token-env` names) and refuses to start without one; never put it in arguments, URLs or committed MCP JSON. |
+| MCP adapter (`orrery mcp`)                  | Give it its own credential, never the local owner token. It reads the token from `ORRERY_MCP_TOKEN` (or the variable `--token-env` names) and refuses to start without one; never put it in arguments, URLs or committed MCP JSON. |
 | Embedders calling `startDaemon`           | Pass `auth`. Use `{ mode: "loopback-unauthenticated" }` only to keep the old behavior on loopback. |
 | Custom method tables                      | Every method name must be in `OPERATIONS`. An un-inventoried method is `AUTH_FORBIDDEN`.     |
 
 ## Current integration and acceptance boundary
 
-On main `0c75d01eb0cab389ad1cbff5d1fb9a60bfe64362`, `orca serve`
+On main `0c75d01eb0cab389ad1cbff5d1fb9a60bfe64362`, `orrery serve`
 bootstraps token authentication, the CLI exposes `auth issue|list|rotate|revoke`,
-the desktop daemon client supplies its credential and `orca mcp` requires an explicit credential. The legacy
+the desktop daemon client supplies its credential and `orrery mcp` requires an explicit credential. The legacy
 `--unauthenticated-loopback` mode is explicit and loopback-only. Authenticated
 operator methods are conditionally mounted with their production sources and
 audited through the same daemon boundary. The former #328 branch handoff and
 `patches/328-control-integration.patch` are historical; do not apply them to
-current main. The [current evidence map](runtime-operator-integration.md#current-main-evidence-map)
+current main. The [current evidence map](archive/runtime-operator-integration.md#current-main-evidence-map)
 links the implementation and executable checks.
 
 The CLI accepts named presets with workflow/run-scope options; it does not accept
@@ -684,25 +684,25 @@ not grant raw config access.
 
 The HTTP/WebSocket credential, operation, resource, notification, gate and audit
 tests establish this contract. On that commit, CI
-[run 38314046239](https://github.com/cschadewitz/Project_Orca/actions/runs/38314046239)
+[run 38314046239](https://github.com/cschadewitz/Orrery/actions/runs/38314046239)
 passed typecheck, lint, build, the full suite with coverage, CLI/ACP retry
 acceptance and the compiled-build smoke test on Node 24. CI does not prove a
 deployed runtime or an actual client's behavior; the private agent-01 deployment
 and actual-Cal acceptance are recorded on
-[#392](https://github.com/cschadewitz/Project_Orca/issues/392) and
-[#393](https://github.com/cschadewitz/Project_Orca/issues/393), within the dedicated
+[#392](https://github.com/cschadewitz/Orrery/issues/392) and
+[#393](https://github.com/cschadewitz/Orrery/issues/393), within the dedicated
 single-owner setup. Actual-connector restricted-reader isolation and live/in-flight
 revocation remain open and deferred in
-[#598](https://github.com/cschadewitz/Project_Orca/issues/598); source tests and successful
+[#598](https://github.com/cschadewitz/Orrery/issues/598); source tests and successful
 broad-principal calls do not establish those acceptance boundaries.
 
 Workflow drafts (#180) are in the operation inventory above as configuration reads
 and writes. Per-principal draft ownership and its security acceptance belong to
-[#180](https://github.com/cschadewitz/Project_Orca/issues/180), and secret references
+[#180](https://github.com/cschadewitz/Orrery/issues/180), and secret references
 and the raw-configuration migration to
-[#336](https://github.com/cschadewitz/Project_Orca/issues/336), under the scope
+[#336](https://github.com/cschadewitz/Orrery/issues/336), under the scope
 transfer approved on 9 October; they are not #328 criteria. The
-[9 October bounded contract/evidence review](implementation/m10-security-contract-closure.md)
+[9 October bounded contract/evidence review](archive/implementation/m10-security-contract-closure.md)
 maps that split.
 
 | `scopedPermissions.review` | `permissions.grant` | Injected owner review; also requires inputs.answer. |

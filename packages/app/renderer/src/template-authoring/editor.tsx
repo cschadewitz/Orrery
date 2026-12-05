@@ -142,7 +142,7 @@ export function TemplateAuthoringEditor({
 
   return (
     <section
-      className={embedded ? "orca-template-editor" : "orca-template-authoring"}
+      className={embedded ? "orrery-template-editor" : "orrery-template-authoring"}
       aria-label="Prompt template editor"
       {...scopeProps("config")}
     >
@@ -226,7 +226,7 @@ export function TemplateAuthoringEditor({
           <textarea
             {...control}
             ref={sourceRef}
-            className={`orca-yaml ${textClass("mono-log")}`}
+            className={`orrery-yaml ${textClass("mono-log")}`}
             value={source ?? ""}
             readOnly={!editable}
             spellCheck={false}
@@ -262,7 +262,7 @@ export function TemplateAuthoringEditor({
               sourceRef.current?.setSelectionRange(next.cursor, next.cursor);
             });
           }}
-          triggerClassName="orca-btn orca-btn--sm orca-btn--ghost"
+          triggerClassName="orrery-btn orrery-btn--sm orrery-btn--ghost"
         >
           Insert variable
         </Menu>
@@ -296,7 +296,7 @@ export function TemplateAuthoringEditor({
           Export source
         </Button>
       )}
-      <fieldset className="orca-template-preview-form" aria-label="Preview inputs">
+      <fieldset className="orrery-template-preview-form" aria-label="Preview inputs">
         <legend className={textClass("label-strong")}>Preview inputs</legend>
         <Text style="caption">
           {fields.length
@@ -344,7 +344,7 @@ export function TemplateAuthoringEditor({
             {state.preview.partialIds.join(", ") || "None"}. This is the prompt template alone: what a step sends, with
             the instructions and deliverables the engine adds, is under that step in the workflow editor.
           </Text>
-          <pre className={`orca-yaml ${textClass("mono-log")}`} aria-label="Rendered prompt">
+          <pre className={`orrery-yaml ${textClass("mono-log")}`} aria-label="Rendered prompt">
             {state.preview.text}
           </pre>
         </div>
@@ -370,7 +370,7 @@ export function TemplateAuthoringEditor({
         </div>
       )}
       <div
-        className={`orca-draftbar ${textClass("caption")}`}
+        className={`orrery-draftbar ${textClass("caption")}`}
         role="group"
         aria-label="Unsaved prompt template changes"
       >

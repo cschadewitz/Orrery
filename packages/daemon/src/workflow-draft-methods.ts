@@ -4,8 +4,8 @@
  * other method - opening one included, since it writes a file - is a configuration write,
  * present only when the daemon is writable.
  */
-import { OrcaError } from "@orca/core";
-import { WORKFLOW_DRAFT_METHOD_CONTRACTS } from "@orca/protocol";
+import { OrreryError } from "@orrery/core";
+import { WORKFLOW_DRAFT_METHOD_CONTRACTS } from "@orrery/protocol";
 import type { MethodContext, MethodTable } from "./methods.js";
 import type { DraftCaller } from "./workflow-drafts.js";
 
@@ -20,7 +20,10 @@ function service(ctx: MethodContext): {
   caller: DraftCaller;
 } {
   if (!ctx.config?.canApply || !ctx.identity)
-    throw new OrcaError("NOT_SUPPORTED", "Workflow drafts require a workspace identity and configuration generations.");
+    throw new OrreryError(
+      "NOT_SUPPORTED",
+      "Workflow drafts require a workspace identity and configuration generations.",
+    );
   const authority = ctx.configurationAuthority ?? (async () => {});
   return {
     model: ctx.config.workflowDrafts,
@@ -104,7 +107,7 @@ export function workflowDraftMethods(writable: boolean): MethodTable {
       "workflowDrafts.dryRun": {
         params: contracts["workflowDrafts.dryRun"].params,
         handle: async (params, ctx) => {
-          if (!ctx.control) throw new OrcaError("NOT_SUPPORTED", "this daemon is read-only: it does not drive runs");
+          if (!ctx.control) throw new OrreryError("NOT_SUPPORTED", "this daemon is read-only: it does not drive runs");
           const s = service(ctx);
           const { definition, revision } = await s.model.dryRunSource(params, s.caller);
           return ctx.control.dryRun(definition, revision, params, ctx.mutationActor, {

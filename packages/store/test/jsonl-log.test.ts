@@ -4,8 +4,8 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { consoleLogger, isOrcaError, type Logger } from "@orca/core";
-import { JsonlLogDir, withFileLock } from "@orca/store";
+import { consoleLogger, isOrreryError, type Logger } from "@orrery/core";
+import { JsonlLogDir, withFileLock } from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -13,7 +13,7 @@ afterEach(async () => {
 });
 
 async function tmp(): Promise<string> {
-  const d = await mkdtemp(join(tmpdir(), "orca-log-"));
+  const d = await mkdtemp(join(tmpdir(), "orrery-log-"));
   dirs.push(d);
   return d;
 }
@@ -114,7 +114,7 @@ describe("JsonlLogDir", () => {
     const { logger, lines } = capture();
     const logs = new JsonlLogDir(d, { logger, lock: { timeoutMs: 150 } });
     await writeFile(join(d, "k.jsonl.lock"), JSON.stringify({ pid: process.pid, at: Date.now() }));
-    await expect(logs.append("k", row(1))).rejects.toSatisfy((e) => isOrcaError(e, "STORE_LOCK_TIMEOUT"));
+    await expect(logs.append("k", row(1))).rejects.toSatisfy((e) => isOrreryError(e, "STORE_LOCK_TIMEOUT"));
     // A failed append does not wedge the queue for the key.
     await unlink(join(d, "k.jsonl.lock"));
     expect((await logs.append("k", row(1))).seq).toBe(0);
@@ -133,10 +133,10 @@ describe("JsonlLogDir", () => {
     );
     expect((await logs.append("k", row(1))).seq).toBe(0);
     await writeFile(lock, JSON.stringify({ pid: 2147483647, at: 0 }));
-    await expect(logs.append("k", row(2))).rejects.toSatisfy((e) => isOrcaError(e, "STORE_LOCK_TIMEOUT"));
+    await expect(logs.append("k", row(2))).rejects.toSatisfy((e) => isOrreryError(e, "STORE_LOCK_TIMEOUT"));
     await unlink(lock);
     await mkdir(lock);
-    await expect(logs.append("k", row(2))).rejects.toSatisfy((e) => isOrcaError(e, "STORE_LOCK_TIMEOUT"));
+    await expect(logs.append("k", row(2))).rejects.toSatisfy((e) => isOrreryError(e, "STORE_LOCK_TIMEOUT"));
     expect(lines.filter((l) => l.includes("stale lock"))).toHaveLength(1);
   });
 });
@@ -189,7 +189,7 @@ describe("JsonlLogDir.rewrite (#1394)", () => {
     const log = new JsonlLogDir(d);
     await writeFile(join(d, "bad.jsonl"), '{"seq":0,"text":"a"}\nnot json\n{"seq":2,"text":"c"}\n');
     const bad = await readFile(join(d, "bad.jsonl"));
-    await expect(log.rewrite("bad", Text, (r) => r)).rejects.toSatisfy((e: unknown) => isOrcaError(e, "STORE_WRITE"));
+    await expect(log.rewrite("bad", Text, (r) => r)).rejects.toSatisfy((e: unknown) => isOrreryError(e, "STORE_WRITE"));
     expect(await readFile(join(d, "bad.jsonl"))).toEqual(bad);
     // Invalid UTF-8 inside a string of a complete, otherwise valid line: decoding would replace
     // it and JSON would still parse, so the rewrite would change a record it never touched.
@@ -204,7 +204,7 @@ describe("JsonlLogDir.rewrite (#1394)", () => {
     const malformed = await readFile(join(d, "bytes.jsonl"));
     await expect(
       log.rewrite("bytes", Text, (r) => r.map((x) => (x.seq === 0 ? { ...x, text: "-" } : x))),
-    ).rejects.toSatisfy((e: unknown) => isOrcaError(e, "STORE_WRITE"));
+    ).rejects.toSatisfy((e: unknown) => isOrreryError(e, "STORE_WRITE"));
     expect(await readFile(join(d, "bytes.jsonl"))).toEqual(malformed);
     await writeFile(join(d, "torn.jsonl"), '{"seq":0,"text":"a"}\n{"seq":1,"te');
     expect(await log.rewrite("torn", Text, (r) => r)).toBe(true);

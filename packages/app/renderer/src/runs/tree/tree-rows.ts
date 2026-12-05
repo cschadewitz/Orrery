@@ -23,7 +23,7 @@
  *   earlier step's is drawn right after that step, at the same level and marked as a fork of
  *   it: two approaches from one point read as siblings, not as unrelated steps further down.
  */
-import type { RunStatus } from "@orca/design";
+import type { RunStatus } from "@orrery/design";
 import type {
   ChildRunView,
   RunChangedParams,
@@ -31,7 +31,7 @@ import type {
   RunsGetResult,
   StepChangedParams,
   StepView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { applyRunChanged } from "../run-rows.js";
 
 /**
@@ -93,7 +93,7 @@ export interface TreeRow {
   /** The names above this row, root first — what the sticky header shows. */
   ancestors: readonly string[];
   /**
-   * A running *run*: draws an indeterminate `.orca-meter`. There is no percentage and
+   * A running *run*: draws an indeterminate `.orrery-meter`. There is no percentage and
    * there will not be one — a workflow graph with loops and conditional branches has no
    * completion fraction (docs/design/RULES.md rule 12, docs/design/60-implementation.md).
    */

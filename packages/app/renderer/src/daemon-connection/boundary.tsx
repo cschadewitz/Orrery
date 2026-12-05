@@ -59,16 +59,16 @@ export function ConnectionBoundary({
   return (
     <>
       {active !== undefined && !replace && (
-        <div ref={old} key={active} className="orca-connection-root">
+        <div ref={old} key={active} className="orrery-connection-root">
           {children}
         </div>
       )}
       {changed && !replace && (
-        <div className="orca-dialog-layer">
+        <div className="orrery-dialog-layer">
           <div
             ref={notice}
             tabIndex={-1}
-            className="orca-dialog"
+            className="orrery-dialog"
             role="dialog"
             aria-modal="true"
             aria-label="Daemon changed"

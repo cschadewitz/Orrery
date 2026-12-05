@@ -1,15 +1,15 @@
 /**
  * #710 OpenCode acceptance against the installed binary (tiers A and B).
  *
- * Runs only when `ORCA_OPENCODE_BIN` names the verified OpenCode 1.19.4 executable, which
+ * Runs only when `ORRERY_OPENCODE_BIN` names the verified OpenCode 1.19.4 executable, which
  * `.github/workflows/opencode-acceptance.yml` downloads, checks against the pinned npm
- * integrity and extracts without running any package script. Set `ORCA_REQUIRE_OPENCODE=1`
+ * integrity and extracts without running any package script. Set `ORRERY_REQUIRE_OPENCODE=1`
  * (the workflow does) to fail instead of skipping when it is missing.
  *
  * The model is a scripted stand-in: a local OpenAI-compatible endpoint on loopback that answers
  * each turn with the tool calls the prompt names (`SCRIPT [...]`), then with text once every
  * call has a result. No account, key or model spend is involved. Everything else is real:
- * ORCA's `openAcpSession` on a `LocalHost`, wrapped by the OpenCode provider guard, starting the
+ * Orrery's `openAcpSession` on a `LocalHost`, wrapped by the OpenCode provider guard, starting the
  * real `opencode acp` in an isolated profile, and every effect is observed on disk (or at the
  * stand-in, for web fetches) rather than taken from what OpenCode reports.
  */
@@ -31,7 +31,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, type AgentSpec, type PermissionRule } from "@orca/core";
+import { AgentSpecSchema, type AgentSpec, type PermissionRule } from "@orrery/core";
 import {
   LocalHost,
   OPENCODE_VERIFIED_VERSION,
@@ -40,11 +40,11 @@ import {
   withProviderGuards,
   type AgentSession,
   type SessionUpdateEvent,
-} from "@orca/agents";
+} from "@orrery/agents";
 
-const BIN = process.env.ORCA_OPENCODE_BIN;
-if (!BIN && process.env.ORCA_REQUIRE_OPENCODE === "1")
-  throw new Error("ORCA_REQUIRE_OPENCODE=1 but ORCA_OPENCODE_BIN is not set");
+const BIN = process.env.ORRERY_OPENCODE_BIN;
+if (!BIN && process.env.ORRERY_REQUIRE_OPENCODE === "1")
+  throw new Error("ORRERY_REQUIRE_OPENCODE=1 but ORRERY_OPENCODE_BIN is not set");
 const packet = new URL("../../../docs/preparation/opencode-acp-710/", import.meta.url);
 
 interface ToolStep {
@@ -178,7 +178,7 @@ describe.skipIf(!BIN)(`OpenCode ${OPENCODE_VERIFIED_VERSION}, installed binary, 
     base = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
     // The real path: on macOS the temp directory is reached through a link (/var -> /private/var),
     // and OpenCode treats a path given through it as outside the project, which it denies natively.
-    root = await realpath(await mkdtemp(join(tmpdir(), "orca-opencode-accept-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "orrery-opencode-accept-")));
     isolated = JSON.parse(await readFile(new URL("opencode.isolated.json", packet), "utf8")) as Record<string, unknown>;
   });
   afterEach(async () => {
@@ -403,7 +403,7 @@ describe.skipIf(!BIN)(`OpenCode ${OPENCODE_VERIFIED_VERSION}, installed binary, 
     const { session, asks } = await open(agent, ws, pick("reject_once"));
     await session.prompt(script(bash("touch outside.txt", elsewhere)));
     // OpenCode's external-directory check is denied natively in the profile, so nothing lands
-    // outside the workspace even though ORCA's rule allows the command by its title.
+    // outside the workspace even though Orrery's rule allows the command by its title.
     expect(await exists(join(elsewhere, "outside.txt"))).toBe(false);
     expect(asks.map((a) => a.toolCall.kind)).not.toContain("execute");
   }, 180_000);

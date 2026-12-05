@@ -6,21 +6,21 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { MemoryEntryInput, MemoryEventInput } from "@orca/core";
+import type { MemoryEntryInput, MemoryEventInput } from "@orrery/core";
 import {
   fileStores,
   openUserMemoryHome,
   restoreUserMemoryHome,
   userMemoryHomeDir,
   USER_MEMORY_HOME,
-} from "@orca/store";
+} from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
   for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
 });
 async function tmp(): Promise<string> {
-  const d = await mkdtemp(join(tmpdir(), "orca-user-memory-"));
+  const d = await mkdtemp(join(tmpdir(), "orrery-user-memory-"));
   dirs.push(d);
   return d;
 }

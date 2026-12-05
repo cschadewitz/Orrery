@@ -6,10 +6,10 @@
  * retry, on "stop". A window that has reset, or a workflow without the setting, holds nothing.
  */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, type AgentSession, type AgentUsageLimits, type OpenSessionOptions } from "@orca/agents";
-import { FakeClock, parseOrcaConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry, type AgentSession, type AgentUsageLimits, type OpenSessionOptions } from "@orrery/agents";
+import { FakeClock, parseOrreryConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 import { heldAttemptAnswer } from "../src/executors/usage-hold.js";
 import type { StepContext } from "../src/executors/types.js";
 
@@ -46,7 +46,7 @@ const limits = (usedPercent: number, resetsAt = "2026-12-03T12:00:00.000Z"): Age
 });
 
 function setup(hold: string, report: AgentUsageLimits, pausing = true, second?: string) {
-  const config = parseOrcaConfig({ agents: [{ id: "codex", command: "unused", roles: ["coder"] }] });
+  const config = parseOrreryConfig({ agents: [{ id: "codex", command: "unused", roles: ["coder"] }] });
   const workflows = new WorkflowRegistry();
   workflows.register(parseWorkflow(workflow(hold, second)));
   const prompts: string[] = [];

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ConfigApplyResult } from "@orca/protocol";
+import type { ConfigApplyResult } from "@orrery/protocol";
 import { ConfigModel } from "../src/config-model.js";
 import { TemplateAuthoringService } from "../src/template-authoring.js";
 
@@ -45,11 +45,14 @@ const SHIP = [
 ].join("\n");
 
 async function fixture(options: { apply?: (dir: string) => Promise<ConfigApplyResult["outcome"] | undefined> } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-template-rename-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-template-rename-"));
   dirs.push(dir);
   await mkdir(join(dir, "templates", "sdlc"), { recursive: true });
   await mkdir(join(dir, "workflows"));
-  await writeFile(join(dir, "orca.config.yaml"), "templates: ['templates/**/*.md']\nworkflows: ['workflows/*.yaml']\n");
+  await writeFile(
+    join(dir, "orrery.config.yaml"),
+    "templates: ['templates/**/*.md']\nworkflows: ['workflows/*.yaml']\n",
+  );
   await writeFile(join(dir, "templates", "sdlc", "review.md"), REVIEW);
   await writeFile(join(dir, "templates", "outer.md"), "---\nid: outer\n---\nFirst {{>sdlc/review}} then {{> other}}\n");
   await writeFile(join(dir, "templates", "other.md"), "---\nid: other\n---\nOther\n");
@@ -251,7 +254,7 @@ describe("renaming a prompt template (#1606)", () => {
     const before = await f.service.read(target, authorize);
     const key = before.assets.find((asset) => asset.id === "sdlc/review")!.key;
     await writeFile(
-      join(f.dir, ".orca-template-history.json"),
+      join(f.dir, ".orrery-template-history.json"),
       JSON.stringify([{ key, revision: "a".repeat(64), at: new Date(0).toISOString() }]) + "\n",
     );
     const params = await renaming(f, "sdlc/review", "sdlc/critique");
@@ -340,7 +343,7 @@ describe("renaming a prompt template (#1606)", () => {
     const f = await fixture();
     const before = await f.service.read(target, authorize);
     const key = before.assets.find((asset) => asset.id === "sdlc/review")!.key;
-    const history = join(f.dir, ".orca-template-history.json");
+    const history = join(f.dir, ".orrery-template-history.json");
     await writeFile(history, JSON.stringify([{ key, revision: "a".repeat(64), at: new Date(0).toISOString() }]) + "\n");
     const params = await renaming(f, "sdlc/review", "sdlc/critique");
     const review = await f.service.rename({ ...params, validateOnly: true }, authorize);

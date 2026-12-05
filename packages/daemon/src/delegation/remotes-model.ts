@@ -2,7 +2,7 @@
  * `remotes.list` and `remotes.enroll` (#1206, protocol 2.13): delegation remotes enrolled by the
  * daemon that owns the workspace.
  *
- * `orca-cli remote enroll` writes the enrollment files from a separate CLI process, which a
+ * `orrery remote enroll` writes the enrollment files from a separate CLI process, which a
  * workspace the desktop app set up in first-run refuses ("First-run mutation requires owned
  * daemon admission"): only the daemon the app launched holds that workspace's writer fence. This
  * is the same enrollment run inside that daemon. It takes the same enrollment lock, makes the
@@ -12,7 +12,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { OrcaError, workflowsDelegatedTo, type OrcaConfig, type RemoteDaemonSpec } from "@orca/core";
+import { OrreryError, workflowsDelegatedTo, type OrreryConfig, type RemoteDaemonSpec } from "@orrery/core";
 import type {
   RemoteEnrollmentView,
   RemotesBindingParams,
@@ -22,8 +22,8 @@ import type {
   RemotesEnrollResult,
   RemotesListResult,
   RemoteView,
-} from "@orca/protocol";
-import type { SshTunnel } from "@orca/protocol/remote-access";
+} from "@orrery/protocol";
+import type { SshTunnel } from "@orrery/protocol/remote-access";
 import {
   credentialIdOf,
   durableEnrollment,
@@ -39,7 +39,7 @@ import { parseRemoteCredential, readRemoteCredential, remoteFiles, remoteProfile
 export interface RemotesSource {
   configDir: string;
   /** The active generation's remotes and agents: the ones delegation uses. */
-  config: () => Pick<OrcaConfig, "remotes" | "agents"> & Partial<Pick<OrcaConfig, "pools">>;
+  config: () => Pick<OrreryConfig, "remotes" | "agents"> & Partial<Pick<OrreryConfig, "pools">>;
   /** This daemon's delegation receipts (the store's `delegations/`). */
   receiptsDir: string;
   /** The principal a remote issues this workspace's credential to (`delegate-<workspace id>`). */
@@ -128,7 +128,7 @@ function canonical(value: unknown): unknown {
 
 /** The workflows a config's agents delegate to one remote, through its id or a pool (#1237). */
 function delegatedWorkflows(
-  config: Pick<OrcaConfig, "agents"> & Partial<Pick<OrcaConfig, "pools">>,
+  config: Pick<OrreryConfig, "agents"> & Partial<Pick<OrreryConfig, "pools">>,
   id: string,
 ): string[] {
   return workflowsDelegatedTo(config, id);
@@ -175,7 +175,7 @@ function enrollmentView(remote: RemoteDaemonSpec, file: string): RemoteEnrollmen
 export function remotesModel(source: RemotesSource): RemotesModel {
   const view = (
     remote: RemoteDaemonSpec,
-    config: Pick<OrcaConfig, "agents"> & Partial<Pick<OrcaConfig, "pools">>,
+    config: Pick<OrreryConfig, "agents"> & Partial<Pick<OrreryConfig, "pools">>,
   ): RemoteView => {
     const files = remoteFiles(source.configDir, remote);
     return {
@@ -212,19 +212,19 @@ export function remotesModel(source: RemotesSource): RemotesModel {
     return `sha256:${createHash("sha256").update(JSON.stringify(shape)).digest("hex")}`;
   };
   const unknown = (id: string) =>
-    new OrcaError(
+    new OrreryError(
       "CONFIG_INVALID",
       `No remotes[] entry in the active configuration has id ${id}. Add it, save and apply, then enroll.`,
       { id },
     );
   const tailnetBound = (id: string) =>
-    new OrcaError(
+    new OrreryError(
       "DELEGATION_REFUSED",
-      `Remote ${id} is bound to a machine on your tailnet, and this app cannot read that binding. Nothing was sent to it. Update the app, or enroll it with \`orca-cli remote enroll ${id}\`.`,
+      `Remote ${id} is bound to a machine on your tailnet, and this app cannot read that binding. Nothing was sent to it. Update the app, or enroll it with \`orrery remote enroll ${id}\`.`,
       { reason: "tailnet-bound", id },
     );
   const fenced = () =>
-    new OrcaError(
+    new OrreryError(
       "DELEGATION_REFUSED",
       "This daemon no longer holds the workspace's writer fence, so it cannot enroll a remote for it. Reconnect from the desktop app and try again.",
       { reason: "not-enrolled" },
@@ -260,7 +260,7 @@ export function remotesModel(source: RemotesSource): RemotesModel {
       if (!remote) throw unknown(params.id);
       const files = remoteFiles(source.configDir, remote);
       const changed = () =>
-        new OrcaError(
+        new OrreryError(
           "DELEGATION_REFUSED",
           `Remote ${remote.id} changed since you reviewed it (its entry, credential, enrollment or pinned keys). Nothing was sent to it; review it again and enroll.`,
           { reason: "remote-changed", id: remote.id },
@@ -282,7 +282,7 @@ export function remotesModel(source: RemotesSource): RemotesModel {
         if (reviewed && !sameResolution(resolveCredential(files), resolved)) throw changed();
       };
       if (params.credential !== undefined && params.rotate)
-        throw new OrcaError("CONFIG_INVALID", "A saved credential cannot be combined with issuing a new one.");
+        throw new OrreryError("CONFIG_INVALID", "A saved credential cannot be combined with issuing a new one.");
       const profile = remoteProfile(remote);
       const workflows = delegatedWorkflows(config, remote.id);
       // A pasted credential stays in memory: enrollment proves it under its lock and saves it in
@@ -293,9 +293,9 @@ export function remotesModel(source: RemotesSource): RemotesModel {
       if (params.credential !== undefined) {
         token = parseRemoteCredential(params.credential);
         if (token === undefined)
-          throw new OrcaError(
+          throw new OrreryError(
             "CONFIG_INVALID",
-            "That is not an ORCA credential. Paste the token, or the whole output of `orca-cli auth issue <name> --preset client --json` on the remote (its serverCommand).",
+            "That is not an Orrery credential. Paste the token, or the whole output of `orrery auth issue <name> --preset client --json` on the remote (its serverCommand).",
           );
         saveToken = true;
       }

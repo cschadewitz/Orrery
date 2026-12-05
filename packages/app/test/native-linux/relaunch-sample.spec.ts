@@ -25,7 +25,7 @@ import {
   type Workspace,
 } from "./flows.js";
 
-const SAMPLE = "orca-beta-local-check";
+const SAMPLE = "orrery-beta-local-check";
 
 test.describe.configure({ mode: "serial" });
 
@@ -55,7 +55,7 @@ test.afterEach(async () => {
   const info = test.info();
   if (open && info.status !== info.expectedStatus) {
     const shot = await open.page.screenshot().catch(() => undefined);
-    if (shot) await info.attach("orca-window", { body: shot, contentType: "image/png" });
+    if (shot) await info.attach("orrery-window", { body: shot, contentType: "image/png" });
   }
   if (open) {
     await quit(session, open, "x11").catch(() => open?.app.close());

@@ -16,14 +16,14 @@
 import { constants } from "node:fs";
 import { access, lstat, open, realpath } from "node:fs/promises";
 import { delimiter, isAbsolute, join } from "node:path";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import {
   AGENT_DETECT_PRESETS,
   AGENT_DETECT_PRESET_IDS,
   type AgentCommandDetection,
   type AgentsDetectParams,
   type AgentsDetectResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 type CommandState = Exclude<AgentCommandDetection["state"], "remote">;
 
@@ -118,7 +118,7 @@ function targets(params: AgentsDetectParams, agent: (id: string) => DetectableAg
   const agentIds = params.agents ?? [];
   const unknown = agentIds.filter((id) => agent(id) === undefined);
   if (unknown.length)
-    throw new OrcaError(
+    throw new OrreryError(
       "AGENT_NOT_FOUND",
       `agents.detect looks only for configured agents; not configured: ${unknown.map((id) => `'${id}'`).join(", ")}`,
       {

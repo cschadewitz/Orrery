@@ -22,7 +22,7 @@
 import { mkdir, open, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import { replaceFile } from "./durable-file.js";
 import { withFileLock } from "./file-lock.js";
 
@@ -85,7 +85,7 @@ interface UsageFile {
 const JOURNAL_ID = /^[a-z0-9][a-z0-9_-]{0,127}$/;
 function checkJournalId(journalId: string): string {
   if (!JOURNAL_ID.test(journalId))
-    throw new OrcaError("MEMORY_INVALID", `not a memory journal id: ${journalId}`, { journalId });
+    throw new OrreryError("MEMORY_INVALID", `not a memory journal id: ${journalId}`, { journalId });
   return journalId;
 }
 
@@ -189,7 +189,7 @@ export class FileMemoryUsage implements MemoryUsageLog {
       parsed = undefined;
     }
     if (!parsed?.success)
-      throw new OrcaError("MEMORY_INVALID", `the memory read counters in ${file} cannot be read`, {
+      throw new OrreryError("MEMORY_INVALID", `the memory read counters in ${file} cannot be read`, {
         reason: "usage-unreadable",
         file,
       });

@@ -10,7 +10,7 @@ import {
 } from "../src/main/mac-candidate-manifest.js";
 const fixture = new URL("../../../tools/deploy/tests/native-mac/fixtures/valid/", import.meta.url);
 const bytes = readFileSync(new URL("delivery/native-mac-artifact.json", fixture));
-const identity = readFileSync(new URL("ORCA.app/Contents/Resources/orca-build.json", fixture));
+const identity = readFileSync(new URL("Orrery.app/Contents/Resources/orrery-build.json", fixture));
 
 describe("#402 manifest shape and sealed identity", () => {
   it("reads the unchanged fixture and preserves opaque plist strings and the real stub daemon hash", () => {
@@ -18,7 +18,7 @@ describe("#402 manifest shape and sealed identity", () => {
     expect(manifest.kind).toBe("fixture");
     expect(manifest.identity.bundleVersion).toBe("0007.02");
     expect(matchesSealedMacIdentity(manifest, identity)).toBe(true);
-    expect(sha256(readFileSync(new URL("ORCA.app/Contents/Resources/daemon/orca-daemon.mjs.txt", fixture)))).toBe(
+    expect(sha256(readFileSync(new URL("Orrery.app/Contents/Resources/daemon/orrery-daemon.mjs.txt", fixture)))).toBe(
       manifest.identity.daemon.sha256,
     );
     expect(matchesSealedMacIdentity(manifest, Buffer.concat([identity, Buffer.from(" ")]))).toBe(false);

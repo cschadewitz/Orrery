@@ -2,9 +2,9 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { parseOrcaConfig, silentLogger } from "@orca/core";
-import { FileContinuationLocatorStore } from "@orca/store";
-import type { ExecutionResumeAuthority } from "@orca/engine";
+import { parseOrreryConfig, silentLogger } from "@orrery/core";
+import { FileContinuationLocatorStore } from "@orrery/store";
+import type { ExecutionResumeAuthority } from "@orrery/engine";
 import { bootstrap } from "../../../cli/src/bootstrap.js";
 import { AdmissionRetryModel, neverAttached } from "../../../daemon/src/admission-retry.js";
 import { RequestSubmissionModel } from "../../../daemon/src/request-submission.js";
@@ -18,7 +18,7 @@ import {
   createDaemonIdentity,
   orchestratorResolver,
   startDaemon,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 interface Config {
   workspace: string;
   workspaceId: string;
@@ -30,7 +30,7 @@ interface Config {
 const config = JSON.parse(await readFile(process.argv[2]!, "utf8")) as Config;
 const app = await bootstrap({
   configDir: config.workspace,
-  config: parseOrcaConfig({ workflows: ["*.yaml"], templates: [], program: { workflow: "flow" } }),
+  config: parseOrreryConfig({ workflows: ["*.yaml"], templates: [], program: { workflow: "flow" } }),
   logger: silentLogger,
 });
 const credentials = new CredentialStore();
@@ -70,7 +70,7 @@ const admissions = new AdmissionRetryModel({
   executionFailed: () => {},
 });
 const locators = new FileContinuationLocatorStore({
-  storeDir: join(config.workspace, ".orca"),
+  storeDir: join(config.workspace, ".orrery"),
   execution: orc.stores.execution,
   retries: app.retryClaimStore,
 });
@@ -84,11 +84,11 @@ const continuations = new ContinuationAdmissionModel({
 const reads = new ReadModel({ orchestrator: orc });
 const control = new ControlModel({ orchestrator: orc, reads });
 const daemon = await startDaemon({
-  orcaVersion: config.version,
+  orreryVersion: config.version,
   capabilities: ["runs.read", "runs.control", "runs.subscribe"],
   identity,
   workspaceId: identity.workspaceId,
-  storeDir: join(config.workspace, ".orca"),
+  storeDir: join(config.workspace, ".orrery"),
   source: orc,
   reads,
   control,

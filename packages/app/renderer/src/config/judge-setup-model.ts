@@ -7,7 +7,7 @@
  *
  * A plain module with a plain test, like `config-model.ts`.
  */
-import type { JudgeKeyState, JudgeKind, JudgeStatusResult } from "@orca/protocol";
+import type { JudgeKeyState, JudgeKind, JudgeStatusResult } from "@orrery/protocol";
 
 export type JudgeStepState = "done" | "todo" | "blocked";
 
@@ -61,7 +61,7 @@ export function judgeSetupSteps(status: JudgeStatusResult): readonly JudgeStep[]
       title: "Judge settings",
       state: "todo",
       detail:
-        "Name a judge under review.plainRules.judge in orca.config.yaml: its provider, its https destination, and the secret reference that holds its key.",
+        "Name a judge under review.plainRules.judge in orrery.config.yaml: its provider, its https destination, and the secret reference that holds its key.",
     });
   else if (config.state === "invalid")
     steps.push({
@@ -87,7 +87,7 @@ export function judgeSetupSteps(status: JudgeStatusResult): readonly JudgeStep[]
       title: "Disclosure grant",
       state: "blocked",
       detail:
-        "ORCA is running without credentials, which keep no grants, so no judge is used. Run it with token authentication.",
+        "Orrery is running without credentials, which keep no grants, so no judge is used. Run it with token authentication.",
     });
   else if (config.state === "configured") {
     const enabled = status.grants.filter((g) => g.enabled);
@@ -113,7 +113,7 @@ export function judgeSetupSteps(status: JudgeStatusResult): readonly JudgeStep[]
               `Your runs may not yet show the judge ${missing.map((g) => KIND_WORDS[g.kind]).join(", ")}. ` +
               `An owner grants that when issuing you a credential, with --judge-disclosure` +
               (flags.length > 0 ? ` and --judge-disclosure-kind for ${flags.join(", ")}` : "") +
-              `; see orca auth issue --help. The grant names this judge's destination and provider only.`,
+              `; see orrery auth issue --help. The grant names this judge's destination and provider only.`,
           },
     );
   }
@@ -135,7 +135,7 @@ export function judgeSetupSteps(status: JudgeStatusResult): readonly JudgeStep[]
             title: "Daily budget",
             state: "todo",
             detail: "Create the judge's daily budget. The day you create it counts as spent.",
-            command: "orca judge budget init",
+            command: "orrery judge budget init",
           }
         : budget.state === "refused"
           ? {
@@ -143,7 +143,7 @@ export function judgeSetupSteps(status: JudgeStatusResult): readonly JudgeStep[]
               title: "Daily budget",
               state: "todo",
               detail: "The budget cannot be trusted as it is, for example after the store was restored. Replace it.",
-              command: "orca judge budget reset",
+              command: "orrery judge budget reset",
             }
           : {
               id: "budget",
@@ -167,7 +167,7 @@ export function judgeSetupSteps(status: JudgeStatusResult): readonly JudgeStep[]
             title: "Turn on",
             state: "todo",
             detail:
-              "Opt in with review.plainRules.enabled: true in orca.config.yaml. Until you do, nothing is sent to the judge and every call these rules would cover goes to you.",
+              "Opt in with review.plainRules.enabled: true in orrery.config.yaml. Until you do, nothing is sent to the judge and every call these rules would cover goes to you.",
           },
     );
   return steps;
@@ -181,12 +181,12 @@ function keyStep(credential: string, key: JudgeKeyState): JudgeStep {
     case "missing":
       return step(
         "todo",
-        `The judge can use ${credential}, but its variable is unset or empty on this machine. Set it, then restart ORCA.`,
+        `The judge can use ${credential}, but its variable is unset or empty on this machine. Set it, then restart Orrery.`,
       );
     case "not-found":
       return step(
         "todo",
-        `There is no secret reference named ${credential}. Add it under secrets in orca.config.yaml.`,
+        `There is no secret reference named ${credential}. Add it under secrets in orrery.config.yaml.`,
       );
     case "destination-mismatch":
       return step("todo", `${credential} is not pinned to this judge's destination. Give it the judge's destination.`);

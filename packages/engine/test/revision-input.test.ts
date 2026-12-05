@@ -1,6 +1,6 @@
 /** Shared service fixtures: one durable journal marker owns correction, supersession and branch; retry facility is a #331 fixture. */
 import { describe, expect, it } from "vitest";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import {
   RevisionInputService,
   createRevisionInputServices,
@@ -20,7 +20,7 @@ import {
 import { RevisionDelivery, rejectUndeliveredRevision } from "../src/revision-delivery.js";
 import type { RevisionCommand, RevisionReceipt, PendingRevisionTarget } from "../../core/src/model/revision-input.js";
 
-const stale = () => new OrcaError("RUN_STATE", "stale revision fixture"); // REVISION_STALE is in the reserved integration patch.
+const stale = () => new OrreryError("RUN_STATE", "stale revision fixture"); // REVISION_STALE is in the reserved integration patch.
 const boundary = (): RevisionBoundary => ({
   target: { runId: "run", stepRunId: "gate", requestId: "ask", destinationId: "dest", expectedRevision: "v0" },
   capability: {
@@ -60,12 +60,12 @@ class Journal implements RevisionJournal {
         commit: async (change) => {
           if (this.fail === "before") {
             this.fail = undefined;
-            throw new OrcaError("STORE_WRITE", "interrupted");
+            throw new OrreryError("STORE_WRITE", "interrupted");
           }
           this.apply(change);
           if (this.fail === "after") {
             this.fail = undefined;
-            throw new OrcaError("STORE_WRITE", "response lost");
+            throw new OrreryError("STORE_WRITE", "response lost");
           }
         },
         transition: async (record, version) => {
@@ -140,7 +140,7 @@ class Claims implements RetryClaims {
       retry.idempotencyKey ?? crypto.randomUUID(),
     ]);
     const found = this.entries.get(id);
-    if (found && found.command !== canonical) throw new OrcaError("RUN_STATE", "retry conflict fixture");
+    if (found && found.command !== canonical) throw new OrreryError("RUN_STATE", "retry conflict fixture");
     if (found?.result)
       return { state: "resolved", operationId: id, replayed: true, result: structuredClone(found.result) as R };
     const entry = found ?? { command: canonical };
@@ -162,7 +162,7 @@ function setup(journal = new Journal(), retries = new Claims()) {
   let revoked = false;
   let content = true;
   const mutate = async (runId: string) => {
-    if (revoked || runId !== "run") throw new OrcaError("RUN_NOT_FOUND", "unavailable");
+    if (revoked || runId !== "run") throw new OrreryError("RUN_NOT_FOUND", "unavailable");
   };
   const access = {
     principalId: "human",

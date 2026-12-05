@@ -1,5 +1,5 @@
 /**
- * Launch, observe and quit the *installed* ORCA package inside a `NativeSession`.
+ * Launch, observe and quit the *installed* Orrery package inside a `NativeSession`.
  *
  * Playwright drives the packaged binary through `executablePath`, so this is the same file
  * a tester starts from the menu. That works because the package leaves Electron's
@@ -11,7 +11,7 @@ import { readdir, readFile, readlink } from "node:fs/promises";
 import type { NativeSession } from "./session.js";
 
 /** The package's install path (build/linux/after-install.tpl, docs/INSTALL-LINUX.md). */
-export const EXECUTABLE = process.env.ORCA_NATIVE_EXECUTABLE ?? "/opt/ORCA/orca-desktop";
+export const EXECUTABLE = process.env.ORRERY_NATIVE_EXECUTABLE ?? "/opt/Orrery/orrery-desktop";
 
 /**
  * How long a reopened window may take to be visible. The #860 fix shows the window on
@@ -74,7 +74,7 @@ export async function windowVisible(app: ElectronApplication, started: number): 
       .catch(() => false);
     if (visible) return Date.now() - started;
     if (Date.now() > deadline)
-      throw new Error(`No ORCA window became visible within ${VISIBLE_BUDGET_MS} ms of launch (#858)`);
+      throw new Error(`No Orrery window became visible within ${VISIBLE_BUDGET_MS} ms of launch (#858)`);
     await sleep(100);
   }
 }
@@ -86,7 +86,7 @@ export async function windowVisible(app: ElectronApplication, started: number): 
  */
 export async function requireSandbox(main: number): Promise<void> {
   const mainArgs = await commandLine(main);
-  if (mainArgs.includes("--no-sandbox")) throw new Error("ORCA was launched with --no-sandbox");
+  if (mainArgs.includes("--no-sandbox")) throw new Error("Orrery was launched with --no-sandbox");
   const mainNamespace = await readlink(`/proc/${main}/ns/user`);
   const deadline = Date.now() + 10_000;
   for (;;) {
@@ -102,7 +102,7 @@ export async function requireSandbox(main: number): Promise<void> {
       }
       return;
     }
-    if (Date.now() > deadline) throw new Error("No ORCA renderer process found to check the sandbox");
+    if (Date.now() > deadline) throw new Error("No Orrery renderer process found to check the sandbox");
     await sleep(200);
   }
 }
@@ -128,7 +128,7 @@ export async function commandLine(pid: number): Promise<string> {
 /**
  * Quit the way a person does and require that the app and its bundled daemon are all gone.
  *
- * On X11 that is a real Ctrl+Q sent to the ORCA window by xdotool: Playwright's own key
+ * On X11 that is a real Ctrl+Q sent to the Orrery window by xdotool: Playwright's own key
  * presses go through the DevTools protocol into the page and never reach Electron's menu
  * accelerators. Headless Wayland has no input injection, so there the app menu's own Quit
  * item is clicked from the main process, which is the action Ctrl+Q is bound to.
@@ -141,8 +141,8 @@ export async function quit(session: NativeSession, launched: Launched, backend: 
     else child.once("exit", () => resolve());
   });
   if (backend === "x11") {
-    const [window] = await session.visibleWindows("^ORCA$");
-    if (!window) throw new Error("No visible X11 window named ORCA to send Ctrl+Q to");
+    const [window] = await session.visibleWindows("^Orrery$");
+    if (!window) throw new Error("No visible X11 window named Orrery to send Ctrl+Q to");
     await session.key(window, "ctrl+q");
   } else {
     const clicked = await app.evaluate(({ Menu }) => {
@@ -169,7 +169,7 @@ export async function quit(session: NativeSession, launched: Launched, backend: 
   const timer = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 15_000));
   if ((await Promise.race([exit, timer])) === "timeout") {
     await app.close().catch(() => undefined);
-    throw new Error(`Quit (${backend}) did not end ORCA within 15 s`);
+    throw new Error(`Quit (${backend}) did not end Orrery within 15 s`);
   }
   await noneLeft();
 }
@@ -182,7 +182,7 @@ export async function noneLeft(timeout = 15_000): Promise<void> {
     if (left.length === 0) return;
     if (Date.now() > deadline) {
       const lines = await Promise.all(left.map(async (pid) => `${pid} ${await commandLine(pid)}`));
-      throw new Error(`ORCA processes outlived quit:\n${lines.join("\n")}`);
+      throw new Error(`Orrery processes outlived quit:\n${lines.join("\n")}`);
     }
     await sleep(200);
   }

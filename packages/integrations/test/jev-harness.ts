@@ -4,8 +4,8 @@
  * records an artifact so a run has something to judge without an agent. A `ScriptedJevProvider`
  * answers from a queue and keeps every request it saw.
  */
-import { AgentRegistry, LocalHost } from "@orca/agents";
-import { FakeClock, parseWorkflow, TemplateRegistry, WorkflowRegistry, type RunState } from "@orca/core";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
+import { FakeClock, parseWorkflow, TemplateRegistry, WorkflowRegistry, type RunState } from "@orrery/core";
 import {
   builtinExecutors,
   completed,
@@ -14,9 +14,9 @@ import {
   Orchestrator,
   PlanService,
   type OrchestratorOptions,
-} from "@orca/engine";
-import { createJevEvalPlugin, type JevEvalOptions, type JevProvider, type JevRequest } from "@orca/integrations";
-import { memoryStores } from "@orca/store";
+} from "@orrery/engine";
+import { createJevEvalPlugin, type JevEvalOptions, type JevProvider, type JevRequest } from "@orrery/integrations";
+import { memoryStores } from "@orrery/store";
 
 type Scripted = { body: unknown } | { throws: Error };
 
@@ -153,7 +153,7 @@ export const GOOD_ANSWERS = {
 
 /**
  * seed two artifacts -> jev -> a decision on the choice -> a decision on a noul threshold. The
- * routing is ORCA's: the model answers, the expressions decide.
+ * routing is Orrery's: the model answers, the expressions decide.
  */
 export const ROUTED = `
 id: routed

@@ -1,15 +1,15 @@
 {
-  "name": "orca",
+  "name": "orrery",
   "version": "0.8.0",
   "private": true,
-  "description": "ORCA - Orchestration Runtime for Coding Agents. A workflow engine that sits above AI-SDLC agent steps, passing artifacts between agents over ACP.",
+  "description": "Orrery - orchestration for coding agents. A workflow engine that sits above AI-SDLC agent steps, passing artifacts between agents over ACP.",
   "type": "module",
   "engines": {
     "node": ">=24"
   },
   "packageManager": "pnpm@12.4.2",
   "scripts": {
-    "build": "tsc -b tsconfig.build.json && pnpm --filter @orca/app run build:renderer",
+    "build": "tsc -b tsconfig.build.json && pnpm --filter @orrery/app run build:renderer",
     "clean": "rm -rf packages/*/dist packages/*/tsconfig.tsbuildinfo",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -33,14 +33,14 @@
     "design:build": "node packages/design/build-tokens.js",
     "design:check": "node packages/design/build-tokens.js --check",
     "design:fonts": "node tools/font-build/build-fonts.js",
-    "orca": "tsx packages/cli/src/main.ts",
+    "orrery": "tsx packages/cli/src/main.ts",
     "demo": "tsx packages/cli/src/main.ts demo",
-    "demo:seed": "node tools/demo-seed/build.mjs && node tools/demo-seed/dist/orca-demo-seed/seed.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit && pnpm --filter @orca/app run typecheck:renderer"
+    "demo:seed": "node tools/demo-seed/build.mjs && node tools/demo-seed/dist/orrery-demo-seed/seed.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && pnpm --filter @orrery/app run typecheck:renderer"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@orca/eslint-config": "workspace:*",
+    "@orrery/eslint-config": "workspace:*",
     "@playwright/test": "^1.65.1",
     "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",

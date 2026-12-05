@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { StoreStatus } from "@orca/protocol";
+import type { StoreStatus } from "@orrery/protocol";
 import { StoreSwitchRestart, takeStoreSwitchRequest, writeStoreSwitchRequest } from "../src/main/store-switch.js";
 import { UpdatePreflightRefusal, type UpdateGuards } from "../src/main/updates.js";
 import type { StoreSwitchState } from "../src/store-switch-contract.js";
@@ -90,10 +90,10 @@ describe("StoreSwitchRestart", () => {
       "request:/w:true:files",
       "relaunch",
     ]);
-    expect(state).toMatchObject({ phase: "restarting", to: "files", message: "Restarting ORCA to switch to files" });
+    expect(state).toMatchObject({ phase: "restarting", to: "files", message: "Restarting Orrery to switch to files" });
   });
 
-  it("drains and stops the daemon exactly, settles it, records the request, then restarts ORCA", async () => {
+  it("drains and stops the daemon exactly, settles it, records the request, then restarts Orrery", async () => {
     const r = rig();
     const state = await r.restart.restart();
     expect(r.calls).toEqual([
@@ -105,7 +105,7 @@ describe("StoreSwitchRestart", () => {
       "relaunch",
     ]);
     expect(state.phase).toBe("restarting");
-    // Held until ORCA restarts: a second ask does nothing.
+    // Held until Orrery restarts: a second ask does nothing.
     await r.restart.restart();
     expect(r.relaunch).toHaveBeenCalledTimes(1);
   });
@@ -167,7 +167,7 @@ describe("StoreSwitchRestart", () => {
     for (const failure of failures) {
       const r = rig(failure);
       const state = await r.restart.restart();
-      expect(state).toMatchObject({ phase: "error", message: expect.stringContaining("Quit and reopen ORCA") });
+      expect(state).toMatchObject({ phase: "error", message: expect.stringContaining("Quit and reopen Orrery") });
       expect(r.relaunch).not.toHaveBeenCalled();
       expect(r.calls).not.toContain("resume");
       expect(r.calls.filter((c) => c.startsWith("request:"))).toEqual([]);
@@ -185,13 +185,13 @@ describe("StoreSwitchRestart", () => {
 });
 
 describe("store switch request", () => {
-  const file = () => join(mkdtempSync(join(tmpdir(), "orca-store-switch-")), "store-switch", "request.json");
+  const file = () => join(mkdtempSync(join(tmpdir(), "orrery-store-switch-")), "store-switch", "request.json");
   const dir = (path: string, ino: string) => ({ path, dev: "1", ino, uid: "1000" });
   /** The workspace's and store's directory identity, as the fence reads it; a replacement changes the inode. */
   let inode = "10";
   const directories = (workspace: string) => ({
     workspace: dir(workspace, inode),
-    store: dir(join(workspace, ".orca"), `${inode}1`),
+    store: dir(join(workspace, ".orrery"), `${inode}1`),
   });
   const write = (path: string, workspace = "/w", after = CLAIM, to: "sqlite" | "files" = "sqlite") => {
     inode = "10";

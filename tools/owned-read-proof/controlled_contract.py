@@ -150,7 +150,7 @@ def validate_plan(plan, used_tokens):
 
 
 def wire(phase, ack=False):
-    prefix = 'orca-done' if ack else 'orca-phase'
+    prefix = 'orrery-done' if ack else 'orrery-phase'
     return f"{prefix}:{phase['name']}:{phase['token']}\n".encode('ascii')
 
 

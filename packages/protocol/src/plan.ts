@@ -13,13 +13,13 @@
  *
  * - **Every method takes an explicit `planId`.** The daemon has no per-client configuration
  *   and so no default plan; `plans.list` is how a client finds one. (The CLI has a default
- *   because a checkout has an `orca.config.yaml`; a daemon serves a store, not a person.)
+ *   because a checkout has an `orrery.config.yaml`; a daemon serves a store, not a person.)
  * - **The explanation is `core`'s, verbatim.** `schedule.explain` returns the lines
- *   `explainWorkItem` produces plus the dependency and risk lines `orca plan explain` adds,
+ *   `explainWorkItem` produces plus the dependency and risk lines `orrery plan explain` adds,
  *   in that order and unchanged. The text is produced once, in `core`, and shared - a
  *   paraphrase on the wire would be a second explanation to keep true.
  * - **Nothing here carries a date estimate.** There is no "ready by", no ETA and no percent
- *   complete anywhere in these views, because ORCA cannot compute one (#174). The critical
+ *   complete anywhere in these views, because Orrery cannot compute one (#174). The critical
  *   path has a `length`, which is in the plan's own estimate units and is not a duration.
  */
 import { z } from "zod";
@@ -40,7 +40,7 @@ import {
   SchedulingStrategySchema,
   WorkItemPrioritySchema,
   WorkItemStatusSchema,
-} from "@orca/core/schemas";
+} from "@orrery/core/schemas";
 import { WorkItemViewSchema } from "./views.js";
 
 export const PLANS_LIST_METHOD = "plans.list";
@@ -57,7 +57,7 @@ export const JOURNAL_LIST_METHOD = "journal.list";
 
 /**
  * Where the scheduler put an item. Five of these are the design system's `ScheduleClass`
- * (`@orca/design`), which draws a badge for each; `done` and `failed` are the two settled
+ * (`@orrery/design`), which draws a badge for each; `done` and `failed` are the two settled
  * buckets, which a badge does not draw but a filter and a count do.
  *
  * A *cancelled* item reports `failed`. The scheduler tracks `settled.cancelled` separately
@@ -121,7 +121,7 @@ export type ItemPriorityView = z.infer<typeof ItemPriorityViewSchema>;
  */
 export const PlanViewSchema = z.object({
   id: z.string(),
-  /** Kebab-case, unique in the store, and what `orca plan --plan <key>` takes. */
+  /** Kebab-case, unique in the store, and what `orrery plan --plan <key>` takes. */
   key: z.string(),
   /** The plan's name. `title` here to match every other view's naming. */
   title: z.string(),
@@ -281,7 +281,7 @@ export const ScheduleExplainParamsSchema = z.object({
 export type ScheduleExplainParams = z.infer<typeof ScheduleExplainParamsSchema>;
 
 /**
- * The lines `orca plan explain <slug>` prints, in the same order and word for word: the
+ * The lines `orrery plan explain <slug>` prints, in the same order and word for word: the
  * item's position, what it waits on, why it is held, its priority reasons, the critical path
  * and the wave, then one line per dependency and one per risk that names it.
  *
@@ -436,7 +436,7 @@ export const DecisionViewSchema = z.object({
   supersedes: z.string().optional(),
   /**
    * When the decision is wanted by, as the decomposition wrote it. It is an input somebody
-   * stated, never a projection: ORCA computes no dates (#174).
+   * stated, never a projection: Orrery computes no dates (#174).
    */
   dueBy: z.string().optional(),
   /**
@@ -468,7 +468,7 @@ export type DecisionsListResult = z.infer<typeof DecisionsListResultSchema>;
 /**
  * One plan journal entry. `payload` travels as the journal recorded it - the entry types are
  * `core`'s `PlanEvent` union and a client that wants a particular one narrows on `type` -
- * and `summary` is the same one-line rendering `orca plan journal` prints, so a timeline row
+ * and `summary` is the same one-line rendering `orrery plan journal` prints, so a timeline row
  * needs no second fold of a payload shape it would have to keep in step.
  */
 export const PlanJournalEntryViewSchema = z.object({

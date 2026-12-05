@@ -411,7 +411,7 @@ describe("what a daemon's answer takes away", () => {
     expect(row).toBeTruthy();
     expect(row.getAttribute("aria-disabled")).toBe("true");
     // `useWritability()`'s sentence, verbatim and on the row — never a bare greyed line.
-    expect(row.querySelector(".orca-palette__why")?.textContent).toBe("no daemon is answering");
+    expect(row.querySelector(".orrery-palette__why")?.textContent).toBe("no daemon is answering");
   });
 
   /**
@@ -493,7 +493,7 @@ describe("what a daemon's answer takes away", () => {
     expect(release).toBeTruthy();
     // A daemon without the capability still cannot be written to *now*, and the row says
     // so in `useWritability()`'s words rather than disappearing.
-    expect(release!.querySelector(".orca-palette__why")?.textContent).toBe("this daemon offers no run control");
+    expect(release!.querySelector(".orrery-palette__why")?.textContent).toBe("this daemon offers no run control");
   });
 });
 
@@ -505,7 +505,7 @@ describe("a row that cannot be run is still a row the keyboard reaches", () => {
     await screen.findByText(/No daemon/i);
     await open();
 
-    /* The reason lives on the row (`.orca-palette__why`), so a roving order that stepped
+    /* The reason lives on the row (`.orrery-palette__why`), so a roving order that stepped
        over the row would put the reason out of reach of the keyboard — which is exactly
        what `Button` refuses to do with `disabledReason`
        (docs/design/40-connection-states.md). */

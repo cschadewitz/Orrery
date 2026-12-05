@@ -5,7 +5,7 @@ including #548 (`d014461b0d0b477fe828586a0f0c3dbff3de78be`), #553 and #470.
 It consumes the accepted #440 packet and #542 declarations
 (`703c422aef6df7b0af008ec53349cab3e711f2f5`), without changing their runtime architecture.
 
-`orca://launch`, the Launch work button in the Runs filter bar and the palette open the merged
+`orrery://launch`, the Launch work button in the Runs filter bar and the palette open the merged
 `GuidedLaunch` UI (#1366). It stands in the Runs list's place, and Close returns to the surface
 it was opened from.
 Existing palette admission/recovery commands remain available for their legacy protected

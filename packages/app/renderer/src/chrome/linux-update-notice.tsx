@@ -19,7 +19,7 @@ const ITEMS: readonly MenuItem[] = [
 ];
 
 function LinuxRestartControl({ state }: { state: LinuxRestartState }): JSX.Element | null {
-  const bridge = window.orca.linuxRestart;
+  const bridge = window.orrery.linuxRestart;
   const announce = useAnnounce();
   useEffect(() => {
     if (state.message) announce(state.message);
@@ -32,7 +32,7 @@ function LinuxRestartControl({ state }: { state: LinuxRestartState }): JSX.Eleme
       size="sm"
       data-app-region="no-drag"
       disabled={busy}
-      title={state.message ?? `ORCA ${state.installed} is installed. Restart to finish the update.`}
+      title={state.message ?? `Orrery ${state.installed} is installed. Restart to finish the update.`}
       onClick={() => {
         void bridge.restart().then((result) => {
           if (!result.ok) announce(result.error.message);
@@ -45,19 +45,19 @@ function LinuxRestartControl({ state }: { state: LinuxRestartState }): JSX.Eleme
 }
 
 export function LinuxUpdateNotice(): JSX.Element | null {
-  const bridge = window.orca.linuxUpdates;
+  const bridge = window.orrery.linuxUpdates;
   const [notice, setNotice] = useState(() => bridge?.read() ?? null);
-  const [installed, setInstalled] = useState(() => window.orca.linuxRestart?.read() ?? null);
+  const [installed, setInstalled] = useState(() => window.orrery.linuxRestart?.read() ?? null);
   const announce = useAnnounce();
   useEffect(() => bridge?.subscribe(setNotice), [bridge]);
-  useEffect(() => window.orca.linuxRestart?.subscribe(setInstalled), []);
+  useEffect(() => window.orrery.linuxRestart?.subscribe(setInstalled), []);
   if (installed) return <LinuxRestartControl state={installed} />;
   if (!bridge || !notice) return null;
   return (
     <span data-app-region="no-drag">
       <Menu
-        label={`ORCA ${notice.version} is available`}
-        triggerClassName={`orca-btn orca-btn--ghost orca-btn--sm ${textClass("caption")}`}
+        label={`Orrery ${notice.version} is available`}
+        triggerClassName={`orrery-btn orrery-btn--ghost orrery-btn--sm ${textClass("caption")}`}
         items={ITEMS}
         note={
           <>

@@ -21,8 +21,8 @@
 import { lstatSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
-import { OrcaError } from "@orca/core";
-import { ORCA_SQLITE_APPLICATION_ID, SQLITE_MIGRATIONS } from "./schema.js";
+import { OrreryError } from "@orrery/core";
+import { ORRERY_SQLITE_APPLICATION_ID, SQLITE_MIGRATIONS } from "./schema.js";
 
 export interface SqliteOptions {
   /** How long a write keeps retrying `SQLITE_BUSY` before `STORE_LOCK_TIMEOUT`. Default 10 s. */
@@ -102,7 +102,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 /** The built-in `node:sqlite` module, loaded on first use. */
 export function sqlite(): typeof import("node:sqlite") {
   const mod = process.getBuiltinModule?.("node:sqlite") as typeof import("node:sqlite") | undefined;
-  if (!mod) throw new OrcaError("NOT_SUPPORTED", "this Node.js runtime has no built-in SQLite (node:sqlite)");
+  if (!mod) throw new OrreryError("NOT_SUPPORTED", "this Node.js runtime has no built-in SQLite (node:sqlite)");
   return mod;
 }
 
@@ -120,14 +120,14 @@ const BINDING_SCHEMA = 2;
  * is that database and nothing else: a writable open would create a missing file and migrate an
  * empty one, so a lost or replaced database would silently become an empty store. Refused
  * (`STORE_FORMAT`): `METADATA_MISSING` (no file, or not a regular file), `METADATA_UNBOUND` (the
- * marker names no database), `METADATA_MISMATCH` (not an ORCA database, or bound to no store or
+ * marker names no database), `METADATA_MISMATCH` (not an Orrery database, or bound to no store or
  * another one), `NEWER`.
  */
 export function checkBoundSqliteMetadata(file: string, storeDir: string, storeId: string | undefined): void {
   const refuse = (reason: string, problem: string, extra: Record<string, unknown> = {}): never => {
-    throw new OrcaError(
+    throw new OrreryError(
       "STORE_FORMAT",
-      `${problem} This store keeps its metadata in SQLite, so it was not opened and nothing was changed. Put its database back with \`orca store sqlite restore <backup>\` (a backup taken by \`orca store sqlite backup\`), or restore the whole store from the backup its format marker names, then start again.`,
+      `${problem} This store keeps its metadata in SQLite, so it was not opened and nothing was changed. Put its database back with \`orrery store sqlite restore <backup>\` (a backup taken by \`orrery store sqlite backup\`), or restore the whole store from the backup its format marker names, then start again.`,
       { reason, storeDir, file, ...extra },
     );
   };
@@ -147,10 +147,10 @@ export function checkBoundSqliteMetadata(file: string, storeDir: string, storeId
       (db.prepare("PRAGMA application_id").get() as { application_id: number }).application_id,
     );
     const schema = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
-    if (applicationId !== ORCA_SQLITE_APPLICATION_ID || schema < 1)
-      refuse("METADATA_MISMATCH", `${file} is not an ORCA metadata database.`, { applicationId, schema });
+    if (applicationId !== ORRERY_SQLITE_APPLICATION_ID || schema < 1)
+      refuse("METADATA_MISMATCH", `${file} is not an Orrery metadata database.`, { applicationId, schema });
     if (schema > SQLITE_MIGRATIONS.length)
-      throw new OrcaError("STORE_FORMAT", `SQLite metadata schema ${schema} is newer than this build`, {
+      throw new OrreryError("STORE_FORMAT", `SQLite metadata schema ${schema} is newer than this build`, {
         reason: "NEWER",
         file,
         schema,
@@ -207,7 +207,7 @@ export class SqliteDatabase {
         this.db.exec("PRAGMA busy_timeout = 50");
         this.refuseNewer();
         if (this.schemaVersion() !== SQLITE_MIGRATIONS.length)
-          throw new OrcaError(
+          throw new OrreryError(
             "STORE_FORMAT",
             `SQLite metadata schema ${this.schemaVersion()} needs migrating to ${SQLITE_MIGRATIONS.length}, which a read-only open does not do`,
             { reason: "NEEDS_MIGRATION", file, schema: this.schemaVersion(), supported: SQLITE_MIGRATIONS.length },
@@ -244,7 +244,7 @@ export class SqliteDatabase {
 
   /**
    * Refuse, before anything can change the file, a database this build must not open: one from
-   * a newer build, or one that is not an ORCA metadata database at all (another application's
+   * a newer build, or one that is not an Orrery metadata database at all (another application's
    * id, or an unmarked file that already holds tables). A brand-new empty file is fine.
    */
   private refuseNewer(): void {
@@ -255,14 +255,14 @@ export class SqliteDatabase {
     );
     const tables = Number((this.db.prepare("SELECT COUNT(*) AS n FROM sqlite_schema").get() as { n: number }).n);
     const fresh = schema === 0 && applicationId === 0 && tables === 0;
-    if (!fresh && applicationId !== ORCA_SQLITE_APPLICATION_ID)
-      throw new OrcaError("STORE_FORMAT", `${this.file} is not an ORCA metadata database`, {
+    if (!fresh && applicationId !== ORRERY_SQLITE_APPLICATION_ID)
+      throw new OrreryError("STORE_FORMAT", `${this.file} is not an Orrery metadata database`, {
         reason: "FOREIGN",
         file: this.file,
         applicationId,
       });
     if (schema > known)
-      throw new OrcaError("STORE_FORMAT", `SQLite metadata schema ${schema} is newer than this build (${known})`, {
+      throw new OrreryError("STORE_FORMAT", `SQLite metadata schema ${schema} is newer than this build (${known})`, {
         reason: "NEWER",
         file: this.file,
         schema,
@@ -334,7 +334,7 @@ export class SqliteDatabase {
       } catch (error) {
         if (this.db.isTransaction) this.db.exec("ROLLBACK");
         if (busy(error)) throw error;
-        throw new OrcaError(
+        throw new OrreryError(
           "STORE_WRITE",
           `the outcome of a write to ${this.file} is unknown: re-read before retrying`,
           { file: this.file, outcome: "uncertain" },
@@ -415,7 +415,7 @@ export class SqliteDatabase {
   }
 
   private async retry<T>(attempt: () => T): Promise<T> {
-    if (this.closed) throw new OrcaError("STORE_WRITE", `SQLite metadata store ${this.file} is closed`);
+    if (this.closed) throw new OrreryError("STORE_WRITE", `SQLite metadata store ${this.file} is closed`);
     const deadline = Date.now() + this.busyDeadlineMs;
     let backoff = 1;
     for (;;) {
@@ -424,7 +424,7 @@ export class SqliteDatabase {
       } catch (error) {
         if (!busy(error)) throw error;
         if (Date.now() >= deadline)
-          throw new OrcaError(
+          throw new OrreryError(
             "STORE_LOCK_TIMEOUT",
             `SQLite metadata store ${this.file} stayed busy for ${this.busyDeadlineMs}ms`,
             { file: this.file, timeoutMs: this.busyDeadlineMs },

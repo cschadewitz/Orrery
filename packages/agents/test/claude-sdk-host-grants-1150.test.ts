@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OrcaError, type PermissionRule, type SessionConfigOption } from "@orca/core";
+import { OrreryError, type PermissionRule, type SessionConfigOption } from "@orrery/core";
 import {
   openClaudeSdkSession,
   type AgentSession,
@@ -52,12 +52,12 @@ let log: string;
 let sidecar: string;
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-hosts-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-hosts-")));
   ws = join(dir, "ws");
   bin = join(dir, "bin");
   transcripts = join(dir, "transcripts");
   log = join(dir, "stand-in.log");
-  sidecar = join(dir, "orca.permissions.json");
+  sidecar = join(dir, "orrery.permissions.json");
   await Promise.all([ws, bin, transcripts].map((d) => mkdir(d, { recursive: true })));
   for (const tool of ["bwrap", "socat"]) {
     await writeFile(join(bin, tool), "#!/bin/sh\nexit 0\n");
@@ -126,7 +126,7 @@ async function open(extra: Partial<ClaudeSdkSessionOptions> = {}, env: Record<st
     },
     startupTimeoutMs: 10_000,
     exitGraceMs: 2_000,
-    protectedPaths: { readOnly: [], noAccess: [join(dir, "orca")] },
+    protectedPaths: { readOnly: [], noAccess: [join(dir, "orrery")] },
     permissionFiles: [sidecar],
     askPermission: async (request, invocation, advice) => {
       asked.push({ request, advice });
@@ -173,7 +173,7 @@ describe.skipIf(process.platform !== "linux")("judged sandbox host grants on the
     const { session, asked, decisions } = await open({ judgePermission: fakeJudge(), judgeKinds: { network } });
     const answer = await hostAsk(session, "PKG.example.com");
     expect(answer).toMatchObject({ behavior: "allow" });
-    // Claude Code keeps the host on its own; ORCA never writes a rule for it.
+    // Claude Code keeps the host on its own; Orrery never writes a rule for it.
     expect(answer).not.toHaveProperty("updatedPermissions");
     expect(network).toHaveBeenCalledTimes(1);
     expect(network.mock.calls[0]![0].action).toMatchObject({
@@ -397,8 +397,8 @@ describe.skipIf(process.platform !== "linux")("judged sandbox host grants on the
     const error = (await turn.then(
       () => undefined,
       (e: unknown) => e,
-    )) as OrcaError;
-    expect(error).toBeInstanceOf(OrcaError);
+    )) as OrreryError;
+    expect(error).toBeInstanceOf(OrreryError);
     expect(error.details).toMatchObject({ hostGrantRevoked: true });
     expect(await say(session, "hello again")).toBe("you said: hello again");
     expect(await launches()).toHaveLength(2);
@@ -723,10 +723,10 @@ function inertLive(over: { refuseMode?: boolean } = {}) {
       unavailable: [],
     })),
     apply: vi.fn(async (control: LiveSessionControl, scope?: LiveControlScope) => {
-      if (scope && !scope.held()) throw new OrcaError("RUN_STATE", "let go");
+      if (scope && !scope.held()) throw new OrreryError("RUN_STATE", "let go");
       applied.push(control);
       if (control.kind === "permission-mode") {
-        if (over.refuseMode) throw new OrcaError("AGENT_PROTOCOL", "refused");
+        if (over.refuseMode) throw new OrreryError("AGENT_PROTOCOL", "refused");
         settings.mode = control.mode;
       } else if (control.kind === "mcp-enabled") {
         if (control.enabled) settings.off.delete(control.server);

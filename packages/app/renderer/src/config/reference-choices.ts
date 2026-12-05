@@ -1,5 +1,5 @@
 /** Reference selectors use the unsaved local config and authorized file catalog; no agent probing or defaults. */
-import type { TemplateCatalog } from "@orca/protocol";
+import type { TemplateCatalog } from "@orrery/protocol";
 import type { DocumentPath } from "./structured-form/contracts.js";
 import { isObject } from "./structured-form/collection-model.js";
 export function configurationReferenceChoices(

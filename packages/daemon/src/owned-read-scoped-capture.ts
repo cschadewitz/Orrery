@@ -1,6 +1,6 @@
 /** Inactive Linux service producer. No transport registration, native choices or qualification. */
 import { isDeepStrictEqual } from "node:util";
-import type { ActionEvidenceV1, ExecutionReceiptV1, MutationActor, PolicyPortV1 } from "@orca/core";
+import type { ActionEvidenceV1, ExecutionReceiptV1, MutationActor, PolicyPortV1 } from "@orrery/core";
 import {
   assertManagedTypedStoreBinding,
   type ManagedTypedStoreBinding,
@@ -12,13 +12,13 @@ import {
   type CreateScopedRule,
   type PendingScopedGrant,
   type PendingScopedExecution,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   assertOriginalDelivery,
   type HumanInputQuery,
   type LiveHumanInput,
   type LiveOriginalDelivery,
-} from "@orca/engine";
+} from "@orrery/engine";
 import type { DisposableFileReadParameters } from "../../engine/src/disposable-file-read.js";
 import type {
   createOwnedFileReadServiceForTest,

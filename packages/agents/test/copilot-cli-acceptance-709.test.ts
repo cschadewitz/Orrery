@@ -1,15 +1,15 @@
 /**
- * ORCA against the real GitHub Copilot CLI over ACP (#709, support levels A and B), with a
+ * Orrery against the real GitHub Copilot CLI over ACP (#709, support levels A and B), with a
  * scripted local stand-in for the model, so no GitHub account, Copilot plan, key or model
  * spend is involved: Copilot's own bring-your-own-model mode (`COPILOT_OFFLINE=true`,
  * `COPILOT_PROVIDER_BASE_URL`) points it at the stand-in. `copilot-cli-acceptance.yml`
- * installs the pinned Copilot and runs this with `ORCA_COPILOT_CLI` set to its executable;
+ * installs the pinned Copilot and runs this with `ORRERY_COPILOT_CLI` set to its executable;
  * without it there is nothing to run.
  *
  * Every session is opened the way the daemon opens one: `openAcpSession` behind the Copilot
  * provider guard. Each tool call is a shell command or file write in a fresh workspace, and
  * what it did is read from the workspace afterwards, independently of anything Copilot or
- * ORCA reports. Copilot's own state directory is fresh per test too, and is read afterwards
+ * Orrery reports. Copilot's own state directory is fresh per test too, and is read afterwards
  * for saved approvals.
  *
  * The prompt carries `SCRIPT:[...]`, one entry per model call in that conversation: either
@@ -28,7 +28,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, type AgentSpec } from "@orca/core";
+import { AgentSpecSchema, type AgentSpec } from "@orrery/core";
 import {
   COPILOT_CLI_VERIFIED_VERSIONS,
   LocalHost,
@@ -42,12 +42,12 @@ import {
   type AgentSession,
   type OpenSessionOptions,
   type SessionUpdateEvent,
-} from "@orca/agents";
+} from "@orrery/agents";
 
 /** The temporary directory without links (macOS reaches it through /var -> /private/var). */
 const TMP = realpathSync(tmpdir());
 
-const COPILOT = process.env["ORCA_COPILOT_CLI"];
+const COPILOT = process.env["ORRERY_COPILOT_CLI"];
 
 /* ------------------------------ the model stand-in ------------------------------ */
 
@@ -162,7 +162,7 @@ function profile(home: string, permissions?: unknown): AgentSpec {
       COPILOT_ALLOW_ALL: "false",
       COPILOT_OFFLINE: "true",
       COPILOT_PROVIDER_BASE_URL: model.url,
-      COPILOT_MODEL: "orca-stand-in",
+      COPILOT_MODEL: "orrery-stand-in",
       // No login: the stand-in is the provider. Keep Copilot's login-shell probe out of the run.
       COPILOT_DISABLE_LOGIN_SHELL_ENV: "1",
     },
@@ -174,7 +174,7 @@ async function openCopilot(
   answer: (r: acp.RequestPermissionRequest) => string | undefined,
   opts: { permissions?: unknown; guarded?: boolean; home?: string } = {},
 ): Promise<Opened> {
-  const root = await mkdtemp(join(TMP, "orca-copilot-accept-"));
+  const root = await mkdtemp(join(TMP, "orrery-copilot-accept-"));
   roots.push(root);
   const workspace = join(root, "workspace");
   const home = opts.home ?? join(root, "copilot-home");
@@ -223,7 +223,7 @@ describe.skipIf(!COPILOT)("Copilot CLI over ACP, real executable (#709)", { time
 
   describe("Copilot's own profile", () => {
     it("a profile reused across sessions stays clean: no saved approval, and the next session asks again", async () => {
-      const root = await mkdtemp(join(TMP, "orca-copilot-reuse-"));
+      const root = await mkdtemp(join(TMP, "orrery-copilot-reuse-"));
       roots.push(root);
       const home = join(root, "copilot-home");
       for (const n of [1, 2]) {
@@ -241,7 +241,7 @@ describe.skipIf(!COPILOT)("Copilot CLI over ACP, real executable (#709)", { time
     });
 
     it("a profile Copilot itself gave a standing URL approval is refused before the agent starts", async () => {
-      const root = await mkdtemp(join(TMP, "orca-copilot-seeded-"));
+      const root = await mkdtemp(join(TMP, "orrery-copilot-seeded-"));
       roots.push(root);
       const home = join(root, "copilot-home");
       await promisify(execFile)(COPILOT!, ["--no-auto-update", "config", "allowedUrls", "example.com"], {
@@ -400,7 +400,7 @@ describe.skipIf(!COPILOT)("Copilot CLI over ACP, real executable (#709)", { time
       }
     });
 
-    it("ORCA refuses a prompt that starts with a slash command", async () => {
+    it("Orrery refuses a prompt that starts with a slash command", async () => {
       const o = await openCopilot(pick("reject_once"));
       try {
         await expect(o.session.prompt("/allow-all on")).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
@@ -415,7 +415,7 @@ describe.skipIf(!COPILOT)("Copilot CLI over ACP, real executable (#709)", { time
     });
   });
 
-  describe("known routes outside ORCA's asks (pinned so a change is noticed)", () => {
+  describe("known routes outside Orrery's asks (pinned so a change is noticed)", () => {
     it("without the guard, '/allow-all on' in a prompt turns asks off and the next command runs unasked", async () => {
       const o = await openCopilot(pick("reject_once"), { guarded: false });
       try {

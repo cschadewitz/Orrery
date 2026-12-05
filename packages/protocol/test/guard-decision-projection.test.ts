@@ -1,6 +1,6 @@
 /** Synthetic #706 privacy/lifecycle views; no protected adapter, installed qualification or real effects. */
 import { describe, expect, it } from "vitest";
-import type { FactV1 } from "@orca/core";
+import type { FactV1 } from "@orrery/core";
 import {
   projectGuardDecision,
   type GuardDecisionProjectionInput,

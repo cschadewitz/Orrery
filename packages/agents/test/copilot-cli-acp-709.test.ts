@@ -1,9 +1,9 @@
 /**
  * GitHub Copilot CLI ACP — offline contract tests (#709).
  *
- * ORCA's real `openAcpSession` is driven against `ScriptedCopilotPeer`, an in-memory
+ * Orrery's real `openAcpSession` is driven against `ScriptedCopilotPeer`, an in-memory
  * Copilot-shaped agent: no process, network, login or credential is involved, and nothing
- * here is evidence about how the installed Copilot CLI behaves. What it pins is ORCA's half
+ * here is evidence about how the installed Copilot CLI behaves. What it pins is Orrery's half
  * of the contract with the values the pinned registry probe and documentation give, plus
  * synthetic values where Copilot's are unknown (`FIXTURE_PROVENANCE`). A passing suite is
  * neither connectivity nor approval qualification, and never an execution guard.
@@ -12,8 +12,8 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { AgentSpecSchema, parseFrontMatter, parseOrcaConfig, type AgentSpec } from "@orca/core";
-import { openAcpSession, type AgentSession, type PermissionInvocation, type SessionUpdateEvent } from "@orca/agents";
+import { AgentSpecSchema, parseFrontMatter, parseOrreryConfig, type AgentSpec } from "@orrery/core";
+import { openAcpSession, type AgentSession, type PermissionInvocation, type SessionUpdateEvent } from "@orrery/agents";
 import {
   COPILOT_INITIALIZE_RESULT,
   COPILOT_SESSION_ID,
@@ -28,12 +28,12 @@ import {
 } from "./fixtures/copilot-cli-acp.js";
 
 const PACKET = new URL("../../../docs/preparation/copilot-cli-acp-709/", import.meta.url);
-const PREFIX = "/opt/orca-providers";
+const PREFIX = "/opt/orrery-providers";
 
-/** The example profile's agent, parsed by ORCA's own config schema. The YAML parser is core's. */
+/** The example profile's agent, parsed by Orrery's own config schema. The YAML parser is core's. */
 async function exampleProfile(): Promise<AgentSpec> {
-  const text = await readFile(new URL("orca.copilot-acp.example.yaml", PACKET), "utf8");
-  const config = parseOrcaConfig(parseFrontMatter(`---\n${text}\n---\n`).data);
+  const text = await readFile(new URL("orca.copilot-acp.example.yaml", PACKET), "utf8"); // rename-keep: docs/preparation is not renamed, so the file keeps its name
+  const config = parseOrreryConfig(parseFrontMatter(`---\n${text}\n---\n`).data);
   expect(config.agents).toHaveLength(1);
   return config.agents[0]!;
 }
@@ -50,7 +50,7 @@ function filled(spec: AgentSpec): AgentSpec {
 let workspace: string;
 let profile: AgentSpec;
 beforeAll(async () => {
-  workspace = await mkdtemp(join(tmpdir(), "orca-copilot-709-"));
+  workspace = await mkdtemp(join(tmpdir(), "orrery-copilot-709-"));
   profile = filled(await exampleProfile());
 });
 
@@ -74,7 +74,7 @@ const settle = () => new Promise((r) => setTimeout(r, 20));
 const outcome = (m: WireMessage) => (m.result as { outcome: { outcome: string; optionId?: string } }).outcome;
 
 describe("profile and provenance", () => {
-  it("parses as ORCA configuration and is inert until both placeholders are replaced", async () => {
+  it("parses as Orrery configuration and is inert until both placeholders are replaced", async () => {
     const raw = await exampleProfile();
     expect(raw.command).toContain(PLACEHOLDER);
     expect(copilotProfileFindings(raw)).toEqual(["placeholder: replace the absolute prefix"]);
@@ -113,7 +113,7 @@ describe("profile and provenance", () => {
     [["--allow-all-tools"], "args: --allow-all-tools grants or widens approval"],
     [["--no-sandbox"], "args: --no-sandbox grants or widens approval"],
     [["--mode", "autopilot"], "args: --mode autopilot continues without a person"],
-    [["--port", "3000"], "args: --port selects TCP; ORCA speaks stdio"],
+    [["--port", "3000"], "args: --port selects TCP; Orrery speaks stdio"],
   ])("refuses a profile that adds %j", (extra, finding) => {
     expect(copilotProfileFindings({ ...profile, args: [...profile.args, ...extra] })).toContain(finding);
   });
@@ -129,7 +129,7 @@ describe("profile and provenance", () => {
       "args: missing --no-auto-update",
     );
     expect(copilotProfileFindings({ ...profile, env: { ...profile.env, GH_TOKEN: "x" } })).toContain(
-      "env: GH_TOKEN written into ORCA configuration",
+      "env: GH_TOKEN written into Orrery configuration",
     );
     const { COPILOT_ALLOW_ALL: _drop, ...withoutOverride } = profile.env;
     // LocalHost merges the daemon's environment under the agent's, so absence inherits it.
@@ -143,14 +143,14 @@ describe("profile and provenance", () => {
   });
 
   it("leaves production defaults without any Copilot agent", async () => {
-    expect(parseOrcaConfig({}).agents).toEqual([]);
-    const shipped = await readFile(new URL("../../../examples/orca.config.yaml", import.meta.url), "utf8");
+    expect(parseOrreryConfig({}).agents).toEqual([]);
+    const shipped = await readFile(new URL("../../../examples/orrery.config.yaml", import.meta.url), "utf8");
     expect(shipped.toLowerCase()).not.toContain("copilot");
   });
 });
 
 describe("capability negotiation and authentication", () => {
-  it("launches exactly the profile and negotiates ORCA's capabilities without authenticating", async () => {
+  it("launches exactly the profile and negotiates Orrery's capabilities without authenticating", async () => {
     const peer = new ScriptedCopilotPeer();
     const { session, spawn } = await connect(peer);
     expect(spawn).toHaveBeenCalledTimes(1);
@@ -234,7 +234,7 @@ describe("streaming, session and turn identity", () => {
     });
   });
 
-  it("keeps the turn alive when an update variant is outside ORCA's ACP schema", async () => {
+  it("keeps the turn alive when an update variant is outside Orrery's ACP schema", async () => {
     const peer = new ScriptedCopilotPeer();
     peer.handle("session/prompt", (m, p) => {
       p.update({ sessionUpdate: "copilot_fixture_unknown", detail: 1 });

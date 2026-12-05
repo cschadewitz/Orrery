@@ -18,7 +18,7 @@
  * given can be asserted without an Electron main process (`test/window-chrome.test.ts`).
  */
 import type { BrowserWindowConstructorOptions, TitleBarOverlayOptions } from "electron";
-import { rawTokens, TITLEBAR_GEOMETRY, type ThemeId } from "@orca/design";
+import { rawTokens, TITLEBAR_GEOMETRY, type ThemeId } from "@orrery/design";
 
 /**
  * AppKit's three window buttons as one block: 14pt buttons 6pt apart, in a 16pt-tall frame.
@@ -45,7 +45,7 @@ export type WindowChrome = Pick<
 /** One theme colour by name, or a hard failure — a missing token must not paint `undefined`. */
 function color(theme: ThemeId, name: string): string {
   const value = rawTokens[theme][name];
-  if (!value) throw new Error(`@orca/design has no ${name} for theme ${theme}`);
+  if (!value) throw new Error(`@orrery/design has no ${name} for theme ${theme}`);
   return value;
 }
 

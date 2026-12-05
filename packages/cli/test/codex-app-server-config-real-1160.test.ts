@@ -1,15 +1,15 @@
 /**
  * Setting and checking Codex's config (#1160) against the real pinned `codex app-server` and the
- * shared model stand-in, when ORCA_CODEX_BIN names the pinned Codex (the Codex app-server
+ * shared model stand-in, when ORRERY_CODEX_BIN names the pinned Codex (the Codex app-server
  * protocol workflow sets it; skipped otherwise):
  *
- * - with a plain user config, the session runs a prompt and reports ORCA's settings as coming
+ * - with a plain user config, the session runs a prompt and reports Orrery's settings as coming
  *   from the session flags;
  * - a user `config.toml` that sets another approval policy, adds an MCP server or a hook is
  *   refused with the setting named, before any thread starts;
  * - a profile with the project untrusted stays byte-for-byte unchanged through a workspace-write
  *   session that runs and through one that is refused (Codex records a project as trusted when
- *   `thread/start` names its cwd, so ORCA does not name it);
+ *   `thread/start` names its cwd, so Orrery does not name it);
  * - a project `.codex/config.toml` that sets another reviewer is refused once the user trusts
  *   the project, and is not in force before.
  */
@@ -17,11 +17,11 @@ import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema, silentLogger, type OrcaError } from "@orca/core";
-import { LocalHost, openCodexAppServerSession, type CodexVerifiedConfig } from "@orca/agents";
+import { AgentSpecSchema, silentLogger, type OrreryError } from "@orrery/core";
+import { LocalHost, openCodexAppServerSession, type CodexVerifiedConfig } from "@orrery/agents";
 import { modelStandIn, script, shell, type ModelStandIn } from "./codex-model-stand-in.js";
 
-const CODEX = process.env.ORCA_CODEX_BIN;
+const CODEX = process.env.ORRERY_CODEX_BIN;
 
 describe.skipIf(!CODEX)("Codex's config against the real pinned Codex", () => {
   let model: ModelStandIn;
@@ -33,7 +33,7 @@ describe.skipIf(!CODEX)("Codex's config against the real pinned Codex", () => {
   });
   afterAll(() => model?.server.close());
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "orca-1160-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1160-")));
     workspace = join(root, "work");
     codexHome = join(root, "codex-home");
     await mkdir(workspace);
@@ -47,7 +47,7 @@ describe.skipIf(!CODEX)("Codex's config against the real pinned Codex", () => {
         `name = "standin"`,
         `base_url = "${model.url}"`,
         `wire_api = "responses"`,
-        `env_key = "ORCA_1160_KEY"`,
+        `env_key = "ORRERY_1160_KEY"`,
       ].join("\n") + "\n",
     );
     return () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -62,7 +62,7 @@ describe.skipIf(!CODEX)("Codex's config against the real pinned Codex", () => {
         driver: "codex-app-server",
         env: {
           CODEX_HOME: codexHome,
-          ORCA_1160_KEY: "sk-orca-1160-test",
+          ORRERY_1160_KEY: "sk-orrery-1160-test",
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },
@@ -74,9 +74,9 @@ describe.skipIf(!CODEX)("Codex's config against the real pinned Codex", () => {
     });
   /** The user config.toml, with `lines` added at its top level or as tables after it. */
   const userConfig = (...lines: string[]) => appendFile(join(codexHome, "config.toml"), lines.join("\n") + "\n");
-  const refusal = async () => (await open().catch((e: unknown) => e)) as OrcaError;
+  const refusal = async () => (await open().catch((e: unknown) => e)) as OrreryError;
 
-  it("runs with ORCA's settings from the session flags", async () => {
+  it("runs with Orrery's settings from the session flags", async () => {
     let verified: CodexVerifiedConfig | undefined;
     const session = await open({ onVerifiedConfig: (c) => (verified = c) });
     try {
@@ -105,10 +105,10 @@ describe.skipIf(!CODEX)("Codex's config against the real pinned Codex", () => {
     );
 
     await writeFile(join(codexHome, "config.toml"), base);
-    await userConfig(`[mcp_servers.extra]`, `command = "echo"`, `env = { TOKEN = "sk-orca-1160-mcp" }`);
+    await userConfig(`[mcp_servers.extra]`, `command = "echo"`, `env = { TOKEN = "sk-orrery-1160-mcp" }`);
     error = await refusal();
     expect(error.message).toContain("Codex's config adds the MCP server extra");
-    expect(error.message).not.toContain("sk-orca-1160-mcp");
+    expect(error.message).not.toContain("sk-orrery-1160-mcp");
 
     await writeFile(join(codexHome, "config.toml"), base);
     await userConfig(
@@ -134,11 +134,11 @@ describe.skipIf(!CODEX)("Codex's config against the real pinned Codex", () => {
     try {
       expect(verified!.layers).toContainEqual({ type: "project", enabled: false });
       await expect(
-        session.prompt(script(shell("echo orca-1160 > made.txt")), { timeoutMs: 60_000 }),
+        session.prompt(script(shell("echo orrery-1160 > made.txt")), { timeoutMs: 60_000 }),
       ).resolves.toMatchObject({
         stopReason: "end_turn",
       });
-      expect(await readFile(join(workspace, "made.txt"), "utf8")).toBe("orca-1160\n");
+      expect(await readFile(join(workspace, "made.txt"), "utf8")).toBe("orrery-1160\n");
     } finally {
       await session.close();
     }

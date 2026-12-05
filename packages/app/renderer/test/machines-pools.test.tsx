@@ -8,7 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { AgentsListResult } from "@orca/protocol";
+import type { AgentsListResult } from "@orrery/protocol";
 import type {
   DaemonConnectionBridge,
   DaemonTargetSnapshot,
@@ -114,7 +114,7 @@ beforeEach(() => {
     connect: vi.fn(async () => ({ ok: true as const })),
     fleet,
   } as unknown as DaemonConnectionBridge;
-  (window.orca as { daemonConnection?: DaemonConnectionBridge }).daemonConnection = connection;
+  (window.orrery as { daemonConnection?: DaemonConnectionBridge }).daemonConnection = connection;
   h = harness();
 });
 afterEach(() => {

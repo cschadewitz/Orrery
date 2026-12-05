@@ -3,7 +3,7 @@
  */
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { fileStores } from "@orca/store";
+import { fileStores } from "@orrery/store";
 import { runControlledOwnedReadTest } from "../controlled-owned-read/producer-expanded.js";
 import { bootstrap, supervisor } from "./fixture.js";
 
@@ -23,7 +23,7 @@ it("waits past the original action expiry on the real clock before fresh Save ac
   expect(performance.now() - started).toBeGreaterThan(actionTtlMs - 1000);
   expect(result.receipts.length).toBe(2);
   expect(c.observed.map((item) => item.phase)).toEqual(["human-read", "rule-read"]);
-  const stores = fileStores(join(c.base, "workspace/.orca"));
+  const stores = fileStores(join(c.base, "workspace/.orrery"));
   const events = await stores.events.readTypes("controlled", ["agent.permission"]);
   const marker = events.find((event) => event.type === "agent.permission" && event.payload.scopedApprovalRef)!;
   const payload = (await stores.execution.getPayload(

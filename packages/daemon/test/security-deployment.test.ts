@@ -3,9 +3,9 @@
  * bind with no TLS-terminating proxy. Behind a proxy, only that proxy may connect, it must say
  * the request was https, and forwarded headers from anyone else are ignored.
  */
-import { PROTOCOL_VERSION } from "@orca/protocol";
+import { PROTOCOL_VERSION } from "@orrery/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { startDaemon, type DaemonHandle } from "@orca/daemon";
+import { startDaemon, type DaemonHandle } from "@orrery/daemon";
 import {
   CredentialStore,
   DaemonSecurityError,
@@ -34,7 +34,7 @@ const token = (extra: Partial<TokenAuthOptions> = {}): TokenAuthOptions => ({
 describe("validateDeployment", () => {
   it("refuses to start without a policy", async () => {
     expect(() => validateDeployment(undefined, "127.0.0.1")).toThrow(DaemonSecurityError);
-    await expect(startDaemon({ orcaVersion: "0", capabilities: [] })).rejects.toThrow(DaemonSecurityError);
+    await expect(startDaemon({ orreryVersion: "0", capabilities: [] })).rejects.toThrow(DaemonSecurityError);
   });
 
   it("keeps the unauthenticated mode on loopback", () => {
@@ -78,7 +78,7 @@ describe("behind a trusted proxy", () => {
     const credentials = new CredentialStore();
     const { token: t } = await credentials.issue({ principal: "o", preset: "owner" });
     daemon = await startDaemon({
-      orcaVersion: "0",
+      orreryVersion: "0",
       capabilities: [],
       auth: token({ credentials, trustedProxies: ["10.9.9.9"] }),
     });
@@ -91,7 +91,7 @@ describe("behind a trusted proxy", () => {
     const audit = new MemoryAuditSink();
     const { token: t } = await credentials.issue({ principal: "o", preset: "owner" });
     daemon = await startDaemon({
-      orcaVersion: "0",
+      orreryVersion: "0",
       capabilities: [],
       auth: token({ credentials, audit, trustedProxies: ["127.0.0.1"] }),
     });
@@ -105,7 +105,7 @@ describe("behind a trusted proxy", () => {
 
   it("ignores forwarded headers from a peer that is not a trusted proxy", async () => {
     const audit = new MemoryAuditSink();
-    daemon = await startDaemon({ orcaVersion: "0", capabilities: [], auth: token({ audit }) });
+    daemon = await startDaemon({ orreryVersion: "0", capabilities: [], auth: token({ audit }) });
     await hello({ "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https" });
     expect(audit.records.at(-1)).toMatchObject({ reason: "missing", remote: "127.0.0.1" });
   });

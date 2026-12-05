@@ -1,5 +1,5 @@
 /** Builtin plan-node fields. Policy overrides deliberately do not acquire plan defaults. */
-import { PriorityWeightsSchema, SchedulingPolicySchema } from "@orca/core";
+import { PriorityWeightsSchema, SchedulingPolicySchema } from "@orrery/core";
 import { z } from "zod";
 
 const weights = PriorityWeightsSchema.shape;
@@ -52,7 +52,7 @@ export const DecisionMatrixNodeSchema = z.object({
 export const PlanScheduleNodeSchema = z.object({
   type: z.literal("custom:plan-schedule"),
   plan: z.string().optional(),
-  artifactPath: z.string().default(".orca/plans/{{ vars.plan }}/schedule.md"),
+  artifactPath: z.string().default(".orrery/plans/{{ vars.plan }}/schedule.md"),
   policy: PolicyOverridesSchema.optional(),
   record: z.boolean().default(true),
 });

@@ -1,9 +1,9 @@
 /**
  * OpenCode over its own ACP server (`opencode acp`, #710).
  *
- * ORCA talks to OpenCode through the generic ACP session like any other agent. This module holds
+ * Orrery talks to OpenCode through the generic ACP session like any other agent. This module holds
  * only what is specific to OpenCode, and each check closes a route by which OpenCode would
- * otherwise run tools that ORCA's policy never sees, or run a build ORCA has not looked at.
+ * otherwise run tools that Orrery's policy never sees, or run a build Orrery has not looked at.
  * The routes come from the source review in `docs/preparation/opencode-acp-710/` and the
  * installed-binary acceptance (`opencode-acceptance.yml`); `docs/agent-support.md` has the matrix.
  *
@@ -17,21 +17,21 @@
  *   profile of its own, turn off project config, plugins and auto-update, and pin the native
  *   permission set (`OPENCODE_PERMISSION`, the last layer) to the reviewed shape: nothing
  *   natively allowed, and subagents, web fetch and search and out-of-directory access denied.
- *   A machine-wide managed configuration, which ORCA cannot override, refuses the launch.
- * - **Subagents.** OpenCode reports a subagent launch as kind `think`, which ORCA's #140
- *   defaults would allow, and in 1.19.4 never forwards a subagent's own asks. The agent's ORCA
+ *   A machine-wide managed configuration, which Orrery cannot override, refuses the launch.
+ * - **Subagents.** OpenCode reports a subagent launch as kind `think`, which Orrery's #140
+ *   defaults would allow, and in 1.19.4 never forwards a subagent's own asks. The agent's Orrery
  *   policy must deny it too.
  * - **MCP.** OpenCode registers a client's MCP servers for every session in the process, so an
  *   agent that passes any is refused.
  * - **"Always" answers.** OpenCode's "Always allow" approves every edit, or every command with
  *   the same prefix, in the whole directory for the life of the process, and outranks a
- *   configured deny. ORCA answers with "Allow once" instead, so the next call is asked again
- *   and decided by ORCA's own policy, which keeps its own exact "always" rules.
+ *   configured deny. Orrery answers with "Allow once" instead, so the next call is asked again
+ *   and decided by Orrery's own policy, which keeps its own exact "always" rules.
  * - **Slash commands and modes.** A prompt whose text starts with `/` runs one of OpenCode's
- *   commands rather than a prompt; ORCA does not send one. Switching the session to another
- *   agent ("mode") changes the native permission set, so ORCA keeps the reviewed `build` agent.
+ *   commands rather than a prompt; Orrery does not send one. Switching the session to another
+ *   agent ("mode") changes the native permission set, so Orrery keeps the reviewed `build` agent.
  *
- * What stays outside, because OpenCode never asks or ORCA cannot see it: shell children (one ask
+ * What stays outside, because OpenCode never asks or Orrery cannot see it: shell children (one ask
  * per parsed command, then unmediated), the duplicate native write behind an `fs/write_text_file`
  * mirror, the truncation directory OpenCode always appends as allowed, the unauthenticated
  * loopback HTTP server and the daemon environment every child inherits. See the matrix.
@@ -43,13 +43,13 @@ import { access, lstat, readFile, readdir, realpath, stat } from "node:fs/promis
 import { dirname, isAbsolute, join, resolve as resolvePath, win32 } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
 import {
-  OrcaError,
+  OrreryError,
   effectivePermissionPolicy,
   isSecretRef,
   literalEnv,
   type AgentSpec,
   type SessionConfigOption,
-} from "@orca/core";
+} from "@orrery/core";
 import type { OpenSessionOptions } from "../acp-session.js";
 import type { AgentHost } from "../host.js";
 import { decidePermission } from "../permissions.js";
@@ -57,7 +57,7 @@ import { planSessionSecrets, withoutWithheld } from "../secrets.js";
 import type { AgentSession } from "../session.js";
 import type { ProviderGuard } from "./guard.js";
 
-/** The OpenCode release ORCA has reviewed and run its acceptance suite against. */
+/** The OpenCode release Orrery has reviewed and run its acceptance suite against. */
 export const OPENCODE_VERIFIED_VERSION = "1.19.4";
 
 /**
@@ -73,10 +73,10 @@ export const OPENCODE_IMAGES: Readonly<Record<string, { sha256: string; admitted
   "darwin-x64": { sha256: "6d6a980039553a6b4efe2221fdbd5e8945abf3c2365d97fcab097713a327228f", admitted: false },
 };
 
-/** Native permissions that must be `deny`: each one runs something ORCA cannot follow. */
+/** Native permissions that must be `deny`: each one runs something Orrery cannot follow. */
 export const OPENCODE_REQUIRED_DENIES = ["task", "webfetch", "websearch", "external_directory"] as const;
 
-/** Launch flags ORCA knows the effect of. Anything else is refused. */
+/** Launch flags Orrery knows the effect of. Anything else is refused. */
 const VALUE_FLAGS = new Set(["--hostname", "--port", "--log-level"]);
 const BARE_FLAGS = new Set(["--pure", "--print-logs"]);
 /** Variables whose behaviour has not been reviewed and that can change what runs. */
@@ -100,7 +100,7 @@ const CONTROL_VARIABLES = [
   "OPENCODE_PERMISSION",
   ...UNREVIEWED_VARIABLES,
 ] as const;
-/** Machine-wide configuration directories OpenCode reads after every layer ORCA controls. */
+/** Machine-wide configuration directories OpenCode reads after every layer Orrery controls. */
 export const OPENCODE_MANAGED_DIRS: Readonly<Record<string, readonly string[]>> = {
   linux: ["/etc/opencode"],
   darwin: ["/Library/Application Support/opencode", "/Library/Managed Preferences/ai.opencode.managed.plist"],
@@ -112,7 +112,7 @@ const REVIEWED_MODE = "build";
 
 /** OpenCode's executable is `opencode`, started with the `acp` subcommand first. */
 export function isOpenCodeAgent(agent: Pick<AgentSpec, "command" | "args" | "type">): boolean {
-  if (agent.type === "orca-daemon") return false;
+  if (agent.type === "orrery-daemon") return false;
   const name = win32
     .basename(agent.command)
     .replace(/\.exe$/i, "")
@@ -177,7 +177,7 @@ export function openCodeRules(block: unknown, where: string, problems: string[])
   for (const r of rules)
     if (r.action === "allow")
       problems.push(
-        `OPENCODE_CONFIG: ${where}.${r.permission} allows something natively; use ask or deny and let ORCA decide`,
+        `OPENCODE_CONFIG: ${where}.${r.permission} allows something natively; use ask or deny and let Orrery decide`,
       );
     else if (r.action !== "ask" && r.action !== "deny")
       problems.push(`OPENCODE_CONFIG: ${where}.${r.permission} has the unreviewed action '${r.action}'`);
@@ -307,7 +307,7 @@ export function openCodeConfigProblems(config: unknown, permissionEnv: string | 
 
 /**
  * What is wrong with this launch profile, as the host would start it: the agent's `env` over
- * `ambient`, the daemon's own environment less what ORCA withholds for secrets, and
+ * `ambient`, the daemon's own environment less what Orrery withholds for secrets, and
  * `fromSecrets`, the names a secret delivery fills last (by default the agent's own secret
  * references). It says nothing about the executable or the config file's contents, which are
  * read separately.
@@ -351,14 +351,14 @@ export function openCodeProfileProblems(
   // and that value would override the one checked here; it must be written out.
   for (const variable of CONTROL_VARIABLES)
     if (isSecretRef(agent.env[variable]) || fromSecrets.has(variable))
-      problems.push(`env: ${variable} comes from a secret, so ORCA cannot check it; write it out`);
+      problems.push(`env: ${variable} comes from a secret, so Orrery cannot check it; write it out`);
   const literal = literalEnv(agent.env);
   const effective: Record<string, string | undefined> = { ...ambient, ...literal };
   for (const variable of ["OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_PURE", "OPENCODE_DISABLE_AUTOUPDATE"])
     if (!TRUE.has((effective[variable] ?? "").trim().toLowerCase())) problems.push(`env: set ${variable} to "1"`);
   for (const variable of ["OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT"])
     if ((effective[variable] ?? "") !== "")
-      problems.push(`env: ${variable} must be empty (it adds a configuration layer ORCA has not reviewed)`);
+      problems.push(`env: ${variable} must be empty (it adds a configuration layer Orrery has not reviewed)`);
   for (const variable of UNREVIEWED_VARIABLES)
     if ((effective[variable] ?? "") !== "") problems.push(`env: ${variable} is not supported`);
   for (const variable of ["HOME", "XDG_CONFIG_HOME", "OPENCODE_CONFIG"]) {
@@ -367,7 +367,7 @@ export function openCodeProfileProblems(
       problems.push(
         `env: set ${variable} in the agent's env to an absolute path of the OpenCode profile's own, so the person's own OpenCode settings are not read`,
       );
-    // The path ORCA inspects is the exact spelling OpenCode receives: no `.`, `..`, `//` or
+    // The path Orrery inspects is the exact spelling OpenCode receives: no `.`, `..`, `//` or
     // trailing `/` that another resolution could read differently.
     else if (value !== resolvePath(value))
       problems.push(`env: ${variable} must be written in canonical form (no ".", "..", "//" or trailing "/")`);
@@ -377,7 +377,7 @@ export function openCodeProfileProblems(
   return problems;
 }
 
-/** The ORCA policy must deny OpenCode's subagent launch, which the #140 defaults would allow. */
+/** The Orrery policy must deny OpenCode's subagent launch, which the #140 defaults would allow. */
 export function openCodePolicyProblems(agent: AgentSpec): string[] {
   const policy = effectivePermissionPolicy(agent.permissions);
   const ask: acp.RequestPermissionRequest = {
@@ -415,15 +415,15 @@ async function checkImage(agent: AgentSpec, digest: OpenCodeDigest, platform: st
     const info = await stat(path);
     if (!info.isFile()) throw new Error("not a file");
     if (process.platform !== "win32" && (info.mode & 0o022) !== 0)
-      throw new OrcaError(
+      throw new OrreryError(
         "CONFIG_INVALID",
         `OpenCode agent '${agent.id}': the executable is writable by other users; make it read-only to them.`,
         { agentId: agent.id },
       );
     key = `${path}\0${info.dev}\0${info.ino}\0${info.size}\0${info.mtimeMs}\0${info.ctimeMs}`;
   } catch (error) {
-    if (error instanceof OrcaError) throw error;
-    throw new OrcaError("AGENT_TRANSPORT", `OpenCode agent '${agent.id}': the executable cannot be read.`, {
+    if (error instanceof OrreryError) throw error;
+    throw new OrreryError("AGENT_TRANSPORT", `OpenCode agent '${agent.id}': the executable cannot be read.`, {
       agentId: agent.id,
     });
   }
@@ -433,9 +433,9 @@ async function checkImage(agent: AgentSpec, digest: OpenCodeDigest, platform: st
     digestCache.set(key, actual);
   }
   if (actual !== expected)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      `Agent '${agent.id}' is not the OpenCode ${OPENCODE_VERIFIED_VERSION} build ORCA verified for ${platform}-${arch}. Install that exact build (docs/agent-support.md) and keep auto-update off.`,
+      `Agent '${agent.id}' is not the OpenCode ${OPENCODE_VERIFIED_VERSION} build Orrery verified for ${platform}-${arch}. Install that exact build (docs/agent-support.md) and keep auto-update off.`,
       { agentId: agent.id, verified: OPENCODE_VERIFIED_VERSION },
     );
 }
@@ -558,7 +558,7 @@ function ownership(what: string, info: Stats, kind: "file" | "directory"): strin
  * `path` that exists up to the root, nothing may be a link, and every directory must belong to
  * the user or to root and be closed to other writers (a root-owned sticky directory such as
  * /tmp counts as closed). So the path checked is the path OpenCode opens, and no one else can
- * swap a directory on it between ORCA's check and OpenCode's read. A component that is a link,
+ * swap a directory on it between Orrery's check and OpenCode's read. A component that is a link,
  * even a dangling one, is refused.
  */
 export async function openCodePathCustodyProblems(path: string, what: string): Promise<string[]> {
@@ -646,9 +646,9 @@ export function guardOpenCodeSession(session: AgentSession): AgentSession {
   const opened = offMode();
   if (opened !== undefined) {
     void session.close();
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      `OpenCode session opened in mode '${opened}'; ORCA runs only the reviewed '${REVIEWED_MODE}' agent. Set default_agent to "build".`,
+      `OpenCode session opened in mode '${opened}'; Orrery runs only the reviewed '${REVIEWED_MODE}' agent. Set default_agent to "build".`,
       { agentId: session.agentId, mode: opened },
     );
   }
@@ -659,14 +659,14 @@ export function guardOpenCodeSession(session: AgentSession): AgentSession {
       writable: true,
       value: async (input: Parameters<AgentSession["prompt"]>[0], options?: Parameters<AgentSession["prompt"]>[1]) => {
         if (openCodeSlashCommand(input))
-          throw new OrcaError(
+          throw new OrreryError(
             "NOT_SUPPORTED",
-            "OpenCode runs a prompt that starts with '/' as one of its own commands; ORCA does not send one. Reword the prompt so it does not start with '/'.",
+            "OpenCode runs a prompt that starts with '/' as one of its own commands; Orrery does not send one. Reword the prompt so it does not start with '/'.",
             { agentId: session.agentId },
           );
         const mode = offMode();
         if (mode !== undefined)
-          throw new OrcaError("NOT_SUPPORTED", `OpenCode session is in mode '${mode}', not '${REVIEWED_MODE}'.`, {
+          throw new OrreryError("NOT_SUPPORTED", `OpenCode session is in mode '${mode}', not '${REVIEWED_MODE}'.`, {
             agentId: session.agentId,
             mode,
           });
@@ -677,9 +677,9 @@ export function guardOpenCodeSession(session: AgentSession): AgentSession {
       writable: true,
       value: async (configId: string, value: string | boolean) => {
         if (configId === "mode" && value !== REVIEWED_MODE)
-          throw new OrcaError(
+          throw new OrreryError(
             "NOT_SUPPORTED",
-            `ORCA does not switch OpenCode to mode '${String(value)}': another agent brings its own native permissions.`,
+            `Orrery does not switch OpenCode to mode '${String(value)}': another agent brings its own native permissions.`,
             { agentId: session.agentId, configId },
           );
         return session.setConfigOption(configId, value);
@@ -739,11 +739,11 @@ export function openCodeGuard(opts: OpenCodeGuardOptions = {}): ProviderGuard {
     if (!problems.length) problems.push(...(await openCodeProfileDirProblems(literalEnv(launched.env))));
     if (!problems.length)
       for (const path of await managed(platform))
-        problems.push(`machine: ${path} holds a managed OpenCode configuration that ORCA cannot override`);
+        problems.push(`machine: ${path} holds a managed OpenCode configuration that Orrery cannot override`);
     return problems;
   };
   const refuse = (agentId: string, problems: string[]) =>
-    new OrcaError("CONFIG_INVALID", `OpenCode agent '${agentId}' cannot start: ${problems.join("; ")}.`, {
+    new OrreryError("CONFIG_INVALID", `OpenCode agent '${agentId}' cannot start: ${problems.join("; ")}.`, {
       agentId,
       problems,
     });
@@ -771,9 +771,9 @@ export function openCodeGuard(opts: OpenCodeGuardOptions = {}): ProviderGuard {
         const env = literalEnv(launched.env);
         for (const name of CHECKED_PATHS)
           if (env[name] !== checked.paths[name])
-            problems.push(`env: ${name} changed between ORCA's check and the start`);
+            problems.push(`env: ${name} changed between Orrery's check and the start`);
         if (resolvePath(start.cwd) !== resolvePath(checked.cwd))
-          problems.push("cwd: the directory changed between ORCA's check and the start");
+          problems.push("cwd: the directory changed between Orrery's check and the start");
         if (problems.length) throw refuse(agent.id, problems);
         await checkImage(launched, digest, platform, arch);
         return host.spawnAgent(...args);

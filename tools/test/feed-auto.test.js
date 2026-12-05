@@ -26,20 +26,20 @@ afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force
 
 const A = "sha256:" + "a".repeat(64);
 const B = "sha256:" + "b".repeat(64);
-const recorded = (run, digest) => `Notes.\n\n<!-- orca-signed-run: ${run} ${digest} -->`;
+const recorded = (run, digest) => `Notes.\n\n<!-- orrery-signed-run: ${run} ${digest} -->`;
 const release = (tag, { body = "", digest = A, draft = false, published = "2026-11-21T22:00:00Z" } = {}) => ({
   tag_name: tag,
   draft,
   published_at: draft ? null : published,
   body,
   assets: [
-    { name: `ORCA-${tag.slice(1)}-linux-amd64.deb`, digest: "sha256:" + "d".repeat(64) },
-    { name: `ORCA-${tag.slice(1)}-win-x64.exe`, digest },
+    { name: `Orrery-${tag.slice(1)}-linux-amd64.deb`, digest: "sha256:" + "d".repeat(64) },
+    { name: `Orrery-${tag.slice(1)}-win-x64.exe`, digest },
   ],
 });
 
 function setup(state) {
-  const root = mkdtempSync(join(tmpdir(), "orca-feed-auto-"));
+  const root = mkdtempSync(join(tmpdir(), "orrery-feed-auto-"));
   dirs.push(root);
   writeFileSync(join(root, "gh"), FAKE_GH);
   chmodSync(join(root, "gh"), 0o755);

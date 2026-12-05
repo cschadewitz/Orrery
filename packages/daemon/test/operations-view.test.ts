@@ -8,28 +8,28 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
+import { AgentRegistry } from "@orrery/agents";
 import {
   FakeClock,
   TemplateRegistry,
   WorkflowRegistry,
   silentLogger,
-  type OrcaEventInput,
+  type OrreryEventInput,
   type Workspace,
-} from "@orca/core";
-import { Orchestrator, runLeaseResource } from "@orca/engine";
-import { fileStores, memoryStores, sqliteStores, type Stores } from "@orca/store";
+} from "@orrery/core";
+import { Orchestrator, runLeaseResource } from "@orrery/engine";
+import { fileStores, memoryStores, sqliteStores, type Stores } from "@orrery/store";
 import {
   parseNotification,
   RunFollower,
   type FollowPhase,
   type NotificationMessage,
   type RunSummaryView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { ReadModel, Subscription } from "../src/index.js";
 import { fixture, START, STEP_MS } from "./fixture.js";
 
-const workspace: Workspace = { hostId: "local", cwd: "/work/orca", repo: "orca", branch: "main" };
+const workspace: Workspace = { hostId: "local", cwd: "/work/orrery", repo: "orrery", branch: "main" };
 
 // ---------------------------------------------------------------- runs.list
 
@@ -100,7 +100,7 @@ describe("runs.list for the operations view", () => {
   it("anchors a row and its operations to one watermark when a commit lands between reads", async () => {
     const clock = new FakeClock(START);
     const stores = memoryStores(clock);
-    const append = async (e: OrcaEventInput) => {
+    const append = async (e: OrreryEventInput) => {
       clock.advance(STEP_MS);
       return (await stores.events.append(e)).seq;
     };
@@ -261,7 +261,7 @@ afterEach(async () => {
 
 async function backend(kind: "memory" | "file" | "sqlite"): Promise<Backend> {
   if (kind === "memory") return { name: kind, persistent: false, open: (clock) => memoryStores(clock) };
-  const dir = await mkdtemp(join(tmpdir(), `orca-ops-${kind}-`));
+  const dir = await mkdtemp(join(tmpdir(), `orrery-ops-${kind}-`));
   dirs.push(dir);
   return {
     name: kind,
@@ -293,7 +293,7 @@ class Daemon {
     this.orc = orchestrator(this.stores, this.clock);
     this.reads = new ReadModel({ orchestrator: this.orc, clock: this.clock });
   }
-  async append(e: OrcaEventInput): Promise<void> {
+  async append(e: OrreryEventInput): Promise<void> {
     this.clock.advance(STEP_MS);
     await this.stores.events.append(e);
   }
@@ -444,7 +444,7 @@ async function converged(daemon: Daemon, clients: Client[], runIds: string[]): P
   }
 }
 
-const update = (runId: string, stepRunId: string, text: string): OrcaEventInput => ({
+const update = (runId: string, stepRunId: string, text: string): OrreryEventInput => ({
   type: "agent.update",
   runId,
   payload: { stepRunId, sessionId: `sess-${stepRunId}`, update: { kind: "text", text } },
@@ -452,7 +452,7 @@ const update = (runId: string, stepRunId: string, text: string): OrcaEventInput 
 
 /** Two runs, interleaved: parallel agent output, a slot wait, a human wait, one finishing. */
 async function script(daemon: Daemon, phase: 1 | 2): Promise<void> {
-  const a = (e: OrcaEventInput) => daemon.append(e);
+  const a = (e: OrreryEventInput) => daemon.append(e);
   if (phase === 1) {
     for (const runId of ["run-1", "run-2"]) {
       await a({

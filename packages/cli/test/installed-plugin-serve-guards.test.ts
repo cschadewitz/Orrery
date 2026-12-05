@@ -12,8 +12,8 @@ it.each(["incomplete", "ordinary-serve", "unauthenticated"])(
   "installed plugin composition cannot bypass %s closed-launch guard",
   async (mode) => {
     vi.resetModules();
-    vi.stubEnv("ORCA_UPDATE_LAUNCH", "synthetic-closed-launch");
-    vi.stubEnv("ORCA_UPDATE_ATTEMPT", mode === "incomplete" ? "" : "synthetic-attempt");
+    vi.stubEnv("ORRERY_UPDATE_LAUNCH", "synthetic-closed-launch");
+    vi.stubEnv("ORRERY_UPDATE_ATTEMPT", mode === "incomplete" ? "" : "synthetic-attempt");
     const { serveWithInstalledPluginRelease } = await import("../src/commands/index.js");
     const ctx: CommandContext = {
       cwd: process.cwd(),

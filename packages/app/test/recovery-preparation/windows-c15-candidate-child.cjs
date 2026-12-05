@@ -24,7 +24,7 @@ const nativeTimes = {},
 // Two fixed CLI demos retain the original 50s bound each, plus 20s receipt/exit margin.
 const deadline = setTimeout(() => app.exit(9), 120000);
 for (const name of ["profile", "logs", "crashes"]) fs.mkdirSync(path.join(request.base, name));
-app.setName("ORCA owned C15 fixture");
+app.setName("Orrery owned C15 fixture");
 app.setPath("userData", path.join(request.base, "profile"));
 app.setPath("sessionData", path.join(request.base, "profile"));
 app.setPath("logs", path.join(request.base, "logs"));

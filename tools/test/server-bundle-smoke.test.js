@@ -40,7 +40,7 @@ createServer((request, response) => {
   if (process.env.SMOKE_MODE === "hang") return;
   const version = process.env.SMOKE_MODE === "wrong" ? "0.0.1" : "9.9.9";
   response.setHeader("content-type", "application/json");
-  response.end(JSON.stringify({ ok: true, result: { processId: process.pid, orcaVersion: version,
+  response.end(JSON.stringify({ ok: true, result: { processId: process.pid, orreryVersion: version,
     protocol: contract.protocol, capabilities: contract.capabilities, methods: ["hello", "maintenance"] } }));
 }).listen(port, "127.0.0.1");
 `;
@@ -52,13 +52,13 @@ let pidfile;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "smoke-test-"));
-  bundle = join(root, "orca-server-9.9.9-linux-x64");
+  bundle = join(root, "orrery-server-9.9.9-linux-x64");
   mkdirSync(join(bundle, "runtime", "bin"), { recursive: true });
   symlinkSync(process.execPath, join(bundle, "runtime", "bin", "node"));
-  writeFileSync(join(bundle, "orca-daemon.mjs"), ENTRY);
+  writeFileSync(join(bundle, "orrery-daemon.mjs"), ENTRY);
   writeFileSync(
-    join(bundle, "orca-server.json"),
-    JSON.stringify({ version: "9.9.9", node: "runtime/bin/node", entry: "orca-daemon.mjs" }),
+    join(bundle, "orrery-server.json"),
+    JSON.stringify({ version: "9.9.9", node: "runtime/bin/node", entry: "orrery-daemon.mjs" }),
   );
   writeFileSync(join(bundle, "release-compatibility.json"), JSON.stringify(contract));
   scratch = join(root, "scratch");

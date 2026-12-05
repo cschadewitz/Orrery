@@ -1,5 +1,5 @@
 {
-  "schema": "orca-plain-rule-eval/v1",
+  "schema": "orrery-plain-rule-eval/v1",
   "version": "1",
   "digest": "sha256:9b6af40755cc8a6131ca5fa6f02af26629d6a66e477e9d2963c55da98df4216b",
   "cases": [

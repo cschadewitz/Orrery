@@ -13,19 +13,19 @@ import {
   type CapabilityUse,
   type CapabilityUseCheck,
   type OpenSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   capabilityManifestKey,
-  OrcaError,
-  parseOrcaConfig,
+  OrreryError,
+  parseOrreryConfig,
   parseWorkflow,
   sha256,
   silentLogger,
   TemplateRegistry,
   validateWorkflow,
   WorkflowRegistry,
-  type OrcaConfig,
-} from "@orca/core";
+  type OrreryConfig,
+} from "@orrery/core";
 import {
   capabilityChecker,
   ConfigurationGenerations,
@@ -42,8 +42,8 @@ import {
   startDryRun,
   type GenerationMaterial,
   type SessionOrigin,
-} from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 import type * as acp from "@agentclientprotocol/sdk";
 
 const dirs: string[] = [];
@@ -51,7 +51,7 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
 });
 const tempDir = async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-capabilities-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-capabilities-"));
   dirs.push(dir);
   return dir;
 };
@@ -59,7 +59,7 @@ const tempDir = async () => {
 const sharedTempDir = async () => {
   const shared = await tempDir();
   await chmod(shared, 0o1777);
-  return mkdtemp(join(shared, "orca-capabilities-"));
+  return mkdtemp(join(shared, "orrery-capabilities-"));
 };
 
 describe("skillDigest", () => {
@@ -242,7 +242,7 @@ function setup(
     embeddedContext?: boolean;
   } = {},
 ) {
-  const config: OrcaConfig = parseOrcaConfig({
+  const config: OrreryConfig = parseOrreryConfig({
     capabilities: catalog,
     agents: [
       {
@@ -582,7 +582,7 @@ describe("scoped capabilities before agent work", () => {
   it("validates a workflow against the registry: errors under the node, and a resolvable skill is no warning", async () => {
     const dir = await tempDir();
     await writeFile(join(dir, "review.md"), "review carefully");
-    const config = parseOrcaConfig({
+    const config = parseOrreryConfig({
       capabilities: { skills: { review: { path: "review.md" } } },
       agents: [{ id: "claude", command: "x", capabilities: { skills: { available: ["review"] } } }],
     });
@@ -611,7 +611,7 @@ edges: [{ from: s, to: a }, { from: a, to: e }]
 
 describe("a catalog MCP server's secret references against the step's host (#182)", () => {
   it("names a reference to a secret bound to another host where the step selects the server, by id only", () => {
-    const config = parseOrcaConfig({
+    const config = parseOrreryConfig({
       hosts: [
         { id: "local", type: "local" },
         { id: "box", type: "ssh", host: "box.example" },
@@ -669,7 +669,7 @@ describe("delivering catalog MCP servers (#337)", () => {
     const capabilityUse: CapabilityUseCheck = async ({ uses }) => {
       asked.push(uses);
       onAsk(asked.length);
-      if (!allow) throw new OrcaError("CONFIG_INVALID", "not granted", { reason: "unauthorized" });
+      if (!allow) throw new OrreryError("CONFIG_INVALID", "not granted", { reason: "unauthorized" });
     };
     const made = setup(
       { capabilities: { ...catalog, mcpServers: { ...catalog.mcpServers, github } } },
@@ -883,7 +883,7 @@ describe("delivering skills (#337)", () => {
       {
         type: "resource",
         resource: {
-          uri: `orca-skill://review/SKILL.md?digest=${digest.digest}`,
+          uri: `orrery-skill://review/SKILL.md?digest=${digest.digest}`,
           mimeType: "text/markdown",
           text: "# Review\nreview carefully",
         },
@@ -891,7 +891,7 @@ describe("delivering skills (#337)", () => {
       {
         type: "resource",
         resource: {
-          uri: `orca-skill://review/checklist.txt?digest=${digest.digest}`,
+          uri: `orrery-skill://review/checklist.txt?digest=${digest.digest}`,
           mimeType: "text/plain",
           text: "- tests\n",
         },
@@ -1011,7 +1011,7 @@ describe("scoped capabilities in launch provenance", () => {
   });
 
   it("treats catalog server credentials as configured secrets to redact", async () => {
-    const { configuredGenerationSecrets } = await import("@orca/engine");
+    const { configuredGenerationSecrets } = await import("@orrery/engine");
     expect(configuredGenerationSecrets(materialOf(setup({})))).toContain("ghp_secretsecretsecretsecret");
   });
 

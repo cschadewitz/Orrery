@@ -374,7 +374,7 @@
 }
 
 /* Interface */
-.orca-text-display {
+.orrery-text-display {
   font-family: var(--font-sans);
   font-size: 28px;
   line-height: 34px;
@@ -382,7 +382,7 @@
   letter-spacing: -0.01em;
 }
 
-.orca-text-title {
+.orrery-text-title {
   font-family: var(--font-sans);
   font-size: 20px;
   line-height: 26px;
@@ -390,49 +390,49 @@
   letter-spacing: -0.005em;
 }
 
-.orca-text-heading {
+.orrery-text-heading {
   font-family: var(--font-sans);
   font-size: 15px;
   line-height: 20px;
   font-weight: 600;
 }
 
-.orca-text-body {
+.orrery-text-body {
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 20px;
   font-weight: 400;
 }
 
-.orca-text-body-strong {
+.orrery-text-body-strong {
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 20px;
   font-weight: 500;
 }
 
-.orca-text-label {
+.orrery-text-label {
   font-family: var(--font-sans);
   font-size: 13px;
   line-height: 18px;
   font-weight: 400;
 }
 
-.orca-text-label-strong {
+.orrery-text-label-strong {
   font-family: var(--font-sans);
   font-size: 13px;
   line-height: 18px;
   font-weight: 500;
 }
 
-.orca-text-caption {
+.orrery-text-caption {
   font-family: var(--font-sans);
   font-size: 12px;
   line-height: 16px;
   font-weight: 400;
 }
 
-.orca-text-eyebrow {
+.orrery-text-eyebrow {
   font-family: var(--font-sans);
   font-size: 11px;
   line-height: 14px;
@@ -441,28 +441,28 @@
 }
 
 /* Machine */
-.orca-text-mono-body {
+.orrery-text-mono-body {
   font-family: var(--font-mono);
   font-size: 13px;
   line-height: 20px;
   font-weight: 400;
 }
 
-.orca-text-mono-strong {
+.orrery-text-mono-strong {
   font-family: var(--font-mono);
   font-size: 13px;
   line-height: 20px;
   font-weight: 500;
 }
 
-.orca-text-mono-log {
+.orrery-text-mono-log {
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 18px;
   font-weight: 400;
 }
 
-.orca-text-mono-id {
+.orrery-text-mono-id {
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 16px;

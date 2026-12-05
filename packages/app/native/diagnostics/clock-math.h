@@ -1,10 +1,10 @@
-#ifndef ORCA_DIAGNOSTICS_CLOCK_MATH_H
-#define ORCA_DIAGNOSTICS_CLOCK_MATH_H
+#ifndef ORRERY_DIAGNOSTICS_CLOCK_MATH_H
+#define ORRERY_DIAGNOSTICS_CLOCK_MATH_H
 
 #include <stdint.h>
 
 /* 96-bit intermediate: never wrap uint64 ticks * uint32 timebase numerator. */
-static int orca_clock_milliseconds(uint64_t ticks, uint32_t numerator,
+static int orrery_clock_milliseconds(uint64_t ticks, uint32_t numerator,
                                    uint32_t denominator, uint64_t *milliseconds) {
   if (numerator == 0 || denominator == 0 || milliseconds == 0) return 0;
   const unsigned __int128 nanos = (unsigned __int128)ticks * numerator;

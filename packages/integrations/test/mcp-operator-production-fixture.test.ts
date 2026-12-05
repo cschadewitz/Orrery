@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
-import { PROTOCOL_VERSION, ResponseMessageSchema } from "@orca/protocol";
+import { PROTOCOL_VERSION, ResponseMessageSchema } from "@orrery/protocol";
 import { ProductionFixture, root } from "./mcp-operator-production-fixture.js";
 
 it("uses the identical emitted auth implementation in distinct completed credential-admin processes", async () => {

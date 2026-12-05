@@ -1,11 +1,11 @@
 /**
- * ORCA's client for `codex app-server` (#1156): JSON-RPC 2.0 over stdio, one JSON message per
+ * Orrery's client for `codex app-server` (#1156): JSON-RPC 2.0 over stdio, one JSON message per
  * line, without the `jsonrpc` field (Codex omits it), pinned to the Codex versions whose
  * generated protocol is checked in under `codex-protocol/<version>/`.
  *
  * - **Messages** are told apart by the keys they carry: `method` and `id` is a request from
  *   Codex (an ask), `method` alone a notification, `id` with `result` or `error` the answer to
- *   one of ORCA's requests. Anything else, a line that is not JSON, an answer to no pending
+ *   one of Orrery's requests. Anything else, a line that is not JSON, an answer to no pending
  *   request, or a line longer than the limit, is a protocol error: the client closes and every
  *   pending request fails. It never guesses.
  * - **Requests** time out (the outcome is then unknown and the request is not sent again).
@@ -13,22 +13,22 @@
  *   bounded number of times with exponential backoff and jitter.
  * - **Asks** from Codex go to the handler the caller gives; a method the pinned protocol does
  *   not list, or one with no handler, is answered with an error, never left unanswered.
- * - **The handshake** (`initializeCodexAppServer`): `initialize` with ORCA's `clientInfo`,
- *   `experimentalApi` only when the caller asks for it, and the notifications ORCA opts out
+ * - **The handshake** (`initializeCodexAppServer`): `initialize` with Orrery's `clientInfo`,
+ *   `experimentalApi` only when the caller asks for it, and the notifications Orrery opts out
  *   of; then the Codex version from the answer's `userAgent` must be a pinned one and every
  *   method the caller needs must be in that version's protocol, or the session is refused
  *   before `initialized` is sent.
  *
- * Mapping onto ORCA sessions is the session driver's (#1157).
+ * Mapping onto Orrery sessions is the session driver's (#1157).
  */
 import type { Readable, Writable } from "node:stream";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import type { InitializeParams } from "./codex-protocol/0.171.0/InitializeParams.js";
 import type { InitializeResponse } from "./codex-protocol/0.171.0/InitializeResponse.js";
 import { EXPERIMENTAL_CLIENT_REQUEST_METHODS as v0_171_0_experimental } from "./codex-protocol/0.171.0/experimental.js";
 import * as v0_171_0 from "./codex-protocol/0.171.0/manifest.js";
 
-/** The protocol of each Codex version ORCA is pinned to, by version. */
+/** The protocol of each Codex version Orrery is pinned to, by version. */
 export const CODEX_APP_SERVER_PINNED: Readonly<
   Record<
     string,
@@ -53,10 +53,10 @@ export const CODEX_APP_SERVER_PINNED: Readonly<
 
 /** Codex's "server overloaded" error: the request was not taken and may be sent again. */
 export const CODEX_OVERLOADED = -32001;
-/** JSON-RPC "method not found", ORCA's answer to an ask it does not handle. */
+/** JSON-RPC "method not found", Orrery's answer to an ask it does not handle. */
 export const JSONRPC_METHOD_NOT_FOUND = -32601;
 
-/** An error answer from the other side, or one ORCA gives to an ask. */
+/** An error answer from the other side, or one Orrery gives to an ask. */
 export class CodexRpcError extends Error {
   constructor(
     readonly code: number,
@@ -180,7 +180,7 @@ export interface CodexAppServerClientOptions {
   /** Notifications from Codex. */
   onNotification?: (method: string, params: unknown) => void;
   /** Called once when the connection ends, with the reason. */
-  onClose?: (error: OrcaError) => void;
+  onClose?: (error: OrreryError) => void;
   /**
    * The asks the protocol in use lists. Before the handshake there is no version yet, so it is
    * set by `initializeCodexAppServer`; until then every ask is answered "not handled".
@@ -203,7 +203,7 @@ const isId = (v: unknown): v is string | number =>
 export class CodexAppServerClient {
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
-  private closedWith: OrcaError | undefined;
+  private closedWith: OrreryError | undefined;
   private serverRequests: readonly string[];
   private readonly timeoutMs: number;
   private readonly retries: number;
@@ -226,7 +226,7 @@ export class CodexAppServerClient {
     transport.onLine((line) => this.receive(line));
     transport.onClose((error) =>
       this.shutdown(
-        new OrcaError(
+        new OrreryError(
           "AGENT_TRANSPORT",
           `codex app-server connection closed${error ? `: ${error.message}` : ""}`,
           error ? { cause: error.message } : undefined,
@@ -236,7 +236,7 @@ export class CodexAppServerClient {
   }
 
   /** Whether the connection has ended, and why. */
-  get closed(): OrcaError | undefined {
+  get closed(): OrreryError | undefined {
     return this.closedWith;
   }
 
@@ -270,8 +270,8 @@ export class CodexAppServerClient {
   }
 
   /** End the connection; pending requests fail. */
-  close(reason = "closed by ORCA"): void {
-    this.shutdown(new OrcaError("AGENT_TRANSPORT", `codex app-server connection ${reason}`));
+  close(reason = "closed by Orrery"): void {
+    this.shutdown(new OrreryError("AGENT_TRANSPORT", `codex app-server connection ${reason}`));
     this.transport.close();
   }
 
@@ -282,7 +282,7 @@ export class CodexAppServerClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(
-          new OrcaError(
+          new OrreryError(
             "AGENT_TRANSPORT",
             `codex app-server did not answer ${method} within ${timeoutMs} ms; whether it acted on it is unknown`,
             { method, timeoutMs },
@@ -327,7 +327,9 @@ export class CodexAppServerClient {
         this.options.onNotification?.(message.method, message.params);
       } catch (error) {
         // A handler that cannot read what Codex sent ends the connection, never the stdio callback.
-        this.closeOnProtocolError(`a ${message.method} notification ORCA could not read (${(error as Error).message})`);
+        this.closeOnProtocolError(
+          `a ${message.method} notification Orrery could not read (${(error as Error).message})`,
+        );
       }
       return;
     }
@@ -345,12 +347,12 @@ export class CodexAppServerClient {
     clearTimeout(waiting.timer);
     if (hasResult) return waiting.resolve(message.result);
     const error = message.error;
-    // A malformed error is not Codex refusing the request: it is a protocol error of ORCA's own
+    // A malformed error is not Codex refusing the request: it is a protocol error of Orrery's own
     // finding, so callers never read it as a definite refusal (`CodexRpcError` is only that).
     // JSON-RPC 2.0 §5.1: the code is an integer.
     if (!isObject(error) || !Number.isSafeInteger(error.code) || typeof error.message !== "string")
       return waiting.reject(
-        new OrcaError("AGENT_PROTOCOL", `codex app-server answered ${waiting.method} with a malformed error`, {
+        new OrreryError("AGENT_PROTOCOL", `codex app-server answered ${waiting.method} with a malformed error`, {
           method: waiting.method,
         }),
       );
@@ -361,7 +363,7 @@ export class CodexAppServerClient {
     let reply: Record<string, unknown>;
     const handler = this.options.onServerRequest;
     if (!this.serverRequests.includes(method) || !handler) {
-      reply = { id, error: { code: JSONRPC_METHOD_NOT_FOUND, message: `ORCA does not handle ${method}` } };
+      reply = { id, error: { code: JSONRPC_METHOD_NOT_FOUND, message: `Orrery does not handle ${method}` } };
     } else {
       try {
         reply = { id, result: await handler(method, params, { id }) };
@@ -376,7 +378,7 @@ export class CodexAppServerClient {
                   ...(error.data === undefined ? {} : { data: error.data }),
                 },
               }
-            : { id, error: { code: -32603, message: `ORCA could not answer ${method}` } };
+            : { id, error: { code: -32603, message: `Orrery could not answer ${method}` } };
       }
     }
     if (this.closedWith) return;
@@ -396,7 +398,7 @@ export class CodexAppServerClient {
     try {
       this.write(reply);
     } catch (error) {
-      this.shutdown(new OrcaError("AGENT_TRANSPORT", `could not answer ${method}: ${(error as Error).message}`));
+      this.shutdown(new OrreryError("AGENT_TRANSPORT", `could not answer ${method}: ${(error as Error).message}`));
     }
   }
 
@@ -405,7 +407,7 @@ export class CodexAppServerClient {
    * requests fail, and `onClose` gets `AGENT_PROTOCOL`.
    */
   closeOnProtocolError(what: string): void {
-    this.shutdown(new OrcaError("AGENT_PROTOCOL", `codex app-server sent ${what}; ORCA closed the connection`));
+    this.shutdown(new OrreryError("AGENT_PROTOCOL", `codex app-server sent ${what}; Orrery closed the connection`));
     this.transport.close();
   }
 
@@ -413,7 +415,7 @@ export class CodexAppServerClient {
     this.closeOnProtocolError(what);
   }
 
-  private shutdown(error: OrcaError): void {
+  private shutdown(error: OrreryError): void {
     if (this.closedWith) return;
     this.closedWith = error;
     for (const [id, p] of this.pending) {
@@ -435,10 +437,10 @@ export interface CodexAppServerHandshake {
   platformOs: string;
 }
 
-/** The name ORCA gives Codex as its client; the server's `userAgent` begins with it. */
-export const CODEX_CLIENT_NAME = "orca";
+/** The name Orrery gives Codex as its client; the server's `userAgent` begins with it. */
+export const CODEX_CLIENT_NAME = "orrery";
 
-/** The Codex version in an `initialize` answer's `userAgent` (`orca/0.171.0 (…)`), or undefined. */
+/** The Codex version in an `initialize` answer's `userAgent` (`orrery/0.171.0 (…)`), or undefined. */
 export function codexVersionFromUserAgent(userAgent: string, clientName = CODEX_CLIENT_NAME): string | undefined {
   const prefix = `${clientName}/`;
   if (!userAgent.startsWith(prefix)) return undefined;
@@ -455,11 +457,11 @@ export async function initializeCodexAppServer(
   client: CodexAppServerClient,
   options: {
     agentId: string;
-    /** ORCA's own version, for `clientInfo`. */
-    orcaVersion: string;
+    /** Orrery's own version, for `clientInfo`. */
+    orreryVersion: string;
     /** Only when a feature that needs Codex's experimental API is on. */
     experimentalApi?: boolean;
-    /** Notifications ORCA does not use. */
+    /** Notifications Orrery does not use. */
     optOutNotificationMethods?: readonly string[];
     /** Methods the session will call; each must be in the pinned protocol. */
     requiredMethods?: readonly string[];
@@ -467,7 +469,7 @@ export async function initializeCodexAppServer(
   },
 ): Promise<CodexAppServerHandshake> {
   const params: InitializeParams = {
-    clientInfo: { name: CODEX_CLIENT_NAME, title: "ORCA", version: options.orcaVersion },
+    clientInfo: { name: CODEX_CLIENT_NAME, title: "Orrery", version: options.orreryVersion },
     capabilities: {
       experimentalApi: options.experimentalApi === true,
       requestAttestation: false,
@@ -479,7 +481,7 @@ export async function initializeCodexAppServer(
   const answer = await client.request("initialize", params, options.timeoutMs ? { timeoutMs: options.timeoutMs } : {});
   const refuse = (code: "NOT_SUPPORTED" | "AGENT_PROTOCOL", message: string, details: Record<string, unknown> = {}) => {
     client.close("closed after a refused handshake");
-    return new OrcaError(code, `agent ${options.agentId}: ${message}`, { agentId: options.agentId, ...details });
+    return new OrreryError(code, `agent ${options.agentId}: ${message}`, { agentId: options.agentId, ...details });
   };
   const r = answer as Partial<InitializeResponse> | null;
   if (
@@ -489,14 +491,14 @@ export async function initializeCodexAppServer(
     typeof r.platformFamily !== "string" ||
     typeof r.platformOs !== "string"
   )
-    throw refuse("AGENT_PROTOCOL", "codex app-server answered initialize with a shape ORCA does not know");
+    throw refuse("AGENT_PROTOCOL", "codex app-server answered initialize with a shape Orrery does not know");
   const version = codexVersionFromUserAgent(r.userAgent);
   const pinned = version === undefined ? undefined : CODEX_APP_SERVER_PINNED[version];
   if (version === undefined || pinned === undefined)
     throw refuse(
       "NOT_SUPPORTED",
-      `codex app-server reports ${version === undefined ? `no version ORCA can read (${JSON.stringify(r.userAgent)})` : `Codex ${version}`}, ` +
-        `and ORCA runs this driver only with Codex ${Object.keys(CODEX_APP_SERVER_PINNED).join(", ")}. Install a supported Codex.`,
+      `codex app-server reports ${version === undefined ? `no version Orrery can read (${JSON.stringify(r.userAgent)})` : `Codex ${version}`}, ` +
+        `and Orrery runs this driver only with Codex ${Object.keys(CODEX_APP_SERVER_PINNED).join(", ")}. Install a supported Codex.`,
       { version: version ?? null, supported: Object.keys(CODEX_APP_SERVER_PINNED) },
     );
   // An experimental method counts only when the session asked for the experimental API.

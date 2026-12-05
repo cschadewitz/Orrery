@@ -3,7 +3,7 @@
  * open at once, for the whole daemon, for one agent and for one host.
  *
  * Every cap is optional and the default is unlimited. A cap applies only when the operator
- * wrote it in `orca.config.yaml` (`limits.maxAgentSessions`, `agents[].maxSessions`,
+ * wrote it in `orrery.config.yaml` (`limits.maxAgentSessions`, `agents[].maxSessions`,
  * `hosts[].maxSessions`); nothing is derived from the machine.
  *
  * The queue sits at session open, not at admission: runs are still accepted at once, and a
@@ -43,7 +43,7 @@
  *
  * A queue that is merely long is never cut off, unless the operator set that deadline.
  *
- * Remote daemons (#884). A session of a delegating agent (`type: orca-daemon`) is also subject
+ * Remote daemons (#884). A session of a delegating agent (`type: orrery-daemon`) is also subject
  * to its remote's cap: the remote daemon's own `limits.maxAgentSessions`, as its `hello`
  * reports it. This daemon counts the sessions it holds open to each remote and waits, like
  * for any other cap, once that count reaches the remote's. The remote still enforces its cap
@@ -67,7 +67,7 @@
  * rather than left to wait for a member that will never take it. `view().inUse.remotes`
  * counts the slots held on each remote, so a draining member can be seen to be idle.
  */
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 
 /** The caps one session open is subject to. An absent cap is unlimited. */
 export interface SessionSlotCaps {
@@ -208,7 +208,7 @@ export class SessionSlots {
     if (immediate) return Promise.resolve(immediate);
     const refused = poolRefusal(request);
     if (refused) return Promise.reject(refused);
-    if (request.signal?.aborted) return Promise.reject(new OrcaError("CANCELLED", "cancelled"));
+    if (request.signal?.aborted) return Promise.reject(new OrreryError("CANCELLED", "cancelled"));
     return new Promise<SessionSlot>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const waiter: Waiter = {
@@ -239,14 +239,14 @@ export class SessionSlots {
         // Leaving the queue can unblock whoever was queued behind this waiter.
         this.pump();
       };
-      const onAbort = () => leave(new OrcaError("CANCELLED", "cancelled"));
+      const onAbort = () => leave(new OrreryError("CANCELLED", "cancelled"));
       request.signal?.addEventListener("abort", onAbort, { once: true });
       if (request.deadlineMs !== undefined) {
         const ms = request.deadlineMs;
         timer = setTimeout(
           () =>
             leave(
-              new OrcaError(
+              new OrreryError(
                 "STEP_TIMEOUT",
                 `no agent slot within ${ms}ms (limits.agentSlotWaitMs): ${waiter.reason ?? "waiting for an agent slot"}`,
               ),
@@ -271,7 +271,7 @@ export class SessionSlots {
       const impossible = this.provenImpossible(waiter.request);
       if (impossible === undefined) continue;
       this.waiters = this.waiters.filter((w) => w !== waiter);
-      waiter.reject(new OrcaError("CONFIG_INVALID", impossible));
+      waiter.reject(new OrreryError("CONFIG_INVALID", impossible));
     }
     const blocked = new Map<Key, string>();
     const uncertain = this.possiblyStuck();
@@ -563,12 +563,12 @@ export class SessionSlots {
  * The refusal of a pool request whose every member is draining (#1237): no member will take a
  * new step, so it is refused rather than queued. Undefined for any other request.
  */
-function poolRefusal(request: SessionSlotRequest): OrcaError | undefined {
+function poolRefusal(request: SessionSlotRequest): OrreryError | undefined {
   const pool = request.pool;
   if (!pool) return undefined;
   const draining = new Set(pool.draining?.() ?? []);
   if (!pool.remotes.every((id) => draining.has(id))) return undefined;
-  return new OrcaError(
+  return new OrreryError(
     "DELEGATION_REFUSED",
     `every member of pool ${pool.id} is draining (${pool.remotes.join(", ")}), so it takes no new steps. Nothing was sent. ` +
       `Add a member, or take one out of pools[].draining.`,

@@ -19,8 +19,8 @@
  * access across rotation needs a verified authority record, not an inference from another
  * credential. This is the one place the mapping is made, so per-person memory is a change here.
  */
-import type { MutationActor } from "@orca/core";
-import type { MemoryPeople } from "@orca/engine";
+import type { MutationActor } from "@orrery/core";
+import type { MemoryPeople } from "@orrery/engine";
 import { LOCAL_OWNER } from "./auth/bootstrap.js";
 import type { CredentialStore } from "./auth/credentials.js";
 import { holds, LOCAL_PRINCIPAL, type Permission } from "./auth/principal.js";

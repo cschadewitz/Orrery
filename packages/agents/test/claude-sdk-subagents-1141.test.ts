@@ -1,5 +1,5 @@
 /**
- * ORCA roles as Claude subagents on the Claude Agent SDK route (#1141): each role is given to
+ * Orrery roles as Claude subagents on the Claude Agent SDK route (#1141): each role is given to
  * Claude Code as a subagent with its prompt, tools and model; a tool call one of them makes is
  * held to its role's rules as well as the session agent's (the stricter wins) and asked about
  * under the role's name; a background one can be stopped while the turn that started it goes on.
@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type * as acp from "@agentclientprotocol/sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PermissionPolicySchema, silentLogger } from "@orca/core";
+import { PermissionPolicySchema, silentLogger } from "@orrery/core";
 import {
   CLAUDE_SDK_UNATTRIBUTED,
   claudeSdkPermissionBridge,
@@ -33,7 +33,7 @@ let ws: string;
 let claude: string;
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-sub-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-sub-")));
   ws = join(dir, "ws");
   await mkdir(ws, { recursive: true });
   claude = join(dir, "claude");
@@ -113,7 +113,7 @@ async function viaSubagent(
   return JSON.parse(texts.at(-1)!) as { ran: string; agents: Record<string, unknown> };
 }
 
-describe("ORCA roles as Claude subagents (#1141)", () => {
+describe("Orrery roles as Claude subagents (#1141)", () => {
   it("gives Claude Code each role as a subagent with its prompt, tools and model", async () => {
     const { session } = await open({
       subagents: [
@@ -188,8 +188,8 @@ describe("ORCA roles as Claude subagents (#1141)", () => {
     }
   });
 
-  it("never runs ORCA's own read beside roles it could not hold to their rules", async () => {
-    await expect(open({ subagents: [reviewer(denyFetch)], orcaRead: true })).rejects.toMatchObject({
+  it("never runs Orrery's own read beside roles it could not hold to their rules", async () => {
+    await expect(open({ subagents: [reviewer(denyFetch)], orreryRead: true })).rejects.toMatchObject({
       code: "NOT_SUPPORTED",
       message: expect.stringMatching(/cannot hold a role subagent's read/),
     });
@@ -243,7 +243,7 @@ describe("ORCA roles as Claude subagents (#1141)", () => {
  * or ask bound to a caller is held to every role's rules too. A fake relay call stands in for
  * the tool dispatch; nothing is sent to a server.
  */
-describe("ORCA's MCP relay with role subagents (#1141)", () => {
+describe("Orrery's MCP relay with role subagents (#1141)", () => {
   const denyTouch = policy({ rules: [{ match: { titlePattern: "^tools: touch$" }, decision: "deny" }] });
   const allowAllPolicy = policy({ default: "allow", rules: [] });
   const relayBridge = (withRoles: boolean) => {

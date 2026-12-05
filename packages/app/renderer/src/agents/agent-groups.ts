@@ -19,7 +19,7 @@
  * unlike `run.changed`, which carries a status and a cursor and so needs a `runs.get` to
  * become a row, this notification *is* the row.
  */
-import type { AgentHostType, AgentView, ClaimView } from "@orca/protocol";
+import type { AgentHostType, AgentView, ClaimView } from "@orrery/protocol";
 import { counted } from "../ui/count.js";
 import { idText, idWords } from "../ui/object-id-model.js";
 
@@ -93,8 +93,8 @@ export function transportLabel(hostType: AgentHostType | undefined): string | un
  * The daemon refuses a release while the owning run could still resume, and
  * `ClaimView.owner.releasable` predicts exactly that refusal — which is what lets a client
  * disable the control with a reason instead of calling and being told. The sentence is the
- * daemon's own reading of the situation, in its own terms (`claims.ts` in `@orca/protocol`,
- * `orca claims release`), not a second rule invented here: this function decides nothing, it
+ * daemon's own reading of the situation, in its own terms (`claims.ts` in `@orrery/protocol`,
+ * `orrery claims release`), not a second rule invented here: this function decides nothing, it
  * only puts the run's status into words.
  *
  * `--force` is deliberately not offered as a way round it. Taking an item away from a run
@@ -110,8 +110,8 @@ export function releaseRefusal(claim: ClaimView): string | undefined {
 }
 
 /**
- * A span of a sentence, and whether ORCA produced it — an id is set in mono and the rest in
- * sans, because "mono means ORCA produced it" holds inside a sentence as well as in a column
+ * A span of a sentence, and whether Orrery produced it — an id is set in mono and the rest in
+ * sans, because "mono means Orrery produced it" holds inside a sentence as well as in a column
  * (RULES.md rule 8). The palette's `labelMachine` is the same split for a label with one id in
  * it; a consequence can have two.
  *

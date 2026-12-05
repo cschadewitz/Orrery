@@ -1,12 +1,12 @@
 {
-  "format": "orca-enforcement-cases/1",
+  "format": "orrery-enforcement-cases/1",
   "issue": 706,
-  "note": "Synthetic acceptance cases. Each runs ORCA's real decision code for one enforcement path. A pass says what ORCA answers on that path; it does not say what the agent then ran. That is the connected proof's job.",
+  "note": "Synthetic acceptance cases. Each runs Orrery's real decision code for one enforcement path. A pass says what Orrery answers on that path; it does not say what the agent then ran. That is the connected proof's job.",
   "categories": {
     "lifecycle": "A grant, revocation, expiry or edit decides the very next call, and repeats are decided one by one",
-    "failure": "Anything ORCA cannot read or decide ends in a block or an ask, never in a run",
+    "failure": "Anything Orrery cannot read or decide ends in a block or an ask, never in a run",
     "arguments": "A changed tool, resource, command or directory is a new decision",
-    "bypass": "Routes around the policy: ORCA's own files, links, shell grants, slipped-in wildcards",
+    "bypass": "Routes around the policy: Orrery's own files, links, shell grants, slipped-in wildcards",
     "privacy": "What a route's answer hands back to the agent never carries the call's input. Events, logs and stored records are not checked here"
   },
   "cases": [
@@ -112,7 +112,7 @@
       "contract": ["C19"],
       "bullet": 2,
       "needs": [],
-      "title": "Tools ORCA does not know, and malformed MCP names, are asked about"
+      "title": "Tools Orrery does not know, and malformed MCP names, are asked about"
     },
     {
       "id": "A01",
@@ -136,7 +136,7 @@
       "contract": ["C13"],
       "bullet": 1,
       "needs": [],
-      "title": "A denied command is denied in every spelling ORCA parses, and no other command is allowed"
+      "title": "A denied command is denied in every spelling Orrery parses, and no other command is allowed"
     },
     {
       "id": "A04",
@@ -152,7 +152,7 @@
       "contract": ["C09"],
       "bullet": 2,
       "needs": [],
-      "title": "Writes to ORCA's own files (config, sidecar, session state) are denied even under default allow"
+      "title": "Writes to Orrery's own files (config, sidecar, session state) are denied even under default allow"
     },
     {
       "id": "B02",
@@ -160,7 +160,7 @@
       "contract": ["C18"],
       "bullet": 2,
       "needs": [],
-      "title": "A link inside the workspace does not open ORCA's files"
+      "title": "A link inside the workspace does not open Orrery's files"
     },
     {
       "id": "B03",
@@ -184,7 +184,7 @@
       "contract": ["C18"],
       "bullet": 2,
       "needs": [],
-      "title": "A dangling link inside the workspace does not let a write create one of ORCA's files"
+      "title": "A dangling link inside the workspace does not let a write create one of Orrery's files"
     },
     {
       "id": "P01",

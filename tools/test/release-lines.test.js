@@ -32,7 +32,7 @@ const release = (cwd, ...args) => execFileSync("node", [RELEASE, ...args], { cwd
 
 let work;
 beforeEach(() => {
-  work = mkdtempSync(join(tmpdir(), "orca-lines-"));
+  work = mkdtempSync(join(tmpdir(), "orrery-lines-"));
 });
 afterEach(() => rmSync(work, { recursive: true, force: true }));
 
@@ -58,7 +58,7 @@ describe("the branch a version is cut from", () => {
 describe("preparing a candidate and its final", () => {
   const header = "# Changelog\n\nIntro.\n\n## Unreleased\n\nPending entries live in changelog.d/.\n\n";
   const setup = () => {
-    writeFileSync(join(work, "package.json"), `${JSON.stringify({ name: "orca", version: "0.8.0" }, null, 2)}\n`);
+    writeFileSync(join(work, "package.json"), `${JSON.stringify({ name: "orrery", version: "0.8.0" }, null, 2)}\n`);
     writeFileSync(join(work, "CHANGELOG.md"), header);
     mkdirSync(join(work, "changelog.d"));
     writeFileSync(join(work, "changelog.d", "README.md"), "# Changelog fragments\n");
@@ -116,7 +116,7 @@ describe("recording a line release on main", () => {
 
   it("raises main's version to a new minor or its candidate released from its line, never for a patch", () => {
     const version = () => JSON.parse(readFileSync(join(work, "package.json"), "utf8")).version;
-    write("package.json", `${JSON.stringify({ name: "orca", version: "0.8.0" }, null, 2)}\n`);
+    write("package.json", `${JSON.stringify({ name: "orrery", version: "0.8.0" }, null, 2)}\n`);
     write("CHANGELOG.md", header + section("0.8.0", "minor"));
     write("line.md", header + section("0.8.1", "patch") + "\n" + section("0.8.0", "minor"));
     release(work, "sync", "0.8.1", "line.md");
@@ -128,14 +128,14 @@ describe("recording a line release on main", () => {
     release(work, "sync", "0.9.0", "line.md");
     expect(version()).toBe("0.9.0");
     // Candidates order numerically: rc.10 raises main past rc.9, and rc.9's record after it does not lower it.
-    write("package.json", `${JSON.stringify({ name: "orca", version: "0.10.0-rc.9" }, null, 2)}\n`);
+    write("package.json", `${JSON.stringify({ name: "orrery", version: "0.10.0-rc.9" }, null, 2)}\n`);
     write("line.md", header + section("0.10.0-rc.10", "candidate") + "\n" + section("0.9.0", "final"));
     release(work, "sync", "0.10.0-rc.10", "line.md");
     expect(version()).toBe("0.10.0-rc.10");
     write("line.md", header + section("0.10.0-rc.9", "candidate") + "\n" + section("0.9.0", "final"));
     release(work, "sync", "0.10.0-rc.9", "line.md");
     expect(version()).toBe("0.10.0-rc.10");
-    write("package.json", `${JSON.stringify({ name: "orca", version: "0.9.0" }, null, 2)}\n`);
+    write("package.json", `${JSON.stringify({ name: "orrery", version: "0.9.0" }, null, 2)}\n`);
     // An older minor's record, after main has moved on, leaves the version alone.
     write("line.md", header + section("0.8.0", "minor"));
     release(work, "sync", "0.8.0", "line.md");
@@ -193,8 +193,8 @@ describe("the release line guard", () => {
       { filename: "CHANGELOG.md", status: "modified" },
       { filename: "changelog.d/886-sftp.added.md", status: "removed" },
     ],
-    basePackage: { name: "orca", version: "0.7.0", private: true },
-    headPackage: { name: "orca", version: "0.7.1", private: true },
+    basePackage: { name: "orrery", version: "0.7.0", private: true },
+    headPackage: { name: "orrery", version: "0.7.1", private: true },
   };
   const releasePr = (over = {}) =>
     pr({ head: "release/v0.7.1", labels: ["release"], body: "", sameRepository: true, release: preparation, ...over });
@@ -557,7 +557,7 @@ describe("a real release's reviewed-commit check", () => {
     git(cwd, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", file);
     return git(cwd, "rev-parse", "HEAD");
   };
-  const manifest = (version) => `${JSON.stringify({ name: "orca", version })}\n`;
+  const manifest = (version) => `${JSON.stringify({ name: "orrery", version })}\n`;
   const protectedRules = JSON.stringify([
     { type: "pull_request" },
     { type: "non_fast_forward" },
@@ -942,7 +942,7 @@ describe("the patch path through the workflows", () => {
     expect(resolve).toMatch(/holds minor\/major work/);
     // The App token, when configured, is what lets CI and the guard run on that pull request.
     expect(prepare[0].uses).toMatch(/^actions\/create-github-app-token@[0-9a-f]{40}$/);
-    expect(prepare[0].if).toBe("${{ vars.ORCA_RELEASE_APP_ID != '' }}");
+    expect(prepare[0].if).toBe("${{ (vars.ORRERY_RELEASE_APP_ID || vars.ORCA_RELEASE_APP_ID) != '' }}");
   });
 
   it("records a line release on main only once it is published, through main's review", () => {
@@ -979,7 +979,7 @@ describe("the patch path through the workflows", () => {
     expect(workflow("release-prepare.yml").jobs.prepare.environment).toBe("release-bot");
     for (const name of ["release-publish.yml", "release-publish-final.yml", "ci.yml"])
       expect(readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), "utf8")).not.toContain(
-        "ORCA_RELEASE_APP_PRIVATE_KEY",
+        "ORRERY_RELEASE_APP_PRIVATE_KEY",
       );
   });
 });
@@ -1158,7 +1158,7 @@ describe("the guard's release-preparation check", () => {
     );
     const bin = join(work, "guard-bin");
     mkdirSync(bin);
-    const pkg = (version) => Buffer.from(JSON.stringify({ name: "orca", version })).toString("base64");
+    const pkg = (version) => Buffer.from(JSON.stringify({ name: "orrery", version })).toString("base64");
     writeFileSync(
       join(bin, "gh"),
       `#!/bin/sh\necho "$*" >> "${join(work, "guard-gh.log")}"\ncase "$*" in *compare/*) printf '%s' '${JSON.stringify({

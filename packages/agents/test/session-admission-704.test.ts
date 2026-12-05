@@ -1,11 +1,11 @@
 /**
- * A session with ORCA's pre-tool hook is held away from ORCA's host services until its
+ * A session with Orrery's pre-tool hook is held away from Orrery's host services until its
  * runtime is admitted (#704). `openAcpSession`'s `admission` is that hold: here a real ACP
- * agent over stdio asks ORCA to read a file, write one and ask a person the moment its
+ * agent over stdio asks Orrery to read a file, write one and ask a person the moment its
  * session exists, before anybody has given it work, and again in its first turn; the effects
  * are read from disk, not from what the session reports.
  *
- * Outside a turn ORCA already answers no file request and no ask (#703). The hold is ahead
+ * Outside a turn Orrery already answers no file request and no ask (#703). The hold is ahead
  * of that rule and does not depend on it: nothing is served to a session that has not been
  * admitted, however the turn bookkeeping changes.
  */
@@ -13,12 +13,12 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema } from "@orca/core";
-import { LocalHost, openAcpSession, type AgentSession } from "@orca/agents";
+import { AgentSpecSchema } from "@orrery/core";
+import { LocalHost, openAcpSession, type AgentSession } from "@orrery/agents";
 
 /**
  * An ACP agent that, as soon as it has answered `session/new`, makes each request in `OPS` of
- * ORCA and writes what came back for each to `RESULT_LOG`; and in each turn does the same
+ * Orrery and writes what came back for each to `RESULT_LOG`; and in each turn does the same
  * again, into `RESULT_LOG.turn`.
  */
 const eagerAgent = `
@@ -71,7 +71,7 @@ afterEach(async () => {
 });
 
 async function setup(admission: Promise<void> | undefined) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-704-admission-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-704-admission-"));
   dirs.push(dir);
   const agentFile = join(dir, "agent.cjs");
   await writeFile(agentFile, eagerAgent);
@@ -116,7 +116,7 @@ const exists = (path: string) =>
     () => false,
   );
 
-describe("holding a session away from ORCA's host services until it is admitted (#704)", () => {
+describe("holding a session away from Orrery's host services until it is admitted (#704)", () => {
   it("answers nothing while admission is pending, and refuses everything once it is refused", async () => {
     let refuse!: (e: Error) => void;
     const admission = new Promise<void>((_, reject) => (refuse = reject));
@@ -125,7 +125,7 @@ describe("holding a session away from ORCA's host services until it is admitted 
     await new Promise((r) => setTimeout(r, 300));
     expect(await exists(t.log)).toBe(false);
     expect(await exists(t.written)).toBe(false);
-    refuse(new Error("the runtime is not the one ORCA verified"));
+    refuse(new Error("the runtime is not the one Orrery verified"));
     const [read, write, ask] = await t.results();
     expect(read).toEqual({ error: expect.objectContaining({ reason: "the session was not admitted" }) });
     expect(write).toEqual({ error: expect.objectContaining({ reason: "the session was not admitted" }) });
@@ -134,7 +134,7 @@ describe("holding a session away from ORCA's host services until it is admitted 
     expect(t.asked).toEqual([]);
   });
 
-  it("passes the held requests on to ORCA's usual rules once the session is admitted", async () => {
+  it("passes the held requests on to Orrery's usual rules once the session is admitted", async () => {
     let admit!: () => void;
     const admission = new Promise<void>((resolve) => (admit = resolve));
     const t = await setup(admission);

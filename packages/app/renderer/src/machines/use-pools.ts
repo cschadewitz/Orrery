@@ -32,7 +32,7 @@ const authorityKey = (epoch: number, generation: number, authority: number | und
 
 /** The key as the bridges say it is right now, for checking a reply when it arrives. */
 function currentKey(bridge: DaemonConnectionBridge): string {
-  const connection = window.orca.connection.read();
+  const connection = window.orrery.connection.read();
   return authorityKey(bridge.read().epoch, connection.generation ?? 0, connection.authority);
 }
 
@@ -62,7 +62,7 @@ export function usePools(bridge: DaemonConnectionBridge, fleet: FleetBridge): Po
     // What was read under another key is dropped, not only hidden.
     setHeld((was) => (was && was.key === asked ? was : undefined));
     setReading(true);
-    void window.orca.agents
+    void window.orrery.agents
       .list()
       .catch(() => undefined)
       .then((result) => {

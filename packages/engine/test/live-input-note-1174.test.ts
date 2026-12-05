@@ -1,6 +1,6 @@
 /** A person's note beside a live answer reaches the session that asked, before the answer (#1174). */
 import { expect, it, vi } from "vitest";
-import { memoryStores } from "@orca/store";
+import { memoryStores } from "@orrery/store";
 import type { HumanInputQuery } from "../src/human-input.js";
 import { LiveHumanInput, type LiveDecisionTarget, type LiveInputBinding } from "../src/live-input.js";
 

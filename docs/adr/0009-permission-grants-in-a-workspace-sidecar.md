@@ -15,13 +15,13 @@ rule does one answered request justify?
 
 Options considered for the location:
 
-1. Edit `agents[].permissions` in `orca.config.yaml` in place.
-2. Keep grants in the `.orca` store.
+1. Edit `agents[].permissions` in `orrery.config.yaml` in place.
+2. Keep grants in the `.orrery` store.
 3. Append a policy event to the event log.
 4. A sidecar file beside the config, layered over the configured rules.
 
 ## Decision
-Option 4: `orca.permissions.json` in the config directory, read as a layer *after* the
+Option 4: `orrery.permissions.json` in the config directory, read as a layer *after* the
 agent's configured rules.
 
 - **Precedence is configuration first, then the sidecar.** `layerPermissionPolicies`
@@ -41,7 +41,7 @@ agent's configured rules.
 - **Paths in a written rule are workspace‑relative**, resolved against `Run.workspace.cwd`
   at evaluation time. That is what lets a grant made in one git worktree still fire in the
   next one, which sits at a different absolute path.
-- **JSON, not YAML.** `@orca/agents` owns the file IO and depends on `@orca/core` and the
+- **JSON, not YAML.** `@orrery/agents` owns the file IO and depends on `@orrery/core` and the
   ACP SDK only; a YAML sidecar would mean a new dependency edge for a format, which is the
   wrong trade for a file that is two levels of nesting deep. Rules are serialised with a
   fixed key order so a rewrite is a minimal diff.
@@ -74,10 +74,10 @@ sidecar. The first cut of #140 folded them into the parsed config, inside
 `PermissionPolicySchema`'s transform, which put them *ahead* of the sidecar and so contradicted
 this ADR's central rule twice over. A default `allow` on an in‑workspace edit was matched
 before the sidecar got a turn, so a `reject_always` an operator had recorded could never fire;
-and anything that read the parsed config back — `orca demo`'s generated `orca.config.yaml`,
+and anything that read the parsed config back — `orrery demo`'s generated `orrery.config.yaml`,
 `config.get`'s per‑rule provenance — reported rules nobody had written as if a person had
 written them. The layering is now **configuration → sidecar → defaults**, assembled in one
-place (`loadEffectivePermissionPolicy` in `@orca/agents`), and the parsed config is exactly
+place (`loadEffectivePermissionPolicy` in `@orrery/agents`), and the parsed config is exactly
 what the file says. A configured `deny` still wins everything; a sidecar `deny` now beats a
 default `allow`, which is what "configuration first, then the sidecar" was always supposed to
 mean for a layer that is neither.
@@ -88,9 +88,9 @@ stays optional all the way through parsing: `permissions:` absent and
 all — `ask` exactly as much as `allow` — is an author saying what happens when no rule matched,
 and appending rules that match things on their behalf would be answering a question they did
 not ask. Somebody who wrote `default: ask` with no rules asked to be asked about everything,
-and quietly allowing in‑workspace edits on top of that would be ORCA deciding it knew better.
+and quietly allowing in‑workspace edits on top of that would be Orrery deciding it knew better.
 So an explicit `default` is the opt‑out, whichever decision it names, and `defaultRulesApply`
-in `@orca/core` is the one place that is decided.
+in `@orrery/core` is the one place that is decided.
 
 `effectivePermissionPolicy` is the one place the three layers are assembled, and every
 evaluator goes through it: the ACP session that answers `session/request_permission`,
@@ -99,10 +99,10 @@ which labels each rule `config` / `permissions` / `default` so a surface can sho
 a floor rather than as config somebody wrote.
 
 **2026‑09‑21 (#266):** the sidecar is now readable and editable over the protocol.
-`config.get` returns it as a second document beside `orca.config.yaml` — its own path, its
+`config.get` returns it as a second document beside `orrery.config.yaml` — its own path, its
 own content‑hash revision, its raw text — together with the effective policy per agent, in
 `layerPermissionPolicies`' evaluation order, each rule labelled with the document it came
-from; `config.set` writes it through `replacePermissionPolicyFile` in `@orca/agents`, under
+from; `config.set` writes it through `replacePermissionPolicyFile` in `@orrery/agents`, under
 the same `link()` lock and in the same fixed key order a machine write uses, so an
 operator's edit and a run answering "always" both land. A document carrying a `default` is
 refused rather than stripped, which is this ADR's central rule stated at the moment somebody
@@ -122,7 +122,7 @@ then asked the same question on the next tool call, in that run and in every lat
 when the next tool call arrived. The path is bound in `makeSessionFactory`
 (`packages/cli/src/bootstrap.ts`) to `permissionPolicyPath(app.configDir)` — the same value
 the daemon's `ControlModel` receives — so the file that is written and the file that is read
-are the same file by construction, for `orca run`, `orca resume`, `orca serve` and the ACP
+are the same file by construction, for `orrery run`, `orrery resume`, `orrery serve` and the ACP
 facade alike. Two smaller corrections travel with it: the session now passes the run's
 workspace as the evaluation scope, without which the workspace‑relative paths this ADR
 insists on could never match anything; and a sidecar that is corrupt is logged once at warn
@@ -130,27 +130,27 @@ and skipped for the ask rather than failing it, because an unreadable file must 
 to block an agent. **2026-10-01 clarification:** this fallback can lose restrictions too:
 the sidecar schema allows deny/ask rules, and dropping them can expose a later default
 allow. Configured rules still precede the overlay. A conservative error policy is not
-established by rereading; see [R07 reconciliation](../../Current_State/addenda/2026-10-01-main-reconciliation.md).
+established by rereading; see [R07 reconciliation](../archive/Current_State/addenda/2026-10-01-main-reconciliation.md).
 
 **2026‑10‑14 (C4‑01):** an agent could grant itself everything. With no `workspace:` the
-config directory *is* the run's workspace, so this file, `orca.config.yaml`, the `.orca`
+config directory *is* the run's workspace, so this file, `orrery.config.yaml`, the `.orrery`
 store and `auth/` (with the local owner token) were all "inside the workspace", where the
 default rules allow edits. An agent that wrote `{"match":{},"decision":"allow"}` here had
 every later `execute` approved, because the file is re‑read per ask. Three changes:
 
-- **ORCA's own files are outside every rule.** `decidePermission` denies a call that touches
+- **Orrery's own files are outside every rule.** `decidePermission` denies a call that touches
   one before any layer is consulted, so no configured rule, sidecar rule, default or
   `default: allow` opens them. Read‑only to an agent: every config filename in the config
   directory, the config file actually loaded, this sidecar and the store — except the store's
   `work/` and `program/`, where the shipped workflows have agents write deliverables
-  (`.orca/work/…` from a workspace that holds the store). Unreadable as well:
+  (`.orrery/work/…` from a workspace that holds the store). Unreadable as well:
   `auth/` and the store's `private-execution` and `private-workflows` directories, which hold
   its keys. The ACP client's `fs/read_text_file` and `fs/write_text_file` handlers refuse
   the same list. Paths are compared as the file system resolves them —
   symlinks followed, `..` taken physically — and segment by segment. The CLI's
-  `makeSessionFactory` binds the list beside the sidecar path (`orcaProtectedPaths`).
-- **ORCA's own file executor is decided by the policy (#703).** An agent given `fs/*` has
-  ORCA do its file I/O, and before this the handlers checked only the session roots and the
+  `makeSessionFactory` binds the list beside the sidecar path (`orreryProtectedPaths`).
+- **Orrery's own file executor is decided by the policy (#703).** An agent given `fs/*` has
+  Orrery do its file I/O, and before this the handlers checked only the session roots and the
   list above, so an agent that never asked wrote what the policy would refuse. Now each call is
   decided, just before its I/O and with the policy read fresh, as the `read` or `edit` call an
   ask for it would carry (`owned-fs-gate.ts`). An `allow` proceeds and a `deny` refuses. An
@@ -202,7 +202,7 @@ every later `execute` approved, because the file is re‑read per ask. Three cha
   the record refused; or effect-unknown, a write that failed once it may have changed the
   file, which the agent is told is not safe to retry as if it had not run. An authorization
   with no outcome, as after a crash, or with an effect-unknown one, is execution-unknown
-  (`ownedFsExecutions`): ORCA never repeats the operation, and no transaction spans the file
+  (`ownedFsExecutions`): Orrery never repeats the operation, and no transaction spans the file
   and the record. The `fs:` decision log is written alongside and not awaited. This is the
   client-owned ACP file path only: an agent's native tools and its own MCP connections do not
   pass through it, and keeping an agent on this path is an operating-system boundary's job.
@@ -215,7 +215,7 @@ every later `execute` approved, because the file is re‑read per ask. Three cha
   them (`judged-lane.ts`), and only for the agent's own asks: after the typed rules answer
   `ask` or `deny`, and only when no typed `deny` or `ask` rule matches the call anywhere, no
   sidecar was unreadable, the call is a `read` or `search` that is not command-like and
-  claims no MCP tool (#1021), and ORCA
+  claims no MCP tool (#1021), and Orrery
   itself verified every target as a regular file inside the workspace and outside every
   protected path (`verifyPlainRuleTargets`). A judge's `covered` becomes allow once, never
   allow always; the policy is read again first and the rule must still be there unchanged, with
@@ -254,7 +254,7 @@ every later `execute` approved, because the file is re‑read per ask. Three cha
   (`/proc/self/ns/pid`); a machine id or host name is not used, because two containers or
   machines can share one while seeing different pids. Elsewhere (macOS, Windows) there is no
   domain and recovery stays manual. Recovery is also limited to a trusted local workspace where only
-  cooperating ORCA writers of one user change the lock: the sidecar's directory, the lock
+  cooperating Orrery writers of one user change the lock: the sidecar's directory, the lock
   directory and its token must all be owned by the writer's user and not writable by group or
   others (writers create the lock `0700` and the token `0600`). Just before it unlinks that
   exact token, and again before it removes the then-empty directory, it re-checks that both are
@@ -277,7 +277,7 @@ every later `execute` approved, because the file is re‑read per ask. Three cha
   removing the last one makes the file version 3 or 1 again. `config.get`'s effective policy
   still lists typed rules only.
 - **Each decision names what decided it (#702).** `explainPermission` is the one evaluation
-  and `decidePermission` its decision: it reports whether ORCA's own files, a rule, the
+  and `decidePermission` its decision: it reports whether Orrery's own files, a rule, the
   fallthrough or the command restriction decided, and for a rule its index. The loader records
   each evaluated rule's origin beside it: the layer (`config`, `sidecar`, `default`), the
   rule's index in that layer as written (a sidecar index counts the entries skipped as expired
@@ -291,12 +291,12 @@ every later `execute` approved, because the file is re‑read per ask. Three cha
   export of the run log, where it could correlate one workspace's policy across runs. The
   loader keeps it in memory for owner-private audit data, and the event schema drops one a
   writer sends. The record is a record of the evaluation, not of the person's answer, and it is not a
-  durable authorization record either: it says which rule ORCA consulted, not what then ran.
-- **A wildcard `allow` in this file is ignored**, with a warning. Everything ORCA writes here
+  durable authorization record either: it says which rule Orrery consulted, not what then ran.
+- **A wildcard `allow` in this file is ignored**, with a warning. Everything Orrery writes here
   is derived and scoped, and the Config surface narrows a kind by a path, a prefix, the
   workspace or a title; an `allow` naming no kind, or a kind and nothing that narrows it
-  (`isWildcardPermissionRule` in `@orca/core`), is the shape of an agent's work, not a
-  person's. A wildcard belongs in `orca.config.yaml`, where it still works. `config.get`
+  (`isWildcardPermissionRule` in `@orrery/core`), is the shape of an agent's work, not a
+  person's. A wildcard belongs in `orrery.config.yaml`, where it still works. `config.get`
   leaves an ignored rule out of the effective policy too. A wildcard `deny` or `ask` stays.
 - **An unreadable sidecar no longer exposes a default allow.** This settles the 2026‑10‑01
   clarification: every `allow` decided *after* a sidecar that could not be read — a later
@@ -305,15 +305,15 @@ every later `execute` approved, because the file is re‑read per ask. Three cha
   in‑workspace edits until the file is fixed, which the warn log says.
 
 **What this does not cover.** An ACP agent's own tools — built‑in file editing, its shell —
-act with the user's operating‑system permissions and need not ask ORCA anything, so none of
+act with the user's operating‑system permissions and need not ask Orrery anything, so none of
 the above binds them; nor does it see a hard link made out of its view. In a hardened setup
 the config directory should not be an agent workspace: point `workspace.root` at a
 sub‑directory, or use the `git-worktree` provider with `isolateRoots: true`, so these files
-are outside every agent root and ORCA's own requests about them are asked. A hard boundary
+are outside every agent root and Orrery's own requests about them are asked. A hard boundary
 is the operating system's — a separate user or a sandbox — as `docs/daemon-security.md`
 says of `auth/`.
 
-**2026‑11‑23 (#702): a standing rule is reviewed, can end, and is ORCA's alone.** Three
+**2026‑11‑23 (#702): a standing rule is reviewed, can end, and is Orrery's alone.** Three
 changes, all on this file and its writer, with no second store:
 
 - **Shown before it is saved.** `inputs.list` carries `standing` on a permission ask
@@ -354,13 +354,13 @@ changes, all on this file and its writer, with no second store:
   The command is `rawInput.command` when the agent sent one, else the title. A command rule
   can `deny` or `ask`, never `allow`: words are what the agent shows, not what runs. The
   executable a word resolves to, the working directory, a git alias, an npm script or a
-  config file decide what a command does, and ORCA attests none of them while the agent runs
+  config file decide what a command does, and Orrery attests none of them while the agent runs
   the command in its own process, so a word match is a hint, not proof for an automatic yes.
   A config with a command `allow` is refused. For the same reason no standing allow is
   written or honoured for an `execute` call: `derivePermissionRules` refuses one
   (`unverified-command`), and a sidecar `execute` allow, by title or by command, is ignored
   like a wildcard, so such a call is answered once each time by a person. An allow for a
-  command family waits for an executor ORCA runs itself and can constrain (#703). The match
+  command family waits for an executor Orrery runs itself and can constrain (#703). The match
   is lenient: the command is split into simple commands on `&&`, `||`, `;`, `|`, `&` and
   newlines, and a rule catches a part when the program appears by name and the rule's words
   follow in order with anything between, so `git push` catches `git -C repo push`,
@@ -370,7 +370,7 @@ changes, all on this file and its writer, with no second store:
   skipped for it, so a legacy title allow ahead of a restriction cannot win, and a call no
   deny catches is asked, whether the allow would have come from a rule, a kindless rule or
   `default: allow`, and whether or not the agent sent its command apart from the title. A
-  policy with no command rule anywhere decides as it did. In `orca.config.yaml` an agent
+  policy with no command rule anywhere decides as it did. In `orrery.config.yaml` an agent
   whose `permissions` hold a command rule must not also say `default: allow` or carry an
   allow with no `kind` or `kind: execute`; such a config is refused with what to change
   (`COMMAND_POLICY_PERMISSIVE`): set `default: ask` or leave it unset, and give each allow a
@@ -382,9 +382,9 @@ changes, all on this file and its writer, with no second store:
   held a restriction, so the policy is marked `commandsRestricted` and no `execute` or
   unclassified call is allowed, not even by the configured rules ahead of it, until the file
   is repaired. All of this reads what the agent's adapter reports: its kind, title and
-  `rawInput` are advice, not facts ORCA checked. An untrusted adapter can misreport a call,
+  `rawInput` are advice, not facts Orrery checked. An untrusted adapter can misreport a call,
   so these rules add friction and refusals but give no enforcement guarantee; that takes an
-  executor ORCA runs itself (#703) or an operating-system boundary. A sidecar holding a command
+  executor Orrery runs itself (#703) or an operating-system boundary. A sidecar holding a command
   rule is version 3, and a config holding one must say `version: 2`, so 0.7.x refuses them.
   The "Always deny" review offers the exact command plus wider patterns (`npm run *`,
   `npm *`), each with its own preview ref, and says a family rule refuses the whole family.

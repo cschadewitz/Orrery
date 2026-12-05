@@ -234,7 +234,7 @@ const TEMPLATE_PROBLEMS: Partial<Record<HostWorkflowTemplateView["state"], strin
 /** Why a workflow on offer cannot be copied to the server, from what the server has; undefined when it can. */
 export function workflowServerRefusal(offer: HostWorkflowOfferView): string | undefined {
   if (offer.onServer)
-    return `The server already has a workflow called ${offer.id}. ORCA does not copy over it, whatever it holds.`;
+    return `The server already has a workflow called ${offer.id}. Orrery does not copy over it, whatever it holds.`;
   for (const template of offer.templates) {
     const problem = TEMPLATE_PROBLEMS[template.state];
     if (problem) return `${offer.id} uses the template ${template.id}, ${problem}.`;
@@ -270,7 +270,7 @@ export function workflowCopyPlan(
   // The server has this id from somewhere other than this copy: never copied over.
   if (offer.onServer && !workflowListed)
     return conflict(
-      `The server already has a workflow called ${offer.id}. ORCA does not copy over it, whatever it holds.`,
+      `The server already has a workflow called ${offer.id}. Orrery does not copy over it, whatever it holds.`,
     );
   const otherCopy = other(workflows, `${view.root}/copied/workflows/${offer.id}.`, offer.path);
   if (otherCopy)

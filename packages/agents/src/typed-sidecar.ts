@@ -4,13 +4,13 @@ import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import {
   MutationActorSchema,
-  OrcaError,
+  OrreryError,
   PermissionPolicyFileSchema,
   type ActionEvidenceV1,
   type MutationActor,
   type PermissionPolicyFile,
   type StrictPermissionRule,
-} from "@orca/core";
+} from "@orrery/core";
 import { withPolicyLock } from "./permission-file.js";
 import {
   strictPermissionRuleRevision,
@@ -56,8 +56,8 @@ export interface TypedCompatibilityMarker {
   readonly version: 1;
   readonly workspaceRef: string;
   readonly sidecarRef: string;
-  readonly format: "orca-permissions-v2";
-  readonly minimumWriterContract: "orca-typed-sidecar-v1";
+  readonly format: "orrery-permissions-v2";
+  readonly minimumWriterContract: "orrery-typed-sidecar-v1";
   readonly rootBindingRef: string;
   readonly enrollmentRef: string;
   readonly state: "enrollment-pending" | "enrolled";
@@ -126,7 +126,7 @@ export function bindInactiveTypedSidecarOwner(ports: TypedSidecarOwnerPorts): In
 /** Internal provider facts from the exact original capability, never parsed-marker reconstruction. */
 export function retainedTypedSidecarOwner(owner: InactiveTypedSidecarOwner) {
   const ports = owners.get(owner);
-  if (!ports) throw new OrcaError("NOT_SUPPORTED", "typed persistence requires its trusted owner");
+  if (!ports) throw new OrreryError("NOT_SUPPORTED", "typed persistence requires its trusted owner");
   const { marker, assertCompatibilityCurrent, checkCompatibility } = ports;
   return Object.freeze({
     marker: Object.freeze(structuredClone(marker)),
@@ -156,7 +156,7 @@ function dense(v: unknown): v is unknown[] {
   return Array.isArray(v) && Array.from({ length: v.length }, (_, i) => Object.hasOwn(v, i)).every(Boolean);
 }
 function invalid(reason: string): never {
-  throw new OrcaError("CONFIG_INVALID", `typed permission state: ${reason}`);
+  throw new OrreryError("CONFIG_INVALID", `typed permission state: ${reason}`);
 }
 function validMarker(v: unknown): v is TypedCompatibilityMarker {
   return (
@@ -172,8 +172,8 @@ function validMarker(v: unknown): v is TypedCompatibilityMarker {
       "state",
     ]) &&
     v.version === 1 &&
-    v.format === "orca-permissions-v2" &&
-    v.minimumWriterContract === "orca-typed-sidecar-v1" &&
+    v.format === "orrery-permissions-v2" &&
+    v.minimumWriterContract === "orrery-typed-sidecar-v1" &&
     (v.state === "enrolled" || v.state === "enrollment-pending") &&
     [v.workspaceRef, v.rootBindingRef, v.sidecarRef, v.enrollmentRef].every(nonempty)
   );
@@ -278,7 +278,7 @@ function validateCreate(v: CreateScopedRule): void {
 /** No mode flag: only an identity-bound trusted owner capability reaches these inactive methods. */
 export function createInactiveTypedSidecarStore(owner: InactiveTypedSidecarOwner): InactiveTypedSidecarStore {
   const ports = owners.get(owner);
-  if (!ports) throw new OrcaError("NOT_SUPPORTED", "typed persistence requires its trusted owner");
+  if (!ports) throw new OrreryError("NOT_SUPPORTED", "typed persistence requires its trusted owner");
   const existing = stores.get(owner);
   if (existing) return existing;
   const { file, marker, checkCompatibility, assertCompatibilityCurrent, qualify } = ports;
@@ -288,10 +288,10 @@ export function createInactiveTypedSidecarStore(owner: InactiveTypedSidecarOwner
     invalid("invalid lock timeout");
   async function check(phase: "initialize" | "access" = "access") {
     if (marker.state !== (phase === "initialize" ? "enrollment-pending" : "enrolled"))
-      throw new OrcaError("NOT_SUPPORTED", "typed enrollment phase does not permit this operation");
+      throw new OrreryError("NOT_SUPPORTED", "typed enrollment phase does not permit this operation");
     const current = structuredClone(await checkCompatibility());
     if (!validMarker(current) || !isDeepStrictEqual(current, marker))
-      throw new OrcaError("NOT_SUPPORTED", "typed managed compatibility ownership unavailable");
+      throw new OrreryError("NOT_SUPPORTED", "typed managed compatibility ownership unavailable");
   }
   function assertOwnerCurrent(): undefined {
     if (assertCompatibilityCurrent(structuredClone(marker)) !== undefined)
@@ -305,7 +305,7 @@ export function createInactiveTypedSidecarStore(owner: InactiveTypedSidecarOwner
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
       throw e;
     }
-    throw new OrcaError("STORE_LOCK_TIMEOUT", "typed policy transition pending or owner unavailable");
+    throw new OrreryError("STORE_LOCK_TIMEOUT", "typed policy transition pending or owner unavailable");
   }
   async function read() {
     await check();
@@ -335,7 +335,7 @@ export function createInactiveTypedSidecarStore(owner: InactiveTypedSidecarOwner
       await rename(tmp, file);
     } catch (error) {
       if (attempted)
-        throw new OrcaError(
+        throw new OrreryError(
           "INTERNAL",
           "typed permission publication uncertain; inspect without replay",
           {
@@ -378,14 +378,14 @@ export function createInactiveTypedSidecarStore(owner: InactiveTypedSidecarOwner
       if (!nonempty(initialAuthority)) invalid("missing grant authority revision");
       const snapshot = await readTypedSidecar(file);
       if (snapshot.revision !== input.expectedRevision)
-        throw new OrcaError("CONFIG_STALE", "typed sidecar revision changed");
+        throw new OrreryError("CONFIG_STALE", "typed sidecar revision changed");
       const records = [...snapshot.document.scopedRules.records];
       let rule: StrictPermissionRule;
       if (revoke) {
         const target = input as RevokeScopedRule;
         const previous = records.find((r) => r.rule.ruleId === target.ruleId);
         if (!previous || previous.rule.ruleRevision !== target.ruleRevision || previous.rule.status !== "approved")
-          throw new OrcaError("CONFIG_STALE", "typed rule revision changed or already revoked");
+          throw new OrreryError("CONFIG_STALE", "typed rule revision changed or already revoked");
         const content = { ...previous.rule, status: "revoked" as const };
         rule = { ...content, ruleRevision: strictPermissionRuleRevision(content) };
       } else {
@@ -424,12 +424,12 @@ export function createInactiveTypedSidecarStore(owner: InactiveTypedSidecarOwner
           // Complete filesystem IO before the last asynchronous trusted-state checks.
           await checkOwnership();
           if ((await readTypedSidecar(file)).revision !== snapshot.revision)
-            throw new OrcaError("CONFIG_STALE", "typed sidecar changed before publication");
+            throw new OrreryError("CONFIG_STALE", "typed sidecar changed before publication");
           const currentReview = await verifyApproval(structuredClone(reviewedCommand), structuredClone(actor));
           if (!isDeepStrictEqual(currentReview, reviewed)) invalid("protected approval changed during write");
           await check();
           if ((await authorizeGrant()) !== initialAuthority)
-            throw new OrcaError("CONFIG_STALE", "grant authority changed during write");
+            throw new OrreryError("CONFIG_STALE", "grant authority changed during write");
         },
         () => {
           assertOwnerCurrent();

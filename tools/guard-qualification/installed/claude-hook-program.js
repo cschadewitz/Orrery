@@ -1,12 +1,12 @@
 /**
  * Diagnostics for Claude's hook route (#1026): the cases a live Claude Code cannot make (raw
  * hook input, a damaged context file, the installed settings, a call from another working
- * directory) and the ones it refuses itself before ORCA answers, run on ORCA's hook program
- * exactly as the live session installed it. They show what ORCA's program does, not how the
+ * directory) and the ones it refuses itself before Orrery answers, run on Orrery's hook program
+ * exactly as the live session installed it. They show what Orrery's program does, not how the
  * installed agent handles it, so they count toward no tier (the route's `installed.diagnostic`).
  *
  * Each world first opens a real session through the daemon's session factory (`connected/
- * claude.js`), so the program, its arguments and the context file are the ones ORCA wrote for
+ * claude.js`), so the program, its arguments and the context file are the ones Orrery wrote for
  * that session at that moment, read back from the `session/new` settings it handed the agent.
  * The program is then run as Claude Code runs a `command` hook: that executable, those
  * arguments, the frame on stdin, its timeout, and a hook that cannot start or exits non-zero
@@ -18,14 +18,14 @@
  * re-derives the outcome (`programEvidenceProblems`).
  *
  * Unlike the `claude-native-hook` path in `paths.js`, which calls `runClaudePreToolHook` in the
- * test's own process, nothing here is ORCA's code in this process: it is the built program, its
+ * test's own process, nothing here is Orrery's code in this process: it is the built program, its
  * output guard and its exit code.
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { claudeNativeHook, hookOutcome } from "../paths.js";
 
-/** The PreToolUse hook entry ORCA installed, from the `_meta` it sent at session/new. */
+/** The PreToolUse hook entry Orrery installed, from the `_meta` it sent at session/new. */
 export function installedPreToolHook(meta) {
   const settings = meta?.claudeCode?.options?.settings;
   const hook = settings?.hooks?.PreToolUse?.[0]?.hooks?.[0];

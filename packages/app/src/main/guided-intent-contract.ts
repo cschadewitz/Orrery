@@ -1,6 +1,6 @@
 /** Main-only validation of protected submitted commands; never resolves workflow defaults/secrets. */
 import { z } from "zod";
-import { OperatorPreflightResultSchema, RequestsSubmitParamsSchema, RunsAdmitParamsSchema } from "@orca/protocol";
+import { OperatorPreflightResultSchema, RequestsSubmitParamsSchema, RunsAdmitParamsSchema } from "@orrery/protocol";
 import type { LaunchReview } from "../configuration-launch-contract.js";
 
 const target = z.strictObject({ workspaceId: z.uuid(), instanceId: z.uuid(), epoch: z.number().int().nonnegative() });

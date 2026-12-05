@@ -26,7 +26,7 @@ const execute = promisify(execFile);
 const OUT = process.env.SWEEP_OUT ?? "";
 const SEED =
   process.env.SWEEP_SEED ??
-  fileURLToPath(new URL("../../../../tools/demo-seed/dist/orca-demo-seed/seed.mjs", import.meta.url));
+  fileURLToPath(new URL("../../../../tools/demo-seed/dist/orrery-demo-seed/seed.mjs", import.meta.url));
 const NODE = process.env.SWEEP_NODE ?? process.execPath;
 const LEGACY_BIND = process.env.SWEEP_LEGACY_BIND === "1";
 
@@ -263,7 +263,7 @@ async function explore(page: Page, surface: string) {
 async function saveRawConfig(page: Page, text: string, label: string) {
   await openSurface(page, "Settings");
   await page.getByRole("button", { name: "Edit YAML", exact: true }).click();
-  await page.getByRole("textbox", { name: "orca.config.yaml" }).fill(text);
+  await page.getByRole("textbox", { name: "orrery.config.yaml" }).fill(text);
   await capture(page, `${label}-raw-pasted`);
   const bar = page.getByRole("group", { name: "Unsaved configuration changes" });
   await bar.getByRole("button", { name: "Validate and review" }).click({ timeout: 10_000 });
@@ -327,8 +327,8 @@ async function deepViews(page: Page, prefix: string) {
     await click("Board");
     // Ready: the board shows the followed runs, and none of their cards is still loading.
     await whenReady(page, `${prefix}-board-cards`, async () => {
-      await expect(page.locator("article.orca-board__card").first()).toBeVisible({ timeout: 30_000 });
-      await expect(page.locator("article.orca-board__card--loading")).toHaveCount(0, { timeout: 30_000 });
+      await expect(page.locator("article.orrery-board__card").first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator("article.orrery-board__card--loading")).toHaveCount(0, { timeout: 30_000 });
     });
   });
   await step("runs-search", "Runs", async () => {
@@ -354,8 +354,8 @@ async function deepViews(page: Page, prefix: string) {
       // Ready: the workflow view itself (it renders only once the definition loaded), live
       // rather than the last-known copy, on the page for this workflow.
       await whenReady(page, `${prefix}-workflow-${name}`, async () => {
-        await expect(page.locator(".orca-wf").first()).toBeVisible({ timeout: 30_000 });
-        await expect(page.locator(".orca-wf .orca-banner--stale")).toHaveCount(0);
+        await expect(page.locator(".orrery-wf").first()).toBeVisible({ timeout: 30_000 });
+        await expect(page.locator(".orrery-wf .orrery-banner--stale")).toHaveCount(0);
         await expect(page.locator("main").first()).toContainText(name);
       });
     });
@@ -451,10 +451,10 @@ async function chooseTheme(page: Page, theme: "light" | "dark") {
 async function liveStateAgrees(page: Page) {
   const counts = async () => {
     await openSurface(page, "Attention");
-    const attention = await page.getByTestId("attention").locator(".orca-attn__head").innerText();
+    const attention = await page.getByTestId("attention").locator(".orrery-attn__head").innerText();
     const badge = await page
       .getByRole("navigation", { name: "Surfaces" })
-      .locator(".orca-nav__count--waiting")
+      .locator(".orrery-nav__count--waiting")
       .innerText()
       .catch(() => "0");
     await openSurface(page, "Machines");
@@ -482,7 +482,7 @@ async function liveStateAgrees(page: Page) {
   await openSurface(page, "Runs");
   await page.getByRole("treeitem").filter({ hasText: "running" }).first().click({ timeout: 5000 });
   await expect(page.getByText(/as of event \d+/).first()).toBeVisible();
-  await expect(page.locator(".orca-statusbar")).not.toContainText(/event \d+/);
+  await expect(page.locator(".orrery-statusbar")).not.toContainText(/event \d+/);
   await capture(page, "live-state-status-bar-with-run-open");
 }
 

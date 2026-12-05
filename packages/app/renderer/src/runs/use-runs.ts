@@ -24,7 +24,7 @@
  * surface went is dropped: those reads belong to a list nobody is looking at any more.
  *
  * **A link can name a run no page holds yet.** `include` resolves it with one `runs.get` and
- * pins it in the list whatever the filter says, so `orca://run/<id>` opens last month's run
+ * pins it in the list whatever the filter says, so `orrery://run/<id>` opens last month's run
  * as surely as this morning's.
  *
  * **Dry runs are not work (#183).** `runs.list` leaves them out, and a dry run a notification
@@ -32,8 +32,8 @@
  * is how the editor's "Open in Runs" shows one.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { compareRunsListOrder } from "@orca/protocol";
-import type { DisplayStatus, ProtocolError, RunSummaryView, RunChangedParams, RunsListParams } from "@orca/protocol";
+import { compareRunsListOrder } from "@orrery/protocol";
+import type { DisplayStatus, ProtocolError, RunSummaryView, RunChangedParams, RunsListParams } from "@orrery/protocol";
 import { useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 import { applyRunChanged, mergeRun, orderRuns } from "./run-rows.js";
@@ -219,7 +219,7 @@ export function useRuns(status: StatusFilter, query: RunsQuery = {}, paging: Run
     const resolve = (runId: string) => {
       if (fetching.has(runId) || resolved.has(runId) || (dry.has(runId) && !pinned.has(runId))) return;
       fetching.add(runId);
-      void window.orca.runs.get({ runId }).then((result) => {
+      void window.orrery.runs.get({ runId }).then((result) => {
         fetching.delete(runId);
         if (!live) return;
         if (!result.ok) {
@@ -261,7 +261,7 @@ export function useRuns(status: StatusFilter, query: RunsQuery = {}, paging: Run
         limit: pageSize,
         ...(byCursor ? { cursor: nextCursor } : { offset: readRows }),
       };
-      void window.orca.runs.list(page).then((result) => {
+      void window.orrery.runs.list(page).then((result) => {
         // Superseded: the filter, the transport or the surface changed while it was out.
         if (!live) return;
         loadingOlder = false;
@@ -290,7 +290,7 @@ export function useRuns(status: StatusFilter, query: RunsQuery = {}, paging: Run
       publish();
     });
     // The daemon's default page is `RUNS_PAGE`, so the first read only says a size it chose.
-    void window.orca.runs.list(pageSize === RUNS_PAGE ? filter : { ...filter, limit: pageSize }).then((result) => {
+    void window.orrery.runs.list(pageSize === RUNS_PAGE ? filter : { ...filter, limit: pageSize }).then((result) => {
       if (!live) return;
       if (!result.ok) {
         setState({ phase: "error", error: result.error });

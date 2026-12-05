@@ -48,7 +48,7 @@ let dir: string;
 let stageRoot: string;
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), "orca-local-sign-in-"));
+  dir = await mkdtemp(join(tmpdir(), "orrery-local-sign-in-"));
   stageRoot = join(dir, "stage");
 });
 afterAll(async () => {
@@ -166,11 +166,11 @@ describe.runIf(posix)("local agent sign-in", () => {
     // The real pin, which a stand-in does not hash to; no pin for this computer; Windows.
     const real = { ...(await copilotRequest(copilot)), preset: agentPreset("copilot") };
     await expect(signInLocalAgent(real, () => {}, signal, options({ confirm, spawn }))).rejects.toThrow(
-      /is not the GitHub Copilot CLI build ORCA verified/,
+      /is not the GitHub Copilot CLI build Orrery verified/,
     );
     await expect(
       signInLocalAgent(await copilotRequest(copilot), () => {}, signal, options({ confirm, spawn, arch: "riscv64" })),
-    ).rejects.toThrow(/is not the GitHub Copilot CLI build ORCA verified/);
+    ).rejects.toThrow(/is not the GitHub Copilot CLI build Orrery verified/);
     await expect(
       signInLocalAgent(await copilotRequest(copilot), () => {}, signal, options({ confirm, spawn, platform: "win32" })),
     ).rejects.toThrow(/not offered on Windows/);
@@ -198,7 +198,7 @@ describe.runIf(posix)("local agent sign-in", () => {
           },
         }),
       ),
-    ).rejects.toThrow(/is not the GitHub Copilot CLI build ORCA verified/);
+    ).rejects.toThrow(/is not the GitHub Copilot CLI build Orrery verified/);
     expect(spawn).not.toHaveBeenCalled();
     await expect(readFile(marker)).rejects.toThrow();
     expect(await staged()).toBe(0);
@@ -441,7 +441,7 @@ describe.runIf(posix)("local agent sign-in", () => {
         signal,
         options({ confirm, spawn }),
       ),
-    ).rejects.toThrow(/is not the Codex build ORCA verified/);
+    ).rejects.toThrow(/is not the Codex build Orrery verified/);
     // Only Linux x64 is pinned.
     await expect(
       signInLocalAgent(
@@ -450,7 +450,7 @@ describe.runIf(posix)("local agent sign-in", () => {
         signal,
         options({ confirm, spawn, platform: "darwin", arch: "arm64" }),
       ),
-    ).rejects.toThrow(/is not the Codex build ORCA verified/);
+    ).rejects.toThrow(/is not the Codex build Orrery verified/);
     expect(confirm).not.toHaveBeenCalled();
     expect(spawn).not.toHaveBeenCalled();
   });

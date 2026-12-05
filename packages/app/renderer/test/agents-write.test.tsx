@@ -24,8 +24,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { THEMES } from "@orca/design";
-import type { ClaimView } from "@orca/protocol";
+import { THEMES } from "@orrery/design";
+import type { ClaimView } from "@orrery/protocol";
 import { AgentsSurface } from "../src/agents/agents-surface.js";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { phraseText, releaseConsequence, releaseRefusal } from "../src/agents/agent-groups.js";
@@ -71,7 +71,7 @@ const claimRows = async (): Promise<HTMLElement[]> =>
  * token carries in its title: a row leads with the work item's title, not its id.
  */
 const isRowFor = (row: HTMLElement, workItemId: string): boolean =>
-  row.querySelector(`.orca-objid[title="${workItemId}"]`) !== null;
+  row.querySelector(`.orrery-objid[title="${workItemId}"]`) !== null;
 const claimRow = async (workItemId: string): Promise<HTMLElement> => {
   const row = (await claimRows()).find((r) => isRowFor(r, workItemId));
   if (!row) throw new Error(`no claim row for ${workItemId}`);
@@ -218,19 +218,19 @@ describe("the claim row's ids", () => {
     const alive = await claimRow("wi-2");
     // No raw id column first: the row starts with what a person calls the work.
     expect(alive.textContent?.startsWith("Wire the login button")).toBe(true);
-    const tokens = [...alive.querySelectorAll(".orca-objid")];
+    const tokens = [...alive.querySelectorAll(".orrery-objid")];
     expect(tokens.map((token) => token.getAttribute("title"))).toEqual(["wi-2", "run-parent"]);
     // Faint, because a name leads each one.
-    for (const token of tokens) expect(token.className).toContain("orca-objid--faint");
-    expect(alive.querySelector(".orca-agents__claim-run")?.textContent).toContain("Add the SSO callback");
+    for (const token of tokens) expect(token.className).toContain("orrery-objid--faint");
+    expect(alive.querySelector(".orrery-agents__claim-run")?.textContent).toContain("Add the SSO callback");
   });
 
   it("draws an untitled item and an unnamed run as their tokens alone", async () => {
     renderAgents();
     const dead = await claimRow("wi-3");
-    const run = dead.querySelector(".orca-agents__claim-run .orca-objid")!;
+    const run = dead.querySelector(".orrery-agents__claim-run .orrery-objid")!;
     expect(run.getAttribute("title")).toBe("run-vanished");
-    expect(run.className).not.toContain("orca-objid--faint");
+    expect(run.className).not.toContain("orrery-objid--faint");
   });
 });
 
@@ -255,9 +255,9 @@ describe("releasing a claim", () => {
     for (const row of await claimRows()) {
       const release = within(row).getByRole("button", { name: /^Release / });
       // Status colour is the only saturation a resting screen carries (the brand book).
-      expect(release.className).not.toContain("orca-btn--danger");
+      expect(release.className).not.toContain("orrery-btn--danger");
       expect(row.textContent).not.toContain("✕");
-      expect(row.className).not.toContain("orca-agents__claim--armed");
+      expect(row.className).not.toContain("orrery-agents__claim--armed");
     }
   });
 
@@ -266,15 +266,15 @@ describe("releasing a claim", () => {
     const { row, keep, confirm } = await arm();
 
     // The row takes the danger tone and its declared two-line variant (rule 9).
-    expect(row.className).toContain("orca-agents__claim--armed");
-    expect(row.className).toContain("orca-agents__claim--note");
+    expect(row.className).toContain("orrery-agents__claim--armed");
+    expect(row.className).toContain("orrery-agents__claim--note");
 
     // Keep comes first and holds focus, so a second Enter keeps the claim
     // (docs/design/20-attention-and-gates.md: never focused by default, never first).
     expect(document.activeElement).toBe(keep);
     const choices = within(row).getAllByRole("button");
     expect(choices.indexOf(keep)).toBeLessThan(choices.indexOf(confirm));
-    expect(keep.className).not.toContain("orca-btn--danger");
+    expect(keep.className).not.toContain("orrery-btn--danger");
 
     // Arming sent nothing at all.
     expect(releaseCalls()).toEqual([]);
@@ -284,7 +284,7 @@ describe("releasing a claim", () => {
     renderAgents();
     const { row, confirm } = await arm();
 
-    expect(confirm.className).toContain("orca-btn--danger");
+    expect(confirm.className).toContain("orrery-btn--danger");
     // The glyph as well as the colour (rule 4), and kept out of the accessible name.
     const glyph = confirm.querySelector('[aria-hidden="true"]');
     expect(glyph?.textContent).toBe("✕");
@@ -303,7 +303,7 @@ describe("releasing a claim", () => {
       `${DEAD} goes back to the scheduler. ☰run run-vanished loses its claim on it, and another run may claim it.`,
     );
     // The run in mono — as its id token, since it has no name — and the title in sans (rule 8).
-    expect([...consequence.querySelectorAll(".orca-objid")].map((span) => span.textContent)).toEqual([
+    expect([...consequence.querySelectorAll(".orrery-objid")].map((span) => span.textContent)).toEqual([
       "☰run run-vanished",
     ]);
 
@@ -318,8 +318,8 @@ describe("releasing a claim", () => {
 
     press(keep);
 
-    expect(row.className).not.toContain("orca-agents__claim--armed");
-    expect(row.className).not.toContain("orca-agents__claim--note");
+    expect(row.className).not.toContain("orrery-agents__claim--armed");
+    expect(row.className).not.toContain("orrery-agents__claim--note");
     expect(within(row).queryByRole("button", { name: "Keep" })).toBeNull();
     expect(document.activeElement).toBe(within(row).getByRole("button", { name: `Release ${DEAD}` }));
     expect(releaseCalls()).toEqual([]);
@@ -335,7 +335,7 @@ describe("releasing a claim", () => {
     key("Escape");
 
     expect(h.layers.depth).toBe(0);
-    expect(row.className).not.toContain("orca-agents__claim--armed");
+    expect(row.className).not.toContain("orrery-agents__claim--armed");
     expect(document.activeElement).toBe(within(row).getByRole("button", { name: `Release ${DEAD}` }));
     expect(releaseCalls()).toEqual([]);
   });
@@ -347,7 +347,7 @@ describe("releasing a claim", () => {
 
     act(() => elsewhere.focus());
 
-    expect(row.className).not.toContain("orca-agents__claim--armed");
+    expect(row.className).not.toContain("orrery-agents__claim--armed");
     expect(within(row).queryByRole("button", { name: "Keep" })).toBeNull();
     expect(document.activeElement).toBe(elsewhere);
     expect(h.layers.depth).toBe(0);
@@ -360,7 +360,7 @@ describe("releasing a claim", () => {
 
     act(() => confirm.focus());
 
-    expect(row.className).toContain("orca-agents__claim--armed");
+    expect(row.className).toContain("orrery-agents__claim--armed");
     expect(document.activeElement).toBe(confirm);
   });
 
@@ -378,8 +378,8 @@ describe("releasing a claim", () => {
     const other = await claimRow("wi-9");
     press(within(other).getByRole("button", { name: "Release Ship the audit log" }));
 
-    expect(first.className).not.toContain("orca-agents__claim--armed");
-    expect(other.className).toContain("orca-agents__claim--armed");
+    expect(first.className).not.toContain("orrery-agents__claim--armed");
+    expect(other.className).toContain("orrery-agents__claim--armed");
     expect(screen.getAllByRole("button", { name: "Keep" })).toHaveLength(1);
     expect(document.activeElement).toBe(within(other).getByRole("button", { name: "Keep" }));
     expect(h.layers.depth).toBe(1);
@@ -396,7 +396,7 @@ describe("releasing a claim", () => {
     const release = within(row).getByRole("button", { name: `Release ${DEAD}` });
     expect(document.activeElement).toBe(release);
     expect(release.getAttribute("aria-disabled")).toBe("true");
-    expect(row.className).not.toContain("orca-agents__claim--armed");
+    expect(row.className).not.toContain("orrery-agents__claim--armed");
 
     await waitFor(() => expect(releaseCalls()).toHaveLength(1));
     // Never forced: a run that could still resume is refused, and this one cannot.
@@ -449,15 +449,15 @@ describe("releasing a claim", () => {
     fake.script({ "claims.release": () => ({ ok: true, result: { claim: CLAIMS[1]!, note, asOf: AS_OF } }) });
     renderAgents();
 
-    for (const row of await claimRows()) expect(row.className).not.toContain("orca-agents__claim--note");
+    for (const row of await claimRows()) expect(row.className).not.toContain("orrery-agents__claim--note");
 
     await releaseDead();
 
-    await waitFor(async () => expect((await claimRow("wi-3")).className).toContain("orca-agents__claim--note"));
+    await waitFor(async () => expect((await claimRow("wi-3")).className).toContain("orrery-agents__claim--note"));
     // Only the row the note is about; the rest of the list is unchanged.
     const others = (await claimRows()).filter((row) => !isRowFor(row, "wi-3"));
     expect(others.length).toBeGreaterThan(0);
-    for (const row of others) expect(row.className).not.toContain("orca-agents__claim--note");
+    for (const row of others) expect(row.className).not.toContain("orrery-agents__claim--note");
   });
 
   it("re-reads the claims once after a release, because nothing pushes for one", async () => {
@@ -561,7 +561,7 @@ describe("where focus goes when a released row leaves", () => {
     // No longer busy, so it can be pressed again from where the person already is.
     await waitFor(() => expect(release.getAttribute("aria-disabled")).toBeNull());
     // The refusal is on the row it was about, and only there.
-    expect(document.querySelector(".orca-agents__claims-note")).toBeNull();
+    expect(document.querySelector(".orrery-agents__claims-note")).toBeNull();
   });
 
   it("does not take focus back from somewhere the person moved it while the release was in flight", async () => {
@@ -595,7 +595,7 @@ describe("where focus goes when a released row leaves", () => {
 
     /* And left where it can still be read: the section's caption line, under its heading and
        above the rows. It names its work item, so it reads without the row it was about. */
-    const note = section.querySelector<HTMLElement>(".orca-agents__claims-note");
+    const note = section.querySelector<HTMLElement>(".orrery-agents__claims-note");
     expect(note?.textContent).toBe("Document the rollout is released and back with the scheduler.");
     expect(note?.closest("li")).toBeNull();
     const list = within(section).getByRole("list");
@@ -603,7 +603,7 @@ describe("where focus goes when a released row leaves", () => {
     // Not a second live region: the announcer has already said it.
     expect(note?.closest("[aria-live], [role='status']")).toBeNull();
     // The rows that stayed are one line each; none of them took the note.
-    for (const row of await claimRows()) expect(row.className).not.toContain("orca-agents__claim--note");
+    for (const row of await claimRows()) expect(row.className).not.toContain("orrery-agents__claim--note");
   });
 });
 
@@ -617,7 +617,7 @@ describe("the policy panel", () => {
     expect(panel.textContent).toContain("allow edit under src");
     // A rule truncates at its end in a narrow panel, so each carries the whole of itself in
     // its title — the accessible name already had it; now a pointer does too.
-    const texts = [...panel.querySelectorAll<HTMLElement>(".orca-config__rule-text")];
+    const texts = [...panel.querySelectorAll<HTMLElement>(".orrery-config__rule-text")];
     expect(texts.length).toBeGreaterThan(0);
     for (const text of texts) expect(text.getAttribute("title")).toBe(text.textContent);
     // One read for the app, not one per opening: the draft model is above the surfaces
@@ -709,7 +709,7 @@ describe("both themes", () => {
        row's edge — never a literal. */
     installDesignSystem();
     installSurfaceStyles();
-    document.body.classList.add("orca");
+    document.body.classList.add("orrery");
     renderAgents();
 
     const row = await claimRow("wi-3");
@@ -728,24 +728,24 @@ describe("both themes", () => {
       expect(resolved(row, "border-color")).toBe(expectedToken(theme, "status-failed"));
     }
 
-    document.getElementById("orca-surface-styles")?.remove();
-    document.body.classList.remove("orca");
+    document.getElementById("orrery-surface-styles")?.remove();
+    document.body.classList.remove("orrery");
   });
 
   it("chips a policy row with the design system's own chip, not a local one", async () => {
     installDesignSystem();
-    document.body.classList.add("orca");
+    document.body.classList.add("orrery");
     renderAgents();
     fireEvent.click(await screen.findByRole("button", { name: "Permissions for claude" }));
     const panel = await screen.findByRole("complementary", { name: "Permissions for claude" });
 
-    /* Both documents are named on the panel, each on `.orca-chip` — the component layer's
+    /* Both documents are named on the panel, each on `.orrery-chip` — the component layer's
        class, so the radius, the height and the padding are the system's and nothing here
        restates them (rule 14). */
-    const chips = [...panel.querySelectorAll(".orca-chip")].map((chip) => chip.textContent);
+    const chips = [...panel.querySelectorAll(".orrery-chip")].map((chip) => chip.textContent);
     expect(chips).toContain("config");
     expect(chips).toContain("sidecar");
 
-    document.body.classList.remove("orca");
+    document.body.classList.remove("orrery");
   });
 });

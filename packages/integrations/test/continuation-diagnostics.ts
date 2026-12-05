@@ -1,5 +1,5 @@
 /** Failure-only evidence: never serialize event payloads, error messages or receipt identities. */
-import type { ContinuationReceiptSchema } from "@orca/protocol";
+import type { ContinuationReceiptSchema } from "@orrery/protocol";
 import type { z } from "zod";
 
 export function continuationDiagnostics(

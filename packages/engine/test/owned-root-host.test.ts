@@ -4,10 +4,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { AgentRegistry, LocalHost, SshHost, type AgentSession, type OpenSessionOptions } from "@orca/agents";
-import { parseOrcaConfig, parseWorkflow, SshHostSchema, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { GitWorktreeProvider, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry, LocalHost, SshHost, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
+import { parseOrreryConfig, parseWorkflow, SshHostSchema, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { GitWorktreeProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -15,7 +15,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 async function fixture(selection = "direct", inherited = false, isolateRoots = true) {
-  const repo = await mkdtemp(join(tmpdir(), "orca-owned-host-"));
+  const repo = await mkdtemp(join(tmpdir(), "orrery-owned-host-"));
   dirs.push(repo);
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo, stdio: ["ignore", "pipe", "pipe"] });
   execFileSync(
@@ -23,7 +23,7 @@ async function fixture(selection = "direct", inherited = false, isolateRoots = t
     ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "base"],
     { cwd: repo, stdio: ["ignore", "pipe", "pipe"] },
   );
-  const config = parseOrcaConfig({
+  const config = parseOrreryConfig({
     hosts: [
       { id: "local", type: "local" },
       { id: "remote", type: "ssh", host: "unused.invalid" },

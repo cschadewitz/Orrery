@@ -1,5 +1,5 @@
 /**
- * The config save bar (`.orca-draftbar`): how many changes are held, and the three things
+ * The config save bar (`.orrery-draftbar`): how many changes are held, and the three things
  * that can be done with them.
  *
  * It is written as a component of its own rather than as markup inside the surface because
@@ -98,7 +98,7 @@ export function DraftBar({
   return (
     <div
       ref={bar}
-      className={`orca-draftbar ${textClass("caption")}${blocked ? " orca-draftbar--blocked" : ""}`}
+      className={`orrery-draftbar ${textClass("caption")}${blocked ? " orrery-draftbar--blocked" : ""}`}
       role="group"
       aria-label="Unsaved configuration changes"
     >
@@ -106,23 +106,23 @@ export function DraftBar({
           sentences after it give way first, cut at their end and whole in their title. */}
       <Text style="label-strong">{changeLabel(changes)}</Text>
       {note !== undefined && (
-        <Text style="caption" className="orca-truncate" title={note}>
+        <Text style="caption" className="orrery-truncate" title={note}>
           {note}
         </Text>
       )}
       {conflict !== undefined && (
         /* Not a live region: the bar is where the person is already looking, and the save
            they pressed announces through the app's one announcer (`use-config.ts`). */
-        <Text style="caption" className="orca-truncate" title={stale}>
+        <Text style="caption" className="orrery-truncate" title={stale}>
           {stale}
         </Text>
       )}
       {conflict === undefined && message !== undefined && (
-        <Text style="caption" className="orca-truncate" title={message}>
+        <Text style="caption" className="orrery-truncate" title={message}>
           {message}
         </Text>
       )}
-      <span className="orca-spacer" />
+      <span className="orrery-spacer" />
       {blocked && (
         <Button size="sm" tone="ghost" onClick={onReload}>
           Reload

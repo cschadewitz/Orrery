@@ -8,7 +8,7 @@ import type {
   NotificationMessage,
   RunsEventsResult,
   AgentsListResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { BridgeResult } from "../../src/bridge.js";
 import { useAgents } from "../src/agents/use-agents.js";
 import { useRunEvents } from "../src/runs/timeline/use-run-events.js";

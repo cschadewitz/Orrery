@@ -2,14 +2,14 @@
 import { PassThrough } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, OrcaError } from "@orca/core";
+import { AgentSpecSchema, OrreryError } from "@orrery/core";
 import {
   openAcpSession,
   stdioAcpStream,
   type AgentHost,
   type AgentSession,
   type PermissionInvocation,
-} from "@orca/agents";
+} from "@orrery/agents";
 
 const sessions: AgentSession[] = [];
 const privateCanary = "synthetic-private-context-357";
@@ -248,10 +248,10 @@ it.each([
     const f = fixture(load);
     const ask = vi.fn(async () => "allow");
     const error: unknown = await f.open(ask, privateCanary, true).catch((failure: unknown) => failure);
-    expect(error).toBeInstanceOf(OrcaError);
+    expect(error).toBeInstanceOf(OrreryError);
     expect(error).toMatchObject({ code, details: { contextRecoveryReason: reason } });
-    expect((error as OrcaError).cause).toBeUndefined();
-    expect(JSON.stringify((error as OrcaError).toJSON())).not.toContain(privateCanary);
+    expect((error as OrreryError).cause).toBeUndefined();
+    expect(JSON.stringify((error as OrreryError).toJSON())).not.toContain(privateCanary);
     const wire = f.peers[0]!;
     expect(wire.methods).toEqual(load === "unsupported" ? ["initialize"] : ["initialize", "session/load"]);
     expect(wire.didExit()).toBe(true);

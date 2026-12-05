@@ -9,10 +9,10 @@ import {
   type AgentHost,
   type AgentSession,
   type PermissionInvocation,
-} from "@orca/agents";
-import { AgentSpecSchema, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { LiveHumanInput, Orchestrator, type LiveAnswerAuthority, type LiveDecisionTarget } from "@orca/engine";
-import { executionEvents, memoryStores } from "@orca/store";
+} from "@orrery/agents";
+import { AgentSpecSchema, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { LiveHumanInput, Orchestrator, type LiveAnswerAuthority, type LiveDecisionTarget } from "@orrery/engine";
+import { executionEvents, memoryStores } from "@orrery/store";
 import {
   ControlModel,
   methodsFor,
@@ -21,8 +21,8 @@ import {
   ReadModel,
   type MethodContext,
   type Principal,
-} from "@orca/daemon";
-import { InputsAnswerParamsSchema, OperatorMutationContracts, ProtocolFault } from "@orca/protocol";
+} from "@orrery/daemon";
+import { InputsAnswerParamsSchema, OperatorMutationContracts, ProtocolFault } from "@orrery/protocol";
 
 const deployment = {
   workspaceId: "00000000-0000-4000-8000-000000000506",
@@ -36,7 +36,7 @@ const options: acp.PermissionOption[] = [
   { optionId: "remember", name: "Remember", kind: "allow_always" },
   { optionId: "remember-deny", name: "Remember denial", kind: "reject_always" },
 ];
-const command = { command: "printf 'orca-506\\n'", cwd, additionalPermissions: { network: false } };
+const command = { command: "printf 'orrery-506\\n'", cwd, additionalPermissions: { network: false } };
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of cleanups.splice(0).reverse()) await close();
@@ -236,7 +236,7 @@ async function fixture(
   };
   const projection = new OperatorReadModel({
     target: deployment,
-    orcaVersion: "synthetic-506",
+    orreryVersion: "synthetic-506",
     protocol: { major: 2, minor: 0 },
     current: async () => {
       if (!readCurrent) throw new ProtocolFault("AUTH_FORBIDDEN", "synthetic reader revoked");
@@ -252,7 +252,7 @@ async function fixture(
     operations: () => ["operator.page", "operator.answer"],
   });
   const ctx: MethodContext = {
-    orcaVersion: "synthetic-506",
+    orreryVersion: "synthetic-506",
     capabilities: [],
     identity: deployment,
     reads,

@@ -1,9 +1,9 @@
-# ORCA driving the real pi through the pi-acp adapter (#705, tier A), pinned below. A
+# Orrery driving the real pi through the pi-acp adapter (#705, tier A), pinned below. A
 # scripted local stand-in answers for the model (an OpenAI-compatible endpoint configured as a
 # custom provider in pi's own agent directory), so the run needs no account, key or secret and
-# costs nothing. It observes on the installed agent: an ORCA session opens, streams and is
+# costs nothing. It observes on the installed agent: an Orrery session opens, streams and is
 # cancelled during a running command; pi runs shell commands and file writes without asking
-# ORCA even under a deny-everything policy; and an extension's own dialog reaches ORCA as a
+# Orrery even under a deny-everything policy; and an extension's own dialog reaches Orrery as a
 # kind-other request.
 #
 # PI_ACP_VERSION and PI_VERSION must be a pair in PI_ACP_SUPPORT
@@ -70,9 +70,9 @@ jobs:
           test -f "$d/node_modules/pi-acp/dist/index.js"
           test -x "$d/node_modules/.bin/pi"
           {
-            echo "ORCA_PI_ACP=$d/node_modules/pi-acp/dist/index.js"
-            echo "ORCA_PI=$d/node_modules/.bin/pi"
-            echo "ORCA_PI_VERSION=$PI_VERSION"
+            echo "ORRERY_PI_ACP=$d/node_modules/pi-acp/dist/index.js"
+            echo "ORRERY_PI=$d/node_modules/.bin/pi"
+            echo "ORRERY_PI_VERSION=$PI_VERSION"
           } >> "$GITHUB_ENV"
 
       - name: Run the acceptance tests

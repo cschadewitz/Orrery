@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { fileStores, FileExecutionStore } from "@orca/store";
+import { fileStores, FileExecutionStore } from "@orrery/store";
 import * as daemonTransport from "../../../daemon/src/server.js";
 import * as protectedOwner from "../../../daemon/src/protected-scoped-permission-owner.js";
 import { runControlledOwnedReadTest } from "../controlled-owned-read/producer-expanded.js";
@@ -58,7 +58,7 @@ it.each(["save-review-reentrant", "save-review-method-replaced"] as const)(
     Object.assign(c.options, { ownerDurationMs: 300000, pendingSaveIntent: true });
     const result = await runControlledOwnedReadTest(c.base, "connected", c.options);
     expect(result.receipts.length).toBe(2);
-    const events = await fileStores(join(c.base, "workspace/.orca")).events.readTypes("controlled", [
+    const events = await fileStores(join(c.base, "workspace/.orrery")).events.readTypes("controlled", [
       "agent.permission",
     ]);
     expect(events.filter((event) => event.type === "agent.permission" && event.payload.scopedApprovalRef).length).toBe(
@@ -174,7 +174,7 @@ it("legacy Save retains ownership until a started standing-review publication se
     invalidate();
     await new Promise<void>((resolve) => setTimeout(resolve, 30));
     expect(settled).toBe(false);
-    const mutex = join(c.base, "workspace/.orca/leases/run%3Acontrolled.json.mutation.lock");
+    const mutex = join(c.base, "workspace/.orrery/leases/run%3Acontrolled.json.mutation.lock");
     expect(fs.lstatSync(mutex).isDirectory()).toBe(true);
     expect(c.observed).toEqual([]);
     await noSavedGrant(c.base);
@@ -215,7 +215,7 @@ it("late reviewer completion after cancellation cannot append acceptance or publ
   });
   await expect(runControlledOwnedReadTest(c.base, "connected", c.options)).rejects.toThrow();
   expect(typeof release).toBe("function");
-  const path = join(c.base, "workspace/.orca/private-execution"),
+  const path = join(c.base, "workspace/.orrery/private-execution"),
     before = (await readdir(path)).sort();
   release();
   await new Promise<void>((resolve) => setTimeout(resolve, 20));
@@ -278,17 +278,17 @@ it("holds Save ownership until an already-started protected review publication s
   await new Promise<void>((resolve) => setTimeout(resolve, 25));
   try {
     expect(settled).toBe(false);
-    const lease = await fileStores(join(c.base, "workspace/.orca")).leases.get("run:controlled");
+    const lease = await fileStores(join(c.base, "workspace/.orrery")).leases.get("run:controlled");
     expect(Boolean(lease?.guardedId)).toBe(true);
-    expect(fs.lstatSync(join(c.base, "workspace/.orca/leases/run%3Acontrolled.json.mutation.lock")).isDirectory()).toBe(
-      true,
-    );
+    expect(
+      fs.lstatSync(join(c.base, "workspace/.orrery/leases/run%3Acontrolled.json.mutation.lock")).isDirectory(),
+    ).toBe(true);
     await noSavedGrant(c.base);
   } finally {
     release();
   }
   await expect(running).rejects.toThrow();
-  expect(fs.existsSync(join(c.base, "workspace/.orca/leases/run%3Acontrolled.json.mutation.lock"))).toBe(false);
+  expect(fs.existsSync(join(c.base, "workspace/.orrery/leases/run%3Acontrolled.json.mutation.lock"))).toBe(false);
   expect(c.observed.length).toBe(0);
   await noSavedGrant(c.base);
 }, 30000);

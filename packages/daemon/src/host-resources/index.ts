@@ -10,7 +10,7 @@ import {
   type ResourceMetric,
   type ResourceReason,
   type ResourceSource,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { availableMemory, cpuCounters, swapMemory, swapCounters, SourceError } from "./parsers.js";
 import { failureReason, nodeHostResourceSources, type HostResourceSources } from "./sources.js";
 export { nodeHostResourceSources } from "./sources.js";

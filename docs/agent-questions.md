@@ -2,7 +2,7 @@
 
 An agent can ask the person running it a question in the middle of a turn: Claude's
 `AskUserQuestion`, a Codex question (`request_user_input`), or a form an MCP server asks for
-through its agent. Over ACP these arrive as `elicitation/create` with a form. ORCA shows the
+through its agent. Over ACP these arrive as `elicitation/create` with a form. Orrery shows the
 question where permission asks appear, and sends the person's answer back to the agent
 (#1133 for Claude, #1169 for Codex).
 
@@ -11,7 +11,7 @@ question where permission asks appear, and sends the person's answer back to the
 - **In the app**, a question card in Attention and in the run's step, beside permission asks:
   the agent's message, who is asking, and the form. **Answer** sends the form; **Decline** tells
   the agent the person would not answer. There is no "always": a question is answered once.
-- **At the terminal** (`humanInput.mode: cli`), one prompt per field, after ORCA's own label
+- **At the terminal** (`humanInput.mode: cli`), one prompt per field, after Orrery's own label
   and a warning that answers go to the agent, are recorded, and must not be secrets. The agent's
   text is printed inert and indented: control characters, escape sequences, carriage returns
   and bidirectional overrides show as `?`. An empty line skips an optional field and `!decline`
@@ -21,18 +21,18 @@ A yes/no field is two explicit choices, neither picked unless the agent gave a d
 
 The answer is recorded in the run's log (`human.answered`), like any other answer.
 
-## What ORCA offers and refuses
+## What Orrery offers and refuses
 
-ORCA advertises form elicitation (`clientCapabilities.elicitation.form`) at `initialize` when a
+Orrery advertises form elicitation (`clientCapabilities.elicitation.form`) at `initialize` when a
 session can ask somebody. It does not offer URL elicitation, so it never sends a person to a
-page an agent names. The form ORCA shows is a closed subset of the agent's JSON Schema: single
+page an agent names. The form Orrery shows is a closed subset of the agent's JSON Schema: single
 choice, multiple choice, text, number and yes/no fields, within fixed limits
-(`ELICITATION_LIMITS`). ORCA **declines** without showing anybody:
+(`ELICITATION_LIMITS`). Orrery **declines** without showing anybody:
 
 - a form with a field outside that subset, rather than showing part of it;
-- a form with a constraint ORCA does not enforce (`pattern`, `exclusiveMinimum`, `multipleOf`,
+- a form with a constraint Orrery does not enforce (`pattern`, `exclusiveMinimum`, `multipleOf`,
   a text `format` other than email, uri, date and date-time, and so on), rather than dropping
-  it: both checks of the answer read ORCA's form, so a dropped constraint would go unchecked;
+  it: both checks of the answer read Orrery's form, so a dropped constraint would go unchecked;
 - a form that asks for a secret (`writeOnly`, `format: password`, or Codex's `isSecret`): the
   answer would be written to the run's log;
 - a form with no fields. That is a confirmation, the shape an approval takes, and a question is
@@ -50,7 +50,7 @@ question, and nothing answers one on a person's behalf:
   and the agent hears `cancel`;
 - a question never parks a run. Like a permission ask it holds the agent's turn open, so it can
   only be answered while that turn's callback is pending; after a daemon restart, or once the
-  turn ends, it is gone and the agent hears `cancel`. `orca answer` on a parked run refuses one.
+  turn ends, it is gone and the agent hears `cancel`. `orrery answer` on a parked run refuses one.
 
 The daemon checks every answer against the form the agent sent, field by field, before it is
 recorded: a value outside a field's options or bounds, an unknown field or a missing required
@@ -80,7 +80,7 @@ questions separately (#1170), with the same card and the same rules. On the Code
   any typed text as `user_note: <text>`, as Codex's own terminal UI answers. A decline, no
   answer, a turn that ended, or a non-blocking question whose time ran out answers nothing.
   A question that asks for a secret is never shown. Codex offers its question tool outside Plan
-  mode only because ORCA turns it on, and only where somebody can be asked.
+  mode only because Orrery turns it on, and only where somebody can be asked.
 - An MCP server's own form (`mcpServer/elicitation/request` in `form` mode, not Codex's ask
   about running a tool) is shown from one of the agent's configured servers only, in a live
   turn, prefixed with the server's name, and only while the one call of that server Codex started in
@@ -93,7 +93,7 @@ questions separately (#1170), with the same card and the same rules. On the Code
 ## For clients
 
 An agent question is a `question` input (`inputs.list`) whose `context.elicitation` is the form
-(`ElicitationFormSchema` in `@orca/protocol`). It carries `live` like a permission ask, and is
+(`ElicitationFormSchema` in `@orrery/protocol`). It carries `live` like a permission ask, and is
 answered through `inputs.answer` with that `live` target and, as `optionId`, the JSON of the
 answer: `{"action":"accept","content":{...}}` or `{"action":"decline"}`
 (`encodeElicitationAnswer`). `always` is refused for it. A client that does not know the form

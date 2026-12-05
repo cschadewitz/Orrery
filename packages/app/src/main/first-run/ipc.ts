@@ -40,7 +40,7 @@ export function installFirstRunIPC(
     run: (value: unknown, check: () => void) => Promise<FirstRunStatus>,
   ) => {
     boundary.ipc.handle(
-      `orca:workspace.firstRun.${method}`,
+      `orrery:workspace.firstRun.${method}`,
       async (event, input: unknown, epoch: number): Promise<BridgeResult<FirstRunStatus>> => {
         try {
           const captured = boundary.capture(event, epoch);

@@ -3,8 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
-import { reduceRun, type OrcaEventInput } from "@orca/core";
-import { FileExecutionStore, JsonlEventStore, ProtectedEventStore, executionEvents } from "@orca/store";
+import { reduceRun, type OrreryEventInput } from "@orrery/core";
+import { FileExecutionStore, JsonlEventStore, ProtectedEventStore, executionEvents } from "@orrery/store";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -12,7 +12,7 @@ afterEach(async () => {
 });
 
 it("keeps step.failed effect and step.effect.reviewed decision through the protected store", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-effect-protection-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-effect-protection-"));
   directories.push(dir);
   const runId = "run-effect";
   // Secrets that collide with the enum values, and one only the note carries.
@@ -20,7 +20,7 @@ it("keeps step.failed effect and step.effect.reviewed decision through the prote
   const execution = new FileExecutionStore(dir);
   await execution.putInputs({ runId, workflowId: "wf", workflowVersion: "1", vars: {}, sensitiveNames: [], secrets });
   const events = new ProtectedEventStore(new JsonlEventStore(dir), execution);
-  const log: Omit<OrcaEventInput, "runId">[] = [
+  const log: Omit<OrreryEventInput, "runId">[] = [
     {
       type: "run.created",
       payload: {
@@ -46,7 +46,7 @@ it("keeps step.failed effect and step.effect.reviewed decision through the prote
       payload: { stepRunId: "s2", decision: "run-again", note: "private-review-note" },
     },
   ];
-  for (const event of log) await events.append({ ...event, runId } as OrcaEventInput);
+  for (const event of log) await events.append({ ...event, runId } as OrreryEventInput);
 
   const restarted = new ProtectedEventStore(new JsonlEventStore(dir), new FileExecutionStore(dir));
   const stored = await restarted.read(runId);

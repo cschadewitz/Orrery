@@ -6,8 +6,8 @@
 import { mkdir, open, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ZodType } from "zod";
-import type { Clock, Logger, Request, WorkItem } from "@orca/core";
-import { OrcaError, RequestSchema, WorkItemSchema } from "@orca/core";
+import type { Clock, Logger, Request, WorkItem } from "@orrery/core";
+import { OrreryError, RequestSchema, WorkItemSchema } from "@orrery/core";
 import { FileClaimStore, InMemoryClaimStore, type ClaimStore } from "./claim-store.js";
 import { withFileLock } from "./file-lock.js";
 import { FileLeaseStore, InMemoryLeaseStore, type LeaseStore } from "./lease-store.js";
@@ -333,7 +333,7 @@ export class JsonFileDocumentStore<T extends { id: string }> implements Versione
       this.cache = undefined;
       this.fingerprint = undefined;
       if (stage === "committed") return;
-      throw new OrcaError(
+      throw new OrreryError(
         "STORE_WRITE",
         `the outcome of a write to ${this.file} is unknown: re-read before retrying`,
         { file: this.file, outcome: "uncertain" },

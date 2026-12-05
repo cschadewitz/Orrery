@@ -1,5 +1,5 @@
 /** Bounded, shared termination of one owned agent process handle. */
-import { describeError, OrcaError } from "@orca/core";
+import { describeError, OrreryError } from "@orrery/core";
 import type { AgentProcessHandle } from "./host.js";
 
 /** Each signal gets at most two seconds to produce an observed direct-child exit. */
@@ -49,7 +49,7 @@ export function processCleanup(proc: AgentProcessHandle, graceMs: number = EXIT_
         }
         if (await waitForExit()) return;
       }
-      throw new OrcaError("AGENT_TRANSPORT", "agent cleanup incomplete: direct-child exit was not observed", {
+      throw new OrreryError("AGENT_TRANSPORT", "agent cleanup incomplete: direct-child exit was not observed", {
         cleanupIncomplete: true,
         signalErrors,
       });

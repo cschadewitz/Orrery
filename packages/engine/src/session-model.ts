@@ -7,8 +7,14 @@
  * none can only be run on a model its config declares in `models`, which is recorded as
  * declared because there is nothing to set.
  */
-import type { AgentSession } from "@orca/agents";
-import { configOptionValues, OrcaError, type AgentSpec, type RunOverrides, type SessionConfigOption } from "@orca/core";
+import type { AgentSession } from "@orrery/agents";
+import {
+  configOptionValues,
+  OrreryError,
+  type AgentSpec,
+  type RunOverrides,
+  type SessionConfigOption,
+} from "@orrery/core";
 
 /** The model a run wants from this agent, or undefined when it selects none. */
 export function selectedModel(overrides: RunOverrides | undefined, agent: AgentSpec): string | undefined {
@@ -52,8 +58,8 @@ export async function applyModel(
   return "declared";
 }
 
-function notFound(agent: AgentSpec, model: string, available: string[], where: string): OrcaError {
-  return new OrcaError(
+function notFound(agent: AgentSpec, model: string, available: string[], where: string): OrreryError {
+  return new OrreryError(
     "AGENT_MODEL_NOT_FOUND",
     `agent '${agent.id}' has no model '${model}'; ${
       available.length ? `models ${where}: ${available.join(", ")}` : `it offers no model option and declares no models`

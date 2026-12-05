@@ -3,7 +3,7 @@
  * builds a StepContext and calls the executor; the executor does the work and
  * returns an outcome. Custom node types (`custom:<name>`) plug in here.
  */
-import type { AgentRegistry, AgentSession } from "@orca/agents";
+import type { AgentRegistry, AgentSession } from "@orrery/agents";
 import type {
   Artifact,
   ArtifactRef,
@@ -12,7 +12,7 @@ import type {
   Logger,
   NodeDef,
   NodeValidation,
-  OrcaEventInput,
+  OrreryEventInput,
   StepResult,
   StepRun,
   TemplateRegistry,
@@ -20,8 +20,8 @@ import type {
   WorkflowGraph,
   WorkflowRegistry,
   Workspace,
-} from "@orca/core";
-import type { Stores } from "@orca/store";
+} from "@orrery/core";
+import type { Stores } from "@orrery/store";
 import type { HumanInputPort } from "../human-input.js";
 import type { PlanService } from "../plan/service.js";
 import type { RunContext } from "../run-context.js";
@@ -37,7 +37,7 @@ export type StepOutcome =
       error: { code: string; message: string; details?: Record<string, unknown> };
       retryable?: boolean;
       /**
-       * What this attempt may have done outside ORCA (#357). `none`: the executor states it did
+       * What this attempt may have done outside Orrery (#357). `none`: the executor states it did
        * nothing outside, recorded on `step.failed`, so its retry budget may repeat it and no
        * review is needed. `repeatable`: it may have acted, but repeating it is safe, so the retry
        * budget may repeat it; nothing is claimed about its effect, and once the budget is spent
@@ -83,17 +83,17 @@ export interface StepContext {
    * This step's project memory brief (#1396), composed when called; absent with project memory
    * off. Only `runAgentTurn` asks for it: memory never reaches conditions, routing or inputs.
    */
-  readonly memoryBrief?: (() => Promise<import("@orca/core").MemoryBrief | undefined>) | undefined;
+  readonly memoryBrief?: (() => Promise<import("@orrery/core").MemoryBrief | undefined>) | undefined;
   /**
    * The `memory` configuration this run was admitted under (the generation it was pinned to), or
    * `undefined` for a run outside any generation. For a node that must not act wider than its
    * admission, alongside the live configuration (consolidation, #1402).
    */
   readonly admittedMemory?:
-    (() => { readonly memory?: import("@orca/core").OrcaConfig["memory"] } | undefined) | undefined;
+    (() => { readonly memory?: import("@orrery/core").OrreryConfig["memory"] } | undefined) | undefined;
 
   /** Append an event for this run (id/seq/at assigned by the store). */
-  emit<E extends OrcaEventInput>(event: Omit<E, "runId">): Promise<void>;
+  emit<E extends OrreryEventInput>(event: Omit<E, "runId">): Promise<void>;
   /** Expression/template context for this step. */
   evalContext(extra?: Record<string, unknown>): Promise<Record<string, unknown>>;
   /** Evaluate an expression against the step context. */
@@ -150,9 +150,9 @@ export interface StepContext {
       workItemId?: string;
       signal?: AbortSignal;
       /** Selection for the child; it inherits the parent run's overrides when absent. */
-      overrides?: import("@orca/core").RunOverrides;
+      overrides?: import("@orrery/core").RunOverrides;
     },
-  ): Promise<import("@orca/core").RunState>;
+  ): Promise<import("@orrery/core").RunState>;
   /**
    * Obtain an ACP session for an agent (honours sessionMode). With `fork` (#1140), a session of
    * the step's own that branches the earlier step's session, in the fork's own checkout.
@@ -160,10 +160,10 @@ export interface StepContext {
    * refused by a factory that has none.
    */
   openSession(
-    selector: import("@orca/core").AgentSelector,
+    selector: import("@orrery/core").AgentSelector,
     options?: {
       fork?: import("../orchestrator.js").StepFork;
-      subagents?: readonly import("@orca/agents").OpenSessionSubagent[];
+      subagents?: readonly import("@orrery/agents").OpenSessionSubagent[];
       readOnly?: boolean;
     },
   ): Promise<{ session: AgentSession; release: () => Promise<void> }>;
@@ -174,8 +174,8 @@ export interface StepContext {
   prepareFork?(fork: { from: string; at: "start" | "end" }): Promise<import("../orchestrator.js").StepFork>;
   /** An agent node's `subagents` (#1141), each with the rules of the agent filling its role. */
   resolveSubagents?(
-    defs: NonNullable<import("@orca/core").AgentNode["subagents"]>,
-  ): import("@orca/agents").OpenSessionSubagent[];
+    defs: NonNullable<import("@orrery/core").AgentNode["subagents"]>,
+  ): import("@orrery/agents").OpenSessionSubagent[];
 }
 
 export interface NodeExecutor<N extends NodeDef = NodeDef> {
@@ -183,7 +183,7 @@ export interface NodeExecutor<N extends NodeDef = NodeDef> {
   execute(ctx: StepContext & { node: N }): Promise<StepOutcome>;
   /**
    * Check a node of this type at load time (#308). `validateWorkflow` calls it for every
-   * `custom:*` node whose executor is registered, so `orca validate` and bootstrap reject a
+   * `custom:*` node whose executor is registered, so `orrery validate` and bootstrap reject a
    * malformed node before any agent has spent a turn. The core schema keeps custom nodes
    * loose, so `node` is the raw definition: parse it here the way `execute` does. Errors
    * block; warnings inform. Issue paths are relative to the node (`.rubric`).
@@ -206,7 +206,7 @@ export class NodeExecutorRegistry {
   /**
    * The `validateCustomNode` hook for a `ValidationContext`: the node's executor checks its
    * fields. A type nobody registered is a warning, not an error - the run would fail at that
-   * node with NOT_SUPPORTED, but a validation pass without the plugin loaded (`orca validate
+   * node with NOT_SUPPORTED, but a validation pass without the plugin loaded (`orrery validate
    * <file>` against another config) should say what it could not check rather than refuse.
    */
   validateNode(node: NodeDef): NodeValidation | undefined {

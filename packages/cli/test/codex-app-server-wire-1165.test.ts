@@ -5,7 +5,7 @@
  */
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import type { AgentProcessHandle } from "@orca/agents";
+import type { AgentProcessHandle } from "@orrery/agents";
 import { correlate, newWire, tapStdio, wireReader, type Decision, type Wire } from "./codex-app-server-wire.js";
 
 const SHELL = "item/commandExecution/requestApproval";
@@ -59,9 +59,9 @@ describe("correlate", () => {
     expect(r.unverified).toHaveLength(1);
   });
 
-  it("an ask with no ORCA decision is unverified", () => {
+  it("an ask with no Orrery decision is unverified", () => {
     const r = correlate([shellWire("c1", { decision: "decline" })], []);
-    expect(r.rows[0]!.orcaDecision).toBe("unverified");
+    expect(r.rows[0]!.orreryDecision).toBe("unverified");
     expect(r.unverified).toHaveLength(1);
   });
 
@@ -70,7 +70,7 @@ describe("correlate", () => {
     expect(r.unverified).toEqual([expect.stringContaining("c2")]);
   });
 
-  it("codex-side decisions are not ORCA decisions", () => {
+  it("codex-side decisions are not Orrery decisions", () => {
     const r = correlate(
       [shellWire("c1", { decision: "accept" })],
       [decision("c1", "allow"), decision("c1", "codex:x")],
@@ -197,11 +197,11 @@ describe("tapStdio", () => {
     const fromCodex = `${JSON.stringify({ id: 7, method: SHELL, params: { itemId: "c1" } })}\nnot json\n`;
     const toCodex = `${JSON.stringify({ id: 7, result: { decision: "decline" } })}\n`;
     const readAll = (s: NodeJS.ReadableStream) => new Promise<string>((done) => s.once("data", (d) => done(String(d))));
-    const orcaGot = readAll(io.stdout);
+    const orreryGot = readAll(io.stdout);
     const codexGot = readAll(stdin);
     stdout.write(fromCodex);
     io.stdin.write(toCodex);
-    expect(await orcaGot).toBe(fromCodex);
+    expect(await orreryGot).toBe(fromCodex);
     expect(await codexGot).toBe(toCodex);
     expect(wire.asks).toEqual([
       { id: 7, method: SHELL, itemId: "c1", approvalId: null, approvalKind: null, answer: "decline" },

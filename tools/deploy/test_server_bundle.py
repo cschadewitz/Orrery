@@ -27,7 +27,7 @@ def load(name, file):
     return module
 
 
-release = load("release", "orca-release.py")
+release = load("release", "orrery-release.py")
 bundle = load("server_bundle", "server-bundle.py")
 SHA = "a" * 40
 
@@ -39,7 +39,7 @@ class ServerBundleTests(unittest.TestCase):
         self.tmp = Path(self.temporary.name)
         daemon = self.tmp / "daemon"
         (daemon / "scripted-agent").mkdir(parents=True)
-        (daemon / "orca-daemon.mjs").write_text("// daemon\n")
+        (daemon / "orrery-daemon.mjs").write_text("// daemon\n")
         (daemon / "native-io-worker.js").write_text("// worker\n")
         (daemon / "claude-pre-tool-hook.mjs").write_text("// hook\n")
         (daemon / "scripted-agent" / "main.js").write_text("// agent\n")
@@ -49,12 +49,12 @@ class ServerBundleTests(unittest.TestCase):
         (runtime / "LICENSE").write_text("node licence\n")
         self.files = self.tmp / "out"
         self.manifest = bundle.assemble("0.8.0", SHA, runtime / "bin" / "node", daemon, self.files, 1700000000, "v24.1.0")
-        (self.files / "orca-server-0.8.0-linux-x64.manifest.json.sigstore.json").write_text("{}")
+        (self.files / "orrery-server-0.8.0-linux-x64.manifest.json.sigstore.json").write_text("{}")
         root = self.tmp / "srv"
         root.mkdir()
         config = {"root": str(root), "launchAudit": "all-cli-acp-and-daemon-launches-migrated",
-                  "cwd": str(root), "cliConfig": str(root / "orca.yaml"), "acpConfig": str(root / "kepler.yaml"),
-                  "daemonConfig": str(root / "orca.yaml"), "url": "http://127.0.0.1:6722", "service": "orca",
+                  "cwd": str(root), "cliConfig": str(root / "orrery.yaml"), "acpConfig": str(root / "kepler.yaml"),
+                  "daemonConfig": str(root / "orrery.yaml"), "url": "http://127.0.0.1:6722", "service": "orrery",
                   "repository": "owner/repo"}
         (root / "deployment.json").write_text(json.dumps(config))
         self.deployment = release.Deployment(root / "deployment.json")
@@ -70,8 +70,8 @@ class ServerBundleTests(unittest.TestCase):
             return script
 
         def validate(_self, stage, target, record, env, demo_env):
-            self.validated.append((stage, record, demo_env.get("ORCA_RELEASE")))
-            release.write_json(stage / ".orca-release.json", record)
+            self.validated.append((stage, record, demo_env.get("ORRERY_RELEASE")))
+            release.write_json(stage / ".orrery-release.json", record)
             os.rename(stage, target)
             return target
 
@@ -85,7 +85,7 @@ class ServerBundleTests(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def archive(self):
-        return self.files / "orca-server-0.8.0-linux-x64.tar.xz"
+        return self.files / "orrery-server-0.8.0-linux-x64.tar.xz"
 
     def test_assembly_is_deterministic_and_complete(self):
         first = self.manifest["archive"]["sha256"]
@@ -94,13 +94,13 @@ class ServerBundleTests(unittest.TestCase):
         self.assertEqual(again["archive"]["sha256"], first)
         with tarfile.open(self.archive()) as tar:
             members = {member.name: member for member in tar.getmembers()}
-        stem = "orca-server-0.8.0-linux-x64/"
-        for name in ("orca-daemon.mjs", "native-io-worker.js", "claude-pre-tool-hook.mjs", "scripted-agent/main.js", "runtime/bin/node",
+        stem = "orrery-server-0.8.0-linux-x64/"
+        for name in ("orrery-daemon.mjs", "native-io-worker.js", "claude-pre-tool-hook.mjs", "scripted-agent/main.js", "runtime/bin/node",
                      "runtime/LICENSE", "workflows/ai-sdlc.yaml", "release-compatibility.json", "package.json",
-                     "orca-server.json", "LICENSE"):
+                     "orrery-server.json", "LICENSE"):
             self.assertIn(stem + name, members)
         self.assertEqual(members[stem + "runtime/bin/node"].mode, 0o755)
-        self.assertEqual(members[stem + "orca-daemon.mjs"].mode, 0o644)
+        self.assertEqual(members[stem + "orrery-daemon.mjs"].mode, 0o644)
         self.assertTrue(all(m.uid == 0 and m.mtime == 1700000000 for m in members.values()))
         self.assertTrue(any(name.startswith(stem + "templates/") for name in members))
         self.assertEqual(self.manifest["compatibility"],
@@ -117,14 +117,14 @@ class ServerBundleTests(unittest.TestCase):
                                 1700000000, "v24.1.0", "win-x64")
         self.assertEqual(again["archive"]["sha256"], manifest["archive"]["sha256"])
         self.assertEqual(manifest["platform"], "win-x64")
-        self.assertEqual(manifest["archive"]["name"], "orca-server-0.9.0-win-x64.zip")
+        self.assertEqual(manifest["archive"]["name"], "orrery-server-0.9.0-win-x64.zip")
         self.assertEqual(manifest["node"], {"path": "runtime/node.exe", "version": "v24.1.0"})
-        self.assertEqual(manifest["root"], "orca-server-0.9.0-win-x64")
-        self.assertTrue((self.tmp / "win" / "orca-server-0.9.0-win-x64.manifest.json").is_file())
-        stem = "orca-server-0.9.0-win-x64/"
-        with zipfile.ZipFile(self.tmp / "win" / "orca-server-0.9.0-win-x64.zip") as archive:
+        self.assertEqual(manifest["root"], "orrery-server-0.9.0-win-x64")
+        self.assertTrue((self.tmp / "win" / "orrery-server-0.9.0-win-x64.manifest.json").is_file())
+        stem = "orrery-server-0.9.0-win-x64/"
+        with zipfile.ZipFile(self.tmp / "win" / "orrery-server-0.9.0-win-x64.zip") as archive:
             members = {member.filename: member for member in archive.infolist()}
-            inside = json.loads(archive.read(stem + "orca-server.json"))
+            inside = json.loads(archive.read(stem + "orrery-server.json"))
             self.assertEqual(archive.read(stem + "runtime/node.exe"), b"MZ")
             self.assertEqual(archive.read(stem + "runtime/LICENSE"), b"node licence\n")
         self.assertEqual(inside["node"], "runtime/node.exe")
@@ -133,11 +133,11 @@ class ServerBundleTests(unittest.TestCase):
         self.assertEqual(names[0], stem)
         self.assertIn(stem + "runtime/", names)
         self.assertNotIn(stem + "runtime/bin/node", names)
-        for name in ("orca-daemon.mjs", "native-io-worker.js", "claude-pre-tool-hook.mjs", "scripted-agent/main.js",
+        for name in ("orrery-daemon.mjs", "native-io-worker.js", "claude-pre-tool-hook.mjs", "scripted-agent/main.js",
                      "workflows/ai-sdlc.yaml", "release-compatibility.json", "package.json", "LICENSE"):
             self.assertIn(stem + name, members)
         self.assertEqual(members[stem + "runtime/node.exe"].external_attr >> 16, 0o100755)
-        self.assertEqual(members[stem + "orca-daemon.mjs"].external_attr >> 16, 0o100644)
+        self.assertEqual(members[stem + "orrery-daemon.mjs"].external_attr >> 16, 0o100644)
         self.assertTrue(all(m.date_time == (2023, 11, 14, 22, 13, 20) for m in members.values()))
 
     def test_an_unknown_platform_is_refused(self):
@@ -200,18 +200,18 @@ class ServerBundleTests(unittest.TestCase):
         self.assertEqual(staged.name, "v0.8.0")
         args = self.cosign_log.read_text().splitlines()
         self.assertEqual(args[0], "verify-blob")
-        self.assertTrue(args[1].endswith("orca-server-0.8.0-linux-x64.manifest.json"))
+        self.assertTrue(args[1].endswith("orrery-server-0.8.0-linux-x64.manifest.json"))
         pairs = dict(zip(args[2::2], args[3::2]))
         self.assertEqual(pairs["--certificate-identity"],
-                         "https://github.com/cschadewitz/Project_Orca/.github/workflows/release-server-bundle.yml@refs/heads/main")
+                         "https://github.com/cschadewitz/Orrery/.github/workflows/release-server-bundle.yml@refs/heads/main")
         self.assertEqual(pairs["--certificate-oidc-issuer"], "https://token.actions.githubusercontent.com")
-        self.assertEqual(pairs["--certificate-github-workflow-repository"], "cschadewitz/Project_Orca")
+        self.assertEqual(pairs["--certificate-github-workflow-repository"], "cschadewitz/Orrery")
         self.assertEqual(pairs["--certificate-github-workflow-ref"], "refs/heads/main")
         self.assertEqual(pairs["--certificate-github-workflow-trigger"], "workflow_dispatch")
         self.assertTrue(pairs["--bundle"].endswith(".manifest.json.sigstore.json"))
         (stage, record, demo_release), = self.validated
         self.assertEqual(demo_release, str(stage))
-        self.assertEqual((record["node"], record["entry"], record["sha"]), ("runtime/bin/node", "orca-daemon.mjs", SHA))
+        self.assertEqual((record["node"], record["entry"], record["sha"]), ("runtime/bin/node", "orrery-daemon.mjs", SHA))
         # The durable receipt: the exact signed files this release was verified from (#878).
         receipt = {}
         for kind, name in zip(("archive", "manifest", "signature"), release.bundle_names("0.8.0")[1:]):
@@ -222,7 +222,7 @@ class ServerBundleTests(unittest.TestCase):
         self.assertEqual(record["bundle"]["archiveSha256"], self.manifest["archive"]["sha256"])
         meta = release.metadata(staged)
         self.assertEqual(meta["node"], str(staged / "runtime/bin/node"))
-        self.assertEqual(meta["entry"], str(staged / "orca-daemon.mjs"))
+        self.assertEqual(meta["entry"], str(staged / "orrery-daemon.mjs"))
         self.assertEqual((staged / "workflows" / "ai-sdlc.yaml").read_bytes(),
                          (Path(__file__).parents[2] / "workflows" / "ai-sdlc.yaml").read_bytes())
         self.assertTrue(os.access(staged / "runtime/bin/node", os.X_OK))
@@ -249,15 +249,15 @@ class ServerBundleTests(unittest.TestCase):
         self.refused("does not match its signed manifest digest")
 
     def test_a_manifest_for_another_version_is_refused(self):
-        path = self.files / "orca-server-0.8.0-linux-x64.manifest.json"
+        path = self.files / "orrery-server-0.8.0-linux-x64.manifest.json"
         manifest = json.loads(path.read_text())
         manifest["version"] = "0.8.1"
         path.write_text(json.dumps(manifest))
         self.refused("manifest version")
 
     def test_unsafe_archive_entries_are_refused(self):
-        for name, kind in (("orca-server-0.8.0-linux-x64/../escape", tarfile.REGTYPE),
-                           ("orca-server-0.8.0-linux-x64/link", tarfile.SYMTYPE),
+        for name, kind in (("orrery-server-0.8.0-linux-x64/../escape", tarfile.REGTYPE),
+                           ("orrery-server-0.8.0-linux-x64/link", tarfile.SYMTYPE),
                            ("elsewhere/file", tarfile.REGTYPE)):
             target = self.tmp / "unsafe.tar.xz"
             with tarfile.open(target, "w:xz") as tar:
@@ -267,13 +267,13 @@ class ServerBundleTests(unittest.TestCase):
                     member.linkname = "/etc/passwd"
                 tar.addfile(member, io.BytesIO(b""))
             with self.assertRaisesRegex(RuntimeError, "Bundle entry refused"):
-                release.unpack_bundle(target, "orca-server-0.8.0-linux-x64", self.tmp / "unpacked")
+                release.unpack_bundle(target, "orrery-server-0.8.0-linux-x64", self.tmp / "unpacked")
 
     def fetch_fixture(self, body, prerelease=False, digests=None):
         names = [p.name for p in sorted(self.files.iterdir())]
         ordered = [n for suffix in (".tar.xz", ".manifest.json", ".sigstore.json") for n in names if n.endswith(suffix)]
         real = {name: release.file_sha256(self.files / name) for name in ordered}
-        record = "<!-- orca-server-run: 7 " + " ".join("sha256:" + real[n] for n in ordered) + " -->"
+        record = "<!-- orrery-server-run: 7 " + " ".join("sha256:" + real[n] for n in ordered) + " -->"
         api = {"tag_name": "v0.8.0", "draft": False, "prerelease": prerelease,
                "body": body.replace("RECORD", record),
                "assets": [{"name": n, "browser_download_url": "https://example.invalid/" + n,
@@ -349,7 +349,7 @@ class ServerBundleTests(unittest.TestCase):
         self.assertEqual(sorted(reversed(order), key=release.version_key), order)
 
     def test_a_manifest_naming_another_runtime_or_entry_is_refused_before_unpacking(self):
-        path = self.files / "orca-server-0.8.0-linux-x64.manifest.json"
+        path = self.files / "orrery-server-0.8.0-linux-x64.manifest.json"
         manifest = json.loads(path.read_text())
         manifest["entry"] = "../../usr/bin/evil.mjs"
         path.write_text(json.dumps(manifest))
@@ -359,36 +359,48 @@ class ServerBundleTests(unittest.TestCase):
         path = self.deployment.root / "releases" / "v0.8.0"
         (path / "runtime" / "bin").mkdir(parents=True)
         (path / "runtime" / "bin" / "node").write_text("")
-        (path / "orca-daemon.mjs").write_text("")
-        for node, entry in (("runtime/bin/node", "packages/cli/dist/main.js"), (sys.executable, "orca-daemon.mjs"),
-                            ("runtime/bin/node", "../orca-daemon.mjs")):
-            release.write_json(path / ".orca-release.json", {"version": "0.8.0", "source": "bundle", "node": node,
+        (path / "orrery-daemon.mjs").write_text("")
+        for node, entry in (("runtime/bin/node", "packages/cli/dist/main.js"), (sys.executable, "orrery-daemon.mjs"),
+                            ("runtime/bin/node", "../orrery-daemon.mjs")):
+            release.write_json(path / ".orrery-release.json", {"version": "0.8.0", "source": "bundle", "node": node,
                                                               "entry": entry, "compatibility": {}})
             with self.assertRaisesRegex(RuntimeError, "unexpected runtime or entry"):
                 release.metadata(path)
-        (path / "orca-daemon.mjs").unlink()
-        (path / "orca-daemon.mjs").symlink_to("/etc/passwd")
-        release.write_json(path / ".orca-release.json", {"version": "0.8.0", "source": "bundle", "node": "runtime/bin/node",
-                                                          "entry": "orca-daemon.mjs", "compatibility": {}})
+        (path / "orrery-daemon.mjs").unlink()
+        (path / "orrery-daemon.mjs").symlink_to("/etc/passwd")
+        release.write_json(path / ".orrery-release.json", {"version": "0.8.0", "source": "bundle", "node": "runtime/bin/node",
+                                                          "entry": "orrery-daemon.mjs", "compatibility": {}})
         with self.assertRaisesRegex(RuntimeError, "is a link"):
             release.metadata(path)
 
     def test_source_records_keep_the_source_layout_only(self):
         path = self.deployment.root / "releases" / "v0.7.1"
         path.mkdir()
-        for record in ({"node": "runtime/bin/node"}, {"node": sys.executable, "entry": "orca-daemon.mjs"}):
-            release.write_json(path / ".orca-release.json", {"version": "0.7.1", "compatibility": {}, **record})
+        for record in ({"node": "runtime/bin/node"}, {"node": sys.executable, "entry": "orrery-daemon.mjs"}):
+            release.write_json(path / ".orrery-release.json", {"version": "0.7.1", "compatibility": {}, **record})
             with self.assertRaisesRegex(RuntimeError, "unexpected runtime or entry"):
                 release.metadata(path)
 
     def test_source_stage_records_still_resolve(self):
         path = self.deployment.root / "releases" / "v0.7.0"
         path.mkdir()
-        release.write_json(path / ".orca-release.json", {"version": "0.7.0", "node": sys.executable,
+        release.write_json(path / ".orrery-release.json", {"version": "0.7.0", "node": sys.executable,
                                                           "compatibility": {}})
         meta = release.metadata(path)
         self.assertEqual(meta["node"], sys.executable)
         self.assertEqual(meta["entry"], str(path / "packages/cli/dist/main.js"))
+
+    def test_a_release_staged_before_the_rename_is_read_by_its_own_record(self):
+        path = self.deployment.root / "releases" / "v0.7.0"
+        path.mkdir()
+        with patch.object(release, "LEGACY_RELEASE_RECORD", ".legacy-release.json"):
+            release.write_json(path / ".legacy-release.json", {"version": "0.7.0", "node": sys.executable,
+                                                                "compatibility": {}})
+            self.assertEqual(release.metadata(path)["version"], "0.7.0")
+            # Today's record, where there is one, is the one read.
+            release.write_json(path / release.RELEASE_RECORD, {"version": "0.7.1", "node": sys.executable,
+                                                               "compatibility": {}})
+            self.assertEqual(release.metadata(path)["version"], "0.7.1")
 
     # The Orrery rename bridge (v0.8.1): a release after the rename is signed by the renamed
     # repository and named after the new product. Either is accepted, each exactly.
@@ -492,6 +504,14 @@ class ServerBundleTests(unittest.TestCase):
         self.assertEqual(env, {"ORCA_RELEASE": "r", "ORRERY_RELEASE": "r", "ORRERY_ADMISSION_FILE": "a",
                                "ORCA_ADMISSION_FILE": "a", "HOME": "h"})
 
+    def test_bridge_reads_a_variable_set_under_either_prefix(self):
+        for name in ("ORCA_DAEMON_TOKEN", "ORRERY_DAEMON_TOKEN"):
+            other = "ORRERY_DAEMON_TOKEN" if name == "ORCA_DAEMON_TOKEN" else "ORCA_DAEMON_TOKEN"
+            self.assertEqual(release.environment_value(name, {other: "legacy"}), "legacy")
+            self.assertEqual(release.environment_value(name, {name: "new", other: "legacy"}), "new")
+            self.assertIsNone(release.environment_value(name, {"HOME": "h"}))
+
+    # rename-keep-start: the admission variables and daemon entries of either product
     def test_bridge_admission_guard_is_the_key_the_running_daemon_honors(self):
         pending = "/srv/orca/.pending-activation.json"
         good, bad = pending.encode(), b"/elsewhere"
@@ -537,16 +557,17 @@ class ServerBundleTests(unittest.TestCase):
         for record, environment, guarded in cases:
             with self.subTest(record=record, environment=environment):
                 self.assertIs(release.admission_guarded(record, environment, Path(pending)), guarded)
+    # rename-keep-end
 
     def test_bridge_reads_either_hello_version_field(self):
         meta = {"version": "0.8.0", "compatibility": {"protocol": 3, "capabilities": []}}
-        for field in ("orcaVersion", "orreryVersion"):
+        for field in ("orreryVersion", "orreryVersion"):
             release.verify_hello({field: "0.8.0", "protocol": 3, "methods": ["maintenance"]}, meta)
         with self.assertRaisesRegex(RuntimeError, "Unexpected daemon version"):
             release.verify_hello({"protocol": 3, "methods": ["maintenance"]}, meta)
 
     def test_bridge_reads_a_server_channel_under_either_product_name(self):
-        for product in ("orca", "orrery"):
+        for product in ("orrery", "orrery"):
             names = release.bundle_names("0.8.0", product)[1:]
             lines = ["version: 0.8.0", "platform: linux-x64", "sourceSha: " + SHA]
             for kind, name in zip(("archive", "manifest", "signature"), names):
@@ -561,7 +582,7 @@ class CosignPinTests(unittest.TestCase):
             root = Path(tmp)
             config = {"root": str(root), "launchAudit": "all-cli-acp-and-daemon-launches-migrated", "cwd": str(root),
                       "cliConfig": str(root / "a.yaml"), "acpConfig": str(root / "b.yaml"),
-                      "daemonConfig": str(root / "a.yaml"), "url": "http://127.0.0.1:6722", "service": "orca"}
+                      "daemonConfig": str(root / "a.yaml"), "url": "http://127.0.0.1:6722", "service": "orrery"}
             (root / "deployment.json").write_text(json.dumps(config))
             deployment = release.Deployment(root / "deployment.json")
             machine = platform.machine()

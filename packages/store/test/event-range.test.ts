@@ -14,8 +14,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { FakeClock, type OrcaEvent, type OrcaEventInput } from "@orca/core";
-import { InMemoryEventStore, JsonlEventStore, type EventRange, type EventStore } from "@orca/store";
+import { FakeClock, type OrreryEvent, type OrreryEventInput } from "@orrery/core";
+import { InMemoryEventStore, JsonlEventStore, type EventRange, type EventStore } from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -25,14 +25,14 @@ afterEach(async () => {
 const RUN = "run_x";
 
 async function jsonlDir(): Promise<string> {
-  const d = await mkdtemp(join(tmpdir(), "orca-range-"));
+  const d = await mkdtemp(join(tmpdir(), "orrery-range-"));
   dirs.push(d);
   return d;
 }
 
 /** A log with three step runs, run-level events among them, and `agent.update` as the bulk. */
-function script(): OrcaEventInput[] {
-  const out: OrcaEventInput[] = [
+function script(): OrreryEventInput[] {
+  const out: OrreryEventInput[] = [
     {
       type: "run.created",
       runId: RUN,
@@ -62,13 +62,13 @@ async function fill(store: EventStore): Promise<void> {
   for (const input of script()) await store.append(input);
 }
 
-function stepRunIdOf(e: OrcaEvent): string | undefined {
+function stepRunIdOf(e: OrreryEvent): string | undefined {
   const id = (e.payload as { stepRunId?: unknown }).stepRunId;
   return typeof id === "string" ? id : undefined;
 }
 
 /** What `readRange` must equal: filter the whole log, then cut the page off the right end. */
-function slice(all: OrcaEvent[], range: EventRange): OrcaEvent[] {
+function slice(all: OrreryEvent[], range: EventRange): OrreryEvent[] {
   const matching = all.filter(
     (e) => (!range.types?.length || range.types.includes(e.type)) && (!range.match || range.match(e)),
   );

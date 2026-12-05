@@ -4,7 +4,7 @@
  * judge asks for; revoking, expiring or reissuing without it stops the next send.
  */
 import { describe, expect, it } from "vitest";
-import { plainRuleDisclosureQuery, type PlainRuleDisclosureQuery } from "@orca/agents/review-judge";
+import { plainRuleDisclosureQuery, type PlainRuleDisclosureQuery } from "@orrery/agents/review-judge";
 import { CredentialStore } from "../src/auth/credentials.js";
 import { OwnershipStore } from "../src/auth/ownership.js";
 import { DisclosureGrantSchema, PRESETS } from "../src/auth/principal.js";
@@ -47,7 +47,7 @@ describe("#701 judge disclosure grants", () => {
     expect(query).toMatchObject({
       purpose: "review-judge",
       destination: config.destination,
-      requestSchema: "orca-plain-rule-request/v1",
+      requestSchema: "orca-plain-rule-request/v1", // rename-keep: the judge's wire format keeps its pre-rename name
     });
     expect(query.providerVersion).toMatch(/^plain-rule-provider\/v1:sha256:[0-9a-f]{64}$/);
     // A different provider or model is a different disclosure.
@@ -202,7 +202,7 @@ describe("#701 judge disclosure grants", () => {
     const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
     const { join } = await import("node:path");
     const { tmpdir } = await import("node:os");
-    const dir = mkdtempSync(join(tmpdir(), "orca-701-owner-"));
+    const dir = mkdtempSync(join(tmpdir(), "orrery-701-owner-"));
     try {
       const file = join(dir, "ownership.json");
       const store = new OwnershipStore(file);

@@ -17,7 +17,7 @@ import {
   SqliteDatabase,
   sqliteCollection,
   type SqliteCheckpointEvent,
-} from "@orca/store";
+} from "@orrery/store";
 
 const dirs: string[] = [];
 const open: { close(): void }[] = [];
@@ -27,7 +27,7 @@ afterEach(async () => {
 });
 
 async function database(options: ConstructorParameters<typeof SqliteDatabase>[1] = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-sqlite-checkpoint-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-sqlite-checkpoint-"));
   dirs.push(dir);
   const file = join(dir, SQLITE_METADATA_FILE);
   const db = new SqliteDatabase(file, options);
@@ -155,7 +155,7 @@ describe("SQLite checkpoints", () => {
   });
 
   it("does not outlive a closed store, and a write never fails because of a checkpoint", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-sqlite-checkpoint-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-sqlite-checkpoint-"));
     dirs.push(dir);
     const docs = sqliteCollection(dir, "docs", z.object({ id: z.string(), n: z.number() }), {
       checkpoint: { idleMs: 20 },

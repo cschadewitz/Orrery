@@ -1,8 +1,8 @@
 /**
- * `@orca/core/schemas` - the domain model and event schemas, and nothing that touches the
+ * `@orrery/core/schemas` - the domain model and event schemas, and nothing that touches the
  * filesystem, the clock's environment or `node:crypto`.
  *
- * This subpath exists for the one consumer that runs in a browser: `@orca/protocol` builds
+ * This subpath exists for the one consumer that runs in a browser: `@orrery/protocol` builds
  * its wire schemas out of these, and `packages/app`'s renderer bundles the protocol (ADR
  * 0008). Importing the package root there would pull `ids.ts`, `util/glob.ts` and the JSONL
  * helpers into the bundle along with it, and a bundler cannot drop a `node:crypto` or
@@ -39,5 +39,5 @@ export * from "./model/revision-input.js";
 export * from "./model/tool-telemetry.js";
 export * from "./model/elicitation.js";
 
-export { OrcaConfigSchema } from "./config.js";
+export { OrreryConfigSchema } from "./config.js";
 export * from "./features.js";

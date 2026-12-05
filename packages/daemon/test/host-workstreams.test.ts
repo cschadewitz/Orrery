@@ -1,6 +1,6 @@
 /** Authorized counts remain bounded, revocable, private and explicit about uncertainty. */
 import { afterEach, expect, it, vi } from "vitest";
-import { HOST_RESOURCE_LIMITS, WorkstreamSummarySchema } from "@orca/protocol";
+import { HOST_RESOURCE_LIMITS, WorkstreamSummarySchema } from "@orrery/protocol";
 import {
   HostWorkstreamCollector,
   type AuthorizedWorkstreamRun,

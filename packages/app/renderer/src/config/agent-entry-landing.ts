@@ -1,5 +1,5 @@
 /**
- * `orca://config/agents/<id>` (#1369): land the Config form on one agent's entry, at its
+ * `orrery://config/agents/<id>` (#1369): land the Config form on one agent's entry, at its
  * command, which is what an agent card's "Check its command" is for.
  *
  * The form draws `agents` as one entry per agent, each a set of `ConfigField`s whose path
@@ -18,9 +18,9 @@ const PATIENCE_MS = 10_000;
 
 /** The control a `ConfigField` with this exact path wraps, under `root`. */
 function controlAt(root: ParentNode, path: string): HTMLElement | undefined {
-  for (const label of root.querySelectorAll<HTMLElement>(".orca-field__path")) {
+  for (const label of root.querySelectorAll<HTMLElement>(".orrery-field__path")) {
     if (label.title !== path) continue;
-    const control = label.closest(".orca-field")?.querySelector<HTMLElement>("input, select, textarea");
+    const control = label.closest(".orrery-field")?.querySelector<HTMLElement>("input, select, textarea");
     if (control) return control;
   }
   return undefined;
@@ -28,10 +28,10 @@ function controlAt(root: ParentNode, path: string): HTMLElement | undefined {
 
 /** The agent's entry index, read from the `agents[N].id` fields the form has drawn. */
 function entryIndex(root: ParentNode, agentId: string): number | undefined {
-  for (const label of root.querySelectorAll<HTMLElement>(".orca-field__path")) {
+  for (const label of root.querySelectorAll<HTMLElement>(".orrery-field__path")) {
     const match = /^agents\[(\d+)\]\.id$/.exec(label.title);
     if (!match) continue;
-    const control = label.closest(".orca-field")?.querySelector<HTMLInputElement>("input");
+    const control = label.closest(".orrery-field")?.querySelector<HTMLInputElement>("input");
     if (control?.value === agentId) return Number(match[1]);
   }
   return undefined;

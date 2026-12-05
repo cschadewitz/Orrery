@@ -65,7 +65,7 @@ describe("tools/feature-sync.sh", () => {
   let clone;
   let log;
   beforeEach(() => {
-    work = mkdtempSync(join(tmpdir(), "orca-feature-sync-"));
+    work = mkdtempSync(join(tmpdir(), "orrery-feature-sync-"));
     origin = join(work, "origin");
     mkdirSync(origin);
     git(origin, "init", "-q", "-b", "main");
@@ -119,7 +119,7 @@ describe("tools/feature-sync.sh", () => {
         number: 12,
         headRefOid: sha,
         isCrossRepository: cross,
-        author: { login: "orca-release[bot]", is_bot: bot },
+        author: { login: "orrery-release[bot]", is_bot: bot },
         labels: labels.map((name) => ({ name })),
       },
     ]);

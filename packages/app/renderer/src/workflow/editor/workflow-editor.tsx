@@ -24,7 +24,7 @@ import type {
   WorkflowDraftDryRunResult,
   WorkflowDraftReview,
   WorkflowDraftView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { useAnnounce } from "../../a11y/announce-context.js";
 import { useAuthority, useMethodPresent } from "../../chrome/use-connection.js";
 import { useNotifications } from "../../notifications-context.js";
@@ -53,7 +53,7 @@ export interface WorkflowEditorProps {
   onClose: () => void;
   /** A publish landed: the viewer re-reads the workflow at its new version. */
   onPublished: (version: string) => void;
-  /** Open an `orca://` URL: a dry run in the Runs surface (#183). */
+  /** Open an `orrery://` URL: a dry run in the Runs surface (#183). */
   onOpen?: ((url: string) => void) | undefined;
 }
 
@@ -111,7 +111,7 @@ function Editor({
   const root = useRef<HTMLDivElement>(null);
   const returnReviewFocus = useCallback(() => {
     // The draft bar survives review invalidation, including a switch to read-only.
-    root.current?.querySelector<HTMLButtonElement>(".orca-draftbar__close")?.focus();
+    root.current?.querySelector<HTMLButtonElement>(".orrery-draftbar__close")?.focus();
   }, []);
   const readOnly = !draft.owner.you || !writable.can;
   const [path, setPath] = useState<DraftGraphPath>([]);
@@ -205,8 +205,8 @@ function Editor({
     return last &&
       last.workflowId === draft.workflowId &&
       last.owner === draft.owner.principalId &&
-      last.epoch === window.orca.daemonConnection?.read().epoch &&
-      last.authority === window.orca.connection.read().authority
+      last.epoch === window.orrery.daemonConnection?.read().epoch &&
+      last.authority === window.orrery.connection.read().authority
       ? last.fixtures
       : {};
   };
@@ -223,13 +223,13 @@ function Editor({
     },
     [],
   );
-  const currentEpoch = window.orca.daemonConnection?.read().epoch;
+  const currentEpoch = window.orrery.daemonConnection?.read().epoch;
   const shownDry =
     dryResult &&
     dryResult.request === dryRequest.current &&
     dryResult.epoch === currentEpoch &&
     dryResult.authority === authority &&
-    authority === window.orca.connection.read().authority
+    authority === window.orrery.connection.read().authority
       ? dryResult.value
       : undefined;
   const workflows = useWorkflowIds();
@@ -417,7 +417,7 @@ function Editor({
     if (readOnly || controller.busy || controller.checking) return;
     const request = ++reviewRequest.current;
     const revision = draft.revision;
-    const targetEpoch = window.orca.daemonConnection?.read().epoch;
+    const targetEpoch = window.orrery.daemonConnection?.read().epoch;
     const result = await controller.review();
     if (
       result &&
@@ -427,7 +427,7 @@ function Editor({
       latest.current.draft.base.current &&
       latest.current.draft.revision === revision &&
       result.revision === revision &&
-      targetEpoch === window.orca.daemonConnection?.read().epoch
+      targetEpoch === window.orrery.daemonConnection?.read().epoch
     )
       setReview({ value: result, request, targetEpoch });
   };
@@ -448,7 +448,7 @@ function Editor({
       latest.current.busy ||
       latest.current.checking ||
       latest.current.draft.revision !== review.revision ||
-      heldReview.targetEpoch !== window.orca.daemonConnection?.read().epoch
+      heldReview.targetEpoch !== window.orrery.daemonConnection?.read().epoch
     )
       return;
     const result = await controller.publish(review.reviewToken);
@@ -468,16 +468,16 @@ function Editor({
     const scope = {
       workflowId: draft.workflowId,
       owner: draft.owner.principalId,
-      epoch: window.orca.daemonConnection?.read().epoch,
-      authority: window.orca.connection.read().authority,
+      epoch: window.orrery.daemonConnection?.read().epoch,
+      authority: window.orrery.connection.read().authority,
     };
     lastFixtures.current = { fixtures, ...scope };
     const current = (): boolean => {
       const now = latest.current;
       return (
         request === dryRequest.current &&
-        scope.epoch === window.orca.daemonConnection?.read().epoch &&
-        scope.authority === window.orca.connection.read().authority &&
+        scope.epoch === window.orrery.daemonConnection?.read().epoch &&
+        scope.authority === window.orrery.connection.read().authority &&
         !now.readOnly &&
         now.draft.workflowId === scope.workflowId &&
         now.draft.owner.principalId === scope.owner
@@ -546,31 +546,31 @@ function Editor({
     : `Draft of ${draft.workflowId} v${draft.base.version}`;
 
   return (
-    <div ref={root} className="orca-wfedit">
+    <div ref={root} className="orrery-wfedit">
       <div
-        className={`orca-draftbar ${textClass("caption")}${blocked || !draft.base.current ? " orca-draftbar--blocked" : ""}`}
+        className={`orrery-draftbar ${textClass("caption")}${blocked || !draft.base.current ? " orrery-draftbar--blocked" : ""}`}
         role="group"
         aria-label="Workflow draft"
       >
         {/* One line (RULES.md rule 15): the name and the buttons keep their width, and the two
             captions give way, the status first, cut at their end and whole in their title. */}
-        <Text style="label-strong" className="orca-draftbar__name orca-truncate" title={draftName}>
+        <Text style="label-strong" className="orrery-draftbar__name orrery-truncate" title={draftName}>
           {draftName}
         </Text>
-        <Text style="caption" className="orca-truncate" title={summary}>
+        <Text style="caption" className="orrery-truncate" title={summary}>
           {summary}
         </Text>
-        <span role="status" className={`orca-truncate ${textClass("caption")}`} title={status}>
+        <span role="status" className={`orrery-truncate ${textClass("caption")}`} title={status}>
           {status}
         </span>
-        <span className="orca-spacer" />
+        <span className="orrery-spacer" />
         {/* In a narrow column (a docked panel beside it) Undo, Redo, Tidy layout and Dry run move
             into More, so the bar stays one line inside its column and nothing runs under the
             panel. More sits outside the scrolling strip, so its list is never clipped by it. */}
         {!readOnly && (
           <Menu
             label="More draft actions"
-            triggerClassName={`orca-btn orca-btn--ghost orca-btn--sm orca-draftbar__more ${textClass("caption")}`}
+            triggerClassName={`orrery-btn orrery-btn--ghost orrery-btn--sm orrery-draftbar__more ${textClass("caption")}`}
             items={[
               ...(draft.canUndo ? [{ id: "undo", label: "Undo" }] : []),
               ...(draft.canRedo ? [{ id: "redo", label: "Redo" }] : []),
@@ -587,13 +587,13 @@ function Editor({
             More
           </Menu>
         )}
-        <div className="orca-draftbar__actions">
+        <div className="orrery-draftbar__actions">
           {!readOnly && (
             <>
               <Button
                 size="sm"
                 tone="ghost"
-                className="orca-draftbar__secondary"
+                className="orrery-draftbar__secondary"
                 onClick={() => void undo()}
                 disabled={!draft.canUndo}
                 disabledReason="Nothing to undo"
@@ -603,7 +603,7 @@ function Editor({
               <Button
                 size="sm"
                 tone="ghost"
-                className="orca-draftbar__secondary"
+                className="orrery-draftbar__secondary"
                 onClick={() => void redo()}
                 disabled={!draft.canRedo}
                 disabledReason="Nothing to redo"
@@ -613,7 +613,7 @@ function Editor({
               <Button
                 size="sm"
                 tone="ghost"
-                className="orca-draftbar__secondary"
+                className="orrery-draftbar__secondary"
                 onClick={() => void apply([{ op: "tidy" }])}
               >
                 Tidy layout
@@ -622,7 +622,7 @@ function Editor({
                 size="sm"
                 tone="ghost"
                 aria-pressed={dryOpen}
-                className="orca-draftbar__secondary"
+                className="orrery-draftbar__secondary"
                 onClick={() => setDryOpen((open) => !open)}
                 disabled={!canDryRun}
                 disabledReason="This daemon cannot dry-run a draft: it is older than protocol 2.9"
@@ -646,7 +646,7 @@ function Editor({
               {draft.created && !draft.created.covered && draft.created.pattern !== undefined && (
                 <Button
                   size="sm"
-                  className="orca-draftbar__long"
+                  className="orrery-draftbar__long"
                   title={`Add ${draft.created.pattern} to the configuration`}
                   onClick={() => void registerFolder(draft.created!.pattern!)}
                   disabled={registering}
@@ -658,7 +658,7 @@ function Editor({
               {draft.created?.templatePattern !== undefined && (
                 <Button
                   size="sm"
-                  className="orca-draftbar__long"
+                  className="orrery-draftbar__long"
                   title={`Add ${draft.created.templatePattern} to the configuration`}
                   onClick={() => void registerFolder(draft.created!.templatePattern!, "templates")}
                   disabled={registering}
@@ -681,17 +681,17 @@ function Editor({
               </Button>
             </>
           )}
-          <Button size="sm" className="orca-draftbar__close" onClick={onClose}>
+          <Button size="sm" className="orrery-draftbar__close" onClick={onClose}>
             Close the editor
           </Button>
         </div>
       </div>
 
       {path.length > 0 && (
-        <nav className={`orca-wfedit__trail ${textClass("caption")}`} aria-label="Graph">
+        <nav className={`orrery-wfedit__trail ${textClass("caption")}`} aria-label="Graph">
           <button
             type="button"
-            className={`orca-bare orca-wfedit__crumb ${textClass("mono-id")}`}
+            className={`orrery-bare orrery-wfedit__crumb ${textClass("mono-id")}`}
             onClick={() => {
               setPath([]);
               setSelection(undefined);
@@ -704,7 +704,7 @@ function Editor({
               <span aria-hidden="true"> ▸ </span>
               <button
                 type="button"
-                className={`orca-bare orca-wfedit__crumb ${textClass("mono-id")}`}
+                className={`orrery-bare orrery-wfedit__crumb ${textClass("mono-id")}`}
                 aria-current={index === path.length - 1 ? "location" : undefined}
                 onClick={() => {
                   setPath(path.slice(0, index + 1));
@@ -730,7 +730,7 @@ function Editor({
           onPublish={() => void publish()}
         />
       ) : (
-        <div className="orca-wfedit__body">
+        <div className="orrery-wfedit__body">
           <EditorSidebar
             ref={palette}
             graph={graph}
@@ -742,7 +742,7 @@ function Editor({
             onMove={(id, before) => void apply([{ op: "moveNode", id, ...(before !== undefined ? { before } : {}) }])}
             customNodeTypes={draft.customNodeTypes}
           />
-          <div className="orca-wfedit__main">
+          <div className="orrery-wfedit__main">
             <EditorCanvas
               ref={canvas}
               graph={graph}
@@ -864,9 +864,9 @@ function ReviewPanel({
     [returnFocus],
   );
   return (
-    <section ref={panel} className="orca-wfedit__review" aria-labelledby="orca-wfedit-review">
-      <header className="orca-wfedit__review-head">
-        <h2 id="orca-wfedit-review" className={textClass("heading")}>
+    <section ref={panel} className="orrery-wfedit__review" aria-labelledby="orrery-wfedit-review">
+      <header className="orrery-wfedit__review-head">
+        <h2 id="orrery-wfedit-review" className={textClass("heading")}>
           {`Publish v${review.nextVersion}`}
         </h2>
         <Text style="caption">
@@ -879,7 +879,7 @@ function ReviewPanel({
             {message}
           </Text>
         )}
-        <span className="orca-spacer" />
+        <span className="orrery-spacer" />
         <Button size="sm" tone="ghost" onClick={onBack}>
           Back to editing
         </Button>
@@ -893,16 +893,16 @@ function ReviewPanel({
           {`Publish v${review.nextVersion}`}
         </Button>
       </header>
-      <pre className={`orca-wfedit__diff ${textClass("mono-log")}`} aria-label="Changes to the workflow file">
+      <pre className={`orrery-wfedit__diff ${textClass("mono-log")}`} aria-label="Changes to the workflow file">
         {diff.coarse && (
-          <span className="orca-wfedit__diff-note">
+          <span className="orrery-wfedit__diff-note">
             {"The files are too far apart to line up; this is the whole new file.\n"}
           </span>
         )}
         {diff.lines.map((line, index) => (
           <span
             key={index}
-            className={`orca-diff__line${line.op === "add" ? " orca-diff__line--add" : line.op === "del" ? " orca-diff__line--del" : ""}`}
+            className={`orrery-diff__line${line.op === "add" ? " orrery-diff__line--add" : line.op === "del" ? " orrery-diff__line--del" : ""}`}
           >
             {`${gutterFor(line.op)} ${line.text}\n`}
           </span>
@@ -939,7 +939,7 @@ function useWorkflowIds(): readonly string[] {
   const [ids, setIds] = useState<readonly string[]>([]);
   useEffect(() => {
     let live = true;
-    void window.orca.workflows.list().then((result) => {
+    void window.orrery.workflows.list().then((result) => {
       if (live && result.ok) setIds(result.result.workflows.map((workflow) => workflow.id));
     });
     return () => {

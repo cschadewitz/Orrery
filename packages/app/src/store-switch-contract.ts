@@ -1,13 +1,13 @@
 /**
  * The desktop app's switch of its own workspace's store to SQLite, and back to files (#339). Main
  * decides whether either is offered and runs it; the renderer only shows the state and asks for
- * it. A switch restarts ORCA: the daemon is drained and stopped exactly, as for an update, and the
+ * it. A switch restarts Orrery: the daemon is drained and stopped exactly, as for an update, and the
  * next start's daemon switches the store in place under the workspace's writer fence.
  */
 export interface StoreSwitchState {
   /**
    * `unavailable`: not offered (another workspace or daemon, a daemon that cannot switch this
-   * way, Windows, or not enabled in this build). `ready`: the button may be shown. `restarting`: in progress; ORCA
+   * way, Windows, or not enabled in this build). `ready`: the button may be shown. `restarting`: in progress; Orrery
    * restarts at the end. `error`: blocked; `message` says why and what to do.
    */
   phase: "unavailable" | "ready" | "restarting" | "error";

@@ -15,9 +15,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { STATUS_PRESENTATION } from "@orca/design";
+import { STATUS_PRESENTATION } from "@orrery/design";
 import type { Crumb } from "../src/ui/index.js";
-import type { NotificationMessage } from "@orca/protocol";
+import type { NotificationMessage } from "@orrery/protocol";
 
 const rendered = vi.hoisted(() => ({ rows: 0 }));
 vi.mock("../src/runs/timeline/timeline-entries.js", async (importOriginal) => {
@@ -69,7 +69,7 @@ const press = (key: string, code: string, shift = false): void => {
 };
 
 /** The twisty is `aria-hidden`, so it is found by class rather than by role. */
-const twisty = (row: HTMLElement): HTMLElement => row.querySelector(".orca-tree-row__twisty")!;
+const twisty = (row: HTMLElement): HTMLElement => row.querySelector(".orrery-tree-row__twisty")!;
 
 /** Select the last root, which is `run-parent` — the fixture with everything in it. */
 async function openParent(): Promise<void> {
@@ -186,8 +186,8 @@ describe("the run tree", () => {
     fireEvent.click(twisty(rows()[6]!));
 
     // One meter: the running *run*. The running fan-out step does not get one, and
-    // nothing on this screen says a percentage — ORCA has none to give (rule 12).
-    const meters = [...document.querySelectorAll(".orca-meter")];
+    // nothing on this screen says a percentage — Orrery has none to give (rule 12).
+    const meters = [...document.querySelectorAll(".orrery-meter")];
     expect(meters).toHaveLength(1);
     expect(rows()[4]!.contains(meters[0]!)).toBe(true);
     expect(meters[0]!.getAttribute("aria-hidden")).toBe("true");
@@ -286,7 +286,7 @@ describe("the run tree", () => {
     await openParent();
     fireEvent.click(twisty(rows()[6]!));
 
-    /* `.orca-tree-row` pads by `--level`; the row element is the substrate's, so the depth
+    /* `.orrery-tree-row` pads by `--level`; the row element is the substrate's, so the depth
        has to reach it through `rowStyle`. Without it every row sat at level 0 and only the
        hairline guides moved. `aria-level` is one-based, `--level` zero-based. */
     const levelVar = (key: string) =>
@@ -303,7 +303,7 @@ describe("the run tree", () => {
     press("End", "End");
     press("ArrowDown", "ArrowDown");
 
-    const head = document.querySelector(".orca-runs__tree-head")!;
+    const head = document.querySelector(".orrery-runs__tree-head")!;
     expect(head.textContent).toContain("Add the SSO callback");
   });
 

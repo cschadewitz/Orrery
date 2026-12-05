@@ -15,8 +15,8 @@
  * only way to size a chip, and there is deliberately no `className` to size one with. The
  * run tree and the claims list each used to pass a class that set `width: 12ch`, which is
  * narrower than "✓ succeeded"; the first was fixed in the run tree's own stylesheet and the
- * same bug stayed in the second. The box is `components.css`'s alone now (`.orca-chip`
- * never draws narrower than its word, `.orca-chip--aligned` is the column), so a fix to it
+ * same bug stayed in the second. The box is `components.css`'s alone now (`.orrery-chip`
+ * never draws narrower than its word, `.orrery-chip--aligned` is the column), so a fix to it
  * is a fix everywhere a status is drawn.
  *
  * `aligned="schedule"` is the same idea in the one column that mixes chips with schedule
@@ -29,7 +29,7 @@
  * is drawn. It decorates the word, never the status: the glyph and colour stay the status's.
  */
 import type { JSX } from "react";
-import { STATUS_PRESENTATION, type RunStatus } from "@orca/design";
+import { STATUS_PRESENTATION, type RunStatus } from "@orrery/design";
 import { textClass } from "./text.js";
 
 export interface StatusChipProps {
@@ -65,16 +65,16 @@ export function StatusChip({
   return (
     <span
       className={[
-        "orca-chip",
+        "orrery-chip",
         textClass("caption"),
-        `orca-chip--${status}`,
-        dry ? "orca-chip--dry" : "",
+        `orrery-chip--${status}`,
+        dry ? "orrery-chip--dry" : "",
         glyphOnly
-          ? "orca-chip--glyph-only"
+          ? "orrery-chip--glyph-only"
           : aligned === "schedule"
-            ? "orca-chip--aligned-schedule"
+            ? "orrery-chip--aligned-schedule"
             : aligned
-              ? "orca-chip--aligned"
+              ? "orrery-chip--aligned"
               : "",
       ]
         .filter(Boolean)
@@ -83,10 +83,10 @@ export function StatusChip({
          the word is hidden the chip has to carry it itself. */
       {...(glyphOnly ? { role: "img", "aria-label": text } : {})}
     >
-      <span className="orca-chip__glyph" aria-hidden="true">
+      <span className="orrery-chip__glyph" aria-hidden="true">
         {glyph}
       </span>
-      {!glyphOnly && <span className="orca-chip__label">{text}</span>}
+      {!glyphOnly && <span className="orrery-chip__label">{text}</span>}
     </span>
   );
 }

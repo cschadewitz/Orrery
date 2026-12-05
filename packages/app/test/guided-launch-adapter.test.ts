@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OperatorMutationContracts, type ConfigGetResult, type RequestsSubmitParams } from "@orca/protocol";
+import { OperatorMutationContracts, type ConfigGetResult, type RequestsSubmitParams } from "@orrery/protocol";
 import { CONFIG_GET } from "../renderer/test/fixtures-config.js";
 import type { LaunchReview } from "../src/configuration-launch-contract.js";
 import type { DaemonTargetSnapshot } from "../src/daemon-connection.js";
@@ -28,7 +28,7 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
     workflowId === FIRST_RUN_SAMPLE.id
       ? { task: FIRST_RUN_SAMPLE_TASK }
       : { task: "private task needle", count: 0, enabled: false, nullable: null };
-  const dir = mkdtempSync(join(tmpdir(), "orca-launch-adapter-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-launch-adapter-"));
   dirs.push(dir);
   const git = (...args: string[]) =>
     execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -80,7 +80,7 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
     ...structuredClone(CONFIG_GET),
     config: {
       ...CONFIG_GET.config,
-      path: join(dir, "orca.config.yaml"),
+      path: join(dir, "orrery.config.yaml"),
       parsed: { workspace: { provider: "local", root: ".", hostId: "local" } },
     },
     generation: {
@@ -102,7 +102,7 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
       result = {
         target: identity,
         protocol: { major: 1, minor: 0 },
-        orcaVersion: "fixture",
+        orreryVersion: "fixture",
         principalId: credential,
         authentication: "credential",
         scope: { runs: "owned", workflows: "*", permissions: [] },
@@ -295,7 +295,7 @@ function fixture(options: { workflowId?: string; workflowRevision?: string; choi
     },
   };
   // App data lives outside the checkout, as it does in the app: a journal write never changes checkout evidence.
-  const appData = mkdtempSync(join(tmpdir(), "orca-launch-adapter-app-"));
+  const appData = mkdtempSync(join(tmpdir(), "orrery-launch-adapter-app-"));
   dirs.push(appData);
   const journalPath = join(appData, "intent.enc");
   const journal = new AdmissionIntents(journalPath, encryption);

@@ -25,12 +25,12 @@ class FakeSocket extends EventTarget {
 describe("evaluate", () => {
   it("asks Runtime.evaluate by value and returns the value", async () => {
     FakeSocket.answer = { result: { result: { type: "string", value: "live" } } };
-    expect(await evaluate("ws://x", "window.orca?.connection.read().state ?? null", FakeSocket)).toBe("live");
+    expect(await evaluate("ws://x", "window.orrery?.connection.read().state ?? null", FakeSocket)).toBe("live");
     expect(FakeSocket.last.sent).toEqual([
       {
         id: 1,
         method: "Runtime.evaluate",
-        params: { expression: "window.orca?.connection.read().state ?? null", returnByValue: true },
+        params: { expression: "window.orrery?.connection.read().state ?? null", returnByValue: true },
       },
     ]);
     expect(FakeSocket.last.closed).toBe(true);

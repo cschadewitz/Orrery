@@ -5,17 +5,17 @@
  * checkout's headless server bundle installed as a release ships it, on a private network:
  *
  * - `worker`: a daemon with `limits.maxAgentSessions: 2` and the workflows a parent delegates.
- * - `parent`: a daemon whose steps use `type: orca-daemon` agents on the remote `worker`,
- *   reached as `orca@worker` over the worker's sshd with the parent's own key.
+ * - `parent`: a daemon whose steps use `type: orrery-daemon` agents on the remote `worker`,
+ *   reached as `orrery@worker` over the worker's sshd with the parent's own key.
  * - `second`: another parent sharing the same worker, for the capacity case.
  *
- * Each parent is enrolled the way an operator does it: `orca remote enroll` with the worker's
+ * Each parent is enrolled the way an operator does it: `orrery remote enroll` with the worker's
  * host key fingerprint, which issues the parent a scoped credential over ssh. Then:
  * delegation with the artifact brought back, a gate forwarded and answered, cancellation
  * reaching the worker, the network dropping under a running step and the step reattaching
  * without a second submission, and two parents never running more than the worker's cap.
  *
- * Runs only where `ORCA_TWO_MACHINES=1` (the Two daemons workflow's machines job); see
+ * Runs only where `ORRERY_TWO_MACHINES=1` (the Two daemons workflow's machines job); see
  * packages/testing/src/two-machines.ts. Needs `pnpm run build`.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -26,7 +26,7 @@ import {
   startMachines,
   type Machine,
   type Machines,
-} from "@orca/testing/two-machines";
+} from "@orrery/testing/two-machines";
 
 const WORKFLOWS = `${MACHINE_WORKSPACE}/workflows`;
 
@@ -72,7 +72,7 @@ const scripted = (id: string, delayMs: number) => ({
   command: MACHINE_NODE,
   args: [MACHINE_SCRIPTED_AGENT],
   env: {
-    ORCA_PLAYBOOK_JSON: JSON.stringify({
+    ORRERY_PLAYBOOK_JSON: JSON.stringify({
       kinds: { report: [{ data: { status: "done" }, body: "Remote report for: {prompt}", delayMs }] },
     }),
   },
@@ -96,16 +96,18 @@ const parentConfig = JSON.stringify({
     {
       id: "worker",
       name: "Worker",
-      destination: "orca@worker",
-      identityFile: "/home/orca/.ssh/id_ed25519",
-      serverConfig: `${MACHINE_WORKSPACE}/orca.config.yaml`,
+      destination: "orrery@worker",
+      identityFile: "/home/orrery/.ssh/id_ed25519",
+      serverConfig: `${MACHINE_WORKSPACE}/orrery.config.yaml`,
+      // An omitted command still means the pre-rename one; the worker runs this build's CLI.
+      serverCommand: "orrery",
     },
   ],
   agents: [
-    { id: "to-task", type: "orca-daemon", profile: "worker", workflow: "remote-task" },
-    { id: "to-gated", type: "orca-daemon", profile: "worker", workflow: "remote-gated" },
-    { id: "to-long", type: "orca-daemon", profile: "worker", workflow: "remote-long" },
-    { id: "to-slow", type: "orca-daemon", profile: "worker", workflow: "remote-slow" },
+    { id: "to-task", type: "orrery-daemon", profile: "worker", workflow: "remote-task" },
+    { id: "to-gated", type: "orrery-daemon", profile: "worker", workflow: "remote-gated" },
+    { id: "to-long", type: "orrery-daemon", profile: "worker", workflow: "remote-long" },
+    { id: "to-slow", type: "orrery-daemon", profile: "worker", workflow: "remote-slow" },
   ],
 });
 
@@ -171,13 +173,13 @@ const finished = (machine: Machine, runId: string, ms?: number) =>
 const runsOn = async (machine: Machine, workflowId: string) =>
   ((await call(machine, "runs.list", {})).runs as RunView[]).filter((r) => r.workflowId === workflowId);
 
-/** `orca remote enroll worker` on a parent, trusting exactly the worker's host key. */
+/** `orrery remote enroll worker` on a parent, trusting exactly the worker's host key. */
 async function enroll(parent: Machine, worker: Machine): Promise<Record<string, unknown>> {
   const out = await parent.exec(
     [
       "sh",
       "-c",
-      `cd ${MACHINE_WORKSPACE} && orca remote enroll worker --json --host-key "$1"`,
+      `cd ${MACHINE_WORKSPACE} && orrery remote enroll worker --json --host-key "$1"`,
       "sh",
       worker.hostKeyFingerprint,
     ],
@@ -236,7 +238,7 @@ describe("delegation between machines over ssh (#885)", () => {
       // ~/.ssh/known_hosts was never touched (no trust on first use).
       const pinned = await p.exec(["cat", `${MACHINE_WORKSPACE}/auth/remotes/worker.known_hosts`]);
       expect(pinned.stdout).toMatch(/ssh-ed25519/);
-      expect((await p.exec(["test", "-e", "/home/orca/.ssh/known_hosts"])).status).not.toBe(0);
+      expect((await p.exec(["test", "-e", "/home/orrery/.ssh/known_hosts"])).status).not.toBe(0);
     }
   }, 300_000);
 
@@ -319,8 +321,8 @@ describe("delegation between machines over ssh (#885)", () => {
   it("never runs more than the worker's two sessions for two parents together, holding the rest", async (ctx) => {
     if (!machines) return ctx.skip();
     // Watch the worker's own sessions from inside it while the work overlaps.
-    await worker.exec(["rm", "-f", "/tmp/orca-peak.stop"]);
-    const peak = worker.exec([MACHINE_NODE, "/opt/orca-test/rpc.mjs", "--peak"], { timeoutMs: 240_000 });
+    await worker.exec(["rm", "-f", "/tmp/orrery-peak.stop"]);
+    const peak = worker.exec([MACHINE_NODE, "/opt/orrery-test/rpc.mjs", "--peak"], { timeoutMs: 240_000 });
     const runs = await Promise.all([
       ...["Oslo", "Bergen", "Tromsø"].map(async (city) => ({
         machine: parent,
@@ -329,7 +331,7 @@ describe("delegation between machines over ssh (#885)", () => {
       ...["Alta", "Bodø"].map(async (city) => ({ machine: second, runId: await admit(second, "fan", { city }) })),
     ]);
     const done = await Promise.all(runs.map(({ machine, runId }) => finished(machine, runId, 180_000)));
-    await worker.exec(["touch", "/tmp/orca-peak.stop"]);
+    await worker.exec(["touch", "/tmp/orrery-peak.stop"]);
     const watched = await peak;
     expect(watched.status, watched.stderr).toBe(0);
     // A run that did not succeed is shown with its error, so a failure says why (#1018).

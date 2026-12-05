@@ -1,6 +1,6 @@
 /**
  * What a running Claude Agent SDK session reports about itself, for its live controls (#1144,
- * `../live-controls.ts`): Claude Code's answers cleaned into ORCA's shapes, and its background
+ * `../live-controls.ts`): Claude Code's answers cleaned into Orrery's shapes, and its background
  * tasks as its stream reports them.
  *
  * Claude Code's text is untrusted. Names and descriptions are cleaned and cut (`claudeLabel`),
@@ -93,7 +93,7 @@ export function liveContextUsage(usage: SDKControlGetContextUsageResponse | unde
 }
 
 /**
- * The status of the MCP servers ORCA gave the session (`given`), in that order. A server
+ * The status of the MCP servers Orrery gave the session (`given`), in that order. A server
  * Claude Code does not report is `pending`; any other server it reports is left out, and so
  * is every error text.
  */

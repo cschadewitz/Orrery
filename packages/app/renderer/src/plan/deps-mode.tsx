@@ -16,7 +16,7 @@
  * scrolls and the strip is a fixed row.
  */
 import type { JSX } from "react";
-import type { PlanItemView } from "@orca/protocol";
+import type { PlanItemView } from "@orrery/protocol";
 import { PaneSplitter } from "../chrome/pane-splitter.js";
 import { Chip, ScheduleBadge, StateView, StatusChip, Text, textClass } from "../ui/index.js";
 import { DependencyGraph } from "./dependency-graph.js";
@@ -76,18 +76,18 @@ export function DepsMode(props: DepsModeProps): JSX.Element {
   })();
 
   return (
-    <div className="orca-plan__deps">
-      <nav className="orca-plan__graph-rail" aria-label="Graph controls">
-        <div className="orca-plan__group">
+    <div className="orrery-plan__deps">
+      <nav className="orrery-plan__graph-rail" aria-label="Graph controls">
+        <div className="orrery-plan__group">
           <Text style="eyebrow" as="h2">
             Edges
           </Text>
-          <div className="orca-chips">
+          <div className="orrery-chips">
             {DEPENDENCY_KINDS.map((kind) => (
               <button
                 key={kind}
                 type="button"
-                className={`orca-plan__filter ${textClass("caption")}`}
+                className={`orrery-plan__filter ${textClass("caption")}`}
                 aria-pressed={filters.kinds.includes(kind)}
                 onClick={() =>
                   onFilters({
@@ -103,7 +103,7 @@ export function DepsMode(props: DepsModeProps): JSX.Element {
             ))}
             <button
               type="button"
-              className={`orca-plan__filter ${textClass("caption")}`}
+              className={`orrery-plan__filter ${textClass("caption")}`}
               aria-pressed={filters.unmetOnly}
               onClick={() => onFilters({ ...filters, unmetOnly: !filters.unmetOnly })}
             >
@@ -112,7 +112,7 @@ export function DepsMode(props: DepsModeProps): JSX.Element {
           </div>
         </div>
         {props.cycle.size > 0 && (
-          <Text style="caption" className="orca-plan__legend">
+          <Text style="caption" className="orrery-plan__legend">
             Heavy edges close a cycle of blocks: nothing on one can start.
           </Text>
         )}
@@ -122,7 +122,7 @@ export function DepsMode(props: DepsModeProps): JSX.Element {
           boundary id and its remembered width (#276). */}
       <PaneSplitter boundary="plan-rail" label="Resize the graph controls" />
 
-      <div className="orca-plan__graph">
+      <div className="orrery-plan__graph">
         {body}
         <Strip item={props.item} />
       </div>
@@ -134,7 +134,7 @@ export function DepsMode(props: DepsModeProps): JSX.Element {
 function Strip({ item }: { item: PlanItemView | undefined }): JSX.Element {
   if (item === undefined) {
     return (
-      <div className="orca-plan__strip" role="group" aria-label="Selected work item">
+      <div className="orrery-plan__strip" role="group" aria-label="Selected work item">
         <Text style="caption">Select a work item to pin its row here.</Text>
       </div>
     );
@@ -142,17 +142,17 @@ function Strip({ item }: { item: PlanItemView | undefined }): JSX.Element {
   const mark = classificationMark(item.classification);
   const status = workItemStatusMark(item.status);
   return (
-    <div className="orca-plan__strip" role="group" aria-label="Selected work item">
+    <div className="orrery-plan__strip" role="group" aria-label="Selected work item">
       {mark.kind === "badge" ? (
         <ScheduleBadge classification={mark.classification} />
       ) : (
         <StatusChip status={mark.status} />
       )}
-      <span className={`orca-plan__id ${textClass("mono-id")}`}>{item.slug}</span>
-      <span className={`orca-plan__cell ${textClass("label")}`}>{item.title}</span>
+      <span className={`orrery-plan__id ${textClass("mono-id")}`}>{item.slug}</span>
+      <span className={`orrery-plan__cell ${textClass("label")}`}>{item.title}</span>
       <Chip {...(status.glyph === undefined ? {} : { glyph: status.glyph })}>{status.word}</Chip>
       {item.priority !== undefined && (
-        <span className={`orca-plan__score ${textClass("mono-id")}`}>{item.priority.score.toFixed(1)}</span>
+        <span className={`orrery-plan__score ${textClass("mono-id")}`}>{item.priority.score.toFixed(1)}</span>
       )}
     </div>
   );

@@ -2,11 +2,11 @@
  * Claude Code's own memory under project memory (#1399), against the real Claude ACP adapter and
  * the real Claude Code, with a scripted local stand-in for the model, so no account, key or
  * model spend is involved. `claude-hook-acceptance.yml` installs the pinned adapter and runs this
- * with `ORCA_CLAUDE_ADAPTER` set to its entry point; without it there is nothing to run.
+ * with `ORRERY_CLAUDE_ADAPTER` set to its entry point; without it there is nothing to run.
  *
  * The probe: Claude Code's auto memory for the workspace already holds a note with a canary
  * (`MEMORY.md` under its config directory, where an earlier session would have left it), and the
- * workspace's CLAUDE.md holds another. A session opened through ORCA's session factory gets one
+ * workspace's CLAUDE.md holds another. A session opened through Orrery's session factory gets one
  * prompt, and what Claude Code sent the model is searched for both canaries. A remembered note
  * that reaches the model is what carries over from one session to the next.
  *
@@ -24,13 +24,13 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, silentLogger } from "@orca/core";
-import { LocalHost, OWN_MEMORY_ACCEPTANCE_PAIRS, openAcpSession } from "@orca/agents";
+import { AgentSpecSchema, silentLogger } from "@orrery/core";
+import { LocalHost, OWN_MEMORY_ACCEPTANCE_PAIRS, openAcpSession } from "@orrery/agents";
 import { makeSessionFactory } from "../src/bootstrap.js";
 
-const ADAPTER = process.env["ORCA_CLAUDE_ADAPTER"];
-const MEMORY_CANARY = "orca-1399-remembered-7c1e";
-const INSTRUCTION_CANARY = "orca-1399-instruction-52ad";
+const ADAPTER = process.env["ORRERY_CLAUDE_ADAPTER"];
+const MEMORY_CANARY = "orrery-1399-remembered-7c1e";
+const INSTRUCTION_CANARY = "orrery-1399-instruction-52ad";
 
 /** A Messages endpoint that answers every prompt with "done" and keeps each request's body. */
 function modelStandIn(): Promise<{ server: Server; url: string; requests: string[] }> {
@@ -107,7 +107,7 @@ describe.skipIf(ADAPTER === undefined)("Claude Code's own memory under project m
     vi.unstubAllEnvs();
     model.requests.length = 0;
     // Under plain /tmp: Claude Code does not load a CLAUDE.md from its own scratch directories.
-    root = await mkdtemp(join(tmpdir(), "orca-1399-claude-"));
+    root = await mkdtemp(join(tmpdir(), "orrery-1399-claude-"));
     workspace = join(root, "work");
     claudeConfig = join(root, "claude-config");
     await mkdir(workspace);
@@ -123,9 +123,9 @@ describe.skipIf(ADAPTER === undefined)("Claude Code's own memory under project m
 
   /** Opens one session through the session factory, prompts it once, and returns what reached the model. */
   async function probe(opts: { flag: boolean; agent?: Record<string, unknown>; env?: Record<string, string> }) {
-    vi.stubEnv("ORCA_INCUBATING", opts.flag ? "project-memory" : "");
+    vi.stubEnv("ORRERY_INCUBATING", opts.flag ? "project-memory" : "");
     const session = await makeSessionFactory(
-      { configDir: root, storeDir: ".orca" },
+      { configDir: root, storeDir: ".orrery" },
       openAcpSession,
     )({
       host: new LocalHost({ id: "local", type: "local" }),
@@ -136,7 +136,7 @@ describe.skipIf(ADAPTER === undefined)("Claude Code's own memory under project m
         env: {
           ...opts.env,
           ANTHROPIC_BASE_URL: model.url,
-          ANTHROPIC_API_KEY: "sk-orca-1399-test",
+          ANTHROPIC_API_KEY: "sk-orrery-1399-test",
           CLAUDE_CONFIG_DIR: claudeConfig,
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
         },

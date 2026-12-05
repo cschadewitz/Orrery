@@ -42,7 +42,7 @@ export function GuidedLaunchProvider({
   active: boolean;
   onOpen: (url: string) => void;
   /**
-   * `orca://launch?workflow=<id>` (#1373): choose this workflow once the context lists it. The
+   * `orrery://launch?workflow=<id>` (#1373): choose this workflow once the context lists it. The
    * object is the followed link, so following the same link again is a new request.
    */
   preselect?: { readonly workflowId: string } | undefined;
@@ -60,7 +60,7 @@ export function GuidedLaunchProvider({
   const [message, setMessage] = useState("Read the authorized target before launching.");
   const [retained, setRetained] = useState<readonly RetainedLaunch[]>([]);
   const refresh = useCallback(async () => {
-    const bridge = window.orca.guidedLaunch;
+    const bridge = window.orrery.guidedLaunch;
     const token = ++revision.current;
     setRetained([]);
     selection.current = "";
@@ -71,7 +71,7 @@ export function GuidedLaunchProvider({
       };
       owned.current.contextChanged(current.current);
     }
-    if (!bridge || window.orca.connection.read().state !== "live") {
+    if (!bridge || window.orrery.connection.read().state !== "live") {
       setMessage(
         "Connect a writable local daemon, then configure and apply an explicit prepared project checkout. No work has been started.",
       );
@@ -80,7 +80,7 @@ export function GuidedLaunchProvider({
     try {
       const snapshot = unwrap(await bridge.snapshot());
       if (token !== revision.current) return;
-      const target = window.orca.daemonConnection?.read();
+      const target = window.orrery.daemonConnection?.read();
       if (
         target &&
         (target.epoch !== snapshot.target.epoch ||
@@ -98,7 +98,7 @@ export function GuidedLaunchProvider({
           productionPorts(bridge, {
             current: () => current.current!,
             selectedIntent: () => selection.current,
-            live: () => window.orca.connection.read().state === "live",
+            live: () => window.orrery.connection.read().state === "live",
             announce,
             navigate: (receipt) => navigate.current(runUrl(receipt.runId)),
           }),
@@ -125,10 +125,10 @@ export function GuidedLaunchProvider({
   useEffect(() => {
     if (!active && !owned.current) return;
     void refresh();
-    const connectionOff = window.orca.connection.subscribe(() => {
+    const connectionOff = window.orrery.connection.subscribe(() => {
       void refresh();
     });
-    const targetOff = window.orca.daemonConnection?.subscribe(() => {
+    const targetOff = window.orrery.daemonConnection?.subscribe(() => {
       void refresh();
     });
     const configOff = stream.on("config.changed", () => {

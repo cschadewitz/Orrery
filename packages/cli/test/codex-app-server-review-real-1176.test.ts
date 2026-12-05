@@ -1,6 +1,6 @@
 /**
- * Codex's own code review through ORCA (#1176) against the real pinned `codex app-server` and
- * the shared model stand-in, when ORCA_CODEX_BIN names the pinned Codex (skipped otherwise). A
+ * Codex's own code review through Orrery (#1176) against the real pinned `codex app-server` and
+ * the shared model stand-in, when ORRERY_CODEX_BIN names the pinned Codex (skipped otherwise). A
  * workspace with an uncommitted change is reviewed in a session opened read-only:
  *
  * - the review runs through `review/start`, and its findings come back as the turn's answer;
@@ -8,7 +8,7 @@
  *   the same agent starts them; a read-only session that names one is refused;
  * - what the reviewing model tries to write is not written: inside the sandbox the read-only
  *   thread refuses it, and Codex 0.171.0 runs its review with no approvals, so an escalation is
- *   rejected before any ask (one that did reach ORCA would be declined, whatever the policy).
+ *   rejected before any ask (one that did reach Orrery would be declined, whatever the policy).
  */
 import { execFile } from "node:child_process";
 import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -16,12 +16,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed, vi } from "vitest";
-import { AgentSpecSchema, silentLogger } from "@orca/core";
-import { LocalHost, openCodexAppServerSession, type OpenSessionOptions } from "@orca/agents";
+import { AgentSpecSchema, silentLogger } from "@orrery/core";
+import { LocalHost, openCodexAppServerSession, type OpenSessionOptions } from "@orrery/agents";
 import { codexAppServerSessionOptions } from "../src/codex-app-server-factory.js";
 import { modelStandIn, type ModelStandIn } from "./codex-model-stand-in.js";
 
-const CODEX = process.env.ORCA_CODEX_BIN;
+const CODEX = process.env.ORRERY_CODEX_BIN;
 const run = promisify(execFile);
 
 /**
@@ -41,7 +41,7 @@ createInterface({ input: process.stdin }).on("line", (l) => {
 });
 `;
 
-describe.skipIf(!CODEX)("Codex's code review through ORCA against the real pinned Codex", () => {
+describe.skipIf(!CODEX)("Codex's code review through Orrery against the real pinned Codex", () => {
   let model: ModelStandIn;
   let root: string;
   let workspace: string;
@@ -51,7 +51,7 @@ describe.skipIf(!CODEX)("Codex's code review through ORCA against the real pinne
   });
   afterAll(() => model?.server.close());
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "orca-1176-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1176-")));
     workspace = join(root, "work");
     codexHome = join(root, "codex-home");
     await mkdir(workspace);
@@ -65,12 +65,12 @@ describe.skipIf(!CODEX)("Codex's code review through ORCA against the real pinne
         `name = "standin"`,
         `base_url = "${model.url}"`,
         `wire_api = "responses"`,
-        `env_key = "ORCA_1176_KEY"`,
+        `env_key = "ORRERY_1176_KEY"`,
       ].join("\n") + "\n",
     );
     // A repository with one commit and an uncommitted change to review.
     const git = (...args: string[]) =>
-      run("git", ["-c", "user.name=orca", "-c", "user.email=orca@example.invalid", ...args], { cwd: workspace });
+      run("git", ["-c", "user.name=orrery", "-c", "user.email=orrery@example.invalid", ...args], { cwd: workspace });
     await git("init", "-q");
     await writeFile(join(workspace, "a.ts"), "export const last = (xs: number[]) => xs[xs.length - 1];\n");
     await git("add", "a.ts");
@@ -125,7 +125,7 @@ describe.skipIf(!CODEX)("Codex's code review through ORCA against the real pinne
         driver: "codex-app-server",
         env: {
           CODEX_HOME: codexHome,
-          ORCA_1176_KEY: "sk-orca-1176-test",
+          ORRERY_1176_KEY: "sk-orrery-1176-test",
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },
@@ -149,7 +149,7 @@ describe.skipIf(!CODEX)("Codex's code review through ORCA against the real pinne
     expect(await exists(join(workspace, "inside.txt"))).toBe(false);
     expect(await exists(join(workspace, "escalated.txt"))).toBe(false);
     // Codex runs its review with no approvals at all: the ask to go beyond the sandbox never
-    // reached ORCA (which would have declined it), and nobody was asked.
+    // reached Orrery (which would have declined it), and nobody was asked.
     expect(askPermission).not.toHaveBeenCalled();
     expect(decisions).toEqual([]);
     expect(model.outputs.join("\n")).toMatch(/Read-only file system/);
@@ -172,7 +172,7 @@ describe.skipIf(!CODEX)("Codex's code review through ORCA against the real pinne
         driver: "codex-app-server",
         env: {
           CODEX_HOME: codexHome,
-          ORCA_1176_KEY: "sk-orca-1176-test",
+          ORRERY_1176_KEY: "sk-orrery-1176-test",
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },
@@ -217,7 +217,7 @@ describe.skipIf(!CODEX)("Codex's code review through ORCA against the real pinne
           id: "codex",
           command: CODEX,
           driver: "codex-app-server",
-          env: { CODEX_HOME: codexHome, ORCA_1176_KEY: "sk-orca-1176-test" },
+          env: { CODEX_HOME: codexHome, ORRERY_1176_KEY: "sk-orrery-1176-test" },
           mcpServers: [{ name: "inert", command: process.execPath, args: [server, started] }],
         }),
         cwd: workspace,
@@ -237,7 +237,7 @@ describe.skipIf(!CODEX)("Codex's code review through ORCA against the real pinne
         driver: "codex-app-server",
         env: {
           CODEX_HOME: codexHome,
-          ORCA_1176_KEY: "sk-orca-1176-test",
+          ORRERY_1176_KEY: "sk-orrery-1176-test",
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },

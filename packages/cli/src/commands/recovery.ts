@@ -1,18 +1,18 @@
 /**
- * `orca recovery <runId> [--checkpoint <stepRunId|nodeId>] [--json]` - what recovering a run would do,
+ * `orrery recovery <runId> [--checkpoint <stepRunId|nodeId>] [--json]` - what recovering a run would do,
  * before anything does it (#357, phase 1).
  *
- * `orca recovery review <runId> <stepRunId> --run-again|--abandon [--note text]` - record an
+ * `orrery recovery review <runId> <stepRunId> --run-again|--abandon [--note text]` - record an
  * operator's side-effect review of a step that may have acted and never finished (#357, phase 2).
  * Until one is recorded, resume refuses to run that step again.
  *
- * `orca recovery start <runId> [--checkpoint <stepRunId|nodeId>] [--idempotency-key k]` - start a
- * checkpoint attempt of a failed run and follow it, as `orca run` does (#357, phase 2).
+ * `orrery recovery start <runId> [--checkpoint <stepRunId|nodeId>] [--idempotency-key k]` - start a
+ * checkpoint attempt of a failed run and follow it, as `orrery run` does (#357, phase 2).
  *
- * `orca recovery restore-files <runId> <stepRunId> --exclusive [--json]` - restore the files Claude's edit
+ * `orrery recovery restore-files <runId> <stepRunId> --exclusive [--json]` - restore the files Claude's edit
  * tools changed in an interrupted step to its file checkpoint (#1139); see `restoreFilesCommand`.
  *
- * `orca recovery retire <runId> <attemptRunId>` - retire a checkpoint attempt that was reserved
+ * `orrery recovery retire <runId> <attemptRunId>` - retire a checkpoint attempt that was reserved
  * and never created (an interrupted admission), so another attempt of the run may start.
  *
  * The preview is read-only: it takes no lease and writes nothing. It lists Resume, New run and
@@ -23,7 +23,7 @@
 import {
   consoleLogger,
   loadWorkflows,
-  OrcaError,
+  OrreryError,
   RECOVERY_BLOCKER_TEXT,
   RECOVERY_UNVERIFIED_TEXT,
   type RecoveryAssessment,
@@ -32,10 +32,10 @@ import {
   type RecoveryStep,
   type FileRestore,
   type FileRestoreFile,
-} from "@orca/core";
+} from "@orrery/core";
 import { resolve } from "node:path";
-import { INLINE_SEP, previewRecovery, type CheckpointAdmissionAuthority } from "@orca/engine";
-import { enterStoreFormat, fileStores } from "@orca/store";
+import { INLINE_SEP, previewRecovery, type CheckpointAdmissionAuthority } from "@orrery/engine";
+import { enterStoreFormat, fileStores } from "@orrery/store";
 import { bootstrap, loadConfig, releaseAssets } from "../bootstrap.js";
 import { attachEventPrinter, finish, type CommandContext } from "./index.js";
 import { admissionRetryOptions } from "./admission-retry.js";
@@ -47,7 +47,7 @@ export async function recoveryCommand(ctx: CommandContext): Promise<number> {
   if (ctx.positionals[0] === "retire") return retireCommand(ctx);
   if (ctx.positionals[0] === "restore-files") return restoreFilesCommand(ctx);
   const runId = ctx.positionals[0];
-  if (!runId) throw new OrcaError("CONFIG_INVALID", "recovery needs a run id");
+  if (!runId) throw new OrreryError("CONFIG_INVALID", "recovery needs a run id");
   const checkpoint = typeof ctx.flags.checkpoint === "string" ? ctx.flags.checkpoint : undefined;
   // The checkpoint is chosen once, in the assessment, so the option's readiness and repeat list
   // and the detail below describe the same step attempt.
@@ -68,7 +68,7 @@ export async function recoveryCommand(ctx: CommandContext): Promise<number> {
  */
 async function startCommand(ctx: CommandContext): Promise<number> {
   const runId = ctx.positionals[1];
-  if (!runId) throw new OrcaError("CONFIG_INVALID", "recovery start needs a run id");
+  if (!runId) throw new OrreryError("CONFIG_INVALID", "recovery start needs a run id");
   const checkpoint = typeof ctx.flags.checkpoint === "string" ? ctx.flags.checkpoint : undefined;
   const key = typeof ctx.flags["idempotency-key"] === "string" ? ctx.flags["idempotency-key"] : undefined;
   const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
@@ -95,11 +95,11 @@ async function startCommand(ctx: CommandContext): Promise<number> {
         response = await app.checkpointAdmissions.reconcile(response.operationId, authority);
       if (response.state !== "resolved" || response.result.state !== "accepted") {
         const reserved = response.state === "resolved" ? response.result.runId : undefined;
-        throw new OrcaError(
+        throw new OrreryError(
           "RUN_STATE",
           `Checkpoint admission requires reconciliation${
             reserved
-              ? `; if attempt ${reserved} should never start, retire it with 'orca recovery retire ${runId} ${reserved}'`
+              ? `; if attempt ${reserved} should never start, retire it with 'orrery recovery retire ${runId} ${reserved}'`
               : ""
           }`,
           { ...response },
@@ -108,7 +108,10 @@ async function startCommand(ctx: CommandContext): Promise<number> {
       attemptId = response.result.runId;
     } else {
       if (key !== undefined)
-        throw new OrcaError("NOT_SUPPORTED", "this store has no retry claims, so --idempotency-key cannot be honoured");
+        throw new OrreryError(
+          "NOT_SUPPORTED",
+          "this store has no retry claims, so --idempotency-key cannot be honoured",
+        );
       attemptId = await app.orchestrator.startCheckpointAttempt({ runId, ...(checkpoint ? { checkpoint } : {}) });
     }
     ctx.err(`Checkpoint attempt ${attemptId} of ${runId}`);
@@ -125,7 +128,7 @@ async function startCommand(ctx: CommandContext): Promise<number> {
 async function retireCommand(ctx: CommandContext): Promise<number> {
   const [, runId, attemptRunId] = ctx.positionals;
   if (!runId || !attemptRunId)
-    throw new OrcaError("CONFIG_INVALID", "recovery retire needs a run id and the reserved attempt's run id");
+    throw new OrreryError("CONFIG_INVALID", "recovery retire needs a run id and the reserved attempt's run id");
   const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
   await app.orchestrator.retireCheckpointReservation(runId, attemptRunId);
   ctx.out(`Retired checkpoint attempt ${attemptRunId} of ${runId}: it will never be created.`);
@@ -138,7 +141,7 @@ async function reviewCommand(ctx: CommandContext): Promise<number> {
   const runAgain = Boolean(ctx.flags["run-again"]);
   const abandon = Boolean(ctx.flags.abandon);
   if (!runId || !stepRunId || runAgain === abandon)
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
       "recovery review needs a run id, a step run id and exactly one of --run-again or --abandon",
     );
@@ -156,11 +159,11 @@ async function reviewCommand(ctx: CommandContext): Promise<number> {
   const restorable = state.steps[stepRunId]?.fileCheckpoint && !state.steps[stepRunId]?.filesRestore;
   if (restorable)
     ctx.out(
-      `Claude's edits in ${stepRunId} were left as they are. 'orca recovery restore-files ${runId} ${stepRunId} --exclusive' restores them while nothing else edits them.`,
+      `Claude's edits in ${stepRunId} were left as they are. 'orrery recovery restore-files ${runId} ${stepRunId} --exclusive' restores them while nothing else edits them.`,
     );
   ctx.out(
     runAgain
-      ? `Reviewed ${stepRunId}: it may run again. 'orca resume ${runId}' attempts it again; its earlier changes stay.`
+      ? `Reviewed ${stepRunId}: it may run again. 'orrery resume ${runId}' attempts it again; its earlier changes stay.`
       : `Reviewed ${stepRunId}: abandoned. Run ${runId} is ${state.run.status}; nothing runs that step again.`,
   );
   return 0;
@@ -174,7 +177,7 @@ async function reviewCommand(ctx: CommandContext): Promise<number> {
 async function restoreFilesCommand(ctx: CommandContext): Promise<number> {
   const [, runId, stepRunId] = ctx.positionals;
   if (!runId || !stepRunId)
-    throw new OrcaError("CONFIG_INVALID", "recovery restore-files needs a run id and a step run id");
+    throw new OrreryError("CONFIG_INVALID", "recovery restore-files needs a run id and a step run id");
   const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
   // `--exclusive`: the operator states nothing else writes these files until the restore ends.
   const { restore } = await app.orchestrator.restoreFiles(runId, stepRunId, {
@@ -189,7 +192,7 @@ async function restoreFilesCommand(ctx: CommandContext): Promise<number> {
 const RESTORE_STATUS: Record<FileRestoreFile["status"], string> = {
   ours: "as Claude left it",
   changed: "changed since Claude's last edit (or its result was never seen)",
-  unobserved: "Claude Code would put it back, but ORCA saw no edit of it",
+  unobserved: "Claude Code would put it back, but Orrery saw no edit of it",
   restored: "restored",
   unconfirmed: "NOT confirmed restored",
 };
@@ -236,7 +239,7 @@ export async function readRecovery(
   const stores = fileStores(storeDir, undefined, consoleLogger("error"));
   const summary = await stores.events.readRange(runId, { limit: 1 });
   const first = summary[0];
-  if (!first) throw new OrcaError("RUN_NOT_FOUND", `run ${runId} not found`);
+  if (!first) throw new OrreryError("RUN_NOT_FOUND", `run ${runId} not found`);
   const rootId = first.type === "run.created" ? first.payload.workflowId.split(INLINE_SEP)[0]! : undefined;
   const currentWorkflowVersion = rootId
     ? await releaseAssets(config)
@@ -257,7 +260,7 @@ const EFFECT_LABEL: Record<RecoveryStep["effect"], string> = {
   repeats: "runs again; its earlier changes stay",
   reused: "reused",
   "not-started": "never started",
-  restarts: "did not complete; it acts only inside ORCA and starts again",
+  restarts: "did not complete; it acts only inside Orrery and starts again",
   reviewed: "did not complete and may have acted; reviewed and marked to run again",
 };
 
@@ -295,7 +298,7 @@ function files(s: RecoveryStep): string {
       r.notRestored ? `, ${r.notRestored} other call(s) not covered` : ""
     })`;
   return s.fileCheckpoint
-    ? "; 'orca recovery restore-files' can restore Claude's edits (shell commands' changes stay)"
+    ? "; 'orrery recovery restore-files' can restore Claude's edits (shell commands' changes stay)"
     : "";
 }
 

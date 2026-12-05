@@ -4,17 +4,17 @@
  * the agent's host at open under the run owner's grant; the prompt and the record hold the id only.
  */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, type AgentSession, type OpenSessionOptions } from "@orca/agents";
+import { AgentRegistry, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
 import {
-  isOrcaError,
-  parseOrcaConfig,
+  isOrreryError,
+  parseOrreryConfig,
   parseWorkflow,
   TemplateRegistry,
   validateWorkflow,
   WorkflowRegistry,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const workflow = (opts: { secretEnv?: string; second?: boolean } = {}) => `
 id: deploy
@@ -56,7 +56,7 @@ function setup(
     also?: string[];
   } = {},
 ) {
-  const config = parseOrcaConfig({
+  const config = parseOrreryConfig({
     hosts: [
       { id: "local", type: "local" },
       { id: "build-box", type: "ssh", host: "build-box.invalid" },
@@ -128,7 +128,7 @@ function setup(
 
 const refusal = async (made: ReturnType<typeof setup>, vars: Record<string, unknown>) => {
   const error = await made.orchestrator.startRun({ workflowId: "deploy", vars }).catch((e: unknown) => e);
-  expect(isOrcaError(error, "CONFIG_INVALID") || isOrcaError(error, "WORKFLOW_INPUT_INVALID")).toBe(true);
+  expect(isOrreryError(error, "CONFIG_INVALID") || isOrreryError(error, "WORKFLOW_INPUT_INVALID")).toBe(true);
   expect(made.opened).toEqual([]);
   return error as { message: string; details?: { reason?: string } };
 };

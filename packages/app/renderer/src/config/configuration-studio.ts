@@ -1,6 +1,6 @@
 /** Provider-owned in-memory orchestration for the merged structured session and private raw editor. */
-import type { ConfigGetResult, ConfigSetResult, ConfigApplyResult, FeatureFlag } from "@orca/protocol";
-import type { OrcaBridge, BridgeResult } from "../../../src/bridge.js";
+import type { ConfigGetResult, ConfigSetResult, ConfigApplyResult, FeatureFlag } from "@orrery/protocol";
+import type { OrreryBridge, BridgeResult } from "../../../src/bridge.js";
 import type { ConfigReview, DocumentPath, EditorTarget } from "../../../src/configuration-launch-contract.js";
 import { StructuredEditorSession, type EditorSnapshot } from "./structured-form/editor-session.js";
 import { atPath, projectEdits } from "./structured-form/collection-model.js";
@@ -18,18 +18,18 @@ import {
 
 /**
  * The one step that makes a restart-required change take effect, for the daemon the app is
- * connected to (#1358): the app's own daemon restarts with the app, any other with `orca serve`.
+ * connected to (#1358): the app's own daemon restarts with the app, any other with `orrery serve`.
  */
-export function restartStep(bridge: Pick<OrcaBridge, "daemonConnection">): string {
+export function restartStep(bridge: Pick<OrreryBridge, "daemonConnection">): string {
   return bridge.daemonConnection?.read().source === "bundled"
     ? "Applied. Quit and reopen the app to restart its daemon, and the change takes effect."
-    : "Applied. Restart orca serve where this daemon runs, and the change takes effect.";
+    : "Applied. Restart orrery serve where this daemon runs, and the change takes effect.";
 }
 
 /** What an Apply says once it returns: the step to take when a restart is needed (#1358). */
 export function applyOutcomeMessage(
   outcome: ConfigApplyResult["outcome"],
-  bridge: Pick<OrcaBridge, "daemonConnection">,
+  bridge: Pick<OrreryBridge, "daemonConnection">,
 ): string {
   return outcome === "restart-required" ? restartStep(bridge) : `Apply outcome: ${outcome}.`;
 }
@@ -147,7 +147,7 @@ export class ConfigurationStudio {
   constructor(
     private data: ConfigGetResult,
     readonly target: EditorTarget,
-    private bridge: OrcaBridge,
+    private bridge: OrreryBridge,
     private changedSource: () => void,
   ) {
     this.adapter = new ConfigurationAdapter(
@@ -651,7 +651,7 @@ export class ConfigurationStudio {
    * not the active one, as after an Apply the daemon did not answer and a reread, and the saved
    * file is the very revision this window reviewed and wrote. Apply then applies that revision
    * against the daemon's own active generation. A pending revision from anywhere else (another
-   * window, a hand edit, `orca config`) is never offered here: its bytes were not reviewed.
+   * window, a hand edit, `orrery config`) is never offered here: its bytes were not reviewed.
    */
   get savedNotActive(): boolean {
     return this.pendingSaved && this.reviewedRevision === this.data.config.revision;

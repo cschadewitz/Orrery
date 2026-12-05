@@ -1,12 +1,12 @@
 # The Windows x64 server bundle (#1238), proven on Windows before any release uses it.
 #
 # On a GitHub-hosted Windows machine this builds the checkout, assembles
-# orca-server-X.Y.Z-win-x64.zip with tools/deploy/server-bundle.py (`runtime/node.exe` is the
+# orrery-server-X.Y.Z-win-x64.zip with tools/deploy/server-bundle.py (`runtime/node.exe` is the
 # runner's Node 24, the one the build was tested with), unpacks it with Windows' own
 # Expand-Archive, as a host's setup will, and runs it with tools/deploy/server-bundle-smoke.mjs:
 # the bundle's own node.exe runs the CLI's version, the scripted demo, `validate` of the shipped
 # workflows and a temporary daemon whose hello must carry the release's version, protocol and
-# capabilities. Then tools/deploy/orca-server-setup.ps1 sets the same bundle up as a host's
+# capabilities. Then tools/deploy/orrery-server-setup.ps1 sets the same bundle up as a host's
 # setup will (tools/deploy/tests/windows-setup/run.ps1): staged, receipted, run by its scheduled
 # task and checked by its hello, every failure put back, a re-run changing nothing. Nothing is
 # signed or published here; the release workflow for this bundle signs and attaches it.
@@ -18,8 +18,8 @@ on:
     paths:
       - tools/deploy/server-bundle.py
       - tools/deploy/server-bundle-smoke.mjs
-      - tools/deploy/orca-server-setup.ps1
-      - tools/deploy/orca-windows-ssh.ps1
+      - tools/deploy/orrery-server-setup.ps1
+      - tools/deploy/orrery-windows-ssh.ps1
       - tools/deploy/tests/windows-setup/**
       - tools/test/windows-server-setup.test.js
       - tools/test/server-bundle-smoke.test.js
@@ -61,7 +61,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $daemon = Join-Path $env:RUNNER_TEMP "daemon"
-          node packages/app/scripts/build-daemon.js --outfile (Join-Path $daemon "orca-daemon.mjs") --server
+          node packages/app/scripts/build-daemon.js --outfile (Join-Path $daemon "orrery-daemon.mjs") --server
           if ($LASTEXITCODE -ne 0) { throw "build-daemon failed" }
           $version = node -p "require('./package.json').version"
           $env:SOURCE_DATE_EPOCH = git log -1 --format=%ct HEAD

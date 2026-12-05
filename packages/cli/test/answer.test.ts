@@ -1,4 +1,4 @@
-/** `orca run` parks at a gate and exits; `orca answer` (a separate bootstrap, like another process) resumes it. */
+/** `orrery run` parks at a gate and exits; `orrery answer` (a separate bootstrap, like another process) resumes it. */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,11 +19,11 @@ function ctx(
   return { cwd, flags: { quiet: true, ...flags }, positionals, out: (l) => lines.push(l), err: () => {}, lines };
 }
 
-describe("orca answer", () => {
+describe("orrery answer", () => {
   it("answers a paused run from a fresh process and follows it to completion", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-answer-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-answer-"));
     dirs.push(dir);
-    await writeFile(join(dir, "orca.config.yaml"), "version: 1\nworkflows: [gated.yaml]\ntemplates: []\n", "utf8");
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: [gated.yaml]\ntemplates: []\n", "utf8");
     await writeFile(
       join(dir, "gated.yaml"),
       `
@@ -48,7 +48,7 @@ edges:
     expect(await commands.run!.run(run)).toBe(3);
     const text = run.lines.join("\n");
     expect(text).toMatch(/status=paused/);
-    expect(text).toMatch(/orca answer hi_\S+ <ship\|hold>/);
+    expect(text).toMatch(/orrery answer hi_\S+ <ship\|hold>/);
     const runId = /^run (run_\S+)/m.exec(text)![1]!;
 
     const list = ctx(dir, []);
@@ -74,9 +74,9 @@ edges:
   });
 
   it("puts `--note` in the run's log beside the answer (#238)", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-answer-note-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-answer-note-"));
     dirs.push(dir);
-    await writeFile(join(dir, "orca.config.yaml"), "version: 1\nworkflows: [gated.yaml]\ntemplates: []\n", "utf8");
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: [gated.yaml]\ntemplates: []\n", "utf8");
     await writeFile(
       join(dir, "gated.yaml"),
       `

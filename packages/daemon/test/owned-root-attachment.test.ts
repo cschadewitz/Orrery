@@ -4,10 +4,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import type { AgentSession, OpenSessionOptions } from "@orca/agents";
-import { parseOrcaConfig, silentLogger } from "@orca/core";
-import { PausingHumanInput, readAdmissionExecutionStatus } from "@orca/engine";
-import { executionEvents } from "@orca/store";
+import type { AgentSession, OpenSessionOptions } from "@orrery/agents";
+import { parseOrreryConfig, silentLogger } from "@orrery/core";
+import { PausingHumanInput, readAdmissionExecutionStatus } from "@orrery/engine";
+import { executionEvents } from "@orrery/store";
 import { bootstrap } from "../../cli/src/bootstrap.js";
 import { FileContinuationLocatorStore } from "../../store/src/continuation-admission-store.js";
 import { directAdmissionAuthority } from "../src/admission-retry.js";
@@ -24,7 +24,7 @@ const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-owned-attachment-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-owned-attachment-"));
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
   const repo = join(dir, "repo");
   await mkdir(repo);
@@ -49,7 +49,7 @@ edges:
   );
   const app = await bootstrap({
     configDir: dir,
-    config: parseOrcaConfig({
+    config: parseOrreryConfig({
       storeDir: "store",
       workflows: ["*.yaml"],
       templates: [],
@@ -129,7 +129,7 @@ edges:
     return provider;
   };
   const workspace = (await orc.getState(runId)).run.workspace;
-  const receiptPath = join(repo, ".git", "orca-root-workspaces", `${runId}.json`);
+  const receiptPath = join(repo, ".git", "orca-root-workspaces", `${runId}.json`); // rename-keep: persisted name kept on purpose
   const receipt = await readFile(receiptPath, "utf8");
   await writeFile(join(workspace.cwd, "partial"), "keep work");
   const access = { current, workspaceId, authorizer };

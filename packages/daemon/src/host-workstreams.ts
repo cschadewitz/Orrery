@@ -1,6 +1,11 @@
 /** Bounded, caller-authorized run summaries; no wire method or daemon background task. */
-import { RunStatusSchema, RunOutcomeSchema, type RunOutcome, type RunStatus } from "@orca/core";
-import { HOST_RESOURCE_LIMITS, displayStatusForRun, type ResourceReason, type WorkstreamSummary } from "@orca/protocol";
+import { RunStatusSchema, RunOutcomeSchema, type RunOutcome, type RunStatus } from "@orrery/core";
+import {
+  HOST_RESOURCE_LIMITS,
+  displayStatusForRun,
+  type ResourceReason,
+  type WorkstreamSummary,
+} from "@orrery/protocol";
 
 export interface AuthorizedWorkstreamRun {
   runId: string;

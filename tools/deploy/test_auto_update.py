@@ -1,4 +1,4 @@
-"""orca-release.py auto-update (#878): the server channel, the opt-in configuration, deferral,
+"""orrery-release.py auto-update (#878): the server channel, the opt-in configuration, deferral,
 rollback policy, pruning and the timer, with no live service, feed, credential or store. The
 last test serves a real feed Worker (feed-local.js) over local HTTPS with a server-only token."""
 import contextlib
@@ -17,7 +17,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location("release", Path(__file__).with_name("orca-release.py"))
+spec = importlib.util.spec_from_file_location("release", Path(__file__).with_name("orrery-release.py"))
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
 REPO = Path(__file__).resolve().parents[2]
@@ -45,7 +45,7 @@ class ChannelAndConfigTests(unittest.TestCase):
         text = channel_text("0.8.1", files)
         value = release.parse_server_channel(text)
         self.assertEqual(value["version"], "0.8.1")
-        self.assertEqual(value["archiveSize"], len(files["orca-server-0.8.1-linux-x64.tar.xz"]))
+        self.assertEqual(value["archiveSize"], len(files["orrery-server-0.8.1-linux-x64.tar.xz"]))
         # The JavaScript reader agrees on the same bytes.
         script = ("import { parseServerChannel } from './tools/deploy/feed-server.js';"
                   "process.stdout.write(JSON.stringify(parseServerChannel(process.argv[1])));")
@@ -58,12 +58,12 @@ class ChannelAndConfigTests(unittest.TestCase):
         for bad in (good[:-1], good + "extra: 1\n", good.replace("platform: linux-x64", "platform: linux-arm64"),
                     good.replace("version: 0.8.1", "version: 0.8.1-beta.1"),
                     good.replace(f"sourceSha: {SHA}", "sourceSha: main"),
-                    good.replace("archive: orca-server-0.8.1", "archive: orca-server-0.8.2"),
+                    good.replace("archive: orrery-server-0.8.1", "archive: orrery-server-0.8.2"),
                     good.replace("archiveSize: ", "archiveSize: 0"),
                     "\n".join(reversed(good.splitlines())) + "\n"):
             with self.subTest(bad=bad[:40]), self.assertRaises(RuntimeError):
                 release.parse_server_channel(bad)
-        huge = good.replace(f"archiveSize: {len(b'orca-server-0.8.1-linux-x64.tar.xz bytes')}",
+        huge = good.replace(f"archiveSize: {len(b'orrery-server-0.8.1-linux-x64.tar.xz bytes')}",
                             f"archiveSize: {release.BUNDLE_MAX_BYTES + 1}")
         with self.assertRaisesRegex(RuntimeError, "size limit"):
             release.parse_server_channel(huge)
@@ -71,7 +71,7 @@ class ChannelAndConfigTests(unittest.TestCase):
     def test_configuration_is_opt_in_and_checked(self):
         with self.assertRaisesRegex(RuntimeError, "Automatic updates are off"):
             release.auto_update_config({})
-        base = {"feed": "https://feed.example", "tokenFile": "/etc/orca/feed-token"}
+        base = {"feed": "https://feed.example", "tokenFile": "/etc/orrery/feed-token"}
         config = release.auto_update_config({"autoUpdate": base})
         self.assertEqual((config["interval"], config["maxDeferralHours"], config["quietHours"]), ("1h", 72, None))
         for bad in ({"feed": "http://feed.example"}, {"feed": "https://u@feed.example"}, {"tokenFile": "token"},
@@ -115,9 +115,9 @@ class AutoUpdateTests(unittest.TestCase):
         self.token.write_text(TOKEN)
         self.token.chmod(0o600)
         self.config = {"root": str(self.root), "launchAudit": "all-cli-acp-and-daemon-launches-migrated",
-                       "cwd": str(self.root), "cliConfig": str(self.root / "orca.yaml"),
-                       "acpConfig": str(self.root / "kepler.yaml"), "daemonConfig": str(self.root / "orca.yaml"),
-                       "url": "http://127.0.0.1:6722", "service": "orca", "repository": "owner/repo",
+                       "cwd": str(self.root), "cliConfig": str(self.root / "orrery.yaml"),
+                       "acpConfig": str(self.root / "kepler.yaml"), "daemonConfig": str(self.root / "orrery.yaml"),
+                       "url": "http://127.0.0.1:6722", "service": "orrery", "repository": "owner/repo",
                        "autoUpdate": {"feed": "https://feed.test", "tokenFile": str(self.token),
                                       "maxDeferralHours": 2, "settleSeconds": 0}}
         self.manifest = self.root / "deployment.json"
@@ -159,7 +159,7 @@ class AutoUpdateTests(unittest.TestCase):
             record["bundle"] = {key: value for kind, name in names.items()
                                 for key, value in ((kind + "Sha256", hashlib.sha256(files[name]).hexdigest()),
                                                    (kind + "Size", len(files[name])))}
-        release.write_json(path / ".orca-release.json", record)
+        release.write_json(path / ".orrery-release.json", record)
         return path
 
     def feed_get(self, url, token, limit, target=None):
@@ -239,7 +239,7 @@ class AutoUpdateTests(unittest.TestCase):
 
     def test_open_cli_work_and_quiet_hours_defer(self):
         def held(*_):
-            raise RuntimeError("Unmanaged ORCA process blocks activation: pid 7")
+            raise RuntimeError("Unmanaged Orrery process blocks activation: pid 7")
         self.deployment.inspect_processes = held
         self.assertEqual(self.run_check(), (True, "deferred"))
         self.deployment.inspect_processes = lambda: 42
@@ -356,7 +356,7 @@ class AutoUpdateTests(unittest.TestCase):
         self.assertFalse(any(c[0] in ("prepare", "stop") for c in self.calls))
 
     def test_downloads_that_do_not_match_the_channel_file_are_never_staged(self):
-        self.files = {**self.files, "orca-server-0.8.1-linux-x64.tar.xz": b"tampered"}
+        self.files = {**self.files, "orrery-server-0.8.1-linux-x64.tar.xz": b"tampered"}
         self.assertEqual(self.run_check(), (False, "failed"))
         self.assertIn("does not match its channel file", self.status()["detail"])
         self.assertFalse(hasattr(self, "staged"))
@@ -370,7 +370,7 @@ class AutoUpdateTests(unittest.TestCase):
 
     def test_a_staged_release_of_other_bytes_is_not_reused_even_for_the_same_commit(self):
         # Same version and commit, but staged from different signed files than the feed now offers.
-        self.make_release("0.8.1", bundle=True, files={**self.files, "orca-server-0.8.1-linux-x64.tar.xz": b"older build"})
+        self.make_release("0.8.1", bundle=True, files={**self.files, "orrery-server-0.8.1-linux-x64.tar.xz": b"older build"})
         self.assertEqual(self.run_check(), (False, "failed"))
         self.assertIn("its receipt differs", self.status()["detail"])
         self.assertEqual(self.current(), "v0.8.0")
@@ -438,7 +438,7 @@ class AutoUpdateTests(unittest.TestCase):
         self.assertFalse(any(c[0] in ("prepare", "stop") for c in self.calls))
 
     def test_a_manual_update_holding_the_lock_defers_the_timer(self):
-        args = ["orca-release.py", "--deployment", str(self.manifest), "auto-update"]
+        args = ["orrery-release.py", "--deployment", str(self.manifest), "auto-update"]
         with release.lock(self.root / "update.lock"), patch.object(sys, "argv", args), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             release.main()
@@ -452,8 +452,20 @@ class AutoUpdateTests(unittest.TestCase):
         self.assertIn(f"--deployment {self.manifest} auto-update", service)
         self.assertIn("Type=oneshot", service)
         self.assertIn("OnUnitActiveSec=1h", timer.read_text())
-        self.assertEqual(self.calls, [("daemon-reload",), ("enable", "--now", "orca-auto-update.timer")])
+        self.assertEqual(self.calls, [("daemon-reload",), ("enable", "--now", "orrery-auto-update.timer")])
 
+
+    def test_install_timer_keeps_the_timer_a_server_has_from_before_the_rename(self):
+        units = self.root / "config" / "systemd" / "user"
+        units.mkdir(parents=True)
+        (units / "legacy-auto-update.timer").write_text("[Timer]\n")
+        with patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "config")}), \
+                patch.object(release, "LEGACY_AUTO_UPDATE_UNIT", "legacy-auto-update"):
+            timer = self.deployment.install_timer()
+        self.assertEqual(timer, units / "legacy-auto-update.timer")
+        self.assertIn("OnUnitActiveSec=1h", timer.read_text())
+        self.assertEqual(sorted(p.name for p in units.iterdir()), ["legacy-auto-update.service", "legacy-auto-update.timer"])
+        self.assertEqual(self.calls, [("daemon-reload",), ("enable", "--now", "legacy-auto-update.timer")])
 
 @unittest.skipUnless(shutil.which("node") and shutil.which("openssl"), "needs node and openssl")
 class LiveFeedTests(unittest.TestCase):

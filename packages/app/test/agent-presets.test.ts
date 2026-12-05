@@ -15,7 +15,7 @@ import {
 } from "../src/agent-presets.js";
 import { COPILOT_CLI_VERIFIED_BUILDS } from "../../agents/src/providers/copilot-cli.js";
 import { CODEX_HOOK_VERIFIED_PAIRS } from "../../agents/src/native-tool-hook-session.js";
-import { HOST_AGENTS } from "@orca/protocol/server-agents";
+import { HOST_AGENTS } from "@orrery/protocol/server-agents";
 
 const FILLED: Record<string, string> = {
   ANTHROPIC_API_KEY: "anthropic-key",
@@ -127,7 +127,7 @@ describe("agent presets", () => {
     expect(copilot.profile).toEqual({ field: "COPILOT_HOME", variable: "COPILOT_HOME" });
     // The profile is the one the launch gives Copilot.
     expect(agentPreset("copilot").launch("/c", { COPILOT_HOME: "/h" }).env.COPILOT_HOME).toBe("/h");
-    // Only agents with builds ORCA verified are signed in from the app; the rest by the person.
+    // Only agents with builds Orrery verified are signed in from the app; the rest by the person.
     expect(AGENT_PRESETS.filter((preset) => preset.deviceSignIn).map((preset) => preset.kind)).toEqual([
       "codex",
       "copilot",
@@ -161,13 +161,13 @@ describe("agent presets", () => {
     expect(codex.signIn!("codex-acp", { CODEX_HOME: "/my home" })).toBe("CODEX_HOME='/my home' codex login");
   });
 
-  it("runs only the Codex image @orca/agents attests before every session, at the version it installs", () => {
+  it("runs only the Codex image @orrery/agents attests before every session, at the version it installs", () => {
     const pair = CODEX_HOOK_VERIFIED_PAIRS.find((p) => p.runtime === HOST_AGENTS.codex!.version)!;
     expect(agentPreset("codex").deviceSignIn!.verifiedSha256).toEqual(pair.images);
     expect(agentPreset("codex").install).toContain(`@openai/codex@${pair.runtime}`);
   });
 
-  it("runs only the Copilot CLI builds @orca/agents verifies before every session", () => {
+  it("runs only the Copilot CLI builds @orrery/agents verifies before every session", () => {
     expect(agentPreset("copilot").deviceSignIn!.verifiedSha256).toEqual(
       Object.fromEntries(COPILOT_CLI_VERIFIED_BUILDS.map((build) => [build.platform, build.sha256])),
     );

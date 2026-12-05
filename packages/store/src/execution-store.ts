@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { serialize } from "node:v8";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { OrcaError, type OrcaEventInput } from "@orca/core";
+import { OrreryError, type OrreryEventInput } from "@orrery/core";
 import {
   observePrivateReads,
   privateJsonNames,
@@ -44,10 +44,10 @@ export interface ExecutionStore {
   getInputs(runId: string): Promise<ExecutionInputs | undefined>;
   putInputs(inputs: ExecutionInputs): Promise<void>;
   addSensitivity(runId: string, sensitivity: ExecutionSensitivity): Promise<void>;
-  getPayload(runId: string, ref: string, type: string): Promise<OrcaEventInput["payload"]>;
+  getPayload(runId: string, ref: string, type: string): Promise<OrreryEventInput["payload"]>;
   /** Authenticate one replay batch with fresh inputs/sensitivity per run, never caller-supplied state. */
-  getPayloads?(references: readonly ExecutionPayloadReference[]): Promise<OrcaEventInput["payload"][]>;
-  putPayload(ref: string, input: OrcaEventInput): Promise<void>;
+  getPayloads?(references: readonly ExecutionPayloadReference[]): Promise<OrreryEventInput["payload"][]>;
+  putPayload(ref: string, input: OrreryEventInput): Promise<void>;
 }
 
 export interface ExecutionPayloadReference {
@@ -75,7 +75,7 @@ export class InMemoryExecutionStore implements ExecutionStore {
     count: number;
     maxRecords: number;
     active: boolean;
-    failure?: OrcaError;
+    failure?: OrreryError;
   }>();
   async observe<T>(
     work: () => Promise<T>,
@@ -154,7 +154,7 @@ export class InMemoryExecutionStore implements ExecutionStore {
   }
   private readonly inputs = new Map<string, ExecutionInputs>();
   private readonly sensitivity = new Map<string, z.infer<typeof OverlaySchema>>();
-  private readonly payloads = new Map<string, { input: OrcaEventInput; sensitivityRefs: string[] }>();
+  private readonly payloads = new Map<string, { input: OrreryEventInput; sensitivityRefs: string[] }>();
   async getInputs(runId: string): Promise<ExecutionInputs | undefined> {
     const base = this.inputs.get(runId);
     const overlays = [...this.sensitivity.values()].filter((value) => value.runId === runId);
@@ -181,14 +181,14 @@ export class InMemoryExecutionStore implements ExecutionStore {
     const ref = randomUUID();
     this.sensitivity.set(ref, structuredClone({ ...sensitivity, runId, ref }));
   }
-  async putPayload(ref: string, input: OrcaEventInput): Promise<void> {
+  async putPayload(ref: string, input: OrreryEventInput): Promise<void> {
     this.assertWritable();
     if (this.payloads.has(ref)) throw unavailable();
     const inputs = await this.getInputs(input.runId);
     if (!inputs) throw unavailable();
     this.payloads.set(ref, structuredClone({ input, sensitivityRefs: inputs.sensitivityRefs ?? [] }));
   }
-  async getPayload(runId: string, ref: string, type: string): Promise<OrcaEventInput["payload"]> {
+  async getPayload(runId: string, ref: string, type: string): Promise<OrreryEventInput["payload"]> {
     const value = this.payloads.get(ref);
     this.observeRead(`payload:${ref}`, () => this.payloads.get(ref));
     if (this.observation.getStore()) await this.getInputs(runId);
@@ -260,7 +260,7 @@ export class FileExecutionStore implements ExecutionStore {
     )
       throw unavailable();
   }
-  async putPayload(ref: string, input: OrcaEventInput): Promise<void> {
+  async putPayload(ref: string, input: OrreryEventInput): Promise<void> {
     const inputs = await this.getInputs(input.runId);
     if (!inputs) throw unavailable();
     if (
@@ -271,15 +271,15 @@ export class FileExecutionStore implements ExecutionStore {
     )
       throw unavailable();
   }
-  async getPayload(runId: string, ref: string, type: string): Promise<OrcaEventInput["payload"]> {
+  async getPayload(runId: string, ref: string, type: string): Promise<OrreryEventInput["payload"]> {
     return (await this.getPayloads([{ runId, ref, type }]))[0]!;
   }
-  async getPayloads(references: readonly ExecutionPayloadReference[]): Promise<OrcaEventInput["payload"][]> {
+  async getPayloads(references: readonly ExecutionPayloadReference[]): Promise<OrreryEventInput["payload"][]> {
     // Snapshot caller-owned references before any I/O. Only multi-record replay shares
     // an entry key; empty and single-record reads keep their existing fresh-read path.
     const requested = references.map(({ runId, ref, type }) => ({ runId, ref, type }));
     const names = requested.map(({ ref }) => `${encodeURIComponent(ref)}.payload.json`);
-    const validate = async (values: unknown[]): Promise<OrcaEventInput["payload"][]> => {
+    const validate = async (values: unknown[]): Promise<OrreryEventInput["payload"][]> => {
       const records = values.map((value, index) => {
         const { runId, type } = requested[index]!;
         const result = PayloadSchema.safeParse(value);
@@ -310,7 +310,7 @@ export class FileExecutionStore implements ExecutionStore {
 }
 
 export const unavailable = protectedRecordInvalid;
-const observationLimit = () => new OrcaError("RUN_STATE", "protected execution observation exceeds record limit");
+const observationLimit = () => new OrreryError("RUN_STATE", "protected execution observation exceeds record limit");
 const memoryDigest = (value: unknown): string =>
   createHash("sha256")
     .update(serialize(structuredClone(value)))

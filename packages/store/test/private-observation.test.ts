@@ -17,7 +17,7 @@ import { createDecipheriv } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FileExecutionStore, InMemoryExecutionStore, type ExecutionInputs, type ExecutionStore } from "@orca/store";
+import { FileExecutionStore, InMemoryExecutionStore, type ExecutionInputs, type ExecutionStore } from "@orrery/store";
 
 vi.mock("node:crypto", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:crypto")>();
@@ -40,7 +40,7 @@ const inputs = (runId = "run"): ExecutionInputs => ({
 });
 const references = ["first", "second"].map((ref) => ({ runId: "run", ref, type: "vars.set" }));
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "orca-private-observation-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-private-observation-"));
   dirs.push(root);
   const store = new FileExecutionStore(root);
   await store.putInputs(inputs());

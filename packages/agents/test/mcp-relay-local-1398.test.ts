@@ -1,7 +1,7 @@
 /**
- * ORCA's own tools as local MCP servers (#1398): answered in ORCA's process through the same
+ * Orrery's own tools as local MCP servers (#1398): answered in Orrery's process through the same
  * relay a hooked session's configured servers use (#704). Here a real ACP agent over stdio is
- * given one. A call needs the live turn and is recorded; ORCA's tool policy for agent tools does
+ * given one. A call needs the live turn and is recorded; Orrery's tool policy for agent tools does
  * not decide it. A tool that fails or runs out of time answers a tool error and the turn goes on.
  * An agent that cannot take relayed servers just goes without them.
  */
@@ -9,14 +9,14 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema, type Logger } from "@orca/core";
+import { AgentSpecSchema, type Logger } from "@orrery/core";
 import {
   LocalHost,
   openAcpSession,
   type AgentSession,
   type LocalMcpServer,
   type OpenSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 
 /**
  * An ACP agent that offers MCP over ACP (unless `NO_ACP`) and writes the `session/new` params to
@@ -86,12 +86,12 @@ const logger: Logger = {
   child: () => logger,
 };
 
-/** A stand-in for ORCA's memory server: `memory_search` echoes, `slow` never answers, `boom` throws. */
+/** A stand-in for Orrery's memory server: `memory_search` echoes, `slow` never answers, `boom` throws. */
 function localServer(calls: unknown[] = []): LocalMcpServer {
   return {
-    name: "orca-memory",
-    serverInfo: { name: "orca-memory", version: "1" },
-    instructions: "ORCA's project memory.",
+    name: "orrery-memory",
+    serverInfo: { name: "orrery-memory", version: "1" },
+    instructions: "Orrery's project memory.",
     timeoutMs: 400,
     tools: [
       { name: "memory_search", description: "Search.", inputSchema: { type: "object" } },
@@ -118,7 +118,7 @@ async function setup(
     onPermission?: OpenSessionOptions["onPermission"];
   } = {},
 ) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-1398-local-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-1398-local-"));
   dirs.push(dir);
   const agentFile = join(dir, "agent.cjs");
   await writeFile(agentFile, agentScript);
@@ -169,23 +169,23 @@ async function setup(
 
 const call = (name: string, args: unknown = { query: "lint" }) => ["tools/call", { name, arguments: args }];
 
-describe("ORCA's own tools as local MCP servers (#1398)", () => {
+describe("Orrery's own tools as local MCP servers (#1398)", () => {
   it("are declared by name only, described, and answered in the turn even where the policy denies agent tools", async () => {
     const calls: unknown[] = [];
     const recorded: { title: string; decision: string }[] = [];
     const t = await setup({
       local: [localServer(calls)],
-      // ORCA's own tool is not one of the agent's: the agent-tool policy does not decide it.
+      // Orrery's own tool is not one of the agent's: the agent-tool policy does not decide it.
       permissions: { default: "deny", rules: [] },
       onPermission: (info) => recorded.push({ title: info.title, decision: info.decision }),
     });
-    expect((await t.seen()).mcpServers).toEqual([{ type: "acp", name: "orca-memory", serverId: expect.any(String) }]);
+    expect((await t.seen()).mcpServers).toEqual([{ type: "acp", name: "orrery-memory", serverId: expect.any(String) }]);
     const [discover, list] = await t.listed();
     expect(discover).toEqual({
       supportedVersions: ["2026-07-28"],
       capabilities: { tools: {} },
-      serverInfo: { name: "orca-memory", version: "1" },
-      instructions: "ORCA's project memory.",
+      serverInfo: { name: "orrery-memory", version: "1" },
+      instructions: "Orrery's project memory.",
     });
     expect((list as { tools: { name: string }[] }).tools.map((tool) => tool.name)).toEqual([
       "memory_search",
@@ -195,7 +195,7 @@ describe("ORCA's own tools as local MCP servers (#1398)", () => {
     const [answer] = await t.turn([call("memory_search")]);
     expect(answer).toEqual({ content: [{ type: "text", text: 'found {"query":"lint"}' }] });
     expect(calls).toEqual([{ tool: "memory_search", args: { query: "lint" } }]);
-    expect(recorded).toEqual([{ title: "orca-memory: memory_search", decision: "mcp:orca" }]);
+    expect(recorded).toEqual([{ title: "orrery-memory: memory_search", decision: "mcp:orrery" }]);
   });
 
   it("lets an explicit deny rule refuse memory_search, now and at the handoff", async () => {
@@ -205,22 +205,22 @@ describe("ORCA's own tools as local MCP servers (#1398)", () => {
       local: [localServer(calls)],
       permissions: {
         default: "allow",
-        rules: [{ match: { kind: "other", titlePattern: "^orca-memory: memory_search$" }, decision: "deny" }],
+        rules: [{ match: { kind: "other", titlePattern: "^orrery-memory: memory_search$" }, decision: "deny" }],
       },
       onPermission: (info) => recorded.push(info.decision),
     });
     const [answer] = await t.turn([call("memory_search")]);
     expect(answer).toEqual({ acpError: expect.objectContaining({ message: expect.stringMatching(/denies it/) }) });
     expect(calls).toEqual([]);
-    expect(recorded).toEqual(["mcp:orca:denied"]);
+    expect(recorded).toEqual(["mcp:orrery:denied"]);
   });
 
   it("gives no other local tool, on any server, the exception: the policy decides it", async () => {
     const calls: unknown[] = [];
     const recorded: { title: string; decision: string }[] = [];
-    const other: LocalMcpServer = { ...localServer(calls), name: "orca-other" };
+    const other: LocalMcpServer = { ...localServer(calls), name: "orrery-other" };
     const t = await setup({
-      // Default deny: memory_search on orca-memory is allowed; nothing else is.
+      // Default deny: memory_search on orrery-memory is allowed; nothing else is.
       local: [localServer(calls), other],
       permissions: { default: "deny", rules: [] },
       onPermission: (info) => recorded.push({ title: info.title, decision: info.decision }),
@@ -233,10 +233,10 @@ describe("ORCA's own tools as local MCP servers (#1398)", () => {
       });
     expect(calls).toEqual([{ tool: "memory_search", args: { query: "lint" } }]);
     expect(recorded).toEqual([
-      { title: "orca-memory: memory_search", decision: "mcp:orca" },
-      { title: "orca-memory: boom", decision: "mcp:deny" },
-      { title: "orca-other: memory_search", decision: "mcp:deny" },
-      { title: "orca-other: boom", decision: "mcp:deny" },
+      { title: "orrery-memory: memory_search", decision: "mcp:orrery" },
+      { title: "orrery-memory: boom", decision: "mcp:deny" },
+      { title: "orrery-other: memory_search", decision: "mcp:deny" },
+      { title: "orrery-other: boom", decision: "mcp:deny" },
     ]);
   });
 
@@ -259,7 +259,7 @@ describe("ORCA's own tools as local MCP servers (#1398)", () => {
     const [answer] = await t.turn([call("memory_mark", { label: "x" })]);
     expect(answer).toEqual({ content: [{ type: "text", text: "marked" }] });
     expect(seen).toEqual([{ tool: "memory_mark", turnId: expect.any(String) }]);
-    expect(recorded).toEqual(["mcp:orca"]);
+    expect(recorded).toEqual(["mcp:orrery"]);
   });
 
   it("reports a write that landed after the deadline as done, and writes nothing once the call ended (#1401)", async () => {
@@ -307,7 +307,7 @@ describe("ORCA's own tools as local MCP servers (#1398)", () => {
     const [, , outside] = await t.listed();
     expect(outside).toEqual({ acpError: expect.objectContaining({ message: expect.stringMatching(/no live turn/) }) });
     expect(calls).toEqual([]);
-    expect(recorded).toEqual(["mcp:orca:no-turn"]);
+    expect(recorded).toEqual(["mcp:orrery:no-turn"]);
   });
 
   it("answers a tool error for a tool that fails or runs out of time, and the turn goes on", async () => {
@@ -326,7 +326,7 @@ describe("ORCA's own tools as local MCP servers (#1398)", () => {
       content: [{ type: "text", text: "boom did not answer: the request failed" }],
       isError: true,
     });
-    // What the failing tool said stays in ORCA's log.
+    // What the failing tool said stays in Orrery's log.
     expect(JSON.stringify(boom)).not.toContain("fire");
     expect(after).toEqual({ content: [{ type: "text", text: 'found {"query":"lint"}' }] });
     expect(unknown).toEqual({
@@ -334,7 +334,7 @@ describe("ORCA's own tools as local MCP servers (#1398)", () => {
     });
   });
 
-  it("are left out for an agent without MCP over ACP, or one ORCA does not relay for, and the session opens", async () => {
+  it("are left out for an agent without MCP over ACP, or one Orrery does not relay for, and the session opens", async () => {
     expect((await (await setup({ noAcp: true })).seen()).mcpServers).toEqual([]);
     expect((await (await setup({ relay: () => false })).seen()).mcpServers).toEqual([]);
     expect((await (await setup({ relay: false })).seen()).mcpServers).toEqual([]);

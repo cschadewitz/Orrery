@@ -65,7 +65,7 @@ def main():
                 events = args.output / f"{name}-processes.jsonl"
                 env = os.environ.copy()
                 env["NODE_OPTIONS"] = f"--import={observer}"
-                env["ORCA_RETRY_OBSERVATIONS"] = str(events)
+                env["ORRERY_RETRY_OBSERVATIONS"] = str(events)
                 command = ["node", "node_modules/vitest/vitest.mjs", "run", TEST,
                            "--maxWorkers=1", "--no-file-parallelism", "--reporter=json", f"--outputFile={report}"]
                 with (args.output / f"{name}.log").open("wb") as log:

@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, expect, it, vi } from "vitest";
-import { parseOrcaConfig } from "@orca/core";
+import { parseOrreryConfig } from "@orrery/core";
 import { bootstrap, loadConfig } from "../src/bootstrap.js";
 import { authCommand } from "../src/commands/auth.js";
 import { enterConfiguredUpdateBootstrap } from "../src/update-bootstrap.js";
@@ -14,10 +14,10 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((p) => rm(p, { recursive: true, force: true })));
 });
 async function fixture() {
-  const root = await mkdtemp(join(process.cwd(), "orca-typed-cli-"));
+  const root = await mkdtemp(join(process.cwd(), "orrery-typed-cli-"));
   roots.push(root);
-  await writeFile(join(root, ".orca-typed-workspace"), "synthetic refusal evidence\n", { mode: 0o600 });
-  await writeFile(join(root, "orca.config.yaml"), "storeDir: .orca\n", { mode: 0o600 });
+  await writeFile(join(root, ".orrery-typed-workspace"), "synthetic refusal evidence\n", { mode: 0o600 });
+  await writeFile(join(root, "orrery.config.yaml"), "storeDir: .orrery\n", { mode: 0o600 });
   return root;
 }
 it("direct bootstrap/config/auth entrypoints refuse before stores, plugins or credentials", async () => {
@@ -25,10 +25,10 @@ it("direct bootstrap/config/auth entrypoints refuse before stores, plugins or cr
     before = await readdir(root);
   await expect(bootstrap({ cwd: root })).rejects.toThrow("trusted Linux inspection bridge");
   await expect(
-    bootstrap({ cwd: root, config: parseOrcaConfig({ plugins: ["never-load-this-plugin"] }), configDir: root }),
+    bootstrap({ cwd: root, config: parseOrreryConfig({ plugins: ["never-load-this-plugin"] }), configDir: root }),
   ).rejects.toThrow("trusted Linux inspection bridge");
   await expect(loadConfig(root)).rejects.toThrow("trusted Linux inspection bridge");
-  await expect(enterConfiguredUpdateBootstrap(root, join(root, ".orca"))).rejects.toThrow(
+  await expect(enterConfiguredUpdateBootstrap(root, join(root, ".orrery"))).rejects.toThrow(
     "trusted Linux inspection bridge",
   );
   await expect(
@@ -41,7 +41,7 @@ it("resolved store role cannot evade the guard by placing config elsewhere", asy
     outside = join(root, "outside");
   await mkdir(outside);
   await expect(
-    bootstrap({ cwd: outside, config: parseOrcaConfig({ storeDir: root }), configDir: outside }),
+    bootstrap({ cwd: outside, config: parseOrreryConfig({ storeDir: root }), configDir: outside }),
   ).rejects.toThrow("trusted Linux inspection bridge");
   expect(await readdir(outside)).toEqual([]);
 });
@@ -51,7 +51,7 @@ it("actual argv refuses demo/auth/serve/acp before producers while help/version 
   const execute = (args: string[]) =>
     promisify(execFile)(process.execPath, ["--import", "tsx", cli, ...args], { timeout: 15000 });
   const before = await readdir(root),
-    evidence = await readFile(join(root, ".orca-typed-workspace"));
+    evidence = await readFile(join(root, ".orrery-typed-workspace"));
   for (const args of [
     ["demo", "--dir", root],
     ["auth", "list", "--cwd", root],
@@ -63,5 +63,5 @@ it("actual argv refuses demo/auth/serve/acp before producers while help/version 
   expect((await execute(["--help", "--cwd", root])).stdout).toContain("usage:");
   expect((await execute(["--version", "--cwd", root])).stdout).toMatch(/^\d+\.\d+\.\d+/);
   expect(await readdir(root)).toEqual(before);
-  expect(await readFile(join(root, ".orca-typed-workspace"))).toEqual(evidence);
+  expect(await readFile(join(root, ".orrery-typed-workspace"))).toEqual(evidence);
 });

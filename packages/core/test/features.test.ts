@@ -10,7 +10,7 @@ import {
   setProcessOptIns,
   type FeatureFlag,
 } from "../src/features.js";
-import { parseOrcaConfig } from "../src/config.js";
+import { parseOrreryConfig } from "../src/config.js";
 
 const planner: FeatureFlag = { name: "planner-v2", stage: "incubating", issue: 1, summary: "the new planner" };
 const flags: FeatureFlag[] = [
@@ -21,24 +21,24 @@ const flags: FeatureFlag[] = [
 const registry = featureRegistry(flags);
 
 describe("the feature flag registry", () => {
-  it("keeps an incubating flag off unless ORCA_INCUBATING names it or says all", () => {
+  it("keeps an incubating flag off unless ORRERY_INCUBATING names it or says all", () => {
     expect(registry.enabled("planner-v2", { env: {} })).toBe(false);
     // Configuration cannot reach it: an opt-in is ignored.
     expect(registry.enabled("planner-v2", { env: {}, optIns: { "planner-v2": true } })).toBe(false);
-    expect(registry.enabled("planner-v2", { env: { ORCA_INCUBATING: "other, planner-v2" } })).toBe(true);
-    expect(registry.enabled("planner-v2", { env: { ORCA_INCUBATING: "all" } })).toBe(true);
-    expect(registry.enabled("planner-v2", { env: { ORCA_INCUBATING: "planner" } })).toBe(false);
+    expect(registry.enabled("planner-v2", { env: { ORRERY_INCUBATING: "other, planner-v2" } })).toBe(true);
+    expect(registry.enabled("planner-v2", { env: { ORRERY_INCUBATING: "all" } })).toBe(true);
+    expect(registry.enabled("planner-v2", { env: { ORRERY_INCUBATING: "planner" } })).toBe(false);
   });
 
-  it("turns an experimental flag on by the owner's opt-in or ORCA_EXPERIMENTAL, never by ORCA_INCUBATING", () => {
+  it("turns an experimental flag on by the owner's opt-in or ORRERY_EXPERIMENTAL, never by ORRERY_INCUBATING", () => {
     expect(registry.enabled("remote-judge", { env: {} })).toBe(false);
     expect(registry.enabled("remote-judge", { env: {}, optIns: { "remote-judge": true } })).toBe(true);
-    expect(registry.enabled("remote-judge", { env: { ORCA_EXPERIMENTAL: "remote-judge" } })).toBe(true);
-    expect(registry.enabled("remote-judge", { env: { ORCA_INCUBATING: "all" } })).toBe(false);
+    expect(registry.enabled("remote-judge", { env: { ORRERY_EXPERIMENTAL: "remote-judge" } })).toBe(true);
+    expect(registry.enabled("remote-judge", { env: { ORRERY_INCUBATING: "all" } })).toBe(false);
     // `all` belongs to the incubating test switch only: no blanket opt-in to every experiment.
-    expect(registry.enabled("remote-judge", { env: { ORCA_EXPERIMENTAL: "all" } })).toBe(false);
-    expect(registry.enabled("remote-judge", { env: { ORCA_EXPERIMENTAL: "all,other" } })).toBe(false);
-    expect(registry.enabled("planner-v2", { env: { ORCA_INCUBATING: "all" } })).toBe(true);
+    expect(registry.enabled("remote-judge", { env: { ORRERY_EXPERIMENTAL: "all" } })).toBe(false);
+    expect(registry.enabled("remote-judge", { env: { ORRERY_EXPERIMENTAL: "all,other" } })).toBe(false);
+    expect(registry.enabled("planner-v2", { env: { ORRERY_INCUBATING: "all" } })).toBe(true);
   });
 
   it("keeps a stable flag on", () => {
@@ -70,7 +70,7 @@ describe("the feature flag registry", () => {
     for (const name of ["claude-agent-sdk", "codex-app-server"]) {
       expect(FEATURES.find((flag) => flag.name === name)?.stage).toBe("experimental");
       expect(featureEnabled(name, { env: {} })).toBe(false);
-      expect(featureEnabled(name, { env: { ORCA_INCUBATING: "all" } })).toBe(false);
+      expect(featureEnabled(name, { env: { ORRERY_INCUBATING: "all" } })).toBe(false);
       expect(featureEnabled(name, { env: {}, optIns: { [name]: true } })).toBe(true);
     }
     expect(featureWarning("claude-agent-sdk")).toBe(
@@ -99,26 +99,28 @@ describe("experimental opt-ins in the configuration", () => {
     expect(experimentalWarningsTurnedOn(undefined, { experimental: { "codex-app-server": true } })).toEqual([]);
   });
 
-  it("accepts experimental flags in orca.config.yaml and refuses incubating or unknown names", () => {
-    expect(parseOrcaConfig({ experimental: { "claude-agent-sdk": true } }).experimental).toEqual({
+  it("accepts experimental flags in orrery.config.yaml and refuses incubating or unknown names", () => {
+    expect(parseOrreryConfig({ experimental: { "claude-agent-sdk": true } }).experimental).toEqual({
       "claude-agent-sdk": true,
     });
-    expect(parseOrcaConfig({}).experimental).toBeUndefined();
-    expect(() => parseOrcaConfig({ experimental: { "project-memory": true } })).toThrow(/incubating, not experimental/);
-    expect(() => parseOrcaConfig({ experimental: { "claude-sdk": true } })).toThrow(/not an experimental feature/);
-    expect(() => parseOrcaConfig({ experimental: { "claude-agent-sdk": "yes" } })).toThrow();
+    expect(parseOrreryConfig({}).experimental).toBeUndefined();
+    expect(() => parseOrreryConfig({ experimental: { "project-memory": true } })).toThrow(
+      /incubating, not experimental/,
+    );
+    expect(() => parseOrreryConfig({ experimental: { "claude-sdk": true } })).toThrow(/not an experimental feature/);
+    expect(() => parseOrreryConfig({ experimental: { "claude-agent-sdk": "yes" } })).toThrow();
   });
 });
 
 describe("tailnet hosts (#1225) and the opt-ins a process starts with", () => {
   afterEach(() => setProcessOptIns({}));
 
-  it("keeps tailnet-hosts experimental: off by default, on by an opt-in or ORCA_EXPERIMENTAL", () => {
+  it("keeps tailnet-hosts experimental: off by default, on by an opt-in or ORRERY_EXPERIMENTAL", () => {
     expect(FEATURES.find((flag) => flag.name === "tailnet-hosts")?.stage).toBe("experimental");
     expect(featureEnabled("tailnet-hosts", { env: {} })).toBe(false);
-    expect(featureEnabled("tailnet-hosts", { env: { ORCA_INCUBATING: "tailnet-hosts" } })).toBe(false);
-    expect(featureEnabled("tailnet-hosts", { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } })).toBe(true);
-    expect(parseOrcaConfig({ experimental: { "tailnet-hosts": true } }).experimental).toEqual({
+    expect(featureEnabled("tailnet-hosts", { env: { ORRERY_INCUBATING: "tailnet-hosts" } })).toBe(false);
+    expect(featureEnabled("tailnet-hosts", { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } })).toBe(true);
+    expect(parseOrreryConfig({ experimental: { "tailnet-hosts": true } }).experimental).toEqual({
       "tailnet-hosts": true,
     });
   });

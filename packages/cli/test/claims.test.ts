@@ -1,9 +1,9 @@
-/** `orca claims`: list who owns which work item, and release a dead run's claim from a fresh process. */
+/** `orrery claims`: list who owns which work item, and release a dead run's claim from a fresh process. */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { FileClaimStore } from "@orca/store";
+import { FileClaimStore } from "@orrery/store";
 import { commands, type CommandContext } from "../src/commands/index.js";
 
 const dirs: string[] = [];
@@ -29,11 +29,11 @@ function ctx(
   };
 }
 
-describe("orca claims", () => {
+describe("orrery claims", () => {
   it("lists claims with their owner's status and releases only what a dead run holds", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-claims-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-claims-"));
     dirs.push(dir);
-    await writeFile(join(dir, "orca.config.yaml"), "version: 1\nworkflows: [gated.yaml]\ntemplates: []\n", "utf8");
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: [gated.yaml]\ntemplates: []\n", "utf8");
     await writeFile(
       join(dir, "gated.yaml"),
       `
@@ -50,8 +50,8 @@ edges:
 `,
       "utf8",
     );
-    // The same files `bootstrap` opens (storeDir defaults to `.orca`); claims written here are what the CLI sees.
-    const claims = new FileClaimStore(join(dir, ".orca"));
+    // The same files `bootstrap` opens (storeDir defaults to `.orrery`); claims written here are what the CLI sees.
+    const claims = new FileClaimStore(join(dir, ".orrery"));
 
     const empty = ctx(dir, []);
     expect(await commands.claims!.run(empty)).toBe(0);

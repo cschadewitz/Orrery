@@ -6,8 +6,8 @@ import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RunsListResultSchema } from "@orca/protocol";
-import type { OrcaBridge } from "../../src/bridge.js";
+import { RunsListResultSchema } from "@orrery/protocol";
+import type { OrreryBridge } from "../../src/bridge.js";
 import {
   ADMISSION_WORKFLOW,
   profileDirectoryEvidence,
@@ -21,7 +21,7 @@ const workflowId = ADMISSION_WORKFLOW;
 const phaseTimeout = 30_000;
 
 interface IntentWindow {
-  orca: Pick<OrcaBridge, "admissionIntents" | "daemonConnection" | "connection">;
+  orrery: Pick<OrreryBridge, "admissionIntents" | "daemonConnection" | "connection">;
 }
 interface Discovery {
   principalId: string;
@@ -41,7 +41,7 @@ interface Observation {
   admissions: Receipt[];
 }
 interface ObservedMain {
-  orcaIntentSmoke: Observation;
+  orreryIntentSmoke: Observation;
 }
 
 /** A Keychain prompt can block Electron's main thread, so the watchdog lives in Node. */
@@ -88,18 +88,18 @@ async function closeApp(app: ElectronApplication, requireGraceful = false): Prom
 async function launch(daemon: AdmissionDaemon, profile: string): Promise<{ app: ElectronApplication; page: Page }> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !["ELECTRON_RUN_AS_NODE", "ORCA_RENDERER_URL", "ORCA_DAEMON_TOKEN"].includes(key))
+    if (value !== undefined && !["ELECTRON_RUN_AS_NODE", "ORRERY_RENDERER_URL", "ORRERY_DAEMON_TOKEN"].includes(key))
       env[key] = value;
   }
-  env.ORCA_DAEMON_URL = daemon.url;
-  env.ORCA_DAEMON_TOKEN_FILE = daemon.tokenFile;
+  env.ORRERY_DAEMON_URL = daemon.url;
+  env.ORRERY_DAEMON_TOKEN_FILE = daemon.tokenFile;
   // No sandbox opt-out, alternate password store, synthetic encryption or development renderer.
   const app = await electron.launch({ args: [`--user-data-dir=${profile}`, appDir], env, timeout: phaseTimeout });
   try {
     const page = await app.firstWindow({ timeout: phaseTimeout });
     await page.waitForLoadState("domcontentloaded");
     await page.waitForFunction(() => {
-      const bridge = (window as unknown as IntentWindow).orca;
+      const bridge = (window as unknown as IntentWindow).orrery;
       return bridge?.connection.read().state === "live" && bridge.daemonConnection?.read().identity !== undefined;
     });
     await observe(app);
@@ -126,7 +126,7 @@ async function observe(app: ElectronApplication): Promise<void> {
         .createRequire(process.getBuiltinModule("path").join(app.getAppPath(), "package.json"));
       const { DaemonClient } = requireFromApp(modulePath) as typeof import("../../src/client/daemon-client.js");
       const observation: Observation = { methods: [], discoveries: [], admissions: [] };
-      (globalThis as unknown as ObservedMain).orcaIntentSmoke = observation;
+      (globalThis as unknown as ObservedMain).orreryIntentSmoke = observation;
       // The wrapper below explicitly restores the caller's `this` with apply.
       // eslint-disable-next-line @typescript-eslint/unbound-method
       const original = DaemonClient.prototype.call;
@@ -168,7 +168,7 @@ async function observe(app: ElectronApplication): Promise<void> {
 
 async function observation(app: ElectronApplication): Promise<Observation> {
   return bounded(
-    app.evaluate(() => (globalThis as unknown as ObservedMain).orcaIntentSmoke),
+    app.evaluate(() => (globalThis as unknown as ObservedMain).orreryIntentSmoke),
     "reading public RPC evidence",
   );
 }
@@ -229,7 +229,9 @@ async function assertDiscovery(page: Page, found: Discovery | undefined): Promis
   expect(found!.authentication).toBe("credential");
   expect(found!.principalId.length).toBeGreaterThan(0);
   expect(found!.canAdmit).toBe(true);
-  const target = await page.evaluate(() => (window as unknown as IntentWindow).orca.daemonConnection!.read().identity);
+  const target = await page.evaluate(
+    () => (window as unknown as IntentWindow).orrery.daemonConnection!.read().identity,
+  );
   expect(found!.target).toEqual(target);
   return found!;
 }
@@ -261,7 +263,7 @@ async function finish(
 }
 
 test("native encrypted intent recovers one server admission after a complete Electron restart", async () => {
-  const requestedProfile = await mkdtemp(join(tmpdir(), "orca-native-intent-"));
+  const requestedProfile = await mkdtemp(join(tmpdir(), "orrery-native-intent-"));
   const profile = await realpath(requestedProfile);
   const evidence: Record<string, unknown> = {
     encryption: "unmodified Electron safeStorage",
@@ -293,7 +295,10 @@ test("native encrypted intent recovers one server admission after a complete Ele
     ).toBe(true);
     expect(firstStorage.selectedStorageBackend).not.toBe("basic_text");
     const first = await bounded(
-      launched.page.evaluate((id) => (window as unknown as IntentWindow).orca.admissionIntents!.start(id), workflowId),
+      launched.page.evaluate(
+        (id) => (window as unknown as IntentWindow).orrery.admissionIntents!.start(id),
+        workflowId,
+      ),
       "persisting and submitting the first native intent",
     );
     expect(first.ok).toBe(true);
@@ -307,7 +312,7 @@ test("native encrypted intent recovers one server admission after a complete Ele
     expect(receipt).toMatchObject({ state: "accepted", runId: first.result.runId });
     expect(receipt.operationId).toMatch(/^retry_[a-f0-9-]{36}$/);
     const retained = await bounded(
-      launched.page.evaluate(() => (window as unknown as IntentWindow).orca.admissionIntents!.list()),
+      launched.page.evaluate(() => (window as unknown as IntentWindow).orrery.admissionIntents!.list()),
       "reading the retained native intent",
     );
     expect(retained.ok && retained.result.length).toBe(1);
@@ -334,12 +339,15 @@ test("native encrypted intent recovers one server admission after a complete Ele
     expect(secondStorage.encryptionAvailable).toBe(true);
     expect(secondStorage.selectedStorageBackend).not.toBe("basic_text");
     const reopened = await bounded(
-      launched.page.evaluate(() => (window as unknown as IntentWindow).orca.admissionIntents!.list()),
+      launched.page.evaluate(() => (window as unknown as IntentWindow).orrery.admissionIntents!.list()),
       "decrypting the retained intent after restart",
     );
     expect(reopened).toEqual(retained);
     const second = await bounded(
-      launched.page.evaluate((id) => (window as unknown as IntentWindow).orca.admissionIntents!.start(id), workflowId),
+      launched.page.evaluate(
+        (id) => (window as unknown as IntentWindow).orrery.admissionIntents!.start(id),
+        workflowId,
+      ),
       "recovering the original admission after restart",
     );
     expect(second).toEqual(first);
@@ -363,7 +371,7 @@ test("native encrypted intent recovers one server admission after a complete Ele
 });
 
 test("actual app refuses admission when the availability check is false", async () => {
-  const profile = await realpath(await mkdtemp(join(tmpdir(), "orca-unavailable-intent-")));
+  const profile = await realpath(await mkdtemp(join(tmpdir(), "orrery-unavailable-intent-")));
   const evidence: Record<string, unknown> = {
     negativeFault: "process-local availability-only injection; no OS settings changed",
     daemonFixture: "real CLI serve; agent-free start-to-end workflow",
@@ -394,7 +402,10 @@ test("actual app refuses admission when the availability check is false", async 
     expect(negativeStorage.sameDirectoryIdentity).toBe(true);
     expect(negativeStorage.encryptionAvailable).toBe(false);
     const result = await bounded(
-      launched.page.evaluate((id) => (window as unknown as IntentWindow).orca.admissionIntents!.start(id), workflowId),
+      launched.page.evaluate(
+        (id) => (window as unknown as IntentWindow).orrery.admissionIntents!.start(id),
+        workflowId,
+      ),
       "checking unavailable-storage refusal",
     );
     // The guidance names the cause (#857): the OS keychain, a locked or cancelled Linux keyring,

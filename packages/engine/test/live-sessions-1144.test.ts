@@ -7,14 +7,14 @@
  * arrives after A let go is dropped.
  */
 import { describe, expect, it } from "vitest";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import type {
   AgentSession,
   LiveControlScope,
   LiveSessionControl,
   LiveSessionDiagnostics,
   LiveSettingRestored,
-} from "@orca/agents";
+} from "@orrery/agents";
 import { LiveSessions } from "../src/live-sessions.js";
 
 const DIAGNOSTICS: LiveSessionDiagnostics = {
@@ -53,13 +53,13 @@ function pooled() {
       },
       apply: async (control: LiveSessionControl, scope?: LiveControlScope) => {
         if (paused) await paused;
-        if (scope && !scope.held()) throw new OrcaError("RUN_STATE", "the step let go of the session");
+        if (scope && !scope.held()) throw new OrreryError("RUN_STATE", "the step let go of the session");
         if (control.kind === "model") settings = { ...settings, model: control.model };
         else if (control.kind === "permission-mode") settings = { ...settings, mode: control.mode };
-        else throw new OrcaError("NOT_SUPPORTED", "not in this fixture");
+        else throw new OrreryError("NOT_SUPPORTED", "not in this fixture");
         // A refusal that changed the setting all the same, as an unanswered mode change may.
         if (control.kind === "model" && control.model === "half-switched")
-          throw new OrcaError("AGENT_PROTOCOL", "the agent did not answer");
+          throw new OrreryError("AGENT_PROTOCOL", "the agent did not answer");
         return { record: `${control.kind} switched` };
       },
       checkpoint: () => {

@@ -45,8 +45,8 @@ import {
 import { z } from "zod";
 import {
   expandPatterns,
-  OrcaError,
-  parseOrcaConfig,
+  OrreryError,
+  parseOrreryConfig,
   parsePromptTemplate,
   parseWorkflow,
   type WorkflowDefinition,
@@ -67,7 +67,7 @@ import {
   type ValidationContext,
   type WorkflowGraph,
   type NodeDef,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   draftGraphKey,
   DraftLayoutSchema,
@@ -91,8 +91,8 @@ import {
   type WorkflowDeleteResult,
   type WorkflowRenameParams,
   type WorkflowRenameResult,
-} from "@orca/protocol";
-import { withFileLock } from "@orca/store";
+} from "@orrery/protocol";
+import { withFileLock } from "@orrery/store";
 import { atomicSource } from "./template-authoring.js";
 
 /** The same bound template authoring puts on one source. */
@@ -149,7 +149,7 @@ function refuse(message: string): never {
   throw new ProtocolFault("CONFIG_STALE", message);
 }
 function invalid(message: string): never {
-  throw new OrcaError("CONFIG_INVALID", message);
+  throw new OrreryError("CONFIG_INVALID", message);
 }
 
 const SnapshotSchema = z.object({ text: z.string(), layout: DraftLayoutSchema });
@@ -365,7 +365,7 @@ export class WorkflowDraftService {
         );
         if (errors.length) invalid(`Fix ${plural(errors.length, "validation error")} before publishing.`);
         const config = await this.options.readConfig();
-        if (!config.generation) throw new OrcaError("NOT_SUPPORTED", "Publishing needs configuration generations.");
+        if (!config.generation) throw new OrreryError("NOT_SUPPORTED", "Publishing needs configuration generations.");
         const created = source.created;
         if (created && !created.covered) invalid(uncovered(created.path, created.pattern));
         if (created && uncoveredTemplate(created)) invalid(uncoveredTemplate(created)!);
@@ -415,7 +415,7 @@ export class WorkflowDraftService {
           if (wroteFile) await undo(source.path, review.text, created ? undefined : source.text);
           if (wroteLayout) await undo(layoutPath, layoutText, previousLayout);
           if (left.length)
-            throw new OrcaError(
+            throw new OrreryError(
               "CONFIG_INVALID",
               `Publishing failed (${cause instanceof Error ? cause.message : String(cause)}) and could not undo its own writes: ${left.join("; ")}. Put ${left.length === 1 ? "that file" : "those files"} right by hand before publishing again.`,
             );
@@ -465,7 +465,7 @@ export class WorkflowDraftService {
         if (apply.outcome === "invalid") {
           const first = apply.validation.errors[0];
           return restore(
-            new OrcaError(
+            new OrreryError(
               "CONFIG_INVALID",
               first
                 ? `Activation refused the published workflow: ${first.path}: ${first.message}`
@@ -517,7 +517,7 @@ export class WorkflowDraftService {
         deletable(params.workflowId, review);
         const config = await this.options.readConfig();
         if (!config.generation)
-          throw new OrcaError("NOT_SUPPORTED", "Deleting a workflow needs configuration generations.");
+          throw new OrreryError("NOT_SUPPORTED", "Deleting a workflow needs configuration generations.");
         const layoutPath = this.layoutPath(source.path, params.workflowId);
         await this.contained(source.path, "The workflow");
         await this.contained(layoutPath, "The workflow's layout file");
@@ -552,7 +552,7 @@ export class WorkflowDraftService {
             }
           }
           if (left.length)
-            throw new OrcaError(
+            throw new OrreryError(
               "CONFIG_INVALID",
               `Deleting failed (${cause instanceof Error ? cause.message : String(cause)}) and could not put back ${left.join("; ")}. Restore ${left.length === 1 ? "that file" : "those files"} by hand.`,
             );
@@ -582,7 +582,7 @@ export class WorkflowDraftService {
         if (apply.outcome === "invalid") {
           const first = apply.validation.errors[0];
           return restore(
-            new OrcaError(
+            new OrreryError(
               "CONFIG_INVALID",
               first
                 ? `Activation refused the configuration without this workflow: ${first.path}: ${first.message}`
@@ -622,7 +622,7 @@ export class WorkflowDraftService {
         renamable(workflowId, plan.review);
         const config = await this.options.readConfig();
         if (!config.generation)
-          throw new OrcaError("NOT_SUPPORTED", "Renaming a workflow needs configuration generations.");
+          throw new OrreryError("NOT_SUPPORTED", "Renaming a workflow needs configuration generations.");
         const newPath = resolve(this.options.baseDir, ...plan.review.newPath.split("/"));
         const oldLayout = this.layoutPath(source.path, workflowId);
         const newLayout = this.layoutPath(newPath, newId);
@@ -675,7 +675,7 @@ export class WorkflowDraftService {
             }
           }
           if (left.length)
-            throw new OrcaError(
+            throw new OrreryError(
               "CONFIG_INVALID",
               `Renaming failed (${cause instanceof Error ? cause.message : String(cause)}) and could not put back ${left.join("; ")}. Restore ${left.length === 1 ? "that file" : "those files"} by hand.`,
             );
@@ -721,7 +721,7 @@ export class WorkflowDraftService {
         if (apply.outcome === "invalid") {
           const first = apply.validation.errors[0];
           return restore(
-            new OrcaError(
+            new OrreryError(
               "CONFIG_INVALID",
               first
                 ? `Activation refused the renamed workflow: ${first.path}: ${first.message}`
@@ -748,7 +748,7 @@ export class WorkflowDraftService {
     layout: string | undefined;
   }> {
     const view = await this.options.readConfig();
-    const config = parseOrcaConfig(view.config.parsed);
+    const config = parseOrreryConfig(view.config.parsed);
     const text = await readBounded(source.path);
     const unchecked: string[] = [];
     const updates: string[] = [];
@@ -856,7 +856,7 @@ export class WorkflowDraftService {
     workflowId: string,
   ): Promise<{ review: WorkflowDeleteResult; text: string }> {
     const view = await this.options.readConfig();
-    const config = parseOrcaConfig(view.config.parsed);
+    const config = parseOrreryConfig(view.config.parsed);
     const text = await readBounded(source.path);
     const usedBy: string[] = [];
     if (config.program.workflow === workflowId) usedBy.push("setting:program.workflow");
@@ -913,7 +913,7 @@ export class WorkflowDraftService {
     await caller.write();
     const { workflowId } = params;
     const view = await this.options.readConfig();
-    const config = parseOrcaConfig(view.config.parsed);
+    const config = parseOrreryConfig(view.config.parsed);
     const target = createTarget(config.workflows, this.options.baseDir);
     if ("reason" in target) invalid(target.reason);
     const registered = await this.scan(config.workflows);
@@ -977,7 +977,7 @@ export class WorkflowDraftService {
   async listNew(caller: DraftCaller): Promise<WorkflowDraftListNewResult> {
     await caller.read();
     const view = await this.options.readConfig();
-    const config = parseOrcaConfig(view.config.parsed);
+    const config = parseOrreryConfig(view.config.parsed);
     const target = createTarget(config.workflows, this.options.baseDir);
     const dir = await this.verifiedDrafts(this.newHome());
     const names = await readdir(dir).catch((error: unknown) => {
@@ -1070,7 +1070,7 @@ export class WorkflowDraftService {
         const path = resolve(this.options.baseDir, ...template.path.split("/"));
         await this.contained(path, `The template '${template.id}'`);
         const there = await readBounded(path).catch((error: unknown) => {
-          if (error instanceof OrcaError)
+          if (error instanceof OrreryError)
             invalid(
               `The template '${template.id}' at ${template.path} cannot be verified: it is not a bounded regular file.`,
             );
@@ -1203,7 +1203,7 @@ export class WorkflowDraftService {
   /** The workflow's source file, or why it cannot be edited here. */
   private async locate(workflowId: string): Promise<{ source?: WorkflowSource; reason?: string }> {
     const view = await this.options.readConfig();
-    const config = parseOrcaConfig(view.config.parsed);
+    const config = parseOrreryConfig(view.config.parsed);
     if (managed(config.workflows)) return { reason: "Workflows from a managed release are read-only here." };
     let found: WorkflowSource | undefined;
     // The last file wins on a duplicate id, as the registry does when it loads them.
@@ -1213,7 +1213,7 @@ export class WorkflowDraftService {
     if (!found) {
       const created = await this.locateNew(workflowId, config.workflows, config.templates);
       if (created) return { source: created };
-      throw new OrcaError("WORKFLOW_NOT_FOUND", `workflow '${workflowId}' is not configured`);
+      throw new OrreryError("WORKFLOW_NOT_FOUND", `workflow '${workflowId}' is not configured`);
     }
     if (found.path.endsWith(".json")) return { source: found, reason: "JSON workflows are read-only here." };
     try {
@@ -1479,8 +1479,8 @@ export function applyOperations(
     try {
       applyOne(document, graphs, op);
     } catch (error) {
-      if (error instanceof OrcaError || error instanceof ProtocolFault) {
-        throw new OrcaError("CONFIG_INVALID", ops.length > 1 ? `Step ${index + 1}: ${error.message}` : error.message);
+      if (error instanceof OrreryError || error instanceof ProtocolFault) {
+        throw new OrreryError("CONFIG_INVALID", ops.length > 1 ? `Step ${index + 1}: ${error.message}` : error.message);
       }
       throw error;
     }
@@ -1874,7 +1874,7 @@ function trimHistory(entries: Snapshot[]): Snapshot[] {
 /* ---------- validation ---------- */
 
 const UNVALIDATED =
-  "ORCA has no active configuration to check this draft against. It can be published once one is active.";
+  "Orrery has no active configuration to check this draft against. It can be published once one is active.";
 
 /**
  * The draft's findings, each placed on a graph and a node or edge. The runtime's own schema

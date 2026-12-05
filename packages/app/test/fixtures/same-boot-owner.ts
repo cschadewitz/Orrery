@@ -10,7 +10,7 @@ const owner = reserveFirstRunOwnership(path);
 const daemon = await startBundledDaemon({
   entry,
   cwd: path,
-  configPath: `${path}/orca.config.yaml`,
+  configPath: `${path}/orrery.config.yaml`,
   firstRunToken: owner.launchToken!(),
   execPath: process.execPath,
   env: { PATH: process.env.PATH ?? "" },

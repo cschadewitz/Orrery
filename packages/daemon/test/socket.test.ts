@@ -13,9 +13,9 @@ import {
   type DaemonNotification,
   type NotificationMessage,
   type NotificationMethod,
-} from "@orca/protocol";
-import { ReadModel, startDaemon, type DaemonHandle } from "@orca/daemon";
-import type { OrcaEventInput } from "@orca/core";
+} from "@orrery/protocol";
+import { ReadModel, startDaemon, type DaemonHandle } from "@orrery/daemon";
+import type { OrreryEventInput } from "@orrery/core";
 import { emptyFixture, type Fixture } from "./fixture.js";
 
 /**
@@ -108,7 +108,7 @@ describe("the WebSocket endpoint", () => {
   async function serve(batchMs?: number): Promise<string> {
     fixture = emptyFixture();
     daemon = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read", "runs.subscribe"],
       auth: { mode: "loopback-unauthenticated" },
       reads: new ReadModel({ orchestrator: fixture.orchestrator }),
@@ -119,17 +119,17 @@ describe("the WebSocket endpoint", () => {
   }
 
   /** Append to the store the way an interpreter would; the daemon is subscribed to it. */
-  async function append(input: OrcaEventInput): Promise<number> {
+  async function append(input: OrreryEventInput): Promise<number> {
     return (await fixture.stores.events.append(input)).seq;
   }
 
-  const stepScheduled = (runId: string, stepRunId: string, nodeId: string): OrcaEventInput => ({
+  const stepScheduled = (runId: string, stepRunId: string, nodeId: string): OrreryEventInput => ({
     type: "step.scheduled",
     runId,
     payload: { stepRunId, nodeId, nodeType: "agent", attempt: 1 },
   });
 
-  const stepCompleted = (runId: string, stepRunId: string): OrcaEventInput => ({
+  const stepCompleted = (runId: string, stepRunId: string): OrreryEventInput => ({
     type: "step.completed",
     runId,
     payload: { stepRunId, result: { artifactIds: [], data: {} } },
@@ -335,7 +335,7 @@ describe("the HTTP path", () => {
   it("is unchanged by the socket: hello still works with no socket at all", async () => {
     fixture = emptyFixture();
     daemon = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read", "runs.subscribe"],
       auth: { mode: "loopback-unauthenticated" },
       reads: new ReadModel({ orchestrator: fixture.orchestrator }),
@@ -356,7 +356,7 @@ describe("the HTTP path", () => {
   it("refuses subscribe over /rpc with NOT_SUPPORTED rather than 'unknown method'", async () => {
     fixture = emptyFixture();
     daemon = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read", "runs.subscribe"],
       auth: { mode: "loopback-unauthenticated" },
       reads: new ReadModel({ orchestrator: fixture.orchestrator }),
@@ -369,7 +369,7 @@ describe("the HTTP path", () => {
   it("has no socket, and no subscription methods, without a source", async () => {
     fixture = emptyFixture();
     daemon = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read"],
       auth: { mode: "loopback-unauthenticated" },
       reads: new ReadModel({ orchestrator: fixture.orchestrator }),

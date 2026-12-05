@@ -1,5 +1,5 @@
 /** Parse explicit typed input values without resolving defaults or duplicating runtime validation. */
-import type { WorkflowInputDeclarationView } from "@orca/protocol";
+import type { WorkflowInputDeclarationView } from "@orrery/protocol";
 
 export type InputParse = { ok: true; value: unknown } | { ok: false; message: string };
 /** Parsing only; authoritative constraints/default resolution belong to daemon preflight. */

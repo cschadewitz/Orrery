@@ -6,7 +6,7 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { PROTOCOL_VERSION, ResponseMessageSchema } from "@orca/protocol";
+import { PROTOCOL_VERSION, ResponseMessageSchema } from "@orrery/protocol";
 
 export const ADMISSION_WORKFLOW = "native-intent-smoke";
 const repoRoot = resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
@@ -35,9 +35,9 @@ async function probeOwnershipFlush(file: string, report: (evidence: OwnershipPro
   // Load this checkout's compiled class explicitly; do not let source aliases or a
   // sibling worktree's dependency links substitute a different implementation.
   const moduleUrl = pathToFileURL(join(repoRoot, "packages/daemon/dist/auth/ownership.js")).href;
-  let ownership: import("@orca/daemon").OwnershipStore | undefined;
+  let ownership: import("@orrery/daemon").OwnershipStore | undefined;
   try {
-    const { OwnershipStore } = (await import(moduleUrl)) as typeof import("@orca/daemon");
+    const { OwnershipStore } = (await import(moduleUrl)) as typeof import("@orrery/daemon");
     ownership = new OwnershipStore(file);
     ownership.record("probe", "probe");
     await ownership.flush("probe");
@@ -103,7 +103,7 @@ async function terminate(child: ChildProcess): Promise<void> {
 }
 
 /**
- * `orca demo` exercises program submission, agents, retries and a dependency graph. None
+ * `orrery demo` exercises program submission, agents, retries and a dependency graph. None
  * of those are prerequisites of the native storage contract. This fixture writes only a
  * workflow/config, then lets the built CLI create all authentication/store state itself.
  * Every admission and receipt still goes through production HTTP and runtime wiring.
@@ -112,7 +112,7 @@ export async function startAdmissionDaemon(
   reportProbe: (evidence: OwnershipProbeEvidence) => void = () => {},
   fixture?: AdmissionFixture,
 ): Promise<AdmissionDaemon> {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), "orca-admission-daemon-")));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "orrery-admission-daemon-")));
   let child: ChildProcess | undefined;
   try {
     await probeOwnershipFlush(join(dir, "ownership-probe.json"), reportProbe);
@@ -129,11 +129,11 @@ export async function startAdmissionDaemon(
         },
       ),
     );
-    const configPath = join(dir, "orca.config.json");
+    const configPath = join(dir, "orrery.config.json");
     await writeFile(
       configPath,
       JSON.stringify({
-        storeDir: ".orca",
+        storeDir: ".orrery",
         workflows: ["intent.yaml"],
         templates: [],
         agents: fixture?.agents(dir) ?? [],
@@ -163,7 +163,7 @@ export async function startAdmissionDaemon(
         while ((end = pending.indexOf("\n")) !== -1) {
           const line = pending.slice(0, end);
           pending = pending.slice(end + 1);
-          const url = /^orca daemon \S+ listening on (http:\/\/127\.0\.0\.1:\d+)\s/.exec(line)?.[1];
+          const url = /^orrery daemon \S+ listening on (http:\/\/127\.0\.0\.1:\d+)\s/.exec(line)?.[1];
           if (url) resolveReady(url);
         }
         if (pending.length > 4096) pending = "";
@@ -195,7 +195,7 @@ export async function startAdmissionDaemon(
         throw new Error(`${method} returned an invalid fixture response`);
       return envelope.result as Record<string, unknown>;
     };
-    await rpc("hello", { client: "orca-native-intent-smoke/0", protocol: PROTOCOL_VERSION });
+    await rpc("hello", { client: "orrery-native-intent-smoke/0", protocol: PROTOCOL_VERSION });
     return {
       url,
       dir,

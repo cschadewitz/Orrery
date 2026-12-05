@@ -1,10 +1,10 @@
 /**
  * Claude Code's offer to retry a refused turn on its fallback model (`onUserDialog`, kind
- * `refusal_fallback_prompt`, #1135) on a Claude Agent SDK session: ORCA turns Claude Code's
+ * `refusal_fallback_prompt`, #1135) on a Claude Agent SDK session: Orrery turns Claude Code's
  * unasked switch off, declares the offer only with somebody to ask, shows it only from the
  * session's model to another model it offers, and retries only on a person's pick of "retry";
  * then the session follows Claude onto the fallback model and says so. Any other answer, none,
- * an offer ORCA cannot show, or another dialog kind is `cancelled`, and a retry nobody picked
+ * an offer Orrery cannot show, or another dialog kind is `cancelled`, and a retry nobody picked
  * stops the session.
  *
  * `claude` is the stand-in (fixtures/claude-sdk-stand-in.mjs): its `refuse` script refuses and
@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ElicitationAnswer, ElicitationForm } from "@orca/core";
+import type { ElicitationAnswer, ElicitationForm } from "@orrery/core";
 import {
   CLAUDE_REFUSAL_SETTINGS,
   openClaudeSdkSession,
@@ -35,7 +35,7 @@ let ws: string;
 let claude: string;
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-fallback-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-fallback-")));
   ws = join(dir, "ws");
   await mkdir(ws, { recursive: true });
   claude = join(dir, "claude");
@@ -158,7 +158,7 @@ describe("Claude Code's offer to retry on its fallback model (#1135)", () => {
     const notice = events.find((e) => e.raw.sessionUpdate === "notice");
     expect(notice?.raw).toMatchObject({
       title: "Claude retried on sonnet",
-      _meta: { orca: { modelFallback: { from: "default", to: "sonnet", scope: "session" } } },
+      _meta: { orrery: { modelFallback: { from: "default", to: "sonnet", scope: "session" } } },
     });
     expect(currentModel(session)).toBe("sonnet");
   });
@@ -225,7 +225,7 @@ describe("Claude Code's offer to retry on its fallback model (#1135)", () => {
     const { session } = await open(retry);
     const { events } = await turn(session, "refuse local");
     expect(events.find((e) => e.raw.sessionUpdate === "notice")?.raw).toMatchObject({
-      _meta: { orca: { modelFallback: { scope: "local" } } },
+      _meta: { orrery: { modelFallback: { scope: "local" } } },
     });
     expect(currentModel(session)).toBe("default");
   });
@@ -301,7 +301,7 @@ describe("Claude Code's offer to retry on its fallback model (#1135)", () => {
     });
   }
 
-  it("keeps ORCA's permission rules on the fallback model: a person's retry allows no tool", async () => {
+  it("keeps Orrery's permission rules on the fallback model: a person's retry allows no tool", async () => {
     const { session, decisions } = await open(retry, {
       agent: {
         id: "claude-sdk",
@@ -324,7 +324,7 @@ describe("Claude Code's offer to retry on its fallback model (#1135)", () => {
     expect(decisions).toContain("fallback:refused");
   });
 
-  it("cancels, nobody asked, a dialog kind ORCA did not declare", async () => {
+  it("cancels, nobody asked, a dialog kind Orrery did not declare", async () => {
     const { session, asked, decisions } = await open(retry);
     const { reply } = await turn(session, "dialog auto_mode_outside_reads");
     expect(reply.answer).toEqual({ behavior: "cancelled" });

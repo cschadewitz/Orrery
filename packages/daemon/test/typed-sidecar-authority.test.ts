@@ -1,6 +1,6 @@
 /** Inactive owner binding: no wire grant method and no live policy mutations. */
 import { describe, expect, it, vi } from "vitest";
-import { strictPermissionRuleRevision } from "@orca/agents";
+import { strictPermissionRuleRevision } from "@orrery/agents";
 import { ruleFixture } from "../../agents/test/strict-permission-fixtures.js";
 import { Authorizer, OwnershipStore, type Principal, type ResourceResolver } from "../src/auth/index.js";
 const original: Principal = {

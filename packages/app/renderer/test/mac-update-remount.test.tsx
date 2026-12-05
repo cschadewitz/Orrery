@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { stripTypeScriptTypes } from "node:module";
 import { runInNewContext } from "node:vm";
 import type { BrowserWindow, IpcMain } from "electron";
-import type { OrcaBridge } from "../../src/bridge.js";
+import type { OrreryBridge } from "../../src/bridge.js";
 import { MacUpdateWindows } from "../../src/main/mac-update-windows.js";
 import { NonceDraftGuard } from "../../src/main/update-ipc.js";
 import { UpdateControl } from "../src/chrome/update-control.js";
@@ -26,7 +26,7 @@ function runtime() {
   const ipc = new EventEmitter();
   const renderer = new EventEmitter();
   let enabled = true;
-  let bridge!: OrcaBridge;
+  let bridge!: OrreryBridge;
   const contents = Object.assign(new EventEmitter(), {
     id: 1,
     mainFrame: { processId: 1, routingId: 1 },
@@ -48,13 +48,13 @@ function runtime() {
     process: { platform: "darwin" },
     require: () => ({
       contextBridge: {
-        exposeInMainWorld: (_name: string, value: OrcaBridge) => {
+        exposeInMainWorld: (_name: string, value: OrreryBridge) => {
           bridge = value;
         },
       },
       ipcRenderer: Object.assign(renderer, {
         sendSync: (channel: string) =>
-          channel === "orca:daemon.read" ? { epoch: 1 } : { phase: "unavailable", current: "fixture" },
+          channel === "orrery:daemon.read" ? { epoch: 1 } : { phase: "unavailable", current: "fixture" },
         send: (channel: string, value: unknown) =>
           ipc.emit(channel, { sender: contents, senderFrame: contents.mainFrame }, value),
         invoke: async () => ({ ok: true, result: {} }),
@@ -78,13 +78,13 @@ it.each([false, true])(
     const h = harness("darwin");
     const view = (key: number) => (
       <h.Providers>
-        <div className="orca-window">
+        <div className="orrery-window">
           <UpdateControl key={key} />
         </div>
       </h.Providers>
     );
     const mounted = render(view(0));
-    const root = document.querySelector<HTMLElement>(".orca-window")!;
+    const root = document.querySelector<HTMLElement>(".orrery-window")!;
     root.inert = priorInert;
     try {
       if (!priorInert) {
@@ -93,7 +93,7 @@ it.each([false, true])(
         expect(root.inert).toBe(true);
         expect(r.enabled()).toBe(false);
         act(() => mounted.rerender(view(1)));
-        expect(document.querySelector(".orca-window")).toBe(root);
+        expect(document.querySelector(".orrery-window")).toBe(root);
         expect(root.inert).toBe(true);
         expect(r.guard.valid()).toBe(true);
         expect(await prepared.lease.release()).toBe("released");

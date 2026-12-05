@@ -60,7 +60,7 @@ export function CanvasControls({
 }: CanvasControlsProps): JSX.Element {
   const level = zoomPercent(scale);
   return (
-    <div className="orca-canvasctl" role="group" aria-label={label}>
+    <div className="orrery-canvasctl" role="group" aria-label={label}>
       <IconButton
         name="Zoom out"
         keyHint="-"
@@ -76,7 +76,7 @@ export function CanvasControls({
       <Button
         size="sm"
         tone="ghost"
-        className="orca-canvasctl__level"
+        className="orrery-canvasctl__level"
         aria-label={`Reset the zoom and the pan, now ${level}`}
         title="Reset the zoom and the pan (0)"
         onClick={onRest}
@@ -90,7 +90,7 @@ export function CanvasControls({
         onClick={onZoomIn}
         disabledReason={canZoom(scale, 1) ? undefined : `Zoomed in as far as the canvas goes, ${zoomPercent(ZOOM_MAX)}`}
       />
-      <span className="orca-canvasctl__rule" aria-hidden="true" />
+      <span className="orrery-canvasctl__rule" aria-hidden="true" />
       <IconButton name="Zoom to fit the whole graph" icon="fit" onClick={onFit} />
       {onToggleDirection && (
         <IconButton
@@ -123,7 +123,7 @@ function IconButton({ name, keyHint, icon, onClick, disabledReason }: IconButton
     <Button
       size="sm"
       tone="ghost"
-      className="orca-canvasctl__icon-btn"
+      className="orrery-canvasctl__icon-btn"
       aria-label={name}
       /* Button puts the reason in the title only when it is disabled; this is the title in
          both states, so the tooltip is never empty. */
@@ -177,7 +177,7 @@ function CanvasIcon({ kind }: { kind: IconKind }): JSX.Element {
     }
   })();
   return (
-    <svg className="orca-canvasctl__icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+    <svg className="orrery-canvasctl__icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
       {shape}
     </svg>
   );

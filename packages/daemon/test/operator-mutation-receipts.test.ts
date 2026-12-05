@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OrcaError, type SubmissionService } from "@orca/core";
-import { FileExecutionStore } from "@orca/store";
+import { OrreryError, type SubmissionService } from "@orrery/core";
+import { FileExecutionStore } from "@orrery/store";
 import type { DirectAdmissionAuthority } from "../../core/src/model/admission-retry.js";
 import { RegisteredRetryClaims } from "../../engine/src/admission-retry.js";
 import { DirectAdmissionService } from "../../engine/src/direct-admission.js";
@@ -23,11 +23,11 @@ afterEach(async () => {
 async function fixture(kind: "request" | "direct") {
   const f = submissionFixture();
   await f.ready();
-  const directory = await mkdtemp(join(tmpdir(), "orca-operator-receipts-"));
+  const directory = await mkdtemp(join(tmpdir(), "orrery-operator-receipts-"));
   directories.push(directory);
   const faults = {
-    conflict: () => new OrcaError("RUN_STATE", "conflicting intent"),
-    limit: () => new OrcaError("RUN_STATE", "retry limit"),
+    conflict: () => new OrreryError("RUN_STATE", "conflicting intent"),
+    limit: () => new OrreryError("RUN_STATE", "retry limit"),
   };
   const claims = new RegisteredRetryClaims(
     new FileRetryClaimStore({

@@ -43,7 +43,7 @@ function ConnectedTemplates({
   useUpdateDraft(busy);
   const announce = useAnnounce();
   const current = studio.adapter.current;
-  const live = window.orca.connection.read();
+  const live = window.orrery.connection.read();
   const available = !state.edits.length && !state.busy && !state.blocked && live.state === "live";
   const publicationAvailable = available && live.methods?.includes("templates.publish");
   const run = async (action: () => Promise<void>) => {
@@ -87,7 +87,7 @@ function ConnectedTemplates({
     }
   };
   return (
-    <div className="orca-template-editor" aria-label="Edit prompt template">
+    <div className="orrery-template-editor" aria-label="Edit prompt template">
       <Text style="caption">
         Review a prompt template's changes, then Save and apply: the source is saved and future launches use it. Keep
         other edits until the current source is saved or explicitly discarded.
@@ -109,7 +109,7 @@ function ConnectedTemplates({
           help="Copy these exact bytes to export the source. This does not publish externally."
         >
           {(control) => (
-            <textarea {...control} className={`orca-yaml ${textClass("mono-log")}`} readOnly value={exported.text} />
+            <textarea {...control} className={`orrery-yaml ${textClass("mono-log")}`} readOnly value={exported.text} />
           )}
         </ConfigField>
       )}
@@ -132,9 +132,9 @@ function ConnectedTemplates({
               asset.source.state === "available" && (
                 <details key={asset.key}>
                   <summary>{asset.id}: current saved source</summary>
-                  <pre className={`orca-yaml ${textClass("mono-log")}`}>{asset.source.text}</pre>
+                  <pre className={`orrery-yaml ${textClass("mono-log")}`}>{asset.source.text}</pre>
                   {studio.controller.exportSource(asset.key) !== undefined && (
-                    <pre aria-label="Retained prompt template text" className={`orca-yaml ${textClass("mono-log")}`}>
+                    <pre aria-label="Retained prompt template text" className={`orrery-yaml ${textClass("mono-log")}`}>
                       {studio.controller.exportSource(asset.key)}
                     </pre>
                   )}

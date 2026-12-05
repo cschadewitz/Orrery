@@ -15,7 +15,7 @@ import {
   type RecoveryStep,
   type RunOperationsView,
   type RunSummaryView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 /**
  * What the words below read from a run: a board card's `RunSummaryView`, or a machine's run
@@ -118,7 +118,7 @@ const nodes = (steps: readonly RecoveryStep[]): string => [...new Set(steps.map(
 export function recoveryLines(assessment: RecoveryAssessment): string[] {
   const lines: string[] = [];
   if (assessment.uncertain.length)
-    lines.push(`Review first: ${nodes(assessment.uncertain)} may have acted outside ORCA`);
+    lines.push(`Review first: ${nodes(assessment.uncertain)} may have acted outside Orrery`);
   const options = OPTION_ORDER.map((kind) => assessment.options.find((o) => o.kind === kind)).filter(
     (o): o is RecoveryOption => o !== undefined,
   );

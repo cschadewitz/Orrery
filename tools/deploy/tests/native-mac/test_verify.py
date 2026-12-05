@@ -40,8 +40,8 @@ class FixtureTests(unittest.TestCase):
             shutil.rmtree(self.fixture)
         write_fixture(self.fixture)
         self.root = self.fixture / "delivery"
-        self.app = self.fixture / "ORCA.app"
-        self.identity_path = self.app / "Contents/Resources/orca-build.json"
+        self.app = self.fixture / "Orrery.app"
+        self.identity_path = self.app / "Contents/Resources/orrery-build.json"
         self.plist_path = self.app / "Contents/Info.plist"
         self.manifest_path = self.root / verify.MANIFEST
         self.sums_path = self.root / "SHA256SUMS"
@@ -90,7 +90,7 @@ class FixtureTests(unittest.TestCase):
         plist = plistlib.loads(self.plist_path.read_bytes())
         plist["CFBundleIdentifier"] = "dev.orca.desktop"
         self.plist_path.write_bytes(plistlib.dumps(plist))
-        self.fails("identity.bundleId: expected com.schadewitz.orca")
+        self.fails("identity.bundleId: expected com.schadewitz.orrery")
 
     def test_candidate_mode_rejected_even_without_files(self):
         result = self.cli("--mode", "candidate")
@@ -231,7 +231,7 @@ class FixtureTests(unittest.TestCase):
                 self.fails("exactly one DMG and one ZIP")
 
     def test_filename_version_and_architecture_consistency(self):
-        for name in ("ORCA-1.0.0-mac-arm64.dmg", "ORCA-0.0.0-fixture.1-mac-x64.dmg", "subdir/file.dmg"):
+        for name in ("Orrery-1.0.0-mac-arm64.dmg", "Orrery-0.0.0-fixture.1-mac-x64.dmg", "subdir/file.dmg"):
             with self.subTest(name=name):
                 self.manifest["artifacts"][0]["path"] = name
                 self.save()
@@ -313,8 +313,8 @@ class FixtureTests(unittest.TestCase):
     def test_symlink_escapes_for_all_read_boundaries(self):
         names = [verify.MANIFEST, "SHA256SUMS", self.manifest["artifacts"][0]["path"],
                  self.manifest["evidence"][0]["path"], "evidence", "app-identity", "app-daemon", "app-plist"]
-        app_paths = {"app-identity": "Contents/Resources/orca-build.json",
-                     "app-daemon": "Contents/Resources/daemon/orca-daemon.mjs", "app-plist": "Contents/Info.plist"}
+        app_paths = {"app-identity": "Contents/Resources/orrery-build.json",
+                     "app-daemon": "Contents/Resources/daemon/orrery-daemon.mjs", "app-plist": "Contents/Info.plist"}
         for name in names:
             with self.subTest(name=name):
                 self.reset()
@@ -388,7 +388,7 @@ class FixtureTests(unittest.TestCase):
         self.check()
 
     def test_modified_daemon(self):
-        (self.app / "Contents/Resources/daemon/orca-daemon.mjs").write_bytes(b"modified fixture\n")
+        (self.app / "Contents/Resources/daemon/orrery-daemon.mjs").write_bytes(b"modified fixture\n")
         self.fails("fixture daemon: digest mismatch")
 
     def test_plist_fields_compared_verbatim(self):

@@ -1,6 +1,6 @@
 /**
- * `orca recovery` text (#357 phase 1): every blocker in words, uncertain effects called out, nothing
- * implied run; and `orca recovery review` (phase 2), the one subcommand that writes.
+ * `orrery recovery` text (#357 phase 1): every blocker in words, uncertain effects called out, nothing
+ * implied run; and `orrery recovery review` (phase 2), the one subcommand that writes.
  */
 import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,10 +11,10 @@ import {
   reduceRun,
   RECOVERY_BLOCKER_TEXT,
   RECOVERY_UNVERIFIED_TEXT,
-  type OrcaEventInput,
+  type OrreryEventInput,
   type StepRun,
-} from "@orca/core";
-import { fileStores } from "@orca/store";
+} from "@orrery/core";
+import { fileStores } from "@orrery/store";
 import { main } from "../src/main.js";
 import { commands, type CommandContext } from "../src/commands/index.js";
 import { formatRecovery } from "../src/commands/recovery.js";
@@ -48,9 +48,9 @@ async function tree(dir: string): Promise<string[]> {
 }
 
 it("the command reads a real store and writes nothing anywhere under the workspace", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-recovery-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-recovery-"));
   dirs.push(dir);
-  await writeFile(join(dir, "orca.config.yaml"), "version: 1\nworkflows: [gated.yaml]\ntemplates: []\n", "utf8");
+  await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: [gated.yaml]\ntemplates: []\n", "utf8");
   await writeFile(
     join(dir, "gated.yaml"),
     `
@@ -81,7 +81,7 @@ edges:
   expect(text).toContain("Resume: not blocked, but unverified");
   expect(text).toContain(RECOVERY_UNVERIFIED_TEXT["generation-restore"]);
   expect(text).toContain(
-    "gate attempt 1: did not complete; it acts only inside ORCA and starts again; asks a person again",
+    "gate attempt 1: did not complete; it acts only inside Orrery and starts again; asks a person again",
   );
   expect(text).not.toContain("Review before anything runs these again");
   expect(text).toContain(RECOVERY_BLOCKER_TEXT["not-terminal"]);
@@ -99,9 +99,9 @@ edges:
 });
 
 it("review records the operator's decision once, and resume then runs the step again", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-recovery-review-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-recovery-review-"));
   dirs.push(dir);
-  await writeFile(join(dir, "orca.config.yaml"), "version: 1\nworkflows: [gated.yaml]\ntemplates: []\n", "utf8");
+  await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: [gated.yaml]\ntemplates: []\n", "utf8");
   await writeFile(
     join(dir, "gated.yaml"),
     `
@@ -121,9 +121,9 @@ edges:
   const started = ctx(dir, ["gated"]);
   expect(await commands.run!.run(started.context)).toBe(3);
   const runId = /^run (run_\S+)/m.exec(started.lines.join("\n"))![1]!;
-  // A process resumed the run and died inside a step that can act outside ORCA.
-  const stores = fileStores(join(dir, ".orca"));
-  const e = (event: Omit<OrcaEventInput, "runId">) => stores.events.append({ ...event, runId } as OrcaEventInput);
+  // A process resumed the run and died inside a step that can act outside Orrery.
+  const stores = fileStores(join(dir, ".orrery"));
+  const e = (event: Omit<OrreryEventInput, "runId">) => stores.events.append({ ...event, runId } as OrreryEventInput);
   await e({ type: "run.resumed", payload: {} } as never);
   await e({
     type: "step.scheduled",
@@ -138,7 +138,7 @@ edges:
   const before = (await stores.events.read(runId)).length;
   await expect(commands.resume!.run(ctx(dir, [runId]).context)).rejects.toMatchObject({
     code: "EFFECT_REVIEW_REQUIRED",
-    message: expect.stringContaining(`orca recovery review ${runId} s_x`),
+    message: expect.stringContaining(`orrery recovery review ${runId} s_x`),
   });
   expect(await stores.events.read(runId)).toHaveLength(before);
 
@@ -232,9 +232,9 @@ it("lists options with reasons, the uncertain step, and one checkpoint in detail
 });
 
 it("start begins one checkpoint attempt per retry key and follows it", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-recovery-start-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-recovery-start-"));
   dirs.push(dir);
-  await writeFile(join(dir, "orca.config.yaml"), "version: 1\nworkflows: [pick.yaml]\ntemplates: []\n", "utf8");
+  await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: [pick.yaml]\ntemplates: []\n", "utf8");
   await writeFile(
     join(dir, "pick.yaml"),
     `
@@ -260,7 +260,7 @@ edges:
   const first = ctx(dir, ["start", runId], { "idempotency-key": "again" });
   // The attempt takes the same failing decision again: it is followed to its end, as `run` does.
   expect(await commands.recovery!.run(first.context)).toBe(2);
-  const stores = fileStores(join(dir, ".orca"));
+  const stores = fileStores(join(dir, ".orrery"));
   const runs = await stores.events.listRuns();
   const attemptId = runs.find((id) => id !== runId)!;
   const attempt = reduceRun(await stores.events.read(attemptId));

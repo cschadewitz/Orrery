@@ -13,7 +13,7 @@
  *   how `risk.raised` (`risk.id`), `risk.updated` (`riskId`) and anything later that names
  *   the risk all come back without a list of event types to keep in step.
  */
-import type { PlanItemView, PlanJournalEntryView, RiskView } from "@orca/protocol";
+import type { PlanItemView, PlanJournalEntryView, RiskView } from "@orrery/protocol";
 import { countedOf } from "../ui/count.js";
 
 /** Whether any string anywhere in `value` is one of `needles`. Iterative: a payload is data. */

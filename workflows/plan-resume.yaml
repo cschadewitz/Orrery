@@ -1,14 +1,14 @@
-# Resume a long-lived plan: re-schedule everything ORCA is tracking (across
+# Resume a long-lived plan: re-schedule everything Orrery is tracking (across
 # requests), gate, and dispatch whatever became ready - items that were deferred
 # because they waited on another request, an external, or a decision.
-# Run with: orca plan dispatch <planKey>   (or: orca run plan-resume --var plan=<key>)
+# Run with: orrery plan dispatch <planKey>   (or: orrery run plan-resume --var plan=<key>)
 id: plan-resume
 name: Plan resume (schedule -> gate -> dispatch across the plan)
 version: "1"
 inputs:
   plan: Plan key to resume.
 vars:
-  # Default item workflow; `orca plan dispatch` overrides it with `program.itemWorkflow`.
+  # Default item workflow; `orrery plan dispatch` overrides it with `program.itemWorkflow`.
   itemWorkflow: ai-sdlc
   maxAutoApproveItems: 12
 start: start

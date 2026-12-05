@@ -4,12 +4,12 @@
  * edit changes before it is saved and applied. Static: no skill content is read and no host
  * is contacted. Only identities and sources leave here, never a definition.
  */
-import { OrcaConfigSchema, resolveCapabilities } from "@orca/core";
-import type { ConfigEffectiveCapabilities } from "@orca/protocol";
+import { OrreryConfigSchema, resolveCapabilities } from "@orrery/core";
+import type { ConfigEffectiveCapabilities } from "@orrery/protocol";
 
 /** `undefined` when the value is not a valid configuration: there is no set to report. */
 export function effectiveCapabilities(raw: unknown): ConfigEffectiveCapabilities | undefined {
-  const parsed = OrcaConfigSchema.safeParse(raw ?? {});
+  const parsed = OrreryConfigSchema.safeParse(raw ?? {});
   if (!parsed.success) return undefined;
   const agents: ConfigEffectiveCapabilities["agents"] = {};
   for (const agent of parsed.data.agents) {

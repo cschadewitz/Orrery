@@ -88,8 +88,10 @@ export function deferred<T>() {
 
 /** The launch preview card, found by its eyebrow. */
 export function launchPreview(): HTMLElement {
-  const eyebrow = [...document.querySelectorAll(".orca-card__eyebrow")].find((e) => e.textContent === "Launch preview");
-  const card = eyebrow?.closest<HTMLElement>(".orca-card");
+  const eyebrow = [...document.querySelectorAll(".orrery-card__eyebrow")].find(
+    (e) => e.textContent === "Launch preview",
+  );
+  const card = eyebrow?.closest<HTMLElement>(".orrery-card");
   if (!card) throw new Error("no launch preview on screen");
   return card;
 }
@@ -100,7 +102,7 @@ export function launchPreview(): HTMLElement {
  * `<dt>` with its `<dd>`.
  */
 export function previewed(name: string): string {
-  const term = [...launchPreview().querySelectorAll("dl.orca-kv > .orca-kv__item > dt")].find(
+  const term = [...launchPreview().querySelectorAll("dl.orrery-kv > .orrery-kv__item > dt")].find(
     (dt) => dt.textContent === name,
   );
   const value = term?.nextElementSibling;

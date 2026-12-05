@@ -99,7 +99,7 @@ describe("a minor's life through the plan, against real refs", () => {
   const commit = (cwd, version, file = "package.json") => {
     writeFileSync(
       join(cwd, file),
-      file === "package.json" ? `${JSON.stringify({ name: "orca", version })}\n` : version,
+      file === "package.json" ? `${JSON.stringify({ name: "orrery", version })}\n` : version,
     );
     git(cwd, "add", "-A");
     git(cwd, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", `${file} ${version}`);
@@ -109,7 +109,7 @@ describe("a minor's life through the plan, against real refs", () => {
   let origin;
   let clone;
   beforeEach(() => {
-    work = mkdtempSync(join(tmpdir(), "orca-plan-"));
+    work = mkdtempSync(join(tmpdir(), "orrery-plan-"));
     origin = join(work, "origin");
     mkdirSync(origin);
     git(origin, "init", "-q", "-b", "main");

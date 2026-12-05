@@ -1,6 +1,6 @@
 /** Windows local workspaces and POSIX remote workspaces share conservative path matching. */
 import { expect, it } from "vitest";
-import { normalizePermissionPath, permissionPathForms, workspaceRelativePath } from "@orca/core";
+import { normalizePermissionPath, permissionPathForms, workspaceRelativePath } from "@orrery/core";
 
 it("makes drive-rooted paths relative only within the same workspace", () => {
   expect(permissionPathForms("c:\\work\\src\\a.ts", "C:\\work")).toEqual(["C:/work/src/a.ts", "src/a.ts"]);

@@ -1,4 +1,4 @@
-// `pnpm --filter @orca/app dev`: the Vite dev server for the renderer plus an Electron
+// `pnpm --filter @orrery/app dev`: the Vite dev server for the renderer plus an Electron
 // process pointed at it, in one foreground command.
 //
 // Why a script rather than two package scripts and `concurrently`: Electron has to start
@@ -30,20 +30,20 @@ function run(command, args, cwd) {
 // the project references mean this also builds protocol and whatever it needs. The preload
 // is a second project because it alone is emitted as CommonJS (tsconfig.preload.json), and
 // it references packages/app/tsconfig.json, so building it builds main first.
-console.log("[orca] building main and preload…");
+console.log("[orrery] building main and preload…");
 await run("pnpm", ["exec", "tsc", "-b", "packages/app/tsconfig.preload.json"], repoRoot);
 
 const server = await createServer({ configFile: fileURLToPath(new URL("../vite.config.ts", import.meta.url)) });
 await server.listen();
 const url = server.resolvedUrls?.local[0];
 if (!url) throw new Error("the Vite dev server did not report a local URL");
-console.log(`[orca] renderer dev server on ${url}`);
+console.log(`[orrery] renderer dev server on ${url}`);
 
 const electron = spawn("pnpm", ["exec", "electron", "."], {
   cwd: appDir,
   stdio: "inherit",
   shell: process.platform === "win32",
-  env: { ...process.env, ORCA_RENDERER_URL: url },
+  env: { ...process.env, ORRERY_RENDERER_URL: url },
 });
 
 let shuttingDown = false;
@@ -56,7 +56,7 @@ const shutdown = async (code) => {
 
 electron.on("exit", (code) => void shutdown(code ?? 0));
 electron.on("error", (e) => {
-  console.error("[orca] could not start Electron:", e.message);
+  console.error("[orrery] could not start Electron:", e.message);
   void shutdown(1);
 });
 // Ctrl-C reaches Electron too (same process group); this closes the dev server behind it.

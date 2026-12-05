@@ -8,7 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { WorkflowDraftDryRunResult } from "@orca/protocol";
+import type { WorkflowDraftDryRunResult } from "@orrery/protocol";
 import { editorNodeDomId } from "../src/workflow/editor/editor-canvas.js";
 import { choicePoints, DryRunPanel, traceOf } from "../src/workflow/editor/dry-run-panel.js";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
@@ -77,7 +77,7 @@ function held(revision: number): WorkflowDraftDryRunResult {
 }
 
 async function openEditor(options: { dryRunMethod?: boolean } = {}) {
-  const fake = installBridge({ deepLink: "orca://workflow/ai-sdlc" });
+  const fake = installBridge({ deepLink: "orrery://workflow/ai-sdlc" });
   teardown.push(fake.install());
   const drafts = draftBridge(fake, { base: GATED, dryRun: (revision) => held(revision) });
   if (options.dryRunMethod === false)
@@ -140,7 +140,7 @@ describe("the editor's dry run", () => {
 
     // The node it never reached is drawn untaken on the canvas, and says so to a reader.
     const shipped = document.getElementById(editorNodeDomId("shipped"));
-    expect(shipped?.closest(".orca-node--untaken") ?? shipped?.querySelector(".orca-node--untaken")).toBeTruthy();
+    expect(shipped?.closest(".orrery-node--untaken") ?? shipped?.querySelector(".orrery-node--untaken")).toBeTruthy();
   });
 
   it("keeps an older result readable but stops drawing it once the draft moves on", async () => {
@@ -149,11 +149,11 @@ describe("the editor's dry run", () => {
     const panel = await screen.findByRole("region", { name: "Dry run" });
     fireEvent.click(within(panel).getByRole("button", { name: "Run a dry run" }));
     await waitFor(() => expect(within(panel).getByText("failed · dry")).toBeTruthy());
-    expect(document.querySelectorAll(".orca-node--untaken").length).toBeGreaterThan(0);
+    expect(document.querySelectorAll(".orrery-node--untaken").length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole("button", { name: "Tidy layout" }));
     await waitFor(() => expect(panel.textContent).toContain("The draft has changed since"));
-    expect(document.querySelectorAll(".orca-node--untaken")).toHaveLength(0);
+    expect(document.querySelectorAll(".orrery-node--untaken")).toHaveLength(0);
   });
 });
 
@@ -188,7 +188,7 @@ describe("the editor's dry run, against a moving draft or target", () => {
     await act(async () => {});
     expect(within(panel).queryByText("failed · dry")).toBeNull();
     expect(within(panel).queryByRole("button", { name: "Open in Runs" })).toBeNull();
-    expect(document.querySelectorAll(".orca-node--untaken")).toHaveLength(0);
+    expect(document.querySelectorAll(".orrery-node--untaken")).toHaveLength(0);
   });
 
   it("sends nothing when the app is pointed at another daemon while the dry run waits in the queue", async () => {
@@ -236,7 +236,7 @@ describe("the editor's dry run, against a moving draft or target", () => {
     await act(async () => {});
     expect(within(panel).queryByText("failed · dry")).toBeNull();
     expect(within(panel).queryByRole("button", { name: "Open in Runs" })).toBeNull();
-    expect(document.querySelectorAll(".orca-node--untaken")).toHaveLength(0);
+    expect(document.querySelectorAll(".orrery-node--untaken")).toHaveLength(0);
 
     // Pressed again under the new grant: that one is shown.
     fireEvent.click(within(panel).getByRole("button", { name: "Run a dry run" }));
@@ -310,7 +310,7 @@ describe("the prompts a dry run simulates (#1380)", () => {
     });
     expect(screen.getByRole("heading", { name: "Simulated prompts" })).toBeTruthy();
     expect(screen.getByText(/No agent was called/)).toBeTruthy();
-    const summaries = [...document.querySelectorAll(".orca-wfedit__dryrun-prompt summary")].map((s) => s.textContent);
+    const summaries = [...document.querySelectorAll(".orrery-wfedit__dryrun-prompt summary")].map((s) => s.textContent);
     expect(summaries).toEqual(["build", "build · visit 2 · cut short", "child run · review"]);
     expect(screen.getByRole("region", { name: "Simulated prompt for build" }).textContent).toBe(
       "Build it.\n\n## Deliverables\n\n- **code** at `dry-run:/x`",

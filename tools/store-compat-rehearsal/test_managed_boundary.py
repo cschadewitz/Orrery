@@ -4,12 +4,12 @@ The previous release carries the contract v0.6.0 shipped; the candidate carries 
 checkout's release-compatibility.json. No service, network, credential, operator store or
 real release pointer is touched: systemctl, health, the admission barrier and process
 inspection are recorders, and exec is patched. The rows are the M-rows of
-docs/preparation/store-compatibility-rehearsal/README.md.
+docs/archive/preparation/store-compatibility-rehearsal/README.md.
 
-ORCA_REHEARSAL_ADAPTER runs the same rows against another orca-release.py - for example the
-v0.6.0 blob (`git show v0.6.0:tools/deploy/orca-release.py`), which is the adapter an
+ORRERY_REHEARSAL_ADAPTER runs the same rows against another orrery-release.py - for example the
+v0.6.0 blob (`git show v0.6.0:tools/deploy/orrery-release.py`), which is the adapter an
 installed v0.6.0 host actually runs, because the bootstrap copies it outside releases/.
-ORCA_REHEARSAL_NODE (a Node 24 executable, after `pnpm install`) adds the opt-in check of
+ORRERY_REHEARSAL_NODE (a Node 24 executable, after `pnpm install`) adds the opt-in check of
 that adapter's health RPC against this checkout's real token-authenticated daemon.
 """
 import hashlib
@@ -28,8 +28,8 @@ import urllib.error
 from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[2]
-ADAPTER = Path(os.environ.get("ORCA_REHEARSAL_ADAPTER") or REPO / "tools/deploy/orca-release.py").resolve()
-spec = importlib.util.spec_from_file_location("orca_release_under_rehearsal", ADAPTER)
+ADAPTER = Path(os.environ.get("ORRERY_REHEARSAL_ADAPTER") or REPO / "tools/deploy/orrery-release.py").resolve()
+spec = importlib.util.spec_from_file_location("orrery_release_under_rehearsal", ADAPTER)
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
 
@@ -40,8 +40,8 @@ CANDIDATE = json.loads((REPO / "release-compatibility.json").read_text())
 # Deliberately implausible and named nowhere else: no real candidate is chosen here, and the
 # epoch comparison runs before any version comparison.
 CANDIDATE_VERSION = "999.0.0"
-OPERATOR_STATE = (".orca", ".orca-kepler", "orca.yaml", "kepler.yaml", "credentials")
-CLEAN_ENV = {key: value for key, value in os.environ.items() if not key.startswith("ORCA_")}
+OPERATOR_STATE = (".orrery", ".orrery-kepler", "orrery.yaml", "kepler.yaml", "credentials")
+CLEAN_ENV = {key: value for key, value in os.environ.items() if not key.startswith("ORRERY_")}
 
 
 def digest(path):
@@ -50,13 +50,13 @@ def digest(path):
 
 class ManagedStoreBoundary(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix="orca-store-boundary-")
+        self.temporary = tempfile.TemporaryDirectory(prefix="orrery-store-boundary-")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name).resolve()
         self.config = {"root": str(self.root), "launchAudit": "all-cli-acp-and-daemon-launches-migrated",
-                       "cwd": str(self.root), "cliConfig": str(self.root / "orca.yaml"),
-                       "acpConfig": str(self.root / "kepler.yaml"), "daemonConfig": str(self.root / "orca.yaml"),
-                       "url": "http://127.0.0.1:6722", "service": "orca", "repository": "unused/rehearsal"}
+                       "cwd": str(self.root), "cliConfig": str(self.root / "orrery.yaml"),
+                       "acpConfig": str(self.root / "kepler.yaml"), "daemonConfig": str(self.root / "orrery.yaml"),
+                       "url": "http://127.0.0.1:6722", "service": "orrery", "repository": "unused/rehearsal"}
         self.manifest = self.root / "deployment.json"
         self.manifest.write_text(json.dumps(self.config))
         for name in OPERATOR_STATE:
@@ -75,7 +75,7 @@ class ManagedStoreBoundary(unittest.TestCase):
     def make_release(self, version, contract):
         path = self.root / "releases" / ("v" + version)
         path.mkdir(parents=True)
-        release.write_json(path / ".orca-release.json",
+        release.write_json(path / ".orrery-release.json",
                            {"version": version, "node": sys.executable, "compatibility": contract})
         return path
 
@@ -99,7 +99,7 @@ class ManagedStoreBoundary(unittest.TestCase):
         self.assertFalse(self.deployment.pending.exists())
         self.assert_untouched(self.previous)
         # The staged candidate is left for inspection; nothing deletes it.
-        self.assertTrue((self.candidate / ".orca-release.json").exists())
+        self.assertTrue((self.candidate / ".orrery-release.json").exists())
 
     def test_m3_recovery_refuses_a_cross_epoch_journal_and_keeps_launchers_closed(self):
         record = {"previous": str(self.previous), "candidate": str(self.candidate), "token": "t", "opened": False}
@@ -115,7 +115,7 @@ class ManagedStoreBoundary(unittest.TestCase):
             execute.assert_not_called()
             # The daemon is still started, but under the durable closed-admission file.
             self.deployment.launch("daemon", [])
-            self.assertEqual(execute.call_args.args[2]["ORCA_ADMISSION_FILE"], str(self.deployment.pending))
+            self.assertEqual(execute.call_args.args[2]["ORRERY_ADMISSION_FILE"], str(self.deployment.pending))
         refused = self.adapter("recover")
         self.assertEqual(refused.returncode, 1)
         self.assertIn("Store compatibility changed", refused.stderr)
@@ -146,8 +146,8 @@ class ManagedStoreBoundary(unittest.TestCase):
         self.assertIn(str(self.candidate / "packages/cli/dist/main.js"), execute.call_args.args[1])
 
     def test_m7_a_release_without_its_pinned_toolchain_cannot_be_used(self):
-        meta = json.loads((self.previous / ".orca-release.json").read_text())
-        release.write_json(self.previous / ".orca-release.json", {**meta, "node": str(self.root / "missing-node")})
+        meta = json.loads((self.previous / ".orrery-release.json").read_text())
+        release.write_json(self.previous / ".orrery-release.json", {**meta, "node": str(self.root / "missing-node")})
         with self.assertRaisesRegex(RuntimeError, "Pinned Node executable is missing"):
             release.metadata(self.previous)
         with patch.object(os, "execve") as execute:
@@ -156,17 +156,17 @@ class ManagedStoreBoundary(unittest.TestCase):
             execute.assert_not_called()
 
 
-@unittest.skipUnless(os.environ.get("ORCA_REHEARSAL_NODE"), "Set ORCA_REHEARSAL_NODE to a Node 24 after pnpm install")
+@unittest.skipUnless(os.environ.get("ORRERY_REHEARSAL_NODE"), "Set ORRERY_REHEARSAL_NODE to a Node 24 after pnpm install")
 class AdapterAgainstCandidateDaemon(unittest.TestCase):
     """M2: whether this adapter can health-check the candidate's default token-mode daemon."""
 
     def test_m2_health_rpc_against_the_token_authenticated_daemon(self):
-        with tempfile.TemporaryDirectory(prefix="orca-adapter-auth-") as temporary:
+        with tempfile.TemporaryDirectory(prefix="orrery-adapter-auth-") as temporary:
             workspace = Path(temporary).resolve()
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
-            daemon = subprocess.Popen([os.environ["ORCA_REHEARSAL_NODE"], "--import", "tsx", "packages/cli/src/main.ts",
+            daemon = subprocess.Popen([os.environ["ORRERY_REHEARSAL_NODE"], "--import", "tsx", "packages/cli/src/main.ts",
                                        "--cwd", str(workspace), "serve", "--port", str(port)],
                                       cwd=REPO, env=CLEAN_ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
@@ -176,7 +176,7 @@ class AdapterAgainstCandidateDaemon(unittest.TestCase):
                     self.assertIsNone(daemon.poll(), "daemon exited before writing its token")
                     time.sleep(0.25)
                 url = f"http://127.0.0.1:{port}"
-                hello = {"client": "orca-release", "protocol": CANDIDATE["protocol"]}
+                hello = {"client": "orrery-release", "protocol": CANDIDATE["protocol"]}
                 if "token_file" in inspect.signature(release.rpc).parameters:
                     result = None
                     while result is None and time.monotonic() < deadline:

@@ -10,7 +10,7 @@ import sys
 
 
 def load_adapter():
-    spec = importlib.util.spec_from_file_location("release", Path(__file__).parents[1] / "orca-release.py")
+    spec = importlib.util.spec_from_file_location("release", Path(__file__).parents[1] / "orrery-release.py")
     adapter = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(adapter)
     return adapter

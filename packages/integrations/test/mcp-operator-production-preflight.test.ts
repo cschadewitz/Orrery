@@ -2,8 +2,8 @@
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { fileStores } from "@orca/store";
-import { OperatorMutationContracts, OperatorPreflightResultSchema } from "@orca/protocol";
+import { fileStores } from "@orrery/store";
+import { OperatorMutationContracts, OperatorPreflightResultSchema } from "@orrery/protocol";
 import { FileAdmissionStore } from "../../engine/src/program/submission-store.js";
 import { ProductionFixture, accepted, refused, tool, transports } from "./mcp-operator-production-fixture.js";
 

@@ -3,7 +3,7 @@
  *
  * Since #211 no rule in the component layer writes a `font-size`. A component class
  * carries the ground, the box, the weight and the track; the size arrives as a second
- * class from the generated scale, `orca-text-<style>`. Every rule that expects one says so
+ * class from the generated scale, `orrery-text-<style>`. Every rule that expects one says so
  * in a `/* type: <style> *\/` note directly above it, so the expectation is written down
  * next to the rule that has the hole rather than in a table someone has to remember to
  * update.
@@ -12,7 +12,7 @@
  * The note names a *style*; the rule names the elements it applies to — and the honest way
  * to ask "which elements does this rule apply to" is to hand the selector to
  * `querySelectorAll`, which is what `expectedStyleFor` does. A hand-written map from class
- * name to style would get `.orca-table th` and `.orca-inspector .orca-field__label` wrong,
+ * name to style would get `.orrery-table th` and `.orrery-inspector .orrery-field__label` wrong,
  * and those are exactly the rules a screen forgets.
  */
 import { readFileSync } from "node:fs";
@@ -36,7 +36,7 @@ const componentsCss = join(
 export const componentsCssSource: string = readFileSync(componentsCss, "utf8");
 
 export interface TypeNote {
-  /** The `orca-text-*` style the rule's elements must also carry. */
+  /** The `orrery-text-*` style the rule's elements must also carry. */
   style: string;
   /** One selector from the rule's selector list, pseudo-classes and all. */
   selector: string;
@@ -89,8 +89,8 @@ export const checkableNotes = (): TypeNote[] => typeNotes().filter((n) => !UNMAT
 /**
  * The style `element` is required to carry, or `undefined` if no note applies to it.
  *
- * When two notes both match — `.orca-btn` and `.orca-btn--sm`, `.orca-field__label` and
- * `.orca-inspector .orca-field__label` — the later one in the file wins, because that is
+ * When two notes both match — `.orrery-btn` and `.orrery-btn--sm`, `.orrery-field__label` and
+ * `.orrery-inspector .orrery-field__label` — the later one in the file wins, because that is
  * what the cascade does with the properties beside the note.
  */
 export function expectedStyleFor(element: Element, notes: TypeNote[]): TypeNote | undefined {
@@ -101,10 +101,10 @@ export function expectedStyleFor(element: Element, notes: TypeNote[]): TypeNote 
   return winner;
 }
 
-/** The `orca-text-*` classes on an element. More than one is itself a mistake. */
+/** The `orrery-text-*` classes on an element. More than one is itself a mistake. */
 export const textClasses = (element: Element): string[] =>
-  [...element.classList].filter((name) => name.startsWith("orca-text-"));
+  [...element.classList].filter((name) => name.startsWith("orrery-text-"));
 
-/** `div.orca-chip.orca-chip--plain`, for a failure message that can be grepped for. */
+/** `div.orrery-chip.orrery-chip--plain`, for a failure message that can be grepped for. */
 export const describeElement = (element: Element): string =>
   `${element.tagName.toLowerCase()}${[...element.classList].map((c) => `.${c}`).join("")}`;

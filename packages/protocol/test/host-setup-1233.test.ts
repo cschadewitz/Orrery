@@ -10,7 +10,7 @@ import {
 const binding: HostSetupBinding = {
   node: "nBuild1",
   account: "dev",
-  root: "/home/dev/.local/share/orca-server",
+  root: "/home/dev/.local/share/orrery-server",
   fingerprints: ["SHA256:b", "SHA256:a"],
 };
 
@@ -32,7 +32,7 @@ describe("the zero-touch setup journal (#1233)", () => {
   it.each([
     ["host keys", { fingerprints: ["SHA256:c"] }, /the host keys \(were SHA256:a, SHA256:b, now SHA256:c\)/],
     ["account", { account: "root" }, /the account \(was dev, now root\)/],
-    ["directory", { root: "/srv/orca" }, /the directory/],
+    ["directory", { root: "/srv/orrery" }, /the directory/],
     ["node", { node: "nOther" }, /another tailnet machine/],
   ])("never resumes on other %s", (_, change, reason) => {
     const journal = markHostSetupStep(newHostSetupJournal(binding, "build-1"), "install", "t1");

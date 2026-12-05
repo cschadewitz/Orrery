@@ -21,9 +21,9 @@
  *       declined, and its acceptance cannot be verified (so nothing is fed x64-only by mistake)
  *
  * The release's notes only point at evidence. release-attach.sh records
- * `<!-- orca-signed-run-arm64: RUN sha256:HEX -->` when it attaches the signed installer and
- * Release (accept Windows arm64) `<!-- orca-arm64-accepted: RUN sha256:HEX -->` when it
- * passes; an operator's x64-only decision is `<!-- orca-x64-only -->`. Acceptance verifies
+ * `<!-- orrery-signed-run-arm64: RUN sha256:HEX -->` when it attaches the signed installer and
+ * Release (accept Windows arm64) `<!-- orrery-arm64-accepted: RUN sha256:HEX -->` when it
+ * passes; an operator's x64-only decision is `<!-- orrery-x64-only -->`. Acceptance verifies
  * only when the named run is a successful run of release-accept-arm64.yml on main in this
  * repository, and the `arm64-acceptance-evidence` artifact that run uploaded names this
  * release id, version, source commit and installer digest, with a mode and prior
@@ -45,9 +45,11 @@ import { fileURLToPath } from "node:url";
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const FINAL = /^[0-9]+\.[0-9]+\.[0-9]+$/;
-const SIGNED_ARM64 = /<!-- orca-signed-run-arm64: ([0-9]+) (sha256:[0-9a-f]{64}) -->/g;
-const ACCEPTED_ARM64 = /<!-- orca-arm64-accepted: ([0-9]+) (sha256:[0-9a-f]{64}) -->/g;
-export const X64_ONLY = "<!-- orca-x64-only -->";
+// A release from before the Orrery rename (v0.8 and older) carries its records and installers
+// under the old name, so a baseline is read under either.
+const SIGNED_ARM64 = /<!-- (?:orca|orrery)-signed-run-arm64: ([0-9]+) (sha256:[0-9a-f]{64}) -->/g; // rename-keep: v0.8 records
+const ACCEPTED_ARM64 = /<!-- (?:orca|orrery)-arm64-accepted: ([0-9]+) (sha256:[0-9a-f]{64}) -->/g; // rename-keep: v0.8 records
+export const X64_ONLY = "<!-- orrery-x64-only -->";
 export const ACCEPT_WORKFLOW = ".github/workflows/release-accept-arm64.yml";
 export const EVIDENCE_ARTIFACT = "arm64-acceptance-evidence";
 /** The first final that can carry signed arm64 and acceptance records (#889). */
@@ -58,12 +60,13 @@ const compare = (a, b) => {
   for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return x[i] - y[i];
   return 0;
 };
-const arm64Name = (version) => `ORCA-${version}-win-arm64.exe`;
+const arm64Name = (version) => `Orrery-${version}-win-arm64.exe`;
+const arm64Names = (version) => [`Orrery-${version}-win-arm64.exe`, `ORCA-${version}-win-arm64.exe`]; // rename-keep: v0.8 assets
 const records = (body, pattern) => [...(body ?? "").matchAll(pattern)].map((m) => ({ run: m[1], digest: m[2] }));
 
 /** The release's single arm64 installer asset, or undefined. */
 export function arm64Asset(version, release) {
-  const assets = (release?.assets ?? []).filter((a) => a.name === arm64Name(version));
+  const assets = (release?.assets ?? []).filter((a) => arm64Names(version).includes(a.name));
   return assets.length === 1 ? assets[0] : undefined;
 }
 
@@ -81,7 +84,7 @@ export function baselineCandidate(version, releases) {
     const tag = /^v(.+)$/.exec(release?.tag_name ?? "")?.[1];
     if (!tag || !FINAL.test(tag) || release.draft !== false || release.prerelease || !release.published_at) continue;
     if (compare(tag, version) >= 0 || compare(tag, ARM64_EVIDENCE_FROM) < 0 || declined(release)) continue;
-    if (!(release.assets ?? []).some((a) => a.name === arm64Name(tag))) continue;
+    if (!(release.assets ?? []).some((a) => arm64Names(tag).includes(a.name))) continue;
     if (!best || compare(tag, best.version) > 0) best = { version: tag, release };
   }
   return best;
@@ -222,7 +225,7 @@ export function feedArches(input) {
   // A prerelease's assets are its ordinary (unsigned) builds; only finals have arm64 acceptance.
   if (!FINAL.test(version)) return { arches: ["x64"], reason: `v${version} is a prerelease` };
   if (declined(release)) return { arches: ["x64"], reason: `v${version} is marked x64-only` };
-  if ((release?.assets ?? []).every((a) => a.name !== arm64Name(version)))
+  if ((release?.assets ?? []).every((a) => !arm64Names(version).includes(a.name)))
     return { arches: ["x64"], reason: `v${version} has no ${arm64Name(version)}` };
   const problem = acceptanceProblem(input);
   return problem ? { arches: ["x64"], error: problem } : { arches: ["x64", "arm64"] };

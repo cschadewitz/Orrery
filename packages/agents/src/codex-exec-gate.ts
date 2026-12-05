@@ -1,5 +1,5 @@
 /**
- * ORCA's gate in Codex's executor path (#1026).
+ * Orrery's gate in Codex's executor path (#1026).
  *
  * The Codex `PreToolUse` hook (#705) runs under Codex's own hook runner, which lets a call
  * through when the hook fails, and `write_stdin` never reaches a hook at all. A guard beside
@@ -10,9 +10,9 @@
  * executor at that address, and it has no local one. Every shell command, every byte typed
  * into a running command, every patch and every image read then arrives there as a JSON-RPC
  * request (`process/start`, `process/write`, `fs/writeFile`, `fs/readFile` and the rest of
- * `codex-rs/exec-server-protocol`). The gate is that address. It runs in ORCA's own process,
+ * `codex-rs/exec-server-protocol`). The gate is that address. It runs in Orrery's own process,
  * decides each request, and passes the ones it allows to a real `codex exec-server --listen
- * stdio` that ORCA started. A request the gate refuses is answered with an error and reaches
+ * stdio` that Orrery started. A request the gate refuses is answered with an error and reaches
  * no executor. When the gate is missing, slow, wrong or dead the request has nowhere else to
  * go, so the failure mode is the reverse of the hook's.
  *
@@ -20,7 +20,7 @@
  *
  * - **decides it** by the session's policy (`decide`, which the session layer supplies):
  *   starting a process, typing into one, and reading, writing, creating and removing one
- *   file or directory. A metadata probe is checked against ORCA's protected paths only.
+ *   file or directory. A metadata probe is checked against Orrery's protected paths only.
  * - **passes it** when it only continues a process this connection was allowed to start:
  *   reading its output, interrupting it (`process/signal`) and ending it. Typing is not one
  *   of these: every write of one byte or more is decided, a Ctrl-C included.
@@ -28,7 +28,7 @@
  *   cannot read the way the executor would, a process it never allowed, and every file
  *   request it cannot tie to the file the executor would use (below).
  *
- * **What a decision covers.** A check of a path in ORCA followed by an open of that path in
+ * **What a decision covers.** A check of a path in Orrery followed by an open of that path in
  * another process is two looks at a name that can change in between. The gate narrows that as
  * far as the pinned executor lets it, and never passes on the path it was given:
  *
@@ -36,7 +36,7 @@
  *   the path as written, which must be allowed too), and passes on *that* path with
  *   `followSymlinks: false`. The executor then walks it one name at a time from the root and
  *   refuses a link at any step (`exec-server/src/no_follow`), so it uses the link-free path
- *   ORCA decided or nothing. A link swapped in after the decision is the executor's to
+ *   Orrery decided or nothing. A link swapped in after the decision is the executor's to
  *   refuse, and it does.
  * - For a process it opens the directory the process would start in, decides the directory
  *   that descriptor holds, and tells the executor to start the process in the descriptor
@@ -47,7 +47,7 @@
  *   path decided: a removal of a whole tree, and creating more than one directory at a time
  *   (a recursive create is passed on as a create of that one directory).
  *
- * **How long a directory is held.** The name the executor is given means the directory ORCA
+ * **How long a directory is held.** The name the executor is given means the directory Orrery
  * decided only while the descriptor is open; once it is closed the same name can come to mean
  * another directory. So the descriptor is closed only on the executor's own word that the
  * command is over: an error answer to the start, or, once it has started, word that the
@@ -61,7 +61,7 @@
  * (`codexExecGateHeldDirectories`), and at the ceiling a start is refused. The executor that
  * `spawnCodexExecServer` starts cannot give that proof. The one `spawnIsolatedCodexExecServer`
  * starts (`codex-exec-isolation.ts`) runs in a pid namespace of its own, where the kernel
- * ends everything with its first process. That executor cannot reach ORCA's descriptors, so
+ * ends everything with its first process. That executor cannot reach Orrery's descriptors, so
  * the first process of its namespace holds the directory for it (`CodexExecBackend.hold`),
  * and that hold ends with the namespace: nothing of it is kept here.
  *
@@ -74,9 +74,9 @@
  * there: nothing here ties a decision to an inode. Two things narrow what that leaves open.
  * A file with more than one name is refused, since a second hard link is the file under a
  * name no rule was written for. And the isolated executor (`codex-exec-isolation.ts`) runs
- * where ORCA's protected directories are masked as directories, whatever name leads to
+ * where Orrery's protected directories are masked as directories, whatever name leads to
  * them, and where nothing can be mounted over a path. What stays open is a name that a
- * command ORCA allowed, or something outside the session, changes between a decision and
+ * command Orrery allowed, or something outside the session, changes between a decision and
  * its use, and a protected file that is a single file in a directory the agent can write,
  * which no mask covers and the gate refuses by path alone. This module is not wired into
  * any session.
@@ -84,11 +84,11 @@
  * **The executor is sent only what the gate read.** Every request it passes is built again,
  * field by field, from a fixed list for that method; a field the list does not have refuses
  * the request. For a `process/start` that list is everything that shapes the process: the
- * command line, the directory, the environment (name by name, with the only values ORCA
+ * command line, the directory, the environment (name by name, with the only values Orrery
  * passes), the terminal flags and the sandbox Codex names. Codex's sandbox is passed on in
  * a fixed shape with its directories resolved the way the request's own paths are, so that
  * what was decided, what is sent and what the executor's sandbox is built around are one set
- * of paths. Nothing ORCA decides rests on that sandbox.
+ * of paths. Nothing Orrery decides rests on that sandbox.
  *
  * **What the gate holds is bounded in bytes, and counted until it is really gone.** A
  * connection has a budget for everything the gate holds for it at once: the message the
@@ -118,13 +118,13 @@ import { basename, dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
 import { pathToFileURL } from "node:url";
 import type * as acp from "@agentclientprotocol/sdk";
-import { quoteWord } from "@orca/core";
+import { quoteWord } from "@orrery/core";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import { physicalPathOf } from "./permissions.js";
 
 /**
  * The largest message either side may send through the gate. Codex's protocol allows more;
- * ORCA holds less, so a file over about 6 MB is not read or written through the gate.
+ * Orrery holds less, so a file over about 6 MB is not read or written through the gate.
  */
 export const CODEX_EXEC_GATE_MESSAGE_LIMIT = 8 * 1024 * 1024;
 
@@ -182,12 +182,12 @@ const REFUSED = -32000;
 /** Shells whose `-c` argument the gate reads as the command. A path the model chose is not one. */
 const SYSTEM_SHELLS = new Set(["/bin/sh", "/bin/bash", "/bin/zsh", "/usr/bin/sh", "/usr/bin/bash", "/usr/bin/zsh"]);
 
-/** What one request asks ORCA to decide, in the shape ORCA's permission rules read a call. */
+/** What one request asks Orrery to decide, in the shape Orrery's permission rules read a call. */
 export interface CodexExecGateCall {
   /** The executor method, such as `process/start`. */
   method: string;
   /**
-   * `policy`: the session's rules decide. `protected`: only ORCA's own files are refused (a
+   * `policy`: the session's rules decide. `protected`: only Orrery's own files are refused (a
    * metadata probe, which opens nothing).
    */
   check: "policy" | "protected";
@@ -196,7 +196,7 @@ export interface CodexExecGateCall {
    * to use, which it reaches without following a link, so it is not to be resolved again.
    */
   toolCall: { title: string; kind: acp.ToolKind; locations: { path: string }[] };
-  /** The directory a started process runs in: the one ORCA holds open. Absent for a file request. */
+  /** The directory a started process runs in: the one Orrery holds open. Absent for a file request. */
   cwd?: string | undefined;
   /**
    * The same call in the request's own words, present when they differ. Both must be
@@ -360,7 +360,7 @@ export const codexExecGateHeldDirectories = (): { held: number; kept: number } =
 /** The executor behind the gate, one per connection. */
 export interface CodexExecBackend {
   /**
-   * Send one message. `flushed` is called once, when the message has left ORCA's memory or
+   * Send one message. `flushed` is called once, when the message has left Orrery's memory or
    * was dropped. Throws, without calling it, when the executor is gone.
    */
   send(message: string, flushed: () => void): void;
@@ -371,7 +371,7 @@ export interface CodexExecBackend {
    * returning, is what the gate waits for before it stops counting the connection.
    *
    * The executor's own exit says nothing about the processes it started, or was in the middle
-   * of starting: one of those can still be on its way into a directory ORCA holds for it. So
+   * of starting: one of those can still be on its way into a directory Orrery holds for it. So
    * `nothingLeft` is true only when the backend can prove that no process the executor
    * started, and no descendant of one, still exists (an executor run as the first process of
    * its own pid namespace, say, where the kernel ends the rest with it). Without that proof
@@ -386,16 +386,16 @@ export interface CodexExecBackend {
    */
   stop(): Promise<void>;
   /**
-   * For an executor that cannot reach ORCA's own descriptors (one in another user namespace):
+   * For an executor that cannot reach Orrery's own descriptors (one in another user namespace):
    * hold the directory `held` holds where that executor can reach it, and say by what name.
    * The backend must show for itself that both are one directory, and then releases `held`.
    * Undefined when it cannot, with `held` left as it was. A backend without this is given
-   * the name of ORCA's own descriptor.
+   * the name of Orrery's own descriptor.
    */
   hold?(held: CodexExecGateHeldDirectory): Promise<CodexExecGateHeldDirectory | undefined>;
 }
 
-/** A directory ORCA holds open, so that what was decided and what is used are one directory. */
+/** A directory Orrery holds open, so that what was decided and what is used are one directory. */
 export interface CodexExecGateHeldDirectory {
   /** The directory's own path, as the kernel names what the descriptor holds. */
   real: string;
@@ -539,7 +539,7 @@ export interface CodexExecGate {
   readonly bearerToken: string | undefined;
   /**
    * Open the gate: from now on a connection's `initialize` starts an executor with `start`.
-   * Until this is called every connection is refused, so ORCA admits the runtime first.
+   * Until this is called every connection is refused, so Orrery admits the runtime first.
    */
   admit(start: (connection: CodexExecGateConnection) => CodexExecBackend): void;
   /** Resolves once a connection has been initialized through the gate, or rejects at the deadline. */
@@ -646,9 +646,9 @@ export function codexExecUri(path: string): string {
   try {
     uri = pathToFileURL(path).href;
   } catch {
-    throw new Unreadable("ORCA could not name a path for the executor");
+    throw new Unreadable("Orrery could not name a path for the executor");
   }
-  if (codexExecPath(uri) !== path) throw new Unreadable("ORCA could not name a path for the executor");
+  if (codexExecPath(uri) !== path) throw new Unreadable("Orrery could not name a path for the executor");
   return uri;
 }
 
@@ -680,7 +680,7 @@ const count = (v: unknown, what: string): number | null => {
  */
 const only = (p: Record<string, unknown>, what: string, keys: readonly string[]): void => {
   for (const key of Object.keys(p))
-    if (!keys.includes(key)) throw new Unreadable(`${what} has a setting ORCA does not pass (${clip(key, 64)})`);
+    if (!keys.includes(key)) throw new Unreadable(`${what} has a setting Orrery does not pass (${clip(key, 64)})`);
 };
 
 /** Bytes written as base64 in the one spelling that decodes to them. */
@@ -716,7 +716,7 @@ const CALL_ID = /^[0-9A-Za-z._:|-]{1,256}$/;
 
 /**
  * The environment a request may give a process it starts: each name with the only values
- * ORCA passes. These are what Codex 0.171 itself writes (`UNIFIED_EXEC_ENV` and its own ids).
+ * Orrery passes. These are what Codex 0.171 itself writes (`UNIFIED_EXEC_ENV` and its own ids).
  * A variable can decide what a command runs (`BASH_ENV`, `PAGER`, `LD_PRELOAD`), and no rule
  * reads the environment, so a name or a value that is not here refuses the start.
  */
@@ -745,7 +745,7 @@ const startEnv = (v: unknown, what: string): Record<string, string> => {
   for (const [name, value] of Object.entries(v)) {
     const allowed = START_ENV.get(name);
     if (allowed === undefined || typeof value !== "string" || !allowed.test(value))
-      throw new Unreadable(`${what} sets a variable ORCA does not pass (${clip(name, 64)})`);
+      throw new Unreadable(`${what} sets a variable Orrery does not pass (${clip(name, 64)})`);
     env.push([name, value]);
   }
   return Object.fromEntries(env);
@@ -753,10 +753,10 @@ const startEnv = (v: unknown, what: string): Record<string, string> => {
 
 /** Patterns that choose among the executor's own variables. They add none and set no value. */
 const variablePatterns = (v: unknown, what: string): string[] => {
-  if (!Array.isArray(v) || v.length > 256) throw new Unreadable(`${what} is not a list ORCA can read`);
+  if (!Array.isArray(v) || v.length > 256) throw new Unreadable(`${what} is not a list Orrery can read`);
   return v.map((pattern) => {
     if (typeof pattern !== "string" || !/^[\x21-\x7e]{1,256}$/.test(pattern))
-      throw new Unreadable(`${what} is not a list ORCA can read`);
+      throw new Unreadable(`${what} is not a list Orrery can read`);
     return pattern;
   });
 };
@@ -764,13 +764,13 @@ const variablePatterns = (v: unknown, what: string): string[] => {
 /** Which of the executor's own variables a started process inherits, and what is set over them. */
 const envPolicyOf = (v: unknown): Record<string, unknown> | null => {
   if (!given(v)) return null;
-  if (!isRecord(v)) throw new Unreadable("the environment policy is not one ORCA can read");
+  if (!isRecord(v)) throw new Unreadable("the environment policy is not one Orrery can read");
   only(v, "the environment policy", ["inherit", "ignoreDefaultExcludes", "exclude", "set", "includeOnly"]);
   const inherit = v["inherit"];
   if (inherit !== "all" && inherit !== "core" && inherit !== "none")
-    throw new Unreadable("the environment policy is not one ORCA can read");
+    throw new Unreadable("the environment policy is not one Orrery can read");
   if (typeof v["ignoreDefaultExcludes"] !== "boolean")
-    throw new Unreadable("the environment policy is not one ORCA can read");
+    throw new Unreadable("the environment policy is not one Orrery can read");
   return {
     inherit,
     ignoreDefaultExcludes: v["ignoreDefaultExcludes"],
@@ -783,12 +783,12 @@ const envPolicyOf = (v: unknown): Record<string, unknown> | null => {
 /** Codex's own ids for the call. The executor gives them to the process as variables. */
 const metadataOf = (v: unknown): { threadId?: string; toolCallId?: string } | undefined => {
   if (!given(v)) return undefined;
-  if (!isRecord(v)) throw new Unreadable("the call's ids are not ones ORCA can read");
+  if (!isRecord(v)) throw new Unreadable("the call's ids are not ones Orrery can read");
   only(v, "the call's ids", ["threadId", "toolCallId"]);
   const id = (value: unknown, shape: RegExp): string | undefined => {
     if (!given(value)) return undefined;
     if (typeof value !== "string" || !shape.test(value))
-      throw new Unreadable("the call's ids are not ones ORCA can read");
+      throw new Unreadable("the call's ids are not ones Orrery can read");
     return value;
   };
   const threadId = id(v["threadId"], SESSION_ID);
@@ -818,7 +818,7 @@ const SANDBOX_OVERRIDES = ["noOverride", "escalatedSandboxWithRestrictions", "by
 /**
  * The sandbox Codex names for a request, in the shape the executor is sent.
  *
- * Nothing ORCA decides rests on it: a request is decided as if there were none, and a
+ * Nothing Orrery decides rests on it: a request is decided as if there were none, and a
  * sandbox only takes away from what the executor would do without one. What the gate does
  * hold it to is agreement. Every directory the sandbox is built around (its working
  * directory, its roots, the home and temporary directories) is resolved by `resolve`, the
@@ -832,7 +832,7 @@ function sandboxOf(
 ): { sandbox: Record<string, unknown> | null; kind: string } {
   if (!given(v)) return { sandbox: null, kind: "none" };
   const unreadable = (): never => {
-    throw new Unreadable("the sandbox is not one ORCA can pass on");
+    throw new Unreadable("the sandbox is not one Orrery can pass on");
   };
   if (!isRecord(v)) return unreadable();
   only(v, "the sandbox", SANDBOX_KEYS);
@@ -843,7 +843,7 @@ function sandboxOf(
   only(permissions, "the sandbox's permissions", SANDBOX_PROFILES[kind]!);
   const directory = (uri: unknown): string => {
     const resolved = resolve(codexExecPath(uri));
-    if (resolved === undefined) throw new Unreadable("ORCA could not tell which directory the sandbox names");
+    if (resolved === undefined) throw new Unreadable("Orrery could not tell which directory the sandbox names");
     return codexExecUri(resolved);
   };
   const directories = (list: unknown): string[] => {
@@ -887,7 +887,7 @@ function initializeParams(params: unknown): Record<string, unknown> {
   only(p, "the request", ["clientName", "resumeSessionId"]);
   const resume = p["resumeSessionId"];
   if (given(resume) && (typeof resume !== "string" || !SESSION_ID.test(resume)))
-    throw new Unreadable("the session to resume is not one ORCA can read");
+    throw new Unreadable("the session to resume is not one Orrery can read");
   return {
     clientName: text(p["clientName"], "clientName", ID_LIMIT),
     ...(typeof resume === "string" ? { resumeSessionId: resume } : {}),
@@ -954,7 +954,7 @@ export function planCodexExecRequest(
     return plan(method, isRecord(params) ? params : {}, state, binder);
   } catch (error) {
     if (error instanceof Unreadable)
-      return { action: "refuse", reason: `ORCA could not read the request (${error.message})` };
+      return { action: "refuse", reason: `Orrery could not read the request (${error.message})` };
     throw error;
   }
 }
@@ -967,7 +967,7 @@ function plan(
 ): CodexExecGatePlan {
   const knownProcess = (): string => {
     const processId = text(p["processId"], "processId", ID_LIMIT);
-    if (!state.processes.has(processId)) throw new Unreadable("it names a process ORCA did not allow");
+    if (!state.processes.has(processId)) throw new Unreadable("it names a process Orrery did not allow");
     return processId;
   };
   /** One file request: decided on the path the executor is sent, and on the path as written. */
@@ -983,10 +983,10 @@ function plan(
     const written = codexExecPath(p["path"]);
     // A request that already says "follow no link" is held to its own words.
     const bound = flag(p["followSymlinks"], "followSymlinks", true) ? binder[resolve](written) : written;
-    if (bound === undefined) throw new Unreadable("ORCA could not tell which file a path names");
+    if (bound === undefined) throw new Unreadable("Orrery could not tell which file a path names");
     // A file with a second name is the file at both, and a rule is written for one of them.
     const names = binder.links(bound);
-    if (names === undefined) throw new Unreadable("ORCA could not tell how many names the file has");
+    if (names === undefined) throw new Unreadable("Orrery could not tell how many names the file has");
     if (names > 1)
       throw new Unreadable("the file has more than one name (a hard link), so a rule for one name does not cover it");
     const sandbox = sandboxOf(p["sandbox"], (path) => binder.target(path));
@@ -1034,7 +1034,7 @@ function plan(
       if (given(arg0) && (typeof arg0 !== "string" || arg0.length > PATH_LIMIT))
         throw new Unreadable("arg0 is not text");
       for (const name of START_NOT_PASSED)
-        if (given(p[name])) throw new Unreadable(`the start asks for something ORCA does not pass (${name})`);
+        if (given(p[name])) throw new Unreadable(`the start asks for something Orrery does not pass (${name})`);
       const metadata = metadataOf(p["metadata"]);
       const toolCallId = metadata?.toolCallId;
       const envPolicy = envPolicyOf(p["envPolicy"]);
@@ -1043,7 +1043,7 @@ function plan(
       const tty = p["tty"];
       const pipeStdin = flag(p["pipeStdin"], "pipeStdin", false);
       const enforceManagedNetwork = flag(p["enforceManagedNetwork"], "enforceManagedNetwork", false);
-      // `[shell, -c, script]` under a shell ORCA knows is the script, which is what a rule's
+      // `[shell, -c, script]` under a shell Orrery knows is the script, which is what a rule's
       // title matches and what the hook sees. Any other shape, a shell at a path the model
       // chose, or a process started under another name is decided as the whole command line.
       const wrapped =
@@ -1055,7 +1055,7 @@ function plan(
       const title = wrapped ? argv[2]! : typeof arg0 === "string" ? `${rendered} (as ${quoteWord(arg0)})` : rendered;
       // Last, so that nothing above can fail with the directory held.
       const hold = binder.directory(written);
-      if (hold === undefined) throw new Unreadable("ORCA could not hold the directory the command would start in");
+      if (hold === undefined) throw new Unreadable("Orrery could not hold the directory the command would start in");
       let params: Record<string, unknown>;
       let sandboxed: string;
       try {
@@ -1138,7 +1138,7 @@ function plan(
       only(p, "the request", ["processId", "signal"]);
       const processId = knownProcess();
       // The one signal the protocol has. It only ever stops what was already allowed.
-      if (p["signal"] !== "interrupt") throw new Unreadable("the signal is not one ORCA passes");
+      if (p["signal"] !== "interrupt") throw new Unreadable("the signal is not one Orrery passes");
       return { action: "pass", calls: [], subject: { processId }, params: { processId, signal: "interrupt" } };
     }
 
@@ -1193,7 +1193,7 @@ function plan(
 
     case "fs/remove":
       if (flag(p["recursive"], "recursive", false))
-        return { action: "refuse", reason: "ORCA does not pass the removal of a whole directory tree" };
+        return { action: "refuse", reason: "Orrery does not pass the removal of a whole directory tree" };
       return file("delete", "Delete", "entry", { recursive: false, force: flag(p["force"], "force", false) });
 
     case "fs/getMetadata":
@@ -1203,16 +1203,18 @@ function plan(
       if (UNBOUND_FILE_REQUESTS.has(method))
         return {
           action: "refuse",
-          reason: `ORCA does not pass \`${method}\`: the executor cannot be held to the files ORCA decided for it`,
+          reason: `Orrery does not pass \`${method}\`: the executor cannot be held to the files Orrery decided for it`,
         };
-      return { action: "refuse", reason: `ORCA does not pass the executor request \`${clip(method, 80)}\`` };
+      return { action: "refuse", reason: `Orrery does not pass the executor request \`${clip(method, 80)}\`` };
   }
 }
 
 const refusal = (reason: string): string =>
-  reason.startsWith("Blocked by ORCA") || reason.startsWith("Denied by ORCA") ? reason : `Blocked by ORCA: ${reason}.`;
+  reason.startsWith("Blocked by Orrery") || reason.startsWith("Denied by Orrery")
+    ? reason
+    : `Blocked by Orrery: ${reason}.`;
 
-const NOT_CHECKED: CodexExecGateDecision = { allow: false, basis: "gate", reason: "ORCA could not check this call" };
+const NOT_CHECKED: CodexExecGateDecision = { allow: false, basis: "gate", reason: "Orrery could not check this call" };
 
 /** A decision read strictly: only `allow: true` with a basis allows, and only a full refusal explains itself. */
 function decisionOf(value: unknown): CodexExecGateDecision {
@@ -1225,7 +1227,7 @@ function decisionOf(value: unknown): CodexExecGateDecision {
   return NOT_CHECKED;
 }
 
-const OVER_BUDGET = "the connection would hold more than ORCA's gate keeps for one";
+const OVER_BUDGET = "the connection would hold more than Orrery's gate keeps for one";
 
 /**
  * Open the gate on a loopback port. It refuses every connection until `admit` is called, and
@@ -1309,7 +1311,7 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     if (bearer) {
       // The path carries nothing: a token there (or anything else) is a client that is not the
-      // one ORCA told where to connect. Exactly one Authorization header, compared as a digest
+      // one Orrery told where to connect. Exactly one Authorization header, compared as a digest
       // so that the comparison takes the same time whatever it holds.
       if (request.url !== "/")
         return turnAway(socket, "404 Not Found", "the connection asked for a path other than the gate's");
@@ -1336,7 +1338,7 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
     // The message the websocket assembles is held before the gate sees it, so it is claimed up front.
     const budget = codexExecGateBudget(connectionBudget, gateBudget);
     if (!budget.take(messageLimit))
-      return turnAway(socket, "503 Service Unavailable", "ORCA's gates hold too much to take another connection");
+      return turnAway(socket, "503 Service Unavailable", "Orrery's gates hold too much to take another connection");
     // A handshake that fails after this point never becomes a connection, and holds nothing.
     let upgraded = false;
     socket.once("close", () => {
@@ -1372,7 +1374,7 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
           decided,
           new Promise<CodexExecGateDecision>((resolve) => {
             timer = setTimeout(
-              () => resolve({ allow: false, basis: "gate", reason: "ORCA could not decide this call in time" }),
+              () => resolve({ allow: false, basis: "gate", reason: "Orrery could not decide this call in time" }),
               decisionTimeoutMs,
             );
             controller.signal.addEventListener("abort", () => resolve(NOT_CHECKED), { once: true });
@@ -1506,7 +1508,7 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
     const terminate = (processId: string): void => {
       if (backend === undefined || backendGone) return;
       let id: string;
-      do id = `orca-gate:${++ownRequests}`;
+      do id = `orrery-gate:${++ownRequests}`;
       while (starting.has(idKey(id)));
       const data = JSON.stringify({ id, method: "process/terminate", params: { processId } });
       const release = claim(Buffer.byteLength(data), true);
@@ -1646,7 +1648,7 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
         params = initializeParams(message["params"]);
       } catch (error) {
         if (!(error instanceof Unreadable)) throw error;
-        return refuse(id, "initialize", "gate", `ORCA could not read the request (${error.message})`);
+        return refuse(id, "initialize", "gate", `Orrery could not read the request (${error.message})`);
       }
       if (startBackend === undefined) {
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1661,11 +1663,11 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
       }
       if (ended) return;
       if (startBackend === undefined || closed)
-        return refuse(id, "initialize", "gate", "ORCA has not admitted this session's runtime");
+        return refuse(id, "initialize", "gate", "Orrery has not admitted this session's runtime");
       try {
         backend = startBackend({ budget: backendBudget });
       } catch {
-        refuse(id, "initialize", "gate", "ORCA could not start the executor behind its gate");
+        refuse(id, "initialize", "gate", "Orrery could not start the executor behind its gate");
         return end("the executor behind the gate did not start");
       }
       backendGone = false;
@@ -1682,7 +1684,7 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
         const left = [...[...starting.values()].map((entry) => entry.hold), ...running.values()];
         starting.clear();
         running.clear();
-        // A hold in the executor's own pid namespace is no descriptor of ORCA's, and its name
+        // A hold in the executor's own pid namespace is no descriptor of Orrery's, and its name
         // means nothing outside that namespace, so there is nothing of it to keep.
         let kept = 0;
         for (const hold of left) {
@@ -1709,7 +1711,7 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
             basis: nothingLeft ? "tree-ended" : "tree-unseen",
             reason: nothingLeft
               ? `the executor ended (${detail}), and none of its descendants is left`
-              : `the executor ended (${detail}), and ORCA did not see all of its descendants end`,
+              : `the executor ended (${detail}), and Orrery did not see all of its descendants end`,
           });
         end(`the executor behind the gate ended (${detail})`);
         settle();
@@ -1732,7 +1734,7 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
       if (pending.has(idKey(id))) return end("the agent used a request id twice");
       if (backend === undefined) {
         if (method === "initialize") return initialize(id, message);
-        return refuse(id, method, "gate", "the connection has not been initialized through ORCA");
+        return refuse(id, method, "gate", "the connection has not been initialized through Orrery");
       }
       if (method === "initialize") return refuse(id, method, "gate", "the connection is already initialized");
       if (!ready) return refuse(id, method, "gate", "the executor behind the gate has not answered yet");
@@ -1752,14 +1754,14 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
       // Counted from here until it is released, or for good.
       if (planned.hold !== undefined && !directories.take()) {
         planned.hold.release();
-        return refuse(id, method, "gate", "ORCA's gates hold too many directories to start another command");
+        return refuse(id, method, "gate", "Orrery's gates hold too many directories to start another command");
       }
       let passed = false;
       let hold = planned.hold;
       let params = planned.params;
       try {
-        // An executor that cannot reach ORCA's descriptors is given a hold of its own on the
-        // same directory, which the backend shows to be the one ORCA holds. Before the
+        // An executor that cannot reach Orrery's descriptors is given a hold of its own on the
+        // same directory, which the backend shows to be the one Orrery holds. Before the
         // decision, so that the directory decided is already the one the executor has,
         // however long deciding takes.
         if (hold !== undefined && backend.hold !== undefined) {
@@ -1773,7 +1775,7 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
               id,
               method,
               "gate",
-              "ORCA could not hold the directory where the executor behind its gate would start the command",
+              "Orrery could not hold the directory where the executor behind its gate would start the command",
               planned.subject,
             );
           hold = inner;
@@ -1823,8 +1825,8 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
         (typeof id === "string" && id.length <= ID_LIMIT) || (typeof id === "number" && Number.isSafeInteger(id));
       if (typeof method === "string") {
         if (hasId) return request(method, id, message, keep);
-        if (id !== undefined && id !== null) return end("the agent sent a request with an id ORCA cannot answer");
-        // A notification has no answer to refuse it with, so one ORCA does not know is dropped.
+        if (id !== undefined && id !== null) return end("the agent sent a request with an id Orrery cannot answer");
+        // A notification has no answer to refuse it with, so one Orrery does not know is dropped.
         if (method === "initialized" && backend !== undefined && ready) {
           if (forward({ method })) record({ connection, method, outcome: "forwarded", basis: "pass" });
           return;
@@ -1834,7 +1836,7 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
           method,
           outcome: "dropped",
           basis: "gate",
-          reason: "a notification ORCA does not pass",
+          reason: "a notification Orrery does not pass",
         });
       }
       if (hasId && ("result" in message || "error" in message) && backend !== undefined) {
@@ -1857,7 +1859,7 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
     ws.on("message", (data: RawData, isBinary: boolean) => {
       if (ended) return;
       if (isBinary) return end("the agent sent a binary frame");
-      if (++queued > QUEUE_LIMIT) return end("the agent sent requests faster than ORCA decides them");
+      if (++queued > QUEUE_LIMIT) return end("the agent sent requests faster than Orrery decides them");
       const frame = Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
       // Held as it arrived until its turn; it is parsed only then, one message at a time.
       const release = claim(frame.length);
@@ -1880,7 +1882,7 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
       // One at a time, in the order they arrived: a request is decided before the next is read.
       chain = chain
         .then(() => handle(frame.toString("utf8"), keep))
-        .catch(() => end("ORCA's gate failed"))
+        .catch(() => end("Orrery's gate failed"))
         .finally(() => {
           queued--;
           done();
@@ -1923,7 +1925,7 @@ export async function openCodexExecGate(options: CodexExecGateOptions): Promise<
         };
         const timer = setTimeout(() => {
           initializedWaiters.delete(wake);
-          reject(new Error("Codex did not connect to ORCA's exec gate in time"));
+          reject(new Error("Codex did not connect to Orrery's exec gate in time"));
         }, timeoutMs);
         initializedWaiters.add(wake);
       });
@@ -1974,7 +1976,7 @@ export interface CodexExecServerSpawn {
   messageLimitBytes?: number | undefined;
 }
 
-/** A started process whose input and output are an executor's, and how ORCA ends it. */
+/** A started process whose input and output are an executor's, and how Orrery ends it. */
 export interface CodexExecServerProcess {
   child: ChildProcessWithoutNullStreams;
   /** How long each step of `stop` waits for the exit. */
@@ -1988,7 +1990,7 @@ export interface CodexExecServerProcess {
    * exited. The default signals the child: `SIGTERM`, then `SIGKILL`.
    */
   steps?: readonly (() => void)[] | undefined;
-  /** End it at once, when ORCA gives it up. The default is `SIGKILL` to the child. */
+  /** End it at once, when Orrery gives it up. The default is `SIGKILL` to the child. */
   kill?: (() => void) | undefined;
   /**
    * Whether an exit proves that nothing the executor started is left. Left out, the backend
@@ -2000,10 +2002,10 @@ export interface CodexExecServerProcess {
 }
 
 /**
- * Speak an executor's line-delimited JSON over a process ORCA started. `stop` closes its
+ * Speak an executor's line-delimited JSON over a process Orrery started. `stop` closes its
  * input and then takes `steps`; it gives up after its last wait whether or not the process
  * went, and `onExit` is heard only once it has exited. `fail` gives the executor up for a
- * reason of ORCA's own: nothing more is sent or heard, and `onExit` gives that reason.
+ * reason of Orrery's own: nothing more is sent or heard, and `onExit` gives that reason.
  */
 export function codexExecServerOver(spec: CodexExecServerProcess): CodexExecBackend & { fail(detail: string): void } {
   const child = spec.child;
@@ -2015,7 +2017,7 @@ export function codexExecServerOver(spec: CodexExecServerProcess): CodexExecBack
   const steps = spec.steps ?? [() => void child.kill("SIGTERM"), () => void child.kill("SIGKILL")];
   let gone: string | undefined;
   let nothingLeft: boolean | undefined;
-  /** Set when ORCA gave the executor up before it exited; nothing more is sent or heard. */
+  /** Set when Orrery gave the executor up before it exited; nothing more is sent or heard. */
   let failed: string | undefined;
   let onMessage: ((message: string) => void) | undefined;
   const exitListeners: ((detail: string, nothingLeft?: boolean) => void)[] = [];
@@ -2039,7 +2041,7 @@ export function codexExecServerOver(spec: CodexExecServerProcess): CodexExecBack
     resolveExit?.();
     for (const listener of exitListeners) listener(gone, nothingLeft);
   };
-  /** Set once ORCA is ending it: what goes wrong after that is the ending, not a failure. */
+  /** Set once Orrery is ending it: what goes wrong after that is the ending, not a failure. */
   let ending = false;
   const giveUp = (detail: string): void => {
     if (gone !== undefined || failed !== undefined || ending) return;
@@ -2058,7 +2060,7 @@ export function codexExecServerOver(spec: CodexExecServerProcess): CodexExecBack
       if (newline === -1) {
         if (piece.length === 0) return;
         if (budget && !budget.take(piece.length))
-          return giveUp("it wrote more than ORCA's gate holds for a connection");
+          return giveUp("it wrote more than Orrery's gate holds for a connection");
         parts.push(piece);
         size += piece.length;
         return;
@@ -2069,7 +2071,7 @@ export function codexExecServerOver(spec: CodexExecServerProcess): CodexExecBack
       if (line !== "") onMessage?.(line);
     }
   });
-  // Its diagnostics are not ORCA's to keep; draining them keeps the pipe from filling.
+  // Its diagnostics are not Orrery's to keep; draining them keeps the pipe from filling.
   if (spec.onDiagnostics) child.stderr.on("data", spec.onDiagnostics);
   else child.stderr.resume();
   child.stdin.on("error", () => giveUp("its input closed"));
@@ -2093,7 +2095,7 @@ export function codexExecServerOver(spec: CodexExecServerProcess): CodexExecBack
   return {
     send(message, flushed) {
       if (gone !== undefined || failed !== undefined || ending)
-        throw new Error(`the executor is gone (${failed ?? gone ?? "ORCA ended it"})`);
+        throw new Error(`the executor is gone (${failed ?? gone ?? "Orrery ended it"})`);
       // The callback runs when the bytes reached the pipe, and also when the pipe is torn down.
       child.stdin.write(`${message}\n`, () => flushed());
     },
@@ -2119,7 +2121,7 @@ export function codexExecServerOver(spec: CodexExecServerProcess): CodexExecBack
 }
 
 /**
- * Start `codex exec-server --listen stdio` as ORCA's own direct child and speak its
+ * Start `codex exec-server --listen stdio` as Orrery's own direct child and speak its
  * line-delimited JSON. `stop` closes its input, then signals that one child, and only while
  * it has not been reaped: nothing is looked up by pid or by group. `stop` gives up after its
  * last wait whether or not the child went; `onExit` is heard only once the child has exited.

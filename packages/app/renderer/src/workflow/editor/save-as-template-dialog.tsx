@@ -26,7 +26,7 @@ export function useSaveAsTemplateReason(): string | undefined | null {
   if (target === undefined) return state.base.createRefused ?? null;
   if (!target.covered)
     return `No configured templates path covers ${target.folder}/. Add one from the Prompts tab's New prompt template first.`;
-  if (!window.orca.connection.read().methods?.includes("templates.publish"))
+  if (!window.orrery.connection.read().methods?.includes("templates.publish"))
     return "This daemon cannot apply prompt templates from the app.";
   return (
     state.blocked ??
@@ -97,9 +97,9 @@ export function SaveAsTemplateDialog({
   };
 
   return (
-    <div className="orca-dialog-layer">
+    <div className="orrery-dialog-layer">
       <form
-        className="orca-dialog orca-newwf"
+        className="orrery-dialog orrery-newwf"
         role="dialog"
         aria-modal="true"
         aria-labelledby="save-as-template-title"
@@ -108,7 +108,7 @@ export function SaveAsTemplateDialog({
           void save();
         }}
       >
-        <h2 id="save-as-template-title" className={`orca-dialog__title ${textClass("title")}`}>
+        <h2 id="save-as-template-title" className={`orrery-dialog__title ${textClass("title")}`}>
           Save as prompt template
         </h2>
         <ConfigField label="Name" path="name" {...(nameProblem ? { error: nameProblem } : {})}>
@@ -116,7 +116,7 @@ export function SaveAsTemplateDialog({
             <input
               {...control}
               ref={input}
-              className={`orca-input ${textClass("body")}`}
+              className={`orrery-input ${textClass("body")}`}
               value={name}
               disabled={busy}
               onChange={(event) => {
@@ -130,7 +130,7 @@ export function SaveAsTemplateDialog({
           {(control) => (
             <input
               {...control}
-              className={`orca-input ${textClass("mono-id")}`}
+              className={`orrery-input ${textClass("mono-id")}`}
               value={id}
               disabled={busy}
               spellCheck={false}
@@ -151,7 +151,7 @@ export function SaveAsTemplateDialog({
             {error}
           </Text>
         )}
-        <div className="orca-dialog__actions">
+        <div className="orrery-dialog__actions">
           <Button onClick={onClose} disabled={busy} disabledReason="Saving the template">
             Cancel
           </Button>

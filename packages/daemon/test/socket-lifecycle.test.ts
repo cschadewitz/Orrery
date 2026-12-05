@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setImmediate } from "node:timers/promises";
-import type { OrcaEvent } from "@orca/core";
+import type { OrreryEvent } from "@orrery/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { Authorizer, CredentialStore, OwnershipStore, TransportGate } from "../src/auth/index.js";
@@ -44,7 +44,7 @@ async function pendingSubscribe() {
     await release.promise;
     return scope;
   });
-  const listeners = new Set<(event: OrcaEvent) => void>();
+  const listeners = new Set<(event: OrreryEvent) => void>();
   const source = {
     subscribe: vi.fn((listener) => {
       listeners.add(listener);
@@ -55,7 +55,7 @@ async function pendingSubscribe() {
   const server = createServer();
   const detach = attachSocket(server, {
     methods: {},
-    ctx: { orcaVersion: "0.0.0-test", capabilities: ["runs.read", "runs.subscribe"] },
+    ctx: { orreryVersion: "0.0.0-test", capabilities: ["runs.read", "runs.subscribe"] },
     source,
     gate: new TransportGate(
       { mode: "token", credentials, ownership, resolver, revalidateMs: 60_000 },
@@ -69,7 +69,7 @@ async function pendingSubscribe() {
   server.on("upgrade", (_req, socket) => socket.once("close", () => serverClosed.resolve()));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/socket`, ["orca.v1"], {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/socket`, ["orrery.v1"], {
     headers: { authorization: `Bearer ${issued.token}` },
   });
   cleanups.push(async () => {

@@ -4,7 +4,7 @@
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ title bar   ORCA   ◆ 2 waiting           Check for updates    Commands ⌘K    │
+│ title bar   Orrery   ◆ 2 waiting           Check for updates    Commands ⌘K    │
 ├────────────┬───────────────────────────────────────────┬─────────────────────┤
 │            │ object header                             │                     │
 │  sidebar   │   Request ▸ Work item ▸ Run ▸ Step         │   docked panel      │
@@ -18,7 +18,7 @@
 │  Settings  │                                           │                     │
 │            │                                           │                     │
 ├────────────┴───────────────────────────────────────────┴─────────────────────┤
-│ status bar   ● connected · Connect to a daemon…            orca-daemon 0.9.4 │
+│ status bar   ● connected · Connect to a daemon…            orrery-daemon 0.9.4 │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -98,7 +98,7 @@ Risks, Decisions, Dependencies, Journal — with the risk matrix (#172), the dec
 well as a Runs surface**: Plan owns what is in it and names it — "Work item" for the schedule
 row's inspector, "Risk" for a selected risk's status, held items and journal entries, and
 "Relationships" for the graph's inspector (blocked by, blocks, waive). Settings (called Config
-until 0.9.0, #1366; its id, `⌘6` and `orca://config` links are unchanged) is `orca.config.yaml` as a reviewed form over the schema the daemon describes, beside
+until 0.9.0, #1366; its id, `⌘6` and `orrery://config` links are unchanged) is `orrery.config.yaml` as a reviewed form over the schema the daemon describes, beside
 the raw file, with the permission sidecar as its second document. As of 0.7.0 it is the
 configuration studio: Save is reviewed and Apply is separate. As of 0.9.0 the form is short
 (#1362): each key has a label in words, a group and a tier in `config/structured-form/presentation.ts`.
@@ -115,10 +115,10 @@ top (`60-implementation.md`, `90-setup-launch-and-maintenance.md`).
 
 **Launch work is not a setting (#1366).** It used to be a button in Config's header and closed
 back to Config. Its entry is now the first control of the Runs filter bar and the palette's
-"Launch or recover work", both on `orca://launch`; while open it stands in the Runs list's
+"Launch or recover work", both on `orrery://launch`; while open it stands in the Runs list's
 place (the rail marks Runs), and closing it returns to the surface it was opened from. The
 rail's Runs leaves it for the list; its draft is kept by the launch provider either way. The workflow viewer
-(#177), where `orca://workflow/…` lands, moved to the Workflows surface with the editor. The
+(#177), where `orrery://workflow/…` lands, moved to the Workflows surface with the editor. The
 Workflows surface has two tabs, **Workflows** and **Prompts** (#1380): prompt templates live
 beside the workflows whose steps use them, no longer behind a Config header button.
 
@@ -129,7 +129,7 @@ so the six are chosen to be told apart in greyscale at `--icon-md`: a solid diam
 bars, a hollow hexagon, a fork, a ring round a dot, a radial burst. Attention carries the same ◆ the
 waiting status does, deliberately — the surface for what is waiting on a person is the one
 place that shape means the same thing twice. Settings is radial rather than a cog because no
-OFL face ORCA bundles draws one (U+2699 is in neither Noto subset), and an OS cog would be a
+OFL face Orrery bundles draws one (U+2699 is in neither Noto subset), and an OS cog would be a
 different drawing on each platform.
 
 Attention is a surface, not a notification tray: it is first in the sidebar, it has a
@@ -190,55 +190,55 @@ every control, and the header is one line (`bar-object`) whatever folds.
 
 ## Deep links
 
-`orca://` URLs open the app and resolve to exactly one object, so another tool (Kepler, Zed,
+`orrery://` URLs open the app and resolve to exactly one object, so another tool (Kepler, Zed,
 a CI comment) can hand a person a place rather than a search.
 
 ```
-orca://run/7f3a2c                      the run tree, that run selected
-orca://run/7f3a2c/step/build.2         step detail, attempt 2, output scrolled to its start
-orca://gate/91c4                       attention surface, that gate focused, answer buttons armed
-orca://item/auth-sso-epic              plan, that work item, explanation panel open
-orca://plan?mode=deps&focus=auth-sso   plan in the dependency graph, that node selected (#171)
-orca://artifact/spec.md@v3?run=7f3a2c  the docked panel, that artifact, version 3
-orca://launch                          Launch work on Runs, including setup/recovery (#1366)
-orca://config                          Settings, the configuration document focused
-orca://config/permissions              Settings, the permission sidecar focused
-orca://config/settings                 Settings, the settings form rather than the YAML (#1365)
-orca://config/agents/claude-local      Settings form, that agent's entry, its command focused (#1369)
-orca://workflow/ai-sdlc                workflow viewer, no run overlaid
-orca://workflow/ai-sdlc?run=7f3a2c     workflow viewer with that run overlaid
-orca://workflow/ai-sdlc?edit           workflow editor on that workflow's draft (#181)
-orca://prompts                         the Prompts tab of Workflows (#1380)
-orca://prompts/sdlc/review             the Prompts tab, that prompt template selected
-orca://prompts?new                     the Prompts tab with the New prompt template sheet open (#1379)
-orca://agent/claude-local              agents, that agent's card scrolled to, focused and selected
-orca://agent/claude-local/permissions  agents, that agent's permissions open (#1365)
+orrery://run/7f3a2c                      the run tree, that run selected
+orrery://run/7f3a2c/step/build.2         step detail, attempt 2, output scrolled to its start
+orrery://gate/91c4                       attention surface, that gate focused, answer buttons armed
+orrery://item/auth-sso-epic              plan, that work item, explanation panel open
+orrery://plan?mode=deps&focus=auth-sso   plan in the dependency graph, that node selected (#171)
+orrery://artifact/spec.md@v3?run=7f3a2c  the docked panel, that artifact, version 3
+orrery://launch                          Launch work on Runs, including setup/recovery (#1366)
+orrery://config                          Settings, the configuration document focused
+orrery://config/permissions              Settings, the permission sidecar focused
+orrery://config/settings                 Settings, the settings form rather than the YAML (#1365)
+orrery://config/agents/claude-local      Settings form, that agent's entry, its command focused (#1369)
+orrery://workflow/ai-sdlc                workflow viewer, no run overlaid
+orrery://workflow/ai-sdlc?run=7f3a2c     workflow viewer with that run overlaid
+orrery://workflow/ai-sdlc?edit           workflow editor on that workflow's draft (#181)
+orrery://prompts                         the Prompts tab of Workflows (#1380)
+orrery://prompts/sdlc/review             the Prompts tab, that prompt template selected
+orrery://prompts?new                     the Prompts tab with the New prompt template sheet open (#1379)
+orrery://agent/claude-local              agents, that agent's card scrolled to, focused and selected
+orrery://agent/claude-local/permissions  agents, that agent's permissions open (#1365)
 ```
 
 Three of those lines are corrections made when the table was implemented (#165), and each
 one is worth keeping in mind before a new form is added:
 
 - **An artifact carries the run that produced it.** Versions are monotonic per (run, name),
-  so `orca://artifact/spec.md@v3` alone names as many artifacts as there are runs with a
+  so `orrery://artifact/spec.md@v3` alone names as many artifacts as there are runs with a
   `spec.md`. The `?run=` form is canonical and is what **Copy link** emits; a bare name is a
   palette *search*, not a link.
-- **`orca://item/…` named a surface that did not exist yet** — Plan (#170) shipped in
+- **`orrery://item/…` named a surface that did not exist yet** — Plan (#170) shipped in
   v0.5.0, and the link now lands on the schedule with that work item selected and its
   explanation open, exactly as the table above promises. An id this plan does not have
   leaves the table as it is and says which id it was holding, because a link is never
-  dropped and never answered with something that was not asked for. **`orca://plan?mode=…`
+  dropped and never answered with something that was not asked for. **`orrery://plan?mode=…`
   names the surface's own object** (#171): the plan is what the header is about, so the host
   is `plan` and the query says how it is shown (`mode`) and what is selected (`focus`); a
   work item's "dependencies" counterpart, which resolved to nothing in v0.5.0, is now this
   link with `mode=deps` and the item focused.
-  **`orca://workflow/…` is built as of #177** and lands on the viewer, now on the Workflows
+  **`orrery://workflow/…` is built as of #177** and lands on the viewer, now on the Workflows
   surface (#181), with `?run=` overlaying that run's path over the graph and `?edit` opening
   the editor on the workflow's draft. With no workflow named, the surface is the list of
-  workflows; Settings (`⌘6`) is the configuration form and the raw file (Edit YAML), and `orca://config` or
-  `orca://config/permissions` focuses one of its two documents.
-- **`orca://agent/…` was missing.** The Agents surface shipped in v0.4.0 and the palette lists
+  workflows; Settings (`⌘6`) is the configuration form and the raw file (Edit YAML), and `orrery://config` or
+  `orrery://config/permissions` focuses one of its two documents.
+- **`orrery://agent/…` was missing.** The Agents surface shipped in v0.4.0 and the palette lists
   agents, and every palette entry has to hand back a canonical URL. Since #1369 it lands on the
-  card (scrolled to, focused and selected), and `orca://config/agents/<id>` is the one link into
+  card (scrolled to, focused and selected), and `orrery://config/agents/<id>` is the one link into
   a field of the form: an agent id is the key workflows and roles name it by, so it is stable,
   and it is where a card's "Check its command" goes when the command is not found.
 
@@ -261,7 +261,7 @@ dependency, decide or reopen a decision, update a risk, release a claim, toggle 
 every write the daemon serves, as of #178), **navigation**
 (recent runs, work items, agents, config files, workflows), and **search** (step and artifact
 names, and through the daemon, event text and artifact contents). Typing a bare run id — `run_` and a ULID, or `run_` and a UUID, which is what a
-run started from a request or the app is given — or an `orca://` URL jumps straight to it. A
+run started from a request or the app is given — or an `orrery://` URL jumps straight to it. A
 row that acts on an object names it and follows the name with its id token
 (`labelMachine`), and matches the whole id it never draws, so pasting an id or typing the
 six characters a row showed finds the row. The
@@ -272,7 +272,7 @@ The highlighted row is the palette's one selection, and it belongs to the keys. 
 row and moves nothing, so a stray mouse cannot change what `Enter` does; a click is a choice,
 and takes the selection with it.
 
-Every object row is an `orca://` URL and opens through the route table above, which is what
+Every object row is an `orrery://` URL and opens through the route table above, which is what
 keeps one resolver rather than three (#206). Two limits are worth writing down rather than
 approximating: navigation lists the **ten most recent runs** and the configured agents, since
 a person looking for the two-hundredth run types its id and the jump row takes it; and event
@@ -280,7 +280,7 @@ text and artifact *contents* are searched by the daemon, never by the renderer (
 palette waits a moment after the last keystroke, then asks the daemon's `search` method,
 which reads the runs the caller may see, newest first, within a hit limit and a deadline, and
 answers with places: a run and the step an event belongs to, or a run, an artifact name and a
-version. Each hit is still an `orca://` URL. Only text artifacts are read, secrets are
+version. Each hit is still an `orrery://` URL. Only text artifacts are read, secrets are
 redacted before matching, and identifiers are not searched (the jump row takes those). A scan
 cut short by the limit or the deadline ends in a disabled **More matches may exist** row
 rather than implying it found everything. A daemon that does not list `search` in
@@ -294,13 +294,13 @@ yet, so a search is a bounded scan rather than a lookup.
 - **No global search screen.** Search lives in the palette and in per-surface filter fields.
 - **No settings screen separate from Settings.** Application preferences (theme, one density for
   every surface, automatic updates, which notification tiers notify, and one Reset layout for
-  dragged panes, #1359) are the **App** section of the Settings surface, stored separately from the ORCA
+  dragged panes, #1359) are the **App** section of the Settings surface, stored separately from the Orrery
   YAML and labelled as such in one line (#1366), so there is one place to look. They save immediately and have no draft:
   they are the person's own window, not the workspace's configuration, and a Save button
   would imply a choice had not taken effect while it plainly had.
 
   **Settings shows two documents, and the second is not YAML (#266).** The ADR 0009 permission
-  sidecar — `orca.permissions.json`, where an answer of "allow always" is written — is the
+  sidecar — `orrery.permissions.json`, where an answer of "allow always" is written — is the
   other document `config.get` returns, and Settings renders it beside the YAML: each agent's
   effective policy in evaluation order, every rule chipped `config` or `sidecar`, and the
   sidecar's own JSON in a second raw view. So the surface holds three things stored in three

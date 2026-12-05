@@ -5,7 +5,7 @@
  * outcome.
  */
 import { describe, expect, it } from "vitest";
-import type { ConfigApplyResult } from "@orca/protocol";
+import type { ConfigApplyResult } from "@orrery/protocol";
 import type { EditIntent, FieldError } from "../src/config/structured-form/contracts.js";
 import type { EditorSnapshot } from "../src/config/structured-form/editor-session.js";
 import {

@@ -1,5 +1,5 @@
 /** Shared schema parsing for builtin nodes at load time and before execution side effects. */
-import type { NodeIssue } from "@orca/core";
+import type { NodeIssue } from "@orrery/core";
 import type { z } from "zod";
 import { failed, type StepContext } from "../executors/types.js";
 

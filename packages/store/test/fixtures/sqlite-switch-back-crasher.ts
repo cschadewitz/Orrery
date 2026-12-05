@@ -1,7 +1,7 @@
 // A child process that switches a store on SQLite back to files and is killed (SIGKILL) at one
 // point of it; see sqlite-switch-back.test.ts. The point is a legacy fence path (killed once that
 // path is restored), "afterExport", "beforeMarker", "afterMarkerRename" or "afterMarker".
-import { switchStoreToFiles } from "@orca/store";
+import { switchStoreToFiles } from "@orrery/store";
 
 const [dir, point] = process.argv.slice(2) as [string, string];
 const crash = async () => {

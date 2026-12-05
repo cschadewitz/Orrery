@@ -3,7 +3,7 @@
  * the build order in docs/performance/memory-benchmark/CREDENTIALS.md).
  *
  * Everything a run does where the agents do their work goes through a **side**: starting the
- * ORCA daemon, running `git` and the ORCA CLI, asking an agent for its version, and every file
+ * Orrery daemon, running `git` and the Orrery CLI, asking an agent for its version, and every file
  * the harness makes, changes, lists or removes in the run's directory. A side is
  *
  *   { kind, path, spawn(command, { cwd, env, stdio, lasting, timeoutMs }), view(dir, options), sweep(), work? }
@@ -174,7 +174,7 @@ export function sandboxSide({ stateDir, account, base, work, node = process.exec
       const { uid } = agents();
       // A copy the work is run on can be read by the work's account, through its group.
       const readers = work === undefined ? [process.getgid(), "owner"] : [working().gid, "group"];
-      const copy = await mkdtemp(join(tmpdir(), "orca-memory-bench-view-"));
+      const copy = await mkdtemp(join(tmpdir(), "orrery-memory-bench-view-"));
       const release = () => rm(copy, { recursive: true, force: true });
       // The copier ends itself at its time, whatever it is doing, and this waits for its end:
       // when the answer is read here, no process of the copy is left. Should it not have ended

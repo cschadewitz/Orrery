@@ -1,19 +1,19 @@
 /**
  * The secret use decision for an orchestrator this process runs locally (#336), and the
- * catalog MCP server use decision (#337) made the same way: `orca run`,
+ * catalog MCP server use decision (#337) made the same way: `orrery run`,
  * `submit`, `resume`, `answer` and the rest, in a fresh process or after a restart. It is
  * the daemon's decision, made from the same files: the root run's durable owner (the
  * ownership file every admission writes) and that owner's credentials as they are now.
  *
  * Which authority applies is decided at each decision, not at startup:
  * - With a credentials or local token file, the owner's current credentials decide, exactly
- *   as in `orca serve`.
+ *   as in `orrery serve`.
  * - Without either (standalone mode), the verified OS user owns the config directory and the
  *   secrets it declares outright, so runs it owns may use every reference. That ends the
  *   moment a credentials file appears.
  *
  * Every decision is appended to `auth/audit.jsonl`. A run with no recorded owner, such as a
- * direct `orca run` with `--cwd` or selection overrides (which bypasses admission), is
+ * direct `orrery run` with `--cwd` or selection overrides (which bypasses admission), is
  * refused: that path does not support secret references.
  */
 import { createHash } from "node:crypto";
@@ -40,7 +40,7 @@ import {
   type Principal,
   type ResolverSource,
   type SecretUseCheck,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 
 /** The standalone principal id of an OS user (`local-submission-authority.ts` records it). */
 export function osUserPrincipalId(user: { uid: number; username: string } = userInfo()): string {
@@ -83,7 +83,7 @@ function localUseOptions(app: LocalApp): SecretUseAuthorityOptions {
         }
         sink.record(entry);
       } catch (e) {
-        process.stderr.write(`orca: audit log write failed: ${(e as Error).message}\n`);
+        process.stderr.write(`orrery: audit log write failed: ${(e as Error).message}\n`);
       }
     },
   };

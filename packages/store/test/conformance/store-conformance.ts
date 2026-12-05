@@ -15,15 +15,15 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
-  isOrcaError,
+  isOrreryError,
   parseWorkflow,
   PlanSchema,
   sha256,
   type Artifact,
   type MemoryEvent,
-  type OrcaEventInput,
+  type OrreryEventInput,
   type WorkflowDefinition,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   asVersionedDocumentStore,
   FileArtifactStore,
@@ -35,7 +35,7 @@ import {
   STORE_SEAMS,
   type DocumentStore,
   type WorkItemClaim,
-} from "@orca/store";
+} from "@orrery/store";
 import type { BackendInstance, ConformanceBackend } from "./backend.js";
 
 const DocSchema = z.object({
@@ -57,7 +57,7 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
   throw new Error("expected a rejection");
 }
 
-const runCreated = (runId: string): OrcaEventInput => ({
+const runCreated = (runId: string): OrreryEventInput => ({
   type: "run.created",
   runId,
   payload: { workflowId: "w", workflowVersion: "1", workspace: { hostId: "local", cwd: "/" }, vars: {} },
@@ -136,7 +136,7 @@ export function runStoreConformance(backend: ConformanceBackend): void {
             } catch (e) {
               error = e;
             }
-            expect(isOrcaError(error, "NOT_SUPPORTED")).toBe(true);
+            expect(isOrreryError(error, "NOT_SUPPORTED")).toBe(true);
             expect((error as { details?: unknown }).details).toEqual({ capability, backend: backend.name });
           }
         }
@@ -176,7 +176,7 @@ export function runStoreConformance(backend: ConformanceBackend): void {
             }),
           );
           expect(ran).toBe(false);
-          expect(isOrcaError(error, "NOT_SUPPORTED")).toBe(true);
+          expect(isOrreryError(error, "NOT_SUPPORTED")).toBe(true);
           expect((error as { details?: unknown }).details).toEqual({
             capability: "metadata.unitOfWork",
             backend: backend.name,
@@ -583,7 +583,7 @@ export function runStoreConformance(backend: ConformanceBackend): void {
         ]);
         expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
         const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
-        expect(isOrcaError(refused.reason, "MEMORY_INVALID")).toBe(true);
+        expect(isOrreryError(refused.reason, "MEMORY_INVALID")).toBe(true);
         await expect(journal.append("ws", added("mem_1"))).rejects.toMatchObject({ code: "MEMORY_INVALID" });
         expect((await b.stores().memory!.read("ws")).map((e) => e.type)).toEqual(["memory.added", "memory.activated"]);
       });
@@ -783,7 +783,7 @@ export function runStoreConformance(backend: ConformanceBackend): void {
         };
         await journal
           .append("ws", shifty as unknown as Parameters<typeof journal.append>[1])
-          .catch((error: unknown) => expect(isOrcaError(error, "MEMORY_INVALID")).toBe(true));
+          .catch((error: unknown) => expect(isOrreryError(error, "MEMORY_INVALID")).toBe(true));
         expect((await b.stores().memory!.read("ws")).map((e) => e.type)).not.toContain("memory.redacted");
         expect(Object.keys((await b.stores().memory!.state("ws")).placeholders)).toEqual([]);
       });
@@ -844,7 +844,7 @@ export function runStoreConformance(backend: ConformanceBackend): void {
       it("a missing artifact is ARTIFACT_MISSING", async () => {
         const store = (await create()).stores().artifacts;
         expect(await store.get("art_none")).toBeUndefined();
-        expect(isOrcaError(await rejection(store.content("art_none")), "ARTIFACT_MISSING")).toBe(true);
+        expect(isOrreryError(await rejection(store.content("art_none")), "ARTIFACT_MISSING")).toBe(true);
       });
 
       it("a re-put of the same artifact is idempotent; identical bodies share one blob", async () => {
@@ -860,7 +860,7 @@ export function runStoreConformance(backend: ConformanceBackend): void {
         it("refuses a body that does not match its content hash, indexing nothing", async () => {
           const store = (await create()).stores().artifacts;
           const error = await rejection(store.put(artifact("art_x", "claimed"), "actual"));
-          expect(isOrcaError(error, "ARTIFACT_INVALID")).toBe(true);
+          expect(isOrreryError(error, "ARTIFACT_INVALID")).toBe(true);
           expect(await store.get("art_x")).toBeUndefined();
           expect(await store.list()).toEqual([]);
         });
@@ -961,7 +961,7 @@ export function runStoreConformance(backend: ConformanceBackend): void {
           }),
         );
         expect(wrote).toBe(false);
-        expect(isOrcaError(error, "RUN_LEASED")).toBe(true);
+        expect(isOrreryError(error, "RUN_LEASED")).toBe(true);
         expect(await leases.renew(stale)).toBeUndefined();
         await leases.release(stale);
         expect((await leases.get("run:r"))?.holder).toBe("new");

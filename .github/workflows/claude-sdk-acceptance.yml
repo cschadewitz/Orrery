@@ -84,7 +84,7 @@ jobs:
           bin="$d/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
           chmod +x "$bin"
           "$bin" --version | grep -F "$CLAUDE_CODE_VERSION"
-          echo "ORCA_CLAUDE_SDK_CLAUDE=$bin" >> "$GITHUB_ENV"
+          echo "ORRERY_CLAUDE_SDK_CLAUDE=$bin" >> "$GITHUB_ENV"
 
       # Claude Code's command sandbox (sandbox: on, #1134) runs on bubblewrap and socat. Ubuntu
       # 24.04 keeps unprivileged user namespaces behind AppArmor, which bubblewrap needs.
@@ -118,7 +118,7 @@ jobs:
       - name: Run the SSH host tests over a real sshd (#1130)
         shell: bash
         env:
-          ORCA_REQUIRE_SSHD: "1"
+          ORRERY_REQUIRE_SSHD: "1"
         run: |
           set -euo pipefail
           pnpm exec vitest run packages/agents/test/claude-sdk-ssh-native-1130.test.ts \
@@ -132,7 +132,7 @@ jobs:
       - name: Run the enforcement suite through the live agent on this route (#706, #1128)
         shell: bash
         env:
-          ORCA_ENFORCEMENT_RECEIPT_DIR: ${{ runner.temp }}/enforcement-receipts
+          ORRERY_ENFORCEMENT_RECEIPT_DIR: ${{ runner.temp }}/enforcement-receipts
         run: |
           set -euo pipefail
           pnpm exec vitest run tools/test/enforcement-connected-sdk-1128.test.js \
@@ -146,7 +146,7 @@ jobs:
       - name: Write the installed receipt for the SDK route (#1128)
         shell: bash
         env:
-          ORCA_ENFORCEMENT_RECEIPT_DIR: ${{ runner.temp }}/enforcement-receipts
+          ORRERY_ENFORCEMENT_RECEIPT_DIR: ${{ runner.temp }}/enforcement-receipts
         run: |
           set -euo pipefail
           pnpm exec vitest run tools/test/enforcement-installed-claude-sdk-1128.test.js \

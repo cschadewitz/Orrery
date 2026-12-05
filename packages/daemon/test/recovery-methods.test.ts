@@ -4,7 +4,7 @@
  * and drives it, once per key, under the same first-attachment policy as an admitted run.
  */
 import { expect, it, vi } from "vitest";
-import { checkpointAttempts } from "@orca/engine";
+import { checkpointAttempts } from "@orrery/engine";
 import {
   HelloResultSchema,
   PROTOCOL_VERSION,
@@ -12,8 +12,8 @@ import {
   RunsRecoverResultSchema,
   RunsRecoveryResultSchema,
   RunsReviewEffectResultSchema,
-} from "@orca/protocol";
-import type { MethodContext } from "@orca/daemon";
+} from "@orrery/protocol";
+import type { MethodContext } from "@orrery/daemon";
 import { Maintenance } from "../src/maintenance.js";
 import { call, fixture } from "./recovery-methods-fixture.js";
 import { harness as securityHarness, putArtifact } from "./security-harness.js";

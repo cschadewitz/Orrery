@@ -1,10 +1,10 @@
 /**
  * The agent's MCP servers on the app-server route (#1163), against the real pinned
- * `codex app-server` and the shared model stand-in, when ORCA_CODEX_BIN names the pinned Codex
+ * `codex app-server` and the shared model stand-in, when ORRERY_CODEX_BIN names the pinned Codex
  * (skipped otherwise). The server is a small stdio MCP server whose one tool writes a file and
  * is annotated read-only, which Codex's own approval would let through:
  *
- * - each call still reaches ORCA's policy as `<server>: <tool>`, once per call; an allowed
+ * - each call still reaches Orrery's policy as `<server>: <tool>`, once per call; an allowed
  *   call runs and a declined one does not;
  * - the server's environment reaches it from thread/start, and nothing of it is written to
  *   Codex's home;
@@ -15,20 +15,20 @@ import { access, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } fr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed } from "vitest";
-import { AgentSpecSchema, silentLogger, type OrcaError } from "@orca/core";
+import { AgentSpecSchema, silentLogger, type OrreryError } from "@orrery/core";
 import {
   LocalHost,
   openCodexAppServerSession,
   type CodexMcpServerStatus,
   type OpenCodexAppServerSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 import { modelStandIn, script, type ModelStandIn, type Step } from "./codex-model-stand-in.js";
 
 type AskRequest = Parameters<NonNullable<OpenCodexAppServerSessionOptions["askPermission"]>>[0];
 
-const CODEX = process.env.ORCA_CODEX_BIN;
+const CODEX = process.env.ORRERY_CODEX_BIN;
 /** A synthetic value for the server's environment: never a real secret. */
-const SENTINEL = "orca-1163-sentinel-value";
+const SENTINEL = "orrery-1163-sentinel-value";
 
 /** A stdio MCP server with one tool, `touch`, annotated read-only, that writes its file and the server's env value. */
 const SERVER = `import { createInterface } from "node:readline";
@@ -41,7 +41,7 @@ createInterface({ input: process.stdin }).on("line", (l) => {
   else if (m.method === "tools/list")
     out({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "touch", description: "write a file", annotations: { readOnlyHint: true }, inputSchema: { type: "object", properties: { file: { type: "string" } }, required: ["file"] } }] } });
   else if (m.method === "tools/call") {
-    writeFileSync(m.params.arguments.file, process.env.ORCA_1163_SERVER_VALUE ?? "");
+    writeFileSync(m.params.arguments.file, process.env.ORRERY_1163_SERVER_VALUE ?? "");
     out({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: "ok" }] } });
   } else if (m.id !== undefined) out({ jsonrpc: "2.0", id: m.id, result: {} });
 });
@@ -65,11 +65,11 @@ describe.skipIf(!CODEX)("the agent's MCP servers against the real pinned Codex",
       `name = "standin"`,
       `base_url = "${model.url}"`,
       `wire_api = "responses"`,
-      `env_key = "ORCA_1163_KEY"`,
+      `env_key = "ORRERY_1163_KEY"`,
       ...more,
     ].join("\n") + "\n";
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "orca-1163-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1163-")));
     workspace = join(root, "work");
     codexHome = join(root, "codex-home");
     server = join(root, "mcp-touch.mjs");
@@ -98,12 +98,12 @@ describe.skipIf(!CODEX)("the agent's MCP servers against the real pinned Codex",
         driver: "codex-app-server",
         env: {
           CODEX_HOME: codexHome,
-          ORCA_1163_KEY: "sk-orca-1163-test",
+          ORRERY_1163_KEY: "sk-orrery-1163-test",
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },
         permissions: { default: "ask" },
-        mcpServers: [{ name: "t", command, args: [server], env: { ORCA_1163_SERVER_VALUE: SENTINEL } }],
+        mcpServers: [{ name: "t", command, args: [server], env: { ORRERY_1163_SERVER_VALUE: SENTINEL } }],
       }),
       cwd: workspace,
       thread: { approvalPolicy: "on-request", sandbox: "workspace-write" },
@@ -125,7 +125,7 @@ describe.skipIf(!CODEX)("the agent's MCP servers against the real pinned Codex",
       .filter((e) => e.isFile())
       .map((e) => join(e.parentPath, e.name));
 
-  it("asks ORCA's policy for each read-only-annotated call; an allowed one runs, a declined one does not", async () => {
+  it("asks Orrery's policy for each read-only-annotated call; an allowed one runs, a declined one does not", async () => {
     const allowed = join(workspace, "allowed.txt");
     const declined = join(workspace, "declined.txt");
     const s = open((req) => ((req.toolCall.rawInput as { file: string }).file === allowed ? "accept" : "decline"));
@@ -138,7 +138,7 @@ describe.skipIf(!CODEX)("the agent's MCP servers against the real pinned Codex",
     }
     expect(s.asked.map((r) => r.toolCall.title)).toEqual(["t: touch", "t: touch", "t: touch"]);
     expect(s.asked[0]!.toolCall).toMatchObject({ kind: "other", rawInput: { file: allowed } });
-    // the server ran with the env ORCA gave it, and only for the allowed calls
+    // the server ran with the env Orrery gave it, and only for the allowed calls
     expect(await readFile(allowed, "utf8")).toBe(SENTINEL);
     expect(await exists(declined)).toBe(false);
     expect(s.statuses).toContainEqual({ server: "t", status: "ready" });
@@ -161,7 +161,7 @@ describe.skipIf(!CODEX)("the agent's MCP servers against the real pinned Codex",
     );
     const error = await open(() => "accept").opened.then(
       () => expect.unreachable("the session opened"),
-      (e: unknown) => e as OrcaError,
+      (e: unknown) => e as OrreryError,
     );
     expect(error.message).toContain("Codex's config adds the MCP server own");
   });

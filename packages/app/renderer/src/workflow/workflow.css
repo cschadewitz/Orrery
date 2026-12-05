@@ -1,23 +1,23 @@
 /* The workflow viewer's layout. Every box and every colour on the canvas itself is
-   `.orca-node` / `.orca-edge` in the design system's component layer; what is here is where
+   `.orrery-node` / `.orrery-edge` in the design system's component layer; what is here is where
    the canvas, the inspector and the group boxes sit relative to one another, and nothing
    else. No literal colours, sizes or durations (docs/design/RULES.md rule 1). */
 
-.orca-wf {
+.orrery-wf {
   display: flex;
   flex-direction: column;
   min-height: 0;
   height: 100%;
 }
 
-.orca-wf__body {
+.orrery-wf__body {
   display: flex;
   align-items: stretch;
   min-height: 0;
   flex: 1;
 }
 
-.orca-wf__actions {
+.orrery-wf__actions {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -28,7 +28,7 @@
 /* The canvas scrolls, but only to reach the group boxes an expanded container opens below the
    drawing: the drawing itself is panned and zoomed, never scrolled. A wheel over the drawing
    pans it to its edge and then lets this scroll on (`ui/canvas-view.ts`, `wheelPan`). */
-.orca-wfcanvas {
+.orrery-wfcanvas {
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -40,7 +40,7 @@
    with the drawing and let the canvas scroll it, which was a second way to pan with its own
    idea of where the view was — and a minimap needs there to be one. Positioned, so the
    corner's controls and minimap sit over it. */
-.orca-wfcanvas__stage {
+.orrery-wfcanvas__stage {
   position: relative;
   height: 100%;
   overflow: hidden;
@@ -50,31 +50,31 @@
    they are different things and both have to stay legible (rule 10). It fills the stage with
    no padding, so its top-left corner is the scene's origin and `screen = pan + scale × world`
    holds with nothing added; the drawing's own margin is `PAD`, inside the plane. */
-.orca-wfcanvas__viewport {
+.orrery-wfcanvas__viewport {
   position: absolute;
   inset: 0;
   overflow: hidden;
   cursor: grab;
   touch-action: none;
 }
-.orca-wfcanvas__viewport:active {
+.orrery-wfcanvas__viewport:active {
   cursor: grabbing;
 }
 
-.orca-wfcanvas__scene {
+.orrery-wfcanvas__scene {
   transform-origin: top left;
 }
 /* A step — a key, a button, a click in the minimap — eases; a gesture that is following a
    pointer or a wheel does not, because a drawing that lags the hand moving it reads as
    broken. Reduced motion drops the transition with every other one (components.css). */
-.orca-wfcanvas__scene--eased {
+.orrery-wfcanvas__scene--eased {
   transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 /* The corner the pointer's view controls share: the minimap over the zoom group, in the
    bottom right, which is where a drawing that starts top left reaches last whichever way its
    layers run. Out of the canvas's keyboard scope (see `workflow-canvas.tsx`). */
-.orca-wfcanvas__corner {
+.orrery-wfcanvas__corner {
   position: absolute;
   right: var(--space-3);
   bottom: var(--space-3);
@@ -84,13 +84,13 @@
   gap: var(--space-2);
 }
 
-.orca-wfcanvas__plane {
+.orrery-wfcanvas__plane {
   position: relative;
 }
 
 /* Under the boxes: an edge is geometry and never takes the pointer, so a drag that lands on
    one is a drag on the canvas and pans it. */
-.orca-wfcanvas__edges {
+.orrery-wfcanvas__edges {
   position: absolute;
   inset: 0;
   overflow: visible;
@@ -98,11 +98,11 @@
 }
 
 /* A back edge is the same stroke routed the other way round. It is *dotted* rather than
-   dashed, because `.orca-edge--untaken` is the dash and rule 4 does not let one stroke carry
+   dashed, because `.orrery-edge--untaken` is the dash and rule 4 does not let one stroke carry
    two facts: an edge can run backwards and have been taken, or run forwards and not have
    been, and a reader has to be able to tell those apart. The round cap is what turns a
    1px-on segment into a dot; the legend on the control rail names it. */
-.orca-edge--back {
+.orrery-edge--back {
   stroke-dasharray: var(--stroke-dash-back);
   stroke-linecap: round;
 }
@@ -110,38 +110,38 @@
 /* The slot the layout placed: exactly `node-w` × `node-h`, which is what `layout.ts` routed
    the edges against and where the editor's port sits half-way down. It was a `min-height`,
    which let a node with a long name push the slot — and its middle — past the number the
-   edges were drawn to; the node is a fixed box now (`.orca-node`), and so is its slot. A
+   edges were drawn to; the node is a fixed box now (`.orrery-node`), and so is its slot. A
    node fills it; a start or end pill is shorter and is centred in it, which keeps its middle
    on the line its edges are drawn to. */
-.orca-wfcanvas__box {
+.orrery-wfcanvas__box {
   position: absolute;
   display: flex;
   align-items: center;
   width: var(--node-w);
   height: var(--node-h);
 }
-.orca-wfcanvas__box > .orca-node {
+.orrery-wfcanvas__box > .orrery-node {
   width: 100%;
   height: 100%;
   cursor: pointer;
 }
-.orca-wfcanvas__box > .orca-node--start,
-.orca-wfcanvas__box > .orca-node--end {
+.orrery-wfcanvas__box > .orrery-node--start,
+.orrery-wfcanvas__box > .orrery-node--end {
   height: auto;
 }
 /* Top to bottom, edges meet a slot at its top and its bottom rather than half-way down, so a
    pill centred in its slot would hang half the slot's slack away from its own edge. It moves
    to the side its edges use instead: start to the bottom, which its edges leave by, and end
    to the top, which they arrive at. */
-.orca-wfcanvas[data-direction="vertical"] .orca-wfcanvas__box:has(> .orca-node--start) {
+.orrery-wfcanvas[data-direction="vertical"] .orrery-wfcanvas__box:has(> .orrery-node--start) {
   align-items: flex-end;
 }
-.orca-wfcanvas[data-direction="vertical"] .orca-wfcanvas__box:has(> .orca-node--end) {
+.orrery-wfcanvas[data-direction="vertical"] .orrery-wfcanvas__box:has(> .orrery-node--end) {
   align-items: flex-start;
 }
 
 /* An expanded container's body: its own drawing, inside a box that says whose it is. */
-.orca-wfcanvas__group {
+.orrery-wfcanvas__group {
   margin: var(--space-4);
   padding: var(--space-3);
   border: var(--stroke-hairline) dashed var(--border-control);
@@ -149,7 +149,7 @@
   background: var(--surface-base);
   overflow: auto;
 }
-.orca-wfcanvas__group-head {
+.orrery-wfcanvas__group-head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -161,7 +161,7 @@
 /* The same kind of column as the docked panel, so the same boundary id and the same remembered
    width (#276): `--pane-panel` over the token both of them default to. No border-left — the
    splitter beside it draws the hairline. */
-.orca-wf__inspector {
+.orrery-wf__inspector {
   flex: none;
   width: var(--pane-panel, var(--panel-width));
   padding: var(--space-4);
@@ -169,22 +169,22 @@
   overflow: auto;
 }
 
-.orca-wf__inspector-name {
+.orrery-wf__inspector-name {
   margin: 0 0 var(--space-2);
   color: var(--ink-primary);
 }
 
-/* Where the kind and attempt chips sit. How they lay out is `.orca-chips` in the component
+/* Where the kind and attempt chips sit. How they lay out is `.orrery-chips` in the component
    layer, which wraps them; this says only how far the fields start below them. */
-.orca-wf__inspector-meta {
+.orrery-wf__inspector-meta {
   margin-bottom: var(--space-3);
 }
 
-/* The node's configuration is the component layer's `.orca-kv` (`KeyValueList`), the display
+/* The node's configuration is the component layer's `.orrery-kv` (`KeyValueList`), the display
    a run's variables use too; this says only how far it starts below the description. Two
-   classes deep, because `.orca-kv` takes the `<dl>`'s margins off in one class and the order
+   classes deep, because `.orrery-kv` takes the `<dl>`'s margins off in one class and the order
    the two sheets arrive in is not this file's to decide. */
-.orca-wf__inspector > .orca-wf__fields {
+.orrery-wf__inspector > .orrery-wf__fields {
   margin-top: var(--space-3);
 }
 
@@ -192,76 +192,76 @@
 
 /* Bounded down to the scroll region, so the table scrolls inside the pane rather than
    pushing it (the scroll sweep's rule). */
-.orca-wflist {
+.orrery-wflist {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
 }
-.orca-wflist__head {
+.orrery-wflist__head {
   display: flex;
   align-items: baseline;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-4) var(--space-2);
 }
-.orca-wflist__title {
+.orrery-wflist__title {
   margin: 0;
 }
 /* The header's New workflow button sits at the far end, after the count (#1373). */
-.orca-wflist__new {
+.orrery-wflist__new {
   margin-left: auto;
 }
-.orca-wflist__scroll {
+.orrery-wflist__scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 0 var(--space-4) var(--space-4);
 }
-.orca-wflist__table td {
+.orrery-wflist__table td {
   vertical-align: top;
 }
-.orca-wflist__name {
+.orrery-wflist__name {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
 }
-.orca-wflist__description {
+.orrery-wflist__description {
   display: block;
   color: var(--ink-secondary);
   max-width: var(--measure-prose);
 }
-.orca-wflist__actions {
+.orrery-wflist__actions {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
 }
 
 /* The New workflow sheet (#1373): the dialog's measure, with the configuration offer grouped. */
-.orca-newwf {
+.orrery-newwf {
   width: 100%;
 }
-.orca-newwf__register {
+.orrery-newwf__register {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
-.orca-newwf__check {
+.orrery-newwf__check {
   display: flex;
   align-items: center;
   gap: var(--space-2);
 }
-.orca-newwf__starter {
+.orrery-newwf__starter {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
-.orca-newwf__kept {
+.orrery-newwf__kept {
   margin: 0;
   padding-left: var(--space-4);
 }
 
 /* The Workflows and Prompts tabs (#1380): the bar, then the tab's own bounded body. */
-.orca-wfhome {
+.orrery-wfhome {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   /* One column no wider than the surface: a wide table scrolls inside its own list, rather
@@ -271,29 +271,29 @@
   min-height: 0;
   min-width: 0;
 }
-.orca-wfhome__tabs {
+.orrery-wfhome__tabs {
   padding: var(--space-3) var(--space-4) 0;
   min-width: 0;
 }
-.orca-wfhome__body {
+.orrery-wfhome__body {
   min-height: 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
-.orca-wfhome__body > * {
+.orrery-wfhome__body > * {
   flex: 1;
   min-height: 0;
   min-width: 0;
 }
 
 /* Rename and Delete (#1378): the review, and what holds the act back. */
-.orca-wfmanage__review {
+.orrery-wfmanage__review {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
-.orca-wfmanage__list {
+.orrery-wfmanage__list {
   margin: 0;
   padding-left: var(--space-4);
 }

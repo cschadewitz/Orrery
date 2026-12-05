@@ -42,7 +42,7 @@ function fixture(change: (capture: Capture) => void = () => {}) {
         approvalId: null,
         environmentId: "synthetic-environment",
         startedAtMs: 99,
-        command: "/bin/bash -lc 'printf orca-594'",
+        command: "/bin/bash -lc 'printf orrery-594'",
         cwd: "/synthetic/594",
         networkApprovalContext: null,
         additionalPermissions: null,
@@ -117,12 +117,12 @@ const answer = (r: Review, optionId = "opaque-1") => ({ reviewId: r.reviewId, ta
 
 it("preserves original wrappers, original native representation and exact mapping without parsing or execution", async () => {
   const commands = [
-    "printf orca-594",
-    "/bin/bash -c 'printf orca-594'",
-    "/bin/bash -lc 'printf orca-594'",
-    "/bin/zsh -c 'printf orca-594'",
+    "printf orrery-594",
+    "/bin/bash -c 'printf orrery-594'",
+    "/bin/bash -lc 'printf orrery-594'",
+    "/bin/zsh -c 'printf orrery-594'",
     "printf first\nprintf second",
-    "'printf orca-594'",
+    "'printf orrery-594'",
   ];
   const rows = await Promise.all(
     commands.map((command) =>
@@ -159,7 +159,7 @@ it.each([
   [
     "unknown version",
     (c: Capture) => {
-      c.contract = "orca.command-evidence/2";
+      c.contract = "orrery.command-evidence/2";
     },
     "unsupported",
   ],
@@ -350,7 +350,7 @@ it.each([
   expect(f.owner.deliver).not.toHaveBeenCalled();
 });
 
-it.each(keys)("binds every ORCA lifetime field: %s", async (key) => {
+it.each(keys)("binds every Orrery lifetime field: %s", async (key) => {
   const f = fixture();
   const row = await review(f);
   f.capture.target[key] += "-changed";
@@ -422,7 +422,7 @@ it.each([
   [
     "command wrapper",
     (c: Capture) => {
-      c.native.params.command = "/bin/zsh -c 'printf orca-594'";
+      c.native.params.command = "/bin/zsh -c 'printf orrery-594'";
     },
   ],
   [

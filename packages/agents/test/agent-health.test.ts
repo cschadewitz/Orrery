@@ -1,9 +1,9 @@
 /** Handshake health per agent: the states, what makes one `degraded`, and what a restart forgets. */
 import { describe, expect, it } from "vitest";
-import { AgentHealthTracker, AgentRegistry, LocalHost, usageWindowsBelow } from "@orca/agents";
-import { AgentSpecSchema, FakeClock, OrcaError } from "@orca/core";
+import { AgentHealthTracker, AgentRegistry, LocalHost, usageWindowsBelow } from "@orrery/agents";
+import { AgentSpecSchema, FakeClock, OrreryError } from "@orrery/core";
 
-const transportFailure = () => new OrcaError("AGENT_TRANSPORT", "initialize timed out after 30000ms");
+const transportFailure = () => new OrreryError("AGENT_TRANSPORT", "initialize timed out after 30000ms");
 
 describe("agent health", () => {
   it("reports an agent it has never contacted as unknown, not as a default", () => {
@@ -82,7 +82,7 @@ describe("agent health", () => {
     expect(health.roundTripMs).toBeUndefined();
   });
 
-  it("counts consecutive failures and anything thrown, not only OrcaErrors", () => {
+  it("counts consecutive failures and anything thrown, not only OrreryErrors", () => {
     const tracker = new AgentHealthTracker(new FakeClock());
     tracker.recordFailure("builder", transportFailure());
     const second = tracker.recordFailure("builder", new Error("spawn ENOENT"));

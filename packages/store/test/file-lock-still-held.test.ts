@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { CONFIG_FILE_LOCK, livenessDomain, withFileLock } from "../src/file-lock.js";
 
 it("stillHeld passes while the holder's token is there, and fails closed once it is gone", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-lock-held-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-lock-held-"));
   const lock = join(dir, "x.lock");
   try {
     await withFileLock(lock, async (stillHeld) => {
@@ -26,7 +26,7 @@ it("stillHeld passes while the holder's token is there, and fails closed once it
 describe("provable owner recovery (the config file's lock, #701 review)", () => {
   const DEAD = 2147483647;
   async function leftBy(holder: object): Promise<{ dir: string; lock: string }> {
-    const dir = await mkdtemp(join(tmpdir(), "orca-lock-provable-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-lock-provable-"));
     const lock = join(dir, "x.lock");
     await mkdir(lock);
     await writeFile(

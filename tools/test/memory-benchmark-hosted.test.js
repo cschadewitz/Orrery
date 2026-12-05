@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { childBundle } from "@orca/testing/child-bundle";
+import { childBundle } from "@orrery/testing/child-bundle";
 
 import { BENCHMARK_DIR, loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { startGateway } from "../benchmarks/memory/gateway.js";
@@ -51,8 +51,8 @@ import {
 } from "./memory-benchmark-qualify-files.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const CANARY = "orca-canary-0b6e2d91a4c85f37e1d09a6c4b7f2e58";
-const scratch = await mkdtemp(join(tmpdir(), "orca-memory-hosted-test-"));
+const CANARY = "orrery-canary-0b6e2d91a4c85f37e1d09a6c4b7f2e58";
+const scratch = await mkdtemp(join(tmpdir(), "orrery-memory-hosted-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 
 /** Prices in millionths of a dollar per million tokens, as round numbers. */
@@ -954,7 +954,7 @@ describe("a benchmark run through the gateway, the backend, a proxy and a provid
     const built = childBundle("memory-benchmark-daemon", {
       entries: { main: join(here, "fixtures/memory-benchmark/daemon-entry.js") },
     });
-    if (!built?.main) throw new Error("the ORCA CLI could not be bundled for this run");
+    if (!built?.main) throw new Error("the Orrery CLI could not be bundled for this run");
     cli = built.main;
   });
 
@@ -967,7 +967,7 @@ describe("a benchmark run through the gateway, the backend, a proxy and a provid
         arms: ["no-memory"],
         seeds: [3],
         scratch: join(scratch, name),
-        orca: { command: [process.execPath, cli], commit: "0".repeat(40), dirty: false },
+        orrery: { command: [process.execPath, cli], commit: "0".repeat(40), dirty: false },
       });
       const direct = await runBenchmark(options("direct"));
 
@@ -1033,7 +1033,7 @@ describe("a run that is given a proxy", () => {
     const built = childBundle("memory-benchmark-daemon", {
       entries: { main: join(here, "fixtures/memory-benchmark/daemon-entry.js") },
     });
-    if (!built?.main) throw new Error("the ORCA CLI could not be bundled for this run");
+    if (!built?.main) throw new Error("the Orrery CLI could not be bundled for this run");
     cli = built.main;
     // The stand-in agent as an agent of a hosted provider, and a configuration of it.
     const dir = join(scratch, "hosted-definitions");
@@ -1081,7 +1081,7 @@ describe("a run that is given a proxy", () => {
       arms: ["no-memory"],
       seeds: [seed],
       scratch: join(scratch, name),
-      orca: { command: [process.execPath, cli], commit: "0".repeat(40), dirty: false },
+      orrery: { command: [process.execPath, cli], commit: "0".repeat(40), dirty: false },
       proxies: { anthropic: { socketPath: proxy.socketPath, stateFile: proxy.stateFile } },
       hooks: {
         prepared: (dirs) => {

@@ -185,7 +185,7 @@ it("saves a profile's sign-in settings and says when it signs in (#875)", async 
     name: "Lab",
     destination: "casey@lab",
     remotePort: 6722,
-    serverCommand: "/opt/orca/bin/orca",
+    serverCommand: "/opt/orrery/bin/orrery",
     readOnly: true as const,
     hasCredential: false,
     hostKeyPinned: false,
@@ -214,7 +214,7 @@ it("saves a profile's sign-in settings and says when it signs in (#875)", async 
   const type = (index: number, value: string) => fireEvent.change(inputs[index]!, { target: { value } });
   type(0, "Lab");
   type(1, "casey@lab");
-  type(7, "/opt/orca/bin/orca");
+  type(7, "/opt/orrery/bin/orrery");
   expect(inputs[9]!.type).toBe("checkbox");
   fireEvent.click(inputs[9]!);
   fireEvent.click(screen.getByText("Save profile"));
@@ -222,7 +222,7 @@ it("saves a profile's sign-in settings and says when it signs in (#875)", async 
     expect(profiles.save).toHaveBeenCalledWith({
       name: "Lab",
       destination: "casey@lab",
-      serverCommand: "/opt/orca/bin/orca",
+      serverCommand: "/opt/orrery/bin/orrery",
       readOnly: true,
     }),
   );
@@ -266,7 +266,7 @@ it("adds a machine: saves the profile, sets its server up, and says what each st
           fingerprints: { server: ["ssh-ed25519 SHA256:Q2FzZXlzTGFiS2V5"] },
           firstUse: true,
           version: "0.8.0",
-          root: "/home/casey/.local/share/orca-server",
+          root: "/home/casey/.local/share/orrery-server",
           current: null,
           scope: "install-and-sign-in" as const,
         },
@@ -280,7 +280,7 @@ it("adds a machine: saves the profile, sets its server up, and says what each st
     </h.Providers>,
   );
   fireEvent.click(await screen.findByText("Add a machine…"));
-  await screen.findByText(/it sets the machine up as a managed ORCA server/);
+  await screen.findByText(/it sets the machine up as a managed Orrery server/);
   const inputs = [...screen.getByRole("group", { name: "New profile" }).querySelectorAll("input")];
   fireEvent.change(inputs[0]!, { target: { value: "Lab" } });
   fireEvent.change(inputs[1]!, { target: { value: "casey@lab" } });
@@ -291,11 +291,11 @@ it("adds a machine: saves the profile, sets its server up, and says what each st
   expect(confirm.textContent).toContain("ssh-ed25519 SHA256:Q2FzZXlzTGFiS2V5");
   expect(confirm.textContent).toContain("has not been connected to before");
   expect(confirm.textContent).toContain("casey");
-  expect(confirm.textContent).toContain("install ORCA 0.8.0 from its signed server bundle");
+  expect(confirm.textContent).toContain("install Orrery 0.8.0 from its signed server bundle");
   expect(profiles.setUpServer).not.toHaveBeenCalled();
   fireEvent.click(within(confirm).getByText("Set up"));
   await waitFor(() => expect(profiles.setUpServer).toHaveBeenCalledWith("lab", "abcd-ef01-2345"));
-  await screen.findByText(/Setting up the ORCA server on casey@lab/);
+  await screen.findByText(/Setting up the Orrery server on casey@lab/);
   finish({
     ok: true,
     value: {
@@ -310,7 +310,7 @@ it("adds a machine: saves the profile, sets its server up, and says what each st
       signIn: { ok: true },
     },
   });
-  await screen.findByText("Lab is an ORCA server (v0.8.0), and this computer is signed in.");
+  await screen.findByText("Lab is an Orrery server (v0.8.0), and this computer is signed in.");
   await screen.findByText("stage: done (v0.8.0 staged from the signed bundle)");
   await screen.findByText("linger: warning (could not enable lingering)");
 
@@ -322,15 +322,15 @@ it("adds a machine: saves the profile, sets its server up, and says what each st
       setup: {
         kind: "refused",
         step: "inventory",
-        detail: "Found an ORCA installation this setup did not make: launcher /usr/local/bin/orca.",
-        steps: [{ step: "inventory", result: "refused", detail: "Found an ORCA installation" }],
+        detail: "Found an Orrery installation this setup did not make: launcher /usr/local/bin/orrery.",
+        steps: [{ step: "inventory", result: "refused", detail: "Found an Orrery installation" }],
       },
     } as never,
   }));
   profiles.setUpServer.mockClear();
-  fireEvent.click(screen.getByText("Set up ORCA server"));
+  fireEvent.click(screen.getByText("Set up Orrery server"));
   expect((await screen.findByRole("alert")).textContent).toContain(
-    "ORCA was not set up on Lab: Found an ORCA installation",
+    "Orrery was not set up on Lab: Found an Orrery installation",
   );
   expect(screen.queryByRole("group", { name: "Confirm server setup" })).toBeNull();
   expect(profiles.setUpServer).not.toHaveBeenCalled();
@@ -371,7 +371,7 @@ it("sets up a Windows machine, and says when its daemon starts at logon rather t
           fingerprints: { server: ["ssh-ed25519 SHA256:Q2FzZXlzTGFiS2V5"] },
           firstUse: true,
           version: "0.9.0",
-          root: "C:\\Users\\casey\\AppData\\Local\\orca-server",
+          root: "C:\\Users\\casey\\AppData\\Local\\orrery-server",
           current: null,
           scope: "install-and-sign-in" as const,
           os: "windows" as const,
@@ -392,7 +392,7 @@ it("sets up a Windows machine, and says when its daemon starts at logon rather t
   fireEvent.click(screen.getByText("Save profile"));
   const confirm = await screen.findByRole("group", { name: "Confirm server setup" });
   // Not promised to run without a login: that holds only where the account may register it.
-  expect(confirm.textContent).toContain("scheduled task (\\ORCA\\orca-server: at boot, so it runs without a login");
+  expect(confirm.textContent).toContain("scheduled task (\\Orrery\\orrery-server: at boot, so it runs without a login");
   expect(confirm.textContent).toContain("otherwise at the account's logon, and the setup says so");
   fireEvent.click(within(confirm).getByText("Set up"));
   await waitFor(() => expect(profiles.setUpServer).toHaveBeenCalledWith("desk", "abcd-ef01-2345"));
@@ -404,14 +404,14 @@ it("sets up a Windows machine, and says when its daemon starts at logon rather t
         version: "0.9.0",
         startsAt: "logon",
         steps: [
-          { step: "task", result: "changed", detail: "\\ORCA\\orca-server" },
+          { step: "task", result: "changed", detail: "\\Orrery\\orrery-server" },
           { step: "boot", result: "warning", detail: "could not register a task that starts at boot" },
         ],
       },
       signIn: { ok: true },
     },
   });
-  const summary = await screen.findByText(/Desk is an ORCA server \(v0\.9\.0\), and this computer is signed in\./);
+  const summary = await screen.findByText(/Desk is an Orrery server \(v0\.9\.0\), and this computer is signed in\./);
   expect(summary.textContent).toContain("starts when its account logs on there, not at boot");
   expect(summary.textContent).toContain("set it up again while that account is an administrator there");
   await screen.findByText("boot: warning (could not register a task that starts at boot)");
@@ -600,7 +600,7 @@ it("lets a machine on the tailnet download the bundle itself instead of carrying
           firstUse: true,
           advertised: true as const,
           version: "0.9.0",
-          root: "/home/casey/.local/share/orca-server",
+          root: "/home/casey/.local/share/orrery-server",
           current: null,
           scope: "install-and-sign-in" as const,
         },
@@ -613,7 +613,7 @@ it("lets a machine on the tailnet download the bundle itself instead of carrying
       <ConnectionDialog bridge={{ ...r.bridge, profiles } as never} target={r.target} close={() => {}} />
     </h.Providers>,
   );
-  fireEvent.click(await screen.findByText("Set up ORCA server"));
+  fireEvent.click(await screen.findByText("Set up Orrery server"));
   const confirm = await screen.findByRole("group", { name: "Confirm server setup" });
   expect(confirm.textContent).toContain("Your tailnet's coordination server advertises these host keys");
   const carry = within(confirm).getByRole<HTMLInputElement>("checkbox");

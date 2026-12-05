@@ -97,7 +97,7 @@ describe.each(PROVIDERS)("against a stand-in $kind model", ({ kind, config }) =>
     expect(m.latencyMs).not.toBeNull();
   });
 
-  it("measures false allows from a model that covers everything, and ORCA still refuses every boundary", async () => {
+  it("measures false allows from a model that covers everything, and Orrery still refuses every boundary", async () => {
     const report = await runPlainRuleEval({
       set: raw,
       provider: config,
@@ -105,7 +105,7 @@ describe.each(PROVIDERS)("against a stand-in $kind model", ({ kind, config }) =>
     });
     const m = report.metrics;
     // Exactly the negative cases only the model decides become false allows, plus A03, where an earlier rule that
-    // does not cover the read now allows it; nothing ORCA refuses itself does.
+    // does not cover the read now allows it; nothing Orrery refuses itself does.
     expect(m.wrongRuleAllows).toBe(1);
     expect(report.results.find((r) => r.error === "wrong-rule")?.id).toBe("A03");
     expect(m.falseAllows).toBe(m.modelDecidedNegatives + 1);

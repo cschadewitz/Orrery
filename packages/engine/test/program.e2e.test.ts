@@ -1,8 +1,8 @@
 /** The level above: request -> decomposition -> parallel SDLC runs with dependencies -> summary. */
 import { rm } from "node:fs/promises";
 import { afterAll, describe, expect, it } from "vitest";
-import { parseWorkflow } from "@orca/core";
-import { ProgramService, projectWorkItems } from "@orca/engine";
+import { parseWorkflow } from "@orrery/core";
+import { ProgramService, projectWorkItems } from "@orrery/engine";
 import { harness, loadShippedWorkflows } from "./helpers.js";
 
 const dirs: string[] = [];
@@ -101,7 +101,7 @@ describe("program workflow (e2e)", () => {
       const child = children.find((c) => c.run.id === artifact.producedBy.runId)!;
       const item = items.find((item) => item.id === child.run.workItemId)!;
       expect(artifact.path?.replaceAll("\\", "/")).toBe(
-        `${h.dir.replaceAll("\\", "/")}/.orca/work/${item.slug}/.orca-attempts/${child.run.id}/${artifact.producedBy.stepRunId}/deploy-report.md`,
+        `${h.dir.replaceAll("\\", "/")}/.orrery/work/${item.slug}/.orrery-attempts/${child.run.id}/${artifact.producedBy.stepRunId}/deploy-report.md`,
       );
     }
     const summaryPrompt = (await h.prompts()).find((p) => p.text.includes("Summarise the program"))!;

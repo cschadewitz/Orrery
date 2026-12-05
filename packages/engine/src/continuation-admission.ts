@@ -2,7 +2,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import type {
   JsonValue,
   RetryAuthority,
@@ -105,7 +105,7 @@ const BindingSchema = z.strictObject({
   principalId: z.string().min(1),
   workspaceId: z.string().min(1),
 });
-const unavailable = () => new OrcaError("RUN_STATE", "Continuation is unavailable");
+const unavailable = () => new OrreryError("RUN_STATE", "Continuation is unavailable");
 
 /**
  * Construct once per registered retry facility; authenticate reads in the injected runtime.
@@ -127,7 +127,7 @@ export class ContinuationAdmissionService implements ContinuationService {
       kind: "run.continue",
       canonicalize: (command: ContinuationCommand): JsonValue => {
         const parsed = ContinuationCommandSchema.safeParse(command);
-        if (!parsed.success) throw new OrcaError("WORKFLOW_INPUT_INVALID", "Invalid continuation command");
+        if (!parsed.success) throw new OrreryError("WORKFLOW_INPUT_INVALID", "Invalid continuation command");
         const { runId, expectedBoundary, decision } = parsed.data;
         return JSON.parse(
           canonicalJson({

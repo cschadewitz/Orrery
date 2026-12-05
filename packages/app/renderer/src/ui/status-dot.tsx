@@ -8,7 +8,7 @@
  * becomes an image with a name.
  */
 import type { JSX } from "react";
-import { STATUS_PRESENTATION, type RunStatus } from "@orca/design";
+import { STATUS_PRESENTATION, type RunStatus } from "@orrery/design";
 
 export interface StatusDotProps {
   status: RunStatus;
@@ -21,7 +21,7 @@ export function StatusDot({ status, label, className }: StatusDotProps): JSX.Ele
   const named = label ?? STATUS_PRESENTATION[status].word;
   return (
     <span
-      className={["orca-dot", `orca-dot--${status}`, className].filter(Boolean).join(" ")}
+      className={["orrery-dot", `orrery-dot--${status}`, className].filter(Boolean).join(" ")}
       {...(label === undefined ? { "aria-hidden": true } : { role: "img", "aria-label": named })}
     />
   );

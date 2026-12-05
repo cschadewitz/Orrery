@@ -30,7 +30,7 @@ it.skipIf(process.platform === "win32")("packages each Windows architecture once
     expect(commands).toHaveLength(2);
     for (const [index, arch] of ["x64", "arm64"].entries()) {
       const args = commands[index].split("\0").filter(Boolean);
-      expect(args.slice(0, 4)).toEqual(["--filter", "@orca/app", "exec", "electron-builder"]);
+      expect(args.slice(0, 4)).toEqual(["--filter", "@orrery/app", "exec", "electron-builder"]);
       const options = normalizeOptions(configureBuildCommand(yargs(args.slice(4))).parse());
       const targets = computeArchToTargetNamesMap(
         options.targets.get(Platform.WINDOWS),

@@ -3,9 +3,9 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { afterEach, expect, it, vi } from "vitest";
-import type { RunState } from "@orca/core";
-import type { FileLeaseStore, Lease } from "@orca/store";
-import type { RunContext } from "@orca/engine";
+import type { RunState } from "@orrery/core";
+import type { FileLeaseStore, Lease } from "@orrery/store";
+import type { RunContext } from "@orrery/engine";
 import { barrier, runtimeMaintenanceFixture } from "./runtime-maintenance-fixture.js";
 afterEach(() => {
   vi.restoreAllMocks();
@@ -47,7 +47,7 @@ it.each([false, true])(
       }
     });
     const runId = await f.orc.startRun({ workflowId: "flow" });
-    const file = join(f.dir, ".orca", "leases", `${encodeURIComponent(`run:${runId}`)}.json`);
+    const file = join(f.dir, ".orrery", "leases", `${encodeURIComponent(`run:${runId}`)}.json`);
     const lock = `${file}.mutation.lock`;
     const running = f.orc.run(runId);
     try {

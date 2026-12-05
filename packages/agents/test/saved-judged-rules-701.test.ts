@@ -27,7 +27,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, PermissionPolicyFileSchema, PERMISSION_JUDGED_VERSION } from "@orca/core";
+import { AgentSpecSchema, PermissionPolicyFileSchema, PERMISSION_JUDGED_VERSION } from "@orrery/core";
 import {
   judgedLane,
   loadEffectivePermissionPolicy,
@@ -36,7 +36,7 @@ import {
   replacePermissionPolicyFile,
   saveJudgedRule,
   type PermissionEvalContext,
-} from "@orca/agents";
+} from "@orrery/agents";
 import type { JudgePermission } from "../src/review-judge/plain-rule.js";
 
 /** No session secrets: every text is sent as it is. */
@@ -46,10 +46,10 @@ let ws: string;
 let file: string;
 let ctx: PermissionEvalContext;
 beforeEach(async () => {
-  ws = await realpath(await mkdtemp(join(tmpdir(), "orca-saved-judged-")));
+  ws = await realpath(await mkdtemp(join(tmpdir(), "orrery-saved-judged-")));
   await mkdir(join(ws, "src"));
   await writeFile(join(ws, "src", "a.ts"), "export {};\n");
-  file = join(ws, "orca.permissions.json");
+  file = join(ws, "orrery.permissions.json");
   ctx = { workspaceCwd: ws, protectedPaths: { readOnly: [file], noAccess: [] } };
 });
 afterEach(async () => {
@@ -373,7 +373,7 @@ describe("the version-4 sidecar", () => {
   });
 
   it("fails closed on a title pattern that does not compile: no allow, and a deny still denies", async () => {
-    const { decidePermission } = await import("@orca/agents");
+    const { decidePermission } = await import("@orrery/agents");
     const request = call("read", join(ws, "src", "a.ts"));
     const policy = (decision: "allow" | "deny") => ({
       default: "ask" as const,

@@ -16,8 +16,8 @@ import {
   secretHostBinding,
   type AgentHost,
   type McpServerUse,
-} from "@orca/agents";
-import { HostSpecSchema } from "@orca/core";
+} from "@orrery/agents";
+import { HostSpecSchema } from "@orrery/core";
 import {
   CredentialStore,
   LOCAL_PRINCIPAL,
@@ -286,7 +286,7 @@ describe("resolveMcpServerCommand", () => {
   const found = (path: string, trusted = false) => ({ path, trusted });
   /** A directory under a world-writable one, as under /tmp, whatever mode the temp directory has. */
   const sharedTempDir = async (prefix: string) => {
-    const shared = await mkdtemp(join(tmpdir(), "orca-mcp-shared-"));
+    const shared = await mkdtemp(join(tmpdir(), "orrery-mcp-shared-"));
     dirs.push(shared);
     await chmod(shared, 0o1777);
     return mkdtemp(join(shared, prefix));
@@ -295,7 +295,7 @@ describe("resolveMcpServerCommand", () => {
 
   it("resolves a command to the executable file the agent is handed, or refuses it", async () => {
     if (process.platform === "win32") return;
-    const dir = await mkdtemp(join(tmpdir(), "orca-mcp-bin-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-mcp-bin-"));
     dirs.push(dir);
     await writeFile(join(dir, "tool"), "#!/bin/sh\n");
     await chmod(join(dir, "tool"), 0o755);
@@ -318,7 +318,7 @@ describe("resolveMcpServerCommand", () => {
         { cwd: dir, agentEnv: { PATH: `/nowhere${delimiter}${dir}` } },
       ),
     ).toEqual(found(tool));
-    expect(await resolveMcpServerCommand(local, { command: "orca-no-such-tool", env: {} }, ctx)).toEqual(missing);
+    expect(await resolveMcpServerCommand(local, { command: "orrery-no-such-tool", env: {} }, ctx)).toEqual(missing);
   });
 
   it("trusts only an exact, canonical, administrator-owned absolute command on the daemon's machine", async () => {
@@ -339,7 +339,7 @@ describe("resolveMcpServerCommand", () => {
       );
     }
     // A file under a world-writable directory.
-    const dir = await sharedTempDir("orca-mcp-trust-");
+    const dir = await sharedTempDir("orrery-mcp-trust-");
     dirs.push(dir);
     await writeFile(join(dir, "tool"), "#!/bin/sh\n");
     await chmod(join(dir, "tool"), 0o755);
@@ -351,7 +351,7 @@ describe("resolveMcpServerCommand", () => {
   it("refuses trust for a symbolic link, a writable directory or another owner (as root)", async (context) => {
     if (process.platform === "win32" || process.getuid?.() !== 0) return context.skip();
     // A directory this test owns, in a chain only root can change.
-    const base = await mkdtemp(join(homedir(), ".orca-mcp-trust-"));
+    const base = await mkdtemp(join(homedir(), ".orrery-mcp-trust-"));
     dirs.push(base);
     await chmod(base, 0o755);
     if (!trustedHere(base)) return context.skip();
@@ -388,7 +388,7 @@ describe("resolveMcpServerCommand", () => {
   it.each(["sh", "bash", "dash"].filter((sh) => spawnSync(sh, ["-c", "true"]).status === 0))(
     "resolves on an SSH host with one quiet command on that host only (%s -x)",
     async (shell) => {
-      const dir = await sharedTempDir("orca-mcp-ssh-");
+      const dir = await sharedTempDir("orrery-mcp-ssh-");
       dirs.push(dir);
       await writeFile(join(dir, "tool"), "#!/bin/sh\n");
       await chmod(join(dir, "tool"), 0o755);
@@ -458,13 +458,13 @@ describe("resolveMcpServerCommand", () => {
           ctx,
         );
       // Only a marked absolute path on the last line is an answer.
-      expect(await answer("noise\n__orca_path__=0:/usr/bin/tool\n")).toEqual(found("/usr/bin/tool"));
+      expect(await answer("noise\n__orrery_path__=0:/usr/bin/tool\n")).toEqual(found("/usr/bin/tool"));
       // A name found by search is never trusted, whatever the host says.
-      expect(await answer("__orca_path__=1:/usr/bin/tool\n")).toEqual(found("/usr/bin/tool"));
-      expect(await answer("__orca_path__=/usr/bin/tool\n")).toEqual({ reason: "unreachable" });
+      expect(await answer("__orrery_path__=1:/usr/bin/tool\n")).toEqual(found("/usr/bin/tool"));
+      expect(await answer("__orrery_path__=/usr/bin/tool\n")).toEqual({ reason: "unreachable" });
       expect(await answer("/usr/bin/tool\n")).toEqual({ reason: "unreachable" });
-      expect(await answer("__orca_path__=0:tool\n")).toEqual({ reason: "unreachable" });
-      expect(await answer("__orca_path__=0:/usr/bin/tool\n", 255)).toEqual({ reason: "unreachable" });
+      expect(await answer("__orrery_path__=0:tool\n")).toEqual({ reason: "unreachable" });
+      expect(await answer("__orrery_path__=0:/usr/bin/tool\n", 255)).toEqual({ reason: "unreachable" });
       const thrown = { ...box, exec: async () => Promise.reject(new Error("ssh")) } as unknown as AgentHost;
       expect(await resolveMcpServerCommand(thrown, { command: "tool", env: {} }, ctx)).toEqual({
         reason: "unreachable",

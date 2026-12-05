@@ -10,7 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { NotificationMessage, OpenInputView, RunSummaryView } from "@orca/protocol";
+import type { NotificationMessage, OpenInputView, RunSummaryView } from "@orrery/protocol";
 import { ANNOUNCER_ATTRIBUTE } from "../src/a11y/announcer.js";
 import { cardName } from "../src/attention/answer-card.js";
 import { RUNS } from "./fixtures.js";
@@ -143,8 +143,8 @@ describe("the destructive option", () => {
     mount([DESTRUCTIVE_GATE]);
     const gate = await screen.findByRole("region", { name: /Roll back\?$/ });
 
-    const digits = [...gate.querySelectorAll(".orca-kbd")].map((k) => k.textContent);
-    const labels = [...gate.querySelectorAll(".orca-btn")].map((b) => b.textContent ?? "");
+    const digits = [...gate.querySelectorAll(".orrery-kbd")].map((k) => k.textContent);
+    const labels = [...gate.querySelectorAll(".orrery-btn")].map((b) => b.textContent ?? "");
     expect(digits).toEqual(["1", "2"]);
     expect(labels[0]).toContain("Retry the step");
     expect(labels[1]).toContain("Roll back");
@@ -202,7 +202,7 @@ describe("the permission card", () => {
           runId: "run-1",
           answer: params.optionId,
           permission: {
-            file: "/work/orca/orca.permissions.json",
+            file: "/work/orrery/orrery.permissions.json",
             agentId: "claude",
             rules: [{ match: { kind: "execute" as const, path: "build" }, decision: "allow" as const }],
             added: [{ match: { kind: "execute" as const, path: "build" }, decision: "allow" as const }],
@@ -216,8 +216,8 @@ describe("the permission card", () => {
     fireEvent.click(within(ask).getByRole("button", { name: "Always allow" }));
     fireEvent.click(within(ask).getByRole("button", { name: "Save rule and allow" }));
 
-    expect(await screen.findByText(/ORCA will not ask again/)).toBeTruthy();
-    // The client says which way the rule goes; ORCA does not read the option id and guess.
+    expect(await screen.findByText(/Orrery will not ask again/)).toBeTruthy();
+    // The client says which way the rule goes; Orrery does not read the option id and guess.
     expect(fake.calls.find((c) => c.method === "inputs.answer")?.params).toMatchObject({
       optionId: "allow",
       always: { decision: "allow" },
@@ -235,7 +235,7 @@ describe("the permission card", () => {
           runId: "run-1",
           answer: params.optionId,
           permission: {
-            file: "/work/orca/orca.permissions.json",
+            file: "/work/orrery/orrery.permissions.json",
             agentId: "claude",
             rules: [],
             added: [],
@@ -249,7 +249,7 @@ describe("the permission card", () => {
 
     fireEvent.click(within(ask).getByRole("button", { name: "Always deny" }));
     fireEvent.click(within(ask).getByRole("button", { name: "Save rule and deny" }));
-    expect(await screen.findByText(/ORCA will ask again/)).toBeTruthy();
+    expect(await screen.findByText(/Orrery will ask again/)).toBeTruthy();
   });
 });
 
@@ -489,7 +489,7 @@ describe("the keyboard map and the palette", () => {
     const row = within(palette).getByRole("option", { name: /Cancel the run this is waiting on/ });
     // #205: a command with no key is still a command. It is in the palette, and the palette
     // is the whole of how it is reached — so there is nothing to draw in the chip slot.
-    expect(row.querySelector(".orca-kbd")).toBeNull();
+    expect(row.querySelector(".orrery-kbd")).toBeNull();
     expect(within(palette).getByRole("option", { name: /Resume the run this is waiting on/ })).toBeTruthy();
   });
 

@@ -3,16 +3,16 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi, type TestContext } from "vitest";
-import { AgentRegistry, type AgentSession } from "@orca/agents";
+import { AgentRegistry, type AgentSession } from "@orrery/agents";
 import {
   AgentSpecSchema,
-  parseOrcaConfig,
+  parseOrreryConfig,
   TemplateRegistry,
   WorkflowRegistry,
   parseWorkflow,
   silentLogger,
   type MutationActor,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   ConfigurationGenerations,
   RequestSubmissionService,
@@ -24,9 +24,9 @@ import {
   type ExecutionResumeAuthority,
   type LiveAnswerAuthority,
   type SessionFactory,
-} from "@orca/engine";
-import { fileStores, memoryStores, type Stores } from "@orca/store";
-import { ControlModel, ReadModel, startDaemon } from "@orca/daemon";
+} from "@orrery/engine";
+import { fileStores, memoryStores, type Stores } from "@orrery/store";
+import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
 import {
   Authorizer,
   CredentialStore,
@@ -73,7 +73,7 @@ async function fixture(
     rememberedOnly?: boolean;
   } = {},
 ) {
-  const directory = await mkdtemp(join(tmpdir(), "orca-resume-authority-"));
+  const directory = await mkdtemp(join(tmpdir(), "orrery-resume-authority-"));
   directories.push(directory);
   const tokenFile = join(directory, "token");
   const credentialFile = join(directory, "credentials.json");
@@ -203,7 +203,7 @@ edges: [{from: s, to: gate}, {from: gate, to: end}]
         },
       });
       await generations.initialize(
-        parseOrcaConfig({
+        parseOrreryConfig({
           agents: [AgentSpecSchema.parse({ id: "worker", command: "unused", permissions: { default: "ask" } })],
           program: { workflow: "visible", itemWorkflow: "private-child" },
         }),
@@ -566,7 +566,7 @@ it("runs guarded HTTP resume with current launch authority, audits identity, and
   const f = await fixture({ disk: true });
   const audit = new MemoryAuditSink();
   const daemon = await startDaemon({
-    orcaVersion: "test",
+    orreryVersion: "test",
     capabilities: ["runs.read", "runs.control", "runs.subscribe"],
     reads: f.reads,
     control: f.control,
@@ -661,7 +661,7 @@ it("runs guarded HTTP resume with current launch authority, audits identity, and
 it("keeps the recorded-answer recovery hint when renewed authority is revoked during the next resume lease", async () => {
   const f = await fixture({ secondGate: true });
   const daemon = await startDaemon({
-    orcaVersion: "test",
+    orreryVersion: "test",
     capabilities: ["runs.read", "runs.control"],
     reads: f.reads,
     control: f.control,

@@ -62,7 +62,7 @@ import { zipOf } from "./memory-benchmark-zip.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const program = join(here, "../benchmarks/memory/qualify.js");
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-qualify-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-qualify-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** The qualified report of every row holding, after `change` has been made to the content. */

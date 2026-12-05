@@ -23,7 +23,7 @@ const nativeTimes = {},
   starts = new Map();
 const deadline = setTimeout(() => app.exit(9), 90000);
 for (const name of ["profile", "logs", "crashes"]) fs.mkdirSync(path.join(request.base, name));
-app.setName("ORCA owned C15 fixture");
+app.setName("Orrery owned C15 fixture");
 app.setPath("userData", path.join(request.base, "profile"));
 app.setPath("sessionData", path.join(request.base, "profile"));
 app.setPath("logs", path.join(request.base, "logs"));

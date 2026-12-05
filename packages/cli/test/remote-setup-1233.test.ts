@@ -1,5 +1,5 @@
 /**
- * The zero-touch host setup from the CLI (#1233): `orca remote add <machine> --tailnet` carries
+ * The zero-touch host setup from the CLI (#1233): `orrery remote add <machine> --tailnet` carries
  * on after the install, joining this workspace's pool without YAML, enrolling, pushing a
  * repository and installing agents, and resumes from a journal bound to what was confirmed.
  * The transport is a fake that behaves like the real one about pins; enrollment, the push and
@@ -10,9 +10,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { pinState, tunnelKeyIdentity, TunnelRefusal, type SshTunnelOptions } from "@orca/protocol/remote-access";
-import { newHostSetupJournal, markHostSetupStep } from "@orca/protocol/host-setup";
-import type { ReadTailnetOptions } from "@orca/protocol/tailnet";
+import { pinState, tunnelKeyIdentity, TunnelRefusal, type SshTunnelOptions } from "@orrery/protocol/remote-access";
+import { newHostSetupJournal, markHostSetupStep } from "@orrery/protocol/host-setup";
+import type { ReadTailnetOptions } from "@orrery/protocol/tailnet";
 import { remoteCommand } from "../src/commands/remote.js";
 import { continueHostSetup, hostSetupJournalFile, readHostSetupJournal } from "../src/commands/remote-setup.js";
 import type { CommandContext } from "../src/commands/index.js";
@@ -24,26 +24,26 @@ function ed25519Key(): string {
   return `ssh-ed25519 ${Buffer.concat([field(Buffer.from("ssh-ed25519")), field(raw)]).toString("base64")}`;
 }
 const KEY = ed25519Key();
-const ROOT = "/home/dev/.local/share/orca-server";
+const ROOT = "/home/dev/.local/share/orrery-server";
 
 const dirs: string[] = [];
 const saved = { config: process.env.XDG_CONFIG_HOME };
 let workspace: string;
 let state: string;
 const temp = () => {
-  const dir = mkdtempSync(join(tmpdir(), "orca-remote-setup-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-remote-setup-"));
   dirs.push(dir);
   return dir;
 };
 const CONFIG = `# my workspace
 version: 2
-storeDir: .orca # kept as written
+storeDir: .orrery # kept as written
 `;
 beforeEach(() => {
   process.env.XDG_CONFIG_HOME = temp();
   workspace = temp();
   state = temp();
-  writeFileSync(join(workspace, "orca.config.yaml"), CONFIG);
+  writeFileSync(join(workspace, "orrery.config.yaml"), CONFIG);
 });
 afterEach(() => {
   if (saved.config === undefined) delete process.env.XDG_CONFIG_HOME;
@@ -53,8 +53,8 @@ afterEach(() => {
 
 function scripts(): string {
   const dir = temp();
-  writeFileSync(join(dir, "orca-server-setup.py"), "print('setup')\n");
-  writeFileSync(join(dir, "orca-release.py"), "print('adapter')\n");
+  writeFileSync(join(dir, "orrery-server-setup.py"), "print('setup')\n");
+  writeFileSync(join(dir, "orrery-release.py"), "print('adapter')\n");
   return dir;
 }
 
@@ -71,11 +71,11 @@ function ctx(positionals: string[], flags: CommandContext["flags"] = {}) {
   return { context, lines, errs };
 }
 
-const line = (value: unknown) => `orca-setup: ${JSON.stringify(value)}`;
+const line = (value: unknown) => `orrery-setup: ${JSON.stringify(value)}`;
 
 function tailnet(): ReadTailnetOptions {
   return {
-    features: { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } },
+    features: { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } },
     cliPath: "/fake/tailscale",
     exists: () => true,
     run: () =>
@@ -116,7 +116,7 @@ function fakeServer(account = "dev", serverRoot = ROOT) {
         if (pinState(pins) === "none") {
           if (options.pinnedOnly) throw new TunnelRefusal("host-key-missing");
           mkdirSync(dirname(pins), { recursive: true });
-          writeFileSync(pins, `orca-build-1 ${KEY}\n`);
+          writeFileSync(pins, `orrery-build-1 ${KEY}\n`);
         }
         if (!readFileSync(pins, "utf8").includes(KEY)) throw new TunnelRefusal("host-key-changed");
         sealed = tunnelKeyIdentity(pins, false);
@@ -136,7 +136,7 @@ function fakeServer(account = "dev", serverRoot = ROOT) {
             ? line({ inspected: true, account, root: ROOT, current: null })
             : [
                 line({ step: "stage", result: "changed", detail: "" }),
-                line({ done: true, account, root: ROOT, command: `${ROOT}/orca`, version: "0.9.0", port: 6722 }),
+                line({ done: true, account, root: ROOT, command: `${ROOT}/orrery`, version: "0.9.0", port: 6722 }),
               ].join("\n"),
         };
       },
@@ -148,7 +148,7 @@ function fakeServer(account = "dev", serverRoot = ROOT) {
 
 const codeOf = (errs: string[]) => /--confirm (\S+)/.exec(errs.join("\n"))![1]!;
 
-describe("orca remote add --tailnet, all the way into the pool (#1233)", () => {
+describe("orrery remote add --tailnet, all the way into the pool (#1233)", () => {
   it("installs, joins the pool without YAML, enrolls with the confirmed keys, and resumes without redoing", async () => {
     const server = fakeServer();
     const enrolled: [string, readonly string[]][] = [];
@@ -167,14 +167,14 @@ describe("orca remote add --tailnet, all the way into the pool (#1233)", () => {
     const first = ctx(["add", "build-1"], { tailnet: true, pool: "builders" });
     expect(await remoteCommand(first.context, deps)).toBe(3);
     // Nothing is written before the confirmation.
-    expect(readFileSync(join(workspace, "orca.config.yaml"), "utf8")).toBe(CONFIG);
+    expect(readFileSync(join(workspace, "orrery.config.yaml"), "utf8")).toBe(CONFIG);
 
     const run = ctx(["add", "build-1"], { tailnet: true, pool: "builders", confirm: codeOf(first.errs) });
     expect(await remoteCommand(run.context, deps)).toBe(0);
-    const text = readFileSync(join(workspace, "orca.config.yaml"), "utf8");
+    const text = readFileSync(join(workspace, "orrery.config.yaml"), "utf8");
     expect(text.startsWith(CONFIG.trimEnd())).toBe(true); // comments and bytes kept
     expect(text).toContain("destination: dev@build-1.example-tailnet.ts.net");
-    expect(text).toContain(`serverCommand: ${ROOT}/orca`);
+    expect(text).toContain(`serverCommand: ${ROOT}/orrery`);
     expect(text).toMatch(/pools:\n\s+- id: builders\n\s+remotes:\n\s+- build-1/);
     expect(enrolled).toEqual([["build-1", [expect.stringMatching(/^SHA256:/)]]]);
     const journal = readHostSetupJournal(hostSetupJournalFile("nBuild1", state)) as Record<string, unknown>;
@@ -233,8 +233,8 @@ describe("orca remote add --tailnet, all the way into the pool (#1233)", () => {
       join(workspace, "workflows/review.yaml"),
       "id: review\nname: Review\nstart: s\nnodes:\n  s: { type: start }\n  done: { type: end, outcome: success }\nedges:\n  - { from: s, to: done }\n",
     );
-    // The machine answers the confirmed setup, then its ORCA server resolves somewhere else.
-    const server = fakeServer("dev", "/srv/elsewhere/orca-server");
+    // The machine answers the confirmed setup, then its Orrery server resolves somewhere else.
+    const server = fakeServer("dev", "/srv/elsewhere/orrery-server");
     const deps = { tunnel: server.make, scripts: scripts(), version: "0.9.0", tailnet: tailnet(), stateDir: state };
     const first = ctx(["add", "build-1"], { tailnet: true, workflow: ["review"] });
     expect(await remoteCommand(first.context, deps)).toBe(3);
@@ -242,7 +242,7 @@ describe("orca remote add --tailnet, all the way into the pool (#1233)", () => {
     const run = ctx(["add", "build-1"], { tailnet: true, workflow: ["review"], confirm: codeOf(first.errs) });
     expect(await remoteCommand(run.context, deps)).toBe(2);
     expect(run.errs.join("\n")).toContain(
-      `now at /srv/elsewhere/orca-server, not at ${ROOT} as confirmed. Nothing was copied or changed there.`,
+      `now at /srv/elsewhere/orrery-server, not at ${ROOT} as confirmed. Nothing was copied or changed there.`,
     );
     // No file went over, and no credential was issued, so nothing in its config could change.
     expect(server.uploads).toEqual([]);
@@ -276,7 +276,7 @@ describe("continueHostSetup", () => {
   it("stops with 4 until an agent delegates to the machine, then resumes at enrollment", async () => {
     const file = hostSetupJournalFile("nBuild1", state);
     const journal = markHostSetupStep(newHostSetupJournal(binding, profile.name), "install", "t");
-    writeFileSync(join(workspace, "orca.config.yaml"), "version: 2\n");
+    writeFileSync(join(workspace, "orrery.config.yaml"), "version: 2\n");
     const run = ctx([], {});
     const refuse = async () => {
       throw new Error("No agent delegates to remote build-1, so there is no workflow to issue a credential for.");
@@ -290,12 +290,12 @@ describe("continueHostSetup", () => {
       enroll: refuse,
     };
     expect(await continueHostSetup(run.context, { profile, journal, journalFile: file, plan, steps })).toBe(4);
-    expect(run.errs.join("\n")).toContain("Add an orca-daemon agent with pool: spare");
+    expect(run.errs.join("\n")).toContain("Add an orrery-daemon agent with pool: spare");
     const stored = readHostSetupJournal(file) as { done: Record<string, string> };
     expect(Object.keys(stored.done).sort()).toEqual(["install", "join"]);
   });
 
-  it("installs each agent and signs in only those ORCA signs in, once each", async () => {
+  it("installs each agent and signs in only those Orrery signs in, once each", async () => {
     const file = hostSetupJournalFile("nBuild1", state);
     const journal = markHostSetupStep(newHostSetupJournal(binding, profile.name), "install", "t");
     const calls: string[] = [];
@@ -325,7 +325,7 @@ describe("continueHostSetup", () => {
 
   it("refuses to rewrite a remote someone else wrote with the same id", async () => {
     writeFileSync(
-      join(workspace, "orca.config.yaml"),
+      join(workspace, "orrery.config.yaml"),
       "version: 2\nremotes:\n  - id: build-1\n    destination: me@elsewhere\n",
     );
     const file = hostSetupJournalFile("nBuild1", state);
@@ -335,6 +335,6 @@ describe("continueHostSetup", () => {
     const plan = { join: true, remoteId: "build-1", agents: [], workflows: [] };
     expect(await continueHostSetup(run.context, { profile, journal, journalFile: file, plan, steps })).toBe(2);
     expect(run.errs.join("\n")).toContain("already points somewhere else");
-    expect(readFileSync(join(workspace, "orca.config.yaml"), "utf8")).toContain("me@elsewhere");
+    expect(readFileSync(join(workspace, "orrery.config.yaml"), "utf8")).toContain("me@elsewhere");
   });
 });

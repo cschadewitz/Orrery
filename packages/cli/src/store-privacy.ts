@@ -9,8 +9,8 @@
  *
  * POSIX: `undefined`, meaning the store package's owner-only backups directory.
  */
-import { windowsDirectory, windowsFile, windowsPrivateChild } from "@orca/protocol/first-run-fence";
-import type { PrivateCopyBackend } from "@orca/store";
+import { windowsDirectory, windowsFile, windowsPrivateChild } from "@orrery/protocol/first-run-fence";
+import type { PrivateCopyBackend } from "@orrery/store";
 
 const verified = (check: () => unknown): Promise<boolean> => {
   try {

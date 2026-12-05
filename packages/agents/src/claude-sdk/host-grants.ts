@@ -3,8 +3,8 @@
  * restart that revokes them.
  *
  * Claude Code keeps a host it was allowed (`SandboxNetworkAccess`) for the rest of its session,
- * whatever ORCA decides later, so ORCA cannot take a grant back by answering differently: it can
- * only end the Claude Code that holds it. With the agent's sandbox on, Claude Code on ORCA's own
+ * whatever Orrery decides later, so Orrery cannot take a grant back by answering differently: it can
+ * only end the Claude Code that holds it. With the agent's sandbox on, Claude Code on Orrery's own
  * machine, no role subagents (#1141: a grant is the whole process's, so a role held to stricter
  * rules would share it), and a judge (its `networkHosts` class on) or a person to ask
  * (`claudeSdkHostGrantsOn`):
@@ -20,7 +20,7 @@
  *   was observed (the sandbox's proxy, which carries every allowed host, runs in it) and no
  *   process is left in its process group. Anything less, and the session ends with no
  *   replacement;
- * - the ORCA session itself goes on (`restartingClaudeSdkSession`): its next prompt (or the prompt
+ * - the Orrery session itself goes on (`restartingClaudeSdkSession`): its next prompt (or the prompt
  *   whose check found the grant gone, which was never sent) starts a new
  *   Claude Code that resumes the same transcript, with no grants, under the same session id, the
  *   same listeners, the same model and effort, and the same tool-call telemetry. A restart that
@@ -32,7 +32,7 @@
  *   diagnostics read nor a step's put-back starts a Claude Code: with none running, the put-back
  *   is what the next one starts with; with another one running, it is set on that one.
  */
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import { claudeSandboxRequested } from "../claude-code-options.js";
 import {
   startupTermination,
@@ -65,7 +65,7 @@ export const probeProcessGroup: ProcessGroupProbe = (pgid) => {
     process.kill(-pgid, 0);
     return "alive";
   } catch (error) {
-    // EPERM (a member ORCA may not signal) or anything else proves nothing.
+    // EPERM (a member Orrery may not signal) or anything else proves nothing.
     return (error as NodeJS.ErrnoException).code === "ESRCH" ? "gone" : "unknown";
   }
 };
@@ -73,7 +73,7 @@ export const probeProcessGroup: ProcessGroupProbe = (pgid) => {
 /**
  * Whether the Claude Code that held a host grant is confirmed stopped: its exit observed within
  * `timeoutMs`, then its process group empty (killed again while anything is left in it). A group
- * ORCA cannot probe, a pid it never had, or a deadline passed is not confirmation.
+ * Orrery cannot probe, a pid it never had, or a deadline passed is not confirmation.
  */
 export async function confirmClaudeSdkStopped(o: {
   pid: number | undefined;
@@ -165,7 +165,7 @@ export function claudeSdkRestartState(keepTelemetry: boolean): ClaudeSdkRestartS
 
 function checkpointsOf(session: AgentSession): FileCheckpoints {
   if (!session.fileCheckpoints)
-    throw new OrcaError(
+    throw new OrreryError(
       "AGENT_PROTOCOL",
       `agent ${session.agentId}: the restarted Claude Code keeps no file checkpoints`,
     );
@@ -211,9 +211,9 @@ function restartingClaudeSdkSession(
   const gone = (session: AgentSession, stopped?: Promise<boolean>) =>
     (async () => {
       if (stopped && !(await stopped.catch(() => false)))
-        throw new OrcaError(
+        throw new OrreryError(
           "AGENT_TRANSPORT",
-          `agent ${first.agentId}: ORCA could not confirm that a Claude Code stopped for a revoked host grant is gone`,
+          `agent ${first.agentId}: Orrery could not confirm that a Claude Code stopped for a revoked host grant is gone`,
           { agentId: first.agentId, hostGrantRestart: "unconfirmed" },
         );
       await (session.terminated ?? session.closed);
@@ -257,7 +257,7 @@ function restartingClaudeSdkSession(
   let detach = attach(first);
 
   const fail = async (message: string, cause?: unknown): Promise<never> => {
-    ended = new OrcaError(
+    ended = new OrreryError(
       "AGENT_TRANSPORT",
       `agent ${first.agentId}: ${message}`,
       { agentId: first.agentId, hostGrantRestart: "failed" },
@@ -293,7 +293,7 @@ function restartingClaudeSdkSession(
   const running = async (): Promise<AgentSession> => {
     if (ended) throw ended;
     if (!state.revoked()) return current;
-    if (closing) throw new OrcaError("AGENT_TRANSPORT", `agent ${first.agentId}: the session has ended`);
+    if (closing) throw new OrreryError("AGENT_TRANSPORT", `agent ${first.agentId}: the session has ended`);
     reopening ??= (async () => {
       const before = current;
       const stopped = state.stopped();
@@ -302,7 +302,7 @@ function restartingClaudeSdkSession(
       // command it started, confirmed gone first. Unconfirmed, nothing replaces it.
       if (!(await stopped))
         return fail(
-          "ORCA could not confirm that the Claude Code holding a revoked host grant, and every command it started, stopped; no new Claude Code is started",
+          "Orrery could not confirm that the Claude Code holding a revoked host grant, and every command it started, stopped; no new Claude Code is started",
         );
       await before.closed.catch(() => undefined);
       // The person's choices as the stopped one had them, or, after a step's put-back that found no
@@ -362,7 +362,7 @@ function restartingClaudeSdkSession(
   const restartingLiveControls = (firstLive: LiveSessionControls): LiveSessionControls => {
     const liveOf = (session: AgentSession): LiveSessionControls => {
       if (!session.liveControls)
-        throw new OrcaError(
+        throw new OrreryError(
           "AGENT_PROTOCOL",
           `agent ${first.agentId}: the restarted Claude Code offers no live controls`,
         );
@@ -376,7 +376,7 @@ function restartingClaudeSdkSession(
       diagnostics: async () => {
         if (ended) throw ended;
         if (state.revoked())
-          throw new OrcaError(
+          throw new OrreryError(
             "RUN_STATE",
             `agent ${first.agentId}: Claude Code is stopped after a revoked host grant and starts again at the next prompt`,
           );
@@ -385,7 +385,7 @@ function restartingClaudeSdkSession(
       apply: async (control, scope) => {
         // A step that let go starts no Claude Code either.
         if (scope && !scope.held())
-          throw new OrcaError(
+          throw new OrreryError(
             "RUN_STATE",
             `agent ${first.agentId}: the step let go of the session; the ${control.kind} control changed nothing`,
           );
@@ -551,7 +551,7 @@ function restartingClaudeSdkSession(
           async stopSubagent(taskId: string) {
             const now = await running();
             if (!now.stopSubagent)
-              throw new OrcaError("RUN_STATE", `agent ${first.agentId}: no role subagent ${taskId} is running`);
+              throw new OrreryError("RUN_STATE", `agent ${first.agentId}: no role subagent ${taskId} is running`);
             return now.stopSubagent(taskId);
           },
         }
@@ -566,7 +566,7 @@ function restartingClaudeSdkSession(
       } catch (error) {
         // The check before the prompt found a grant gone: nothing was sent, so the restarted
         // Claude Code takes the prompt. A turn that was running when it stopped fails as it is.
-        if (error instanceof OrcaError && error.details?.["promptSent"] === false && state.revoked())
+        if (error instanceof OrreryError && error.details?.["promptSent"] === false && state.revoked())
           return (await running()).prompt(input, options);
         throw error;
       }

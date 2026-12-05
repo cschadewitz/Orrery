@@ -5,7 +5,7 @@
  * workflow, and not to an operator who may see ordinary runs but not that one.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MEMORY_CONSOLIDATION_VAR, MEMORY_RECORD_VAR } from "@orca/engine";
+import { MEMORY_CONSOLIDATION_VAR, MEMORY_RECORD_VAR } from "@orrery/engine";
 import { harness, putArtifact, type Harness } from "./security-harness.js";
 
 const EVIDENCE = "Use pnpm, not npm. (alice's own review note)";

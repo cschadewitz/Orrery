@@ -21,7 +21,7 @@ afterEach(async () => {
 const marker = '{"seq":0,"correlation":"marker"}\n';
 const matches = (raw: unknown) => (raw as { correlation?: string }).correlation === "marker";
 async function fixture(contents = marker) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-journal-sync-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-journal-sync-"));
   dirs.push(dir);
   const file = join(dir, "run.jsonl");
   await writeFile(file, contents);

@@ -1,8 +1,8 @@
 /**
- * ORCA's pre-tool hook in a Codex that ORCA starts itself as `codex app-server` (#1161): the
+ * Orrery's pre-tool hook in a Codex that Orrery starts itself as `codex app-server` (#1161): the
  * session flags that install it, and `NativeToolHookSession.codexAppServer`, which hands the
  * session those flags, the command `hooks/list` must show, and the admission that runs against
- * the app-server process ORCA started. The full admission against the real Codex is in
+ * the app-server process Orrery started. The full admission against the real Codex is in
  * `packages/cli/test/codex-app-server-hook-real-1161.test.ts`.
  */
 import { mkdtemp, rm } from "node:fs/promises";
@@ -18,9 +18,9 @@ import {
   nativeToolHookSession,
 } from "../src/index.js";
 
-describe("the session flags that install ORCA's hook", () => {
+describe("the session flags that install Orrery's hook", () => {
   it("carry the same hook, trust and web search setting as the ACP route's CODEX_CONFIG, as TOML", () => {
-    const command = `'/usr/bin/node' '/opt/orca/hook.mjs' "it's"`;
+    const command = `'/usr/bin/node' '/opt/orrery/hook.mjs' "it's"`;
     const flags = codexHookSessionFlags(command);
     expect(flags.filter((_, i) => i % 2 === 0)).toEqual(["-c", "-c", "-c"]);
     const acp = JSON.parse(codexHookConfig(undefined, command)!) as {
@@ -40,7 +40,7 @@ describe("the session flags that install ORCA's hook", () => {
 describe("the hook for a Codex app-server session", () => {
   let dir: string;
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "orca-1161-"));
+    dir = await mkdtemp(join(tmpdir(), "orrery-1161-"));
   });
   afterEach(() => rm(dir, { recursive: true, force: true }));
   const hook = (more: Partial<Parameters<typeof nativeToolHookSession>[0]> = {}) =>
@@ -49,10 +49,10 @@ describe("the hook for a Codex app-server session", () => {
       permissions: { rules: [] },
       permissionFiles: [],
       workspaceCwd: dir,
-      protectedPaths: { readOnly: [], noAccess: [join(dir, "orca")] },
-      contextDir: join(dir, "orca", "hooks"),
+      protectedPaths: { readOnly: [], noAccess: [join(dir, "orrery")] },
+      contextDir: join(dir, "orrery", "hooks"),
       runtime: process.execPath,
-      script: "/opt/orca/hook.mjs",
+      script: "/opt/orrery/hook.mjs",
       platform: "linux",
       agentEnv: {},
       ...more,
@@ -63,7 +63,7 @@ describe("the hook for a Codex app-server session", () => {
     const mac = hook({ platform: "darwin" });
     await mac.prepare();
     try {
-      expect(() => mac.codexAppServer()).toThrow(/ORCA has verified the hook with Codex only on linux, not darwin/);
+      expect(() => mac.codexAppServer()).toThrow(/Orrery has verified the hook with Codex only on linux, not darwin/);
     } finally {
       await mac.cleanup();
     }
@@ -98,7 +98,7 @@ describe("the hook for a Codex app-server session", () => {
       const admitted = h.codexAppServer().admit(4242, cancelled.signal);
       cancelled.abort();
       await expect(admitted).rejects.toMatchObject({
-        message: expect.stringMatching(/the session ended before ORCA's startup checks of the hook finished/),
+        message: expect.stringMatching(/the session ended before Orrery's startup checks of the hook finished/),
       });
     } finally {
       await h.cleanup();

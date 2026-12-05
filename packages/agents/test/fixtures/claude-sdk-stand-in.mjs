@@ -132,7 +132,7 @@ if (process.env.STAND_IN_STUBBORN) {
 
 /** The session's estimated spend so far, as the `loop` script runs it up. */
 let spent = 0;
-/** CLI text a cap's result carries, which ORCA must never show. */
+/** CLI text a cap's result carries, which Orrery must never show. */
 const CAP_TEXT = "SENTINEL-1138-cap-cli-text";
 
 /** What `set_model` and `apply_flag_settings` changed, reported by the `config` turn. */
@@ -803,7 +803,7 @@ async function turn(text) {
       return result({ stop_reason: "refusal" });
     }
     case "dialog": {
-      // `dialog <kind>`: a dialog kind ORCA did not declare, and the answer it got.
+      // `dialog <kind>`: a dialog kind Orrery did not declare, and the answer it got.
       const answer = await ask({ subtype: "request_user_dialog", dialog_kind: text.split(/\s+/)[1], payload: {} });
       assistant([{ type: "text", text: JSON.stringify({ answer }) }]);
       return result();
@@ -970,10 +970,10 @@ lines.on("line", (line) => {
         ],
       });
     if (req.subtype === "set_permission_mode") {
-      // The first answer is STAND_IN_MODE_ANSWER when set; later ones (ORCA putting the mode
+      // The first answer is STAND_IN_MODE_ANSWER when set; later ones (Orrery putting the mode
       // back) follow STAND_IN_MODE_RECOVERY: `confirm` names the mode asked for, `none` names
       // no mode, `error` takes the mode asked for and then answers with an error (so whether it
-      // changed is unknown to ORCA), any other value is answered as that mode.
+      // changed is unknown to Orrery), any other value is answered as that mode.
       const recovery = modeAnswers++ > 0 ? process.env.STAND_IN_MODE_RECOVERY : undefined;
       const said = recovery === undefined ? (process.env.STAND_IN_MODE_ANSWER ?? req.mode) : recovery;
       if (said === "error") {

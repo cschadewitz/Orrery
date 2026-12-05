@@ -1,14 +1,14 @@
-# ORCA MCP operator interface (#327)
+# Orrery MCP operator interface (#327)
 
 **Current main, 4 October 2026:** commit `94a02bd3f5421991f4a8b7a5c6f352151dc5fbbb`
-mounts the authenticated MCP reads and ten mutation/receipt aliases. `orca mcp` provides
+mounts the authenticated MCP reads and ten mutation/receipt aliases. `orrery mcp` provides
 stdio; `createOperatorHttpHandler` provides the authenticated Streamable HTTP reference
 handler. The compiled production matrix runs with required mounts in CI on Node 24.
-See the [current evidence map](runtime-operator-integration.md#current-main-evidence-map)
+See the [current evidence map](archive/runtime-operator-integration.md#current-main-evidence-map)
 and [production matrix](mcp-operator-production-acceptance.md). The earlier A/B/C
 handoff and unapplied patch descriptions are historical design evidence, not
 instructions for integrating current main. #327 remains open for the remaining
-acceptance in [the issue](https://github.com/cschadewitz/Project_Orca/issues/327).
+acceptance in [the issue](https://github.com/cschadewitz/Orrery/issues/327).
 
 ### Trusted projection mount
 
@@ -57,20 +57,20 @@ fixture pin, ownership split and remaining production/actual-agent integration g
 
 ## Local setup on current main
 
-Use Node 24 or newer, build ORCA, and use an **already approved, explicit ORCA credential**:
+Use Node 24 or newer, build Orrery, and use an **already approved, explicit Orrery credential**:
 
 ```sh
-# Inject ORCA_MCP_TOKEN through the client's secret/environment mechanism.
+# Inject ORRERY_MCP_TOKEN through the client's secret/environment mechanism.
 # Do not put it in arguments, URLs, ordinary preferences or committed MCP JSON.
-ORCA_DAEMON_URL=http://127.0.0.1:6722 orca mcp
+ORRERY_DAEMON_URL=http://127.0.0.1:6722 orrery mcp
 ```
 
-Equivalent client command: `orca mcp --endpoint http://127.0.0.1:6722 --token-env ORCA_MCP_TOKEN`.
+Equivalent client command: `orrery mcp --endpoint http://127.0.0.1:6722 --token-env ORRERY_MCP_TOKEN`.
 The helper does not start a daemon, discover an owner token, or accept unauthenticated
 loopback compatibility. Stdout contains MCP frames only. Missing credentials or an older
 daemon without `operator.discover` fails closed. Closing the adapter never cancels work.
 
-The daemon's existing authenticated `orca serve` setup is described in
+The daemon's existing authenticated `orrery serve` setup is described in
 [daemon security](daemon-security.md). Production composition enables operator read methods
 only with a persistent workspace identity and token authentication. `--read-only` remains
 read-only. Artifact content uses the existing protected read service, not filesystem access.
@@ -85,7 +85,7 @@ and browser Origins not explicitly allowed. A reverse proxy must construct the t
 external Request URL itself, not trust a caller-supplied forwarding header. Do not publish
 `/rpc` or forward arbitrary incoming daemon destinations.
 
-The supported reference authentication is **the caller's ORCA bearer credential** in the
+The supported reference authentication is **the caller's Orrery bearer credential** in the
 Authorization header. It is forwarded only to the configured private daemon; the daemon
 verifies it and derives principal/audit attribution on every request. There is no shared
 privileged backend token, owner fallback, client-supplied actor, or invented OAuth issuer.
@@ -118,7 +118,7 @@ There are no generic RPC, config-edit, shell, file-read, credential, grant or le
 
 | MCP tool | Private daemon operation / shared service | Parameters beyond target |
 | --- | --- | --- |
-| `discover_orca` | `operator.discover` | none (also no target) |
+| `discover_orrery` | `operator.discover` | none (also no target) |
 | `list_runs` | `operator.page`, runs | optional runId/workflowId/requestId, cursor, limit |
 | `list_steps`, `list_children`, `get_events` | `operator.page`, steps/children/events | runId, optional stepRunId, cursor, limit |
 | `list_approvals`, `list_artifacts` | `operator.page`, inputs/artifacts | runId, optional stepRunId, cursor, limit |
@@ -137,7 +137,7 @@ There are no generic RPC, config-edit, shell, file-read, credential, grant or le
 | `get_continuation`, `reconcile_continuation` | `operator.continuation/reconcileContinuation` | continuationId |
 | `revise_input` | `operator.revise` → #356 RevisionInputService.submit | production RevisionCommand, retry |
 
-Current `orca serve` registers the five read/preflight operations when their sources are
+Current `orrery serve` registers the five read/preflight operations when their sources are
 available and conditionally registers all ten mutation/receipt aliases when their production
 services are installed. The compiled production matrix verifies all ten on the normal
 authenticated daemon. Their shared service commands/receipts follow the production contract;
@@ -283,7 +283,7 @@ schemas and pinned SDK dependencies are in current main.
 
 ## Reference flow and evidence boundaries
 
-1. Call `discover_orca`; inspect the workspace, instance, principal, effective scope and tools.
+1. Call `discover_orrery`; inspect the workspace, instance, principal, effective scope and tools.
 2. `list_runs` → `list_steps`/`get_events`/`list_children` → `get_run_provenance` and
    `get_workflow_graph` for a selected run. Follow nextCursor until absent; restart on invalidation.
 3. `list_artifacts` → `get_artifact` with the exact run and artifact IDs. Treat text as data.

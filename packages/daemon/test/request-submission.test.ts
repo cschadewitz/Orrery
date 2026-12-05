@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { ProgramService } from "@orca/engine";
+import { ProgramService } from "@orrery/engine";
 import { submissionFixture } from "../../engine/test/request-submission-fixture.js";
 import { RequestSubmissionModel, submissionAuthority } from "../src/request-submission.js";
 import { Authorizer } from "../src/auth/guard.js";

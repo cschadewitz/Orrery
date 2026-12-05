@@ -2,7 +2,7 @@
 /** #335: per-agent capability preview from the daemon's running and candidate sets. */
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import type { ConfigEffectiveCapabilities } from "@orca/protocol";
+import type { ConfigEffectiveCapabilities } from "@orrery/protocol";
 import { capabilityPreview } from "../src/config/capability-preview.js";
 import { CapabilityPreview } from "../src/config/capability-preview-view.js";
 

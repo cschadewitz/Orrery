@@ -1,6 +1,6 @@
 /**
  * The step between pressing "Always allow" / "Always deny" and a standing rule existing
- * (#702): the exact rule ORCA would write, who it is for, how long it lasts, and one button
+ * (#702): the exact rule Orrery would write, who it is for, how long it lasts, and one button
  * that saves it and answers this call the same way.
  *
  * Before this, an always-button wrote whatever `derivePermissionRules` derived and reported it
@@ -11,12 +11,12 @@
  * can be scoped to this call, the panel says so and offers nothing to save: the one-time
  * answers above still work.
  *
- * What the rule does *not* do is said too. ORCA answers the agent once, every time, and never
+ * What the rule does *not* do is said too. Orrery answers the agent once, every time, and never
  * hands it a remembered grant, so a rule that expires or is removed is consulted again on the
  * very next ask. That is the property this panel is promising when it shows a lifetime.
  */
 import type { JSX } from "react";
-import type { OpenInputView, StandingRulePreview } from "@orca/protocol";
+import type { OpenInputView, StandingRulePreview } from "@orrery/protocol";
 import { describeRule } from "../config/config-model.js";
 import { Button, Text, textClass } from "../ui/index.js";
 
@@ -41,7 +41,7 @@ export function standingUnavailable(
     return "This daemon does not show the rule before saving it (protocol 2.8). Update it to save rules from here; the one-time answers still work.";
   const preview: StandingRulePreview = standing[decision];
   if ("refused" in preview)
-    return `ORCA will not save a rule for this call (${preview.refused.reason}): ${preview.refused.detail}. Answer once instead.`;
+    return `Orrery will not save a rule for this call (${preview.refused.reason}): ${preview.refused.detail}. Answer once instead.`;
   return undefined;
 }
 
@@ -81,19 +81,19 @@ export function StandingRuleReview({
   const verb = decision === "allow" ? "allow" : "deny";
   const saveBlocked = unavailable ?? blocked;
   return (
-    <section className="orca-attn__standing" aria-label={`Standing ${verb} rule`}>
+    <section className="orrery-attn__standing" aria-label={`Standing ${verb} rule`}>
       <Text style="caption">
         {`Standing ${verb} rule${agentId ? ` for ${agentId}` : ""}, written to the workspace permission sidecar`}
       </Text>
       {unavailable !== undefined ? (
-        <p className={`orca-card__hint ${textClass("caption")}`} role="note">
+        <p className={`orrery-card__hint ${textClass("caption")}`} role="note">
           {unavailable}
         </p>
       ) : (
         <>
           {choices.length > 1 && onBreadth && (
             // A standing deny for one shell command can be saved wider: `npm run build` as `npm run *` or `npm *`.
-            <div className="orca-card__options" role="group" aria-label="Rule scope">
+            <div className="orrery-card__options" role="group" aria-label="Rule scope">
               {choices.map((choice, i) => (
                 <Button
                   key={choice.map(describe).join("\n")}
@@ -107,7 +107,7 @@ export function StandingRuleReview({
               ))}
             </div>
           )}
-          <ul className={`orca-attn__standing-rules ${textClass("mono-log")}`} aria-label="Rules to save">
+          <ul className={`orrery-attn__standing-rules ${textClass("mono-log")}`} aria-label="Rules to save">
             {rules
               // The Config surface's own words for a rule, so the card and the list it lands in agree.
               .map(describe)
@@ -116,13 +116,13 @@ export function StandingRuleReview({
               ))}
           </ul>
           {breadth > 0 && (
-            <p className={`orca-card__hint ${textClass("caption")}`}>
+            <p className={`orrery-card__hint ${textClass("caption")}`}>
               A family rule refuses the whole family: any command naming this program and these words, also inside a
               compound command or under sudo or bash -c. It can catch lookalikes such as git log --grep push, which are
               refused too.
             </p>
           )}
-          <div className="orca-card__options" role="group" aria-label="Rule lifetime">
+          <div className="orrery-card__options" role="group" aria-label="Rule lifetime">
             {RULE_LIFETIMES.map(({ label }) => (
               <Button
                 key={label}
@@ -135,13 +135,13 @@ export function StandingRuleReview({
               </Button>
             ))}
           </div>
-          <p className={`orca-card__hint ${textClass("caption")}`}>
-            {`Until it ${lifetime === "Until removed" ? "is removed" : "expires"}, ORCA answers matching asks from this agent by this rule without asking. The agent is answered once each time and never told to remember the grant, so removing or expiring the rule takes effect on its next ask.`}
+          <p className={`orrery-card__hint ${textClass("caption")}`}>
+            {`Until it ${lifetime === "Until removed" ? "is removed" : "expires"}, Orrery answers matching asks from this agent by this rule without asking. The agent is answered once each time and never told to remember the grant, so removing or expiring the rule takes effect on its next ask.`}
           </p>
         </>
       )}
-      <div className="orca-card__options">
-        <span className="orca-spacer" />
+      <div className="orrery-card__options">
+        <span className="orrery-spacer" />
         <Button size="sm" onClick={onCancel}>
           Cancel
         </Button>

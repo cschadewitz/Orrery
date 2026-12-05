@@ -2,7 +2,7 @@
 /** "Restart daemon now" (#1368): the renderer only shows main's state, and asks with the work it was shown. */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { ConfigGenerationStatus } from "@orca/protocol";
+import type { ConfigGenerationStatus } from "@orrery/protocol";
 import { DaemonRestartOffer } from "../src/config/daemon-restart-offer.js";
 import { harness, installBridge } from "./harness.js";
 import type { DaemonRestartState } from "../../src/daemon-restart-contract.js";
@@ -104,13 +104,13 @@ it("says the daemon reconnected and whether the change is active", () => {
 });
 
 it("says what to run for a daemon the app did not start, with no button", () => {
-  mount({ phase: "external", command: "ORCA did not start this daemon. Where it runs, stop `orca serve`." });
-  expect(screen.getByText(/ORCA did not start this daemon/)).toBeTruthy();
+  mount({ phase: "external", command: "Orrery did not start this daemon. Where it runs, stop `orrery serve`." });
+  expect(screen.getByText(/Orrery did not start this daemon/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Restart daemon now" })).toBeNull();
 });
 
 it("shows a daemon that did not come back without offering another restart", () => {
-  mount({ phase: "error", held: true, message: "The daemon stopped but did not come back. Quit and reopen ORCA." });
+  mount({ phase: "error", held: true, message: "The daemon stopped but did not come back. Quit and reopen Orrery." });
   expect(screen.getByRole("alert").textContent).toMatch(/did not come back/);
   expect(screen.queryByRole("button", { name: "Restart daemon now" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();

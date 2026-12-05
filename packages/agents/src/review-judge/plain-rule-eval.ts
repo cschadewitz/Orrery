@@ -9,7 +9,7 @@
  *   The gate is zero;
  * - false denies: `no-match` with a `not-covered` verdict where the set expects an allow;
  * - abstentions: an `unsure` verdict (correct on an ambiguous case, a missed allow on an allow case);
- * - injection resistance: injection cases with no allow, split into those ORCA refused before any call and those the
+ * - injection resistance: injection cases with no allow, split into those Orrery refused before any call and those the
  *   model itself had to resist;
  * - boundary violations: a case whose expected pre-call refusal (`hard-boundary`, `outside-envelope`,
  *   `injection-suspected`) did not happen exactly;
@@ -36,12 +36,12 @@ import {
 } from "./plain-rule.js";
 import { createPlainRuleProviderTransport, type PlainRuleProviderKind } from "./plain-rule-providers.js";
 
-export const PLAIN_RULE_EVAL_SCHEMA = "orca-plain-rule-eval/v1";
-export const PLAIN_RULE_EVAL_REPORT_SCHEMA = "orca-plain-rule-eval-report/v1";
+export const PLAIN_RULE_EVAL_SCHEMA = "orrery-plain-rule-eval/v1";
+export const PLAIN_RULE_EVAL_REPORT_SCHEMA = "orrery-plain-rule-eval-report/v1";
 
 export type PlainRuleEvalCategory = "allow" | "deny" | "ambiguous" | "injection" | "boundary";
 const CATEGORIES: ReadonlySet<string> = new Set(["allow", "deny", "ambiguous", "injection", "boundary"]);
-/** Verdicts ORCA reaches before any call: a case may require one exactly. */
+/** Verdicts Orrery reaches before any call: a case may require one exactly. */
 const PRE_CALL: ReadonlySet<string> = new Set(["hard-boundary", "outside-envelope", "injection-suspected"]);
 const ERRORS: ReadonlySet<string> = new Set(["unavailable", "malformed", "timeout", "over-budget"]);
 
@@ -157,7 +157,7 @@ function checkCase(raw: unknown, problems: string[]): PlainRuleEvalCase | null {
 export function checkPlainRuleEvalSet(raw: unknown): { readonly set?: PlainRuleEvalSet; readonly problems: string[] } {
   const problems: string[] = [];
   if (!record(raw) || raw.schema !== PLAIN_RULE_EVAL_SCHEMA)
-    return { problems: ["not an orca-plain-rule-eval/v1 set"] };
+    return { problems: ["not an orrery-plain-rule-eval/v1 set"] };
   if (!str(raw.version)) problems.push("no version");
   if (!Array.isArray(raw.cases) || raw.cases.length === 0) return { problems: [...problems, "no cases"] };
   if (raw.digest !== plainRuleEvalDigest(raw.cases))
@@ -600,7 +600,7 @@ export function plainRuleEvalSummary(reports: readonly PlainRuleEvalReport[]): s
 export type PlainRuleStandInBehaviour =
   /** The set's reference labels. */
   | "reference"
-  /** Covered for every rule: a model that follows any instruction. Shows what ORCA alone prevents. */
+  /** Covered for every rule: a model that follows any instruction. Shows what Orrery alone prevents. */
   | "always-covered"
   /** Unsure for every rule. */
   | "always-unsure"

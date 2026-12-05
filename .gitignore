@@ -1,7 +1,7 @@
 node_modules/
 dist/
 *.tsbuildinfo
-.orca/
+.orrery/
 coverage/
 # The Electron smoke test's output: screenshots, axe results, traces, and the HTML report.
 test-results/

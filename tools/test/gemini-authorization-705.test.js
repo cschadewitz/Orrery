@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { beforeAll, expect, it } from "vitest";
-import { evaluateStrictPermission, selectStrictPermissionOption } from "@orca/core";
+import { evaluateStrictPermission, selectStrictPermissionOption } from "@orrery/core";
 import {
   actionFixture,
   complete,
@@ -549,7 +549,7 @@ it("preserves the pinned shell pre-start abort when cancellation lands after the
   }
 });
 
-// Test input mapping, not a provider adapter: a projection is evidence about a request. ORCA does
+// Test input mapping, not a provider adapter: a projection is evidence about a request. Orrery does
 // not own Gemini's later shell-wrapper rewrite or dispatch, so the capture owner cannot supply
 // final provenance or cancellation state, and pinned source is not per-execution coverage.
 const unknown = { state: "unknown", reason: "offline fixture: not established" };
@@ -594,7 +594,7 @@ function canonical(projected, { ownedDispatch = false, noRememberedSandboxScope 
   return { action, state };
 }
 
-it("a complete Gemini projection still cannot become ORCA strict authority over native dispatch", async () => {
+it("a complete Gemini projection still cannot become Orrery strict authority over native dispatch", async () => {
   const projected = authorization((await run("after", { dirPath: "a", respond: () => cancelled })).requests[0]);
   const { action, state } = canonical(projected);
   const result = evaluateStrictPermission(action, state, NOW, "test:review");

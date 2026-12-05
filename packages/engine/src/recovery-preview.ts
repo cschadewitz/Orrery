@@ -5,14 +5,14 @@
  */
 import {
   assessRecovery,
-  OrcaError,
+  OrreryError,
   reduceRun,
-  type OrcaEventPayload,
+  type OrreryEventPayload,
   type RecoveryAssessment,
   type RecoveryRunFacts,
   type WorkflowDefinition,
-} from "@orca/core";
-import { lapsed, type Stores } from "@orca/store";
+} from "@orrery/core";
+import { lapsed, type Stores } from "@orrery/store";
 import { INLINE_SEP, inlineWorkflowDefinition, runLeaseResource, workflowRevision } from "./orchestrator.js";
 
 const TERMINAL: ReadonlySet<string> = new Set(["completed", "failed", "cancelled"]);
@@ -42,7 +42,7 @@ export async function previewRecovery(
   options: RecoveryPreviewOptions = {},
 ): Promise<RecoveryAssessment> {
   const self = await runFacts(stores, runId, options.now, options.leaseHolder);
-  if (!self) throw new OrcaError("RUN_NOT_FOUND", `run ${runId} not found`);
+  if (!self) throw new OrreryError("RUN_NOT_FOUND", `run ${runId} not found`);
   const { facts, created } = self;
   const state = facts.state;
 
@@ -109,11 +109,11 @@ async function runFacts(
   runId: string,
   now: number | undefined,
   leaseHolder?: string,
-): Promise<{ facts: RecoveryRunFacts; created: OrcaEventPayload<"run.created"> } | undefined> {
+): Promise<{ facts: RecoveryRunFacts; created: OrreryEventPayload<"run.created"> } | undefined> {
   const events = await stores.events.read(runId);
   const first = events[0];
   if (!first) return undefined;
-  if (first.type !== "run.created") throw new OrcaError("RUN_STATE", `run ${runId} has no run.created event`);
+  if (first.type !== "run.created") throw new OrreryError("RUN_STATE", `run ${runId} has no run.created event`);
   const state = reduceRun(events);
   const created = first.payload;
   const rootId = state.run.workflowId.split(INLINE_SEP)[0]!;

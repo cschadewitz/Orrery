@@ -1,6 +1,6 @@
 /** Schema-only preparation. These contracts register no RPC, grant or capability. */
 import { z } from "zod";
-import { SubmissionCommandSchema } from "@orca/core/schemas";
+import { SubmissionCommandSchema } from "@orrery/core/schemas";
 import { RunsStartParamsSchema } from "./control.js";
 import { AdmissionsGetParamsSchema, RetryKeySchema } from "./admission-retry.js";
 import {

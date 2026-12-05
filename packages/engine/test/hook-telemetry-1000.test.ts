@@ -1,6 +1,6 @@
 /**
  * Tool-call telemetry from a native pre-tool hook, through a run (#1000): off unless the agent
- * keeps it, stamped with the run and session by ORCA, redacted of the session's secret
+ * keeps it, stamped with the run and session by Orrery, redacted of the session's secret
  * values, bounded, and marked as reported by the hook.
  */
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
@@ -14,10 +14,10 @@ import {
   type AgentSession,
   type HookTelemetrySpool,
   type OpenSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   FakeClock,
-  parseOrcaConfig,
+  parseOrreryConfig,
   parseWorkflow,
   TemplateRegistry,
   TOOL_TELEMETRY_LIMITS,
@@ -26,9 +26,9 @@ import {
   type HookTelemetryLine,
   type ToolCallTelemetry,
   type Logger,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, toolTelemetryRecords } from "@orca/engine";
-import { InMemoryToolTelemetryStore, memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, toolTelemetryRecords } from "@orrery/engine";
+import { InMemoryToolTelemetryStore, memoryStores } from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -68,13 +68,13 @@ const NOW = "2026-11-23T10:00:00.000Z";
 const AT = { now: new Date(NOW) };
 
 async function setup(diagnostics: Record<string, unknown> | undefined) {
-  const root = await mkdtemp(join(tmpdir(), "orca-hook-telemetry-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-hook-telemetry-"));
   dirs.push(root);
   const dir = join(root, "private-execution", "tool-hooks");
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const protectedPaths = { readOnly: [root], noAccess: [join(root, "private-execution")] };
-  const config = parseOrcaConfig({
-    secrets: { token: { host: "local", provider: "env", name: "ORCA_TOKEN" } },
+  const config = parseOrreryConfig({
+    secrets: { token: { host: "local", provider: "env", name: "ORRERY_TOKEN" } },
     agents: [
       {
         id: "claude",
@@ -149,7 +149,7 @@ describe.runIf(process.platform !== "win32")("hook telemetry through a run", () 
     }
   });
 
-  it("stores what the hook reported, scoped by ORCA, redacted, and marked as reported", async () => {
+  it("stores what the hook reported, scoped by Orrery, redacted, and marked as reported", async () => {
     const { orchestrator, stores, dir } = await setup({ toolCalls: "keep", retainDays: 7 });
     const { run } = await orchestrator.startAndRun({ workflowId: "single" });
     expect(run.status).toBe("completed");
@@ -241,15 +241,15 @@ describe.runIf(process.platform !== "win32")("redaction matches the session logg
   }
 
   it("redacts the agent's env secrets and its MCP servers' secrets, in values and keys, as the logger does", async () => {
-    const root = await mkdtemp(join(tmpdir(), "orca-hook-telemetry-"));
+    const root = await mkdtemp(join(tmpdir(), "orrery-hook-telemetry-"));
     dirs.push(root);
     const dir = join(root, "private-execution", "tool-hooks");
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const protectedPaths = { readOnly: [root], noAccess: [join(root, "private-execution")] };
-    const config = parseOrcaConfig({
+    const config = parseOrreryConfig({
       secrets: {
-        token: { host: "local", provider: "env", name: "ORCA_TOKEN" },
-        gh: { host: "local", provider: "env", name: "ORCA_GH" },
+        token: { host: "local", provider: "env", name: "ORRERY_TOKEN" },
+        gh: { host: "local", provider: "env", name: "ORRERY_GH" },
       },
       agents: [
         {

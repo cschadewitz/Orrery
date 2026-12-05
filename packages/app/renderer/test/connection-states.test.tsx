@@ -15,7 +15,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { PROTOCOL_VERSION, STEP_CHANGED, formatProtocolVersion, type HelloResult } from "@orca/protocol";
+import { PROTOCOL_VERSION, STEP_CHANGED, formatProtocolVersion, type HelloResult } from "@orrery/protocol";
 import { App } from "../src/App.js";
 import { ConnectionMachine } from "../../src/main/connection-state.js";
 import { DaemonSubscription, type SocketFactory, type SocketHandlers } from "../../src/client/subscription.js";
@@ -55,15 +55,15 @@ const stepChanged = (seq: number): string =>
     },
   });
 
-const CURRENT: HelloResult = { protocol: PROTOCOL_VERSION, orcaVersion: "0.4.0-test", capabilities: [] };
+const CURRENT: HelloResult = { protocol: PROTOCOL_VERSION, orreryVersion: "0.4.0-test", capabilities: [] };
 /** A daemon from before the app: another major, which is the incompatible direction. */
-const OLDER: HelloResult = { protocol: { major: 0, minor: 9 }, orcaVersion: "0.1.0-old", capabilities: [] };
+const OLDER: HelloResult = { protocol: { major: 0, minor: 9 }, orreryVersion: "0.1.0-old", capabilities: [] };
 const APP_PROTOCOL = formatProtocolVersion(PROTOCOL_VERSION);
 
-/** The status bar's connection cell — the one `.orca-conn` in the chrome. */
-const indicator = (): string => document.querySelector(".orca-conn")?.textContent ?? "";
+/** The status bar's connection cell — the one `.orrery-conn` in the chrome. */
+const indicator = (): string => document.querySelector(".orrery-conn")?.textContent ?? "";
 /** The 2px rule under the chrome, which is what a stale screen looks like. */
-const staleRule = (): Element | null => document.querySelector(".orca-stale-rule");
+const staleRule = (): Element | null => document.querySelector(".orrery-stale-rule");
 
 describe("the connection states, end to end", () => {
   let script: ReturnType<typeof scriptedSocket>;

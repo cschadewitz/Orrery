@@ -21,8 +21,8 @@
  * A principal with an unrestricted scope skips step 3's resource work entirely, so the
  * owner sees exactly the daemon it always saw.
  */
-import type { ScopedRuleGrantAuthority } from "@orca/agents";
-import { OrcaError, isOrcaError } from "@orca/core";
+import type { ScopedRuleGrantAuthority } from "@orrery/agents";
+import { OrreryError, isOrreryError } from "@orrery/core";
 import {
   AGENT_CHANGED,
   AGENT_UPDATE,
@@ -55,8 +55,8 @@ import {
   type WorkflowSummaryView,
   type SearchHit,
   type SearchResult,
-} from "@orca/protocol";
-import type { OrcaEvent } from "@orca/core";
+} from "@orrery/protocol";
+import type { OrreryEvent } from "@orrery/core";
 import type { MethodContext, MethodTable } from "../methods.js";
 import type { RunListScope } from "../read-model.js";
 import {
@@ -131,7 +131,7 @@ class Denied extends Error {
 
 /** The engine feed, for attributing a started run at `run.created` (see `startOwned`). */
 export interface AdmissionSource {
-  subscribe(listener: (event: OrcaEvent) => void, filter?: { runId?: string | undefined }): () => void;
+  subscribe(listener: (event: OrreryEvent) => void, filter?: { runId?: string | undefined }): () => void;
 }
 
 export interface AuthorizerOptions {
@@ -160,8 +160,8 @@ const PAGE = 500;
 const SCOPED_ATTEMPTS = 3;
 
 /** Retryable, and names nothing: not which run moved, nor that one was visible. */
-function visibilityMoved(): OrcaError {
-  return new OrcaError("RUN_STATE", "run visibility changed while this list was read; try again");
+function visibilityMoved(): OrreryError {
+  return new OrreryError("RUN_STATE", "run visibility changed while this list was read; try again");
 }
 
 /**
@@ -452,7 +452,7 @@ export class Authorizer {
                 this.attributeRun(runId, principal);
                 await this.runs.ownership.flush(runId);
                 if (this.runs.ownership.owner(runId) !== principal.id)
-                  throw new OrcaError("INTERNAL", "run ownership could not be persisted; execution was not started");
+                  throw new OrreryError("INTERNAL", "run ownership could not be persisted; execution was not started");
               },
             },
             principal,
@@ -465,7 +465,7 @@ export class Authorizer {
             return result;
           } catch (e) {
             if (e instanceof Denied) {
-              const code = isOrcaError(e.error) ? e.error.code : (e.error as { code?: string }).code;
+              const code = isOrreryError(e.error) ? e.error.code : (e.error as { code?: string }).code;
               this.deny(principal, meta, name, params, code ?? "AUTH_FORBIDDEN", e.reason);
               throw e.error;
             }
@@ -956,7 +956,7 @@ export class Authorizer {
     const params = (message.params ?? {}) as Record<string, unknown>;
     if (!(await this.allowsNotification(principal, message.method, params))) return undefined;
     if (message.method !== EVENT_APPENDED || holds(principal, "artifacts.read")) return message;
-    return { ...message, params: { ...params, event: eventWithoutArtifacts(params.event as OrcaEvent) } };
+    return { ...message, params: { ...params, event: eventWithoutArtifacts(params.event as OrreryEvent) } };
   }
 
   /**
@@ -1124,17 +1124,17 @@ function operationTarget(
 }
 
 function codeOf(e: unknown): string {
-  if (isOrcaError(e)) return e.code;
+  if (isOrreryError(e)) return e.code;
   const code = (e as { code?: unknown })?.code;
   return typeof code === "string" ? code : "INTERNAL";
 }
 
 /** Await `value`, replacing a thrown error with `code` by the canonical one. */
-async function rethrowAs(value: unknown, code: string, canonical: () => OrcaError): Promise<unknown> {
+async function rethrowAs(value: unknown, code: string, canonical: () => OrreryError): Promise<unknown> {
   try {
     return await value;
   } catch (e) {
-    if (isOrcaError(e) && e.code === code) throw canonical();
+    if (isOrreryError(e) && e.code === code) throw canonical();
     throw e;
   }
 }

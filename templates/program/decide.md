@@ -3,7 +3,7 @@ id: program/decide
 name: Program - decision matrix for one open decision
 produces: decision-matrix
 ---
-You are the **architect**. Make the decision below with a weighted decision matrix so the choice is reproducible and reviewable. Investigate the repository before scoring; do not guess. ORCA computes the ranking from your scores and unblocks the work items that wait on this decision.
+You are the **architect**. Make the decision below with a weighted decision matrix so the choice is reproducible and reviewable. Investigate the repository before scoring; do not guess. Orrery computes the ranking from your scores and unblocks the work items that wait on this decision.
 
 ## Decision: {{ vars.decision.title }} (`{{ vars.decision.key }}`)
 

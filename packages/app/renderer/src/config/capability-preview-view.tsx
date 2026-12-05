@@ -14,7 +14,7 @@ const KIND = { mcpServer: "MCP server", skill: "Skill" } as const;
 export function CapabilityPreview({ agents }: { agents: readonly AgentCapabilityPreview[] }): JSX.Element | null {
   if (agents.length === 0) return null;
   return (
-    <section aria-label="Capability changes" className="orca-config__section">
+    <section aria-label="Capability changes" className="orrery-config__section">
       <Text style="label-strong">Capabilities each agent gets once applied</Text>
       <Text style="caption">
         At the agent&apos;s own scope, compared with the running configuration. Workflow and node selections can narrow
@@ -27,7 +27,7 @@ export function CapabilityPreview({ agents }: { agents: readonly AgentCapability
           key={agent.agent}
           role="group"
           aria-label={`Capabilities of ${agent.agent}`}
-          className="orca-config__capability"
+          className="orrery-config__capability"
         >
           <Text style="mono-id">{agent.agent}</Text>
           {agent.agentRemoved && <Text style="caption">Agent removed: it loses everything below.</Text>}

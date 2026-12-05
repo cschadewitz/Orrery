@@ -3,7 +3,7 @@ import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { parseOrcaConfig, RequestSchema, silentLogger, OrcaError } from "@orca/core";
+import { parseOrreryConfig, RequestSchema, silentLogger, OrreryError } from "@orrery/core";
 import { bootstrap } from "../src/bootstrap.js";
 import { execFileSync } from "node:child_process";
 
@@ -39,7 +39,7 @@ it.skipIf(process.platform !== "linux")(
       "-qm",
       "base",
     );
-    const config = parseOrcaConfig({
+    const config = parseOrreryConfig({
       ...opts.config,
       plugins: [],
       workspace: { provider: "git-worktree", repo: ".", worktreeRoot: "trees", isolateRoots: true },
@@ -50,7 +50,7 @@ it.skipIf(process.platform !== "linux")(
     const workspace = (await first.orchestrator.getState(id)).run.workspace;
     expect(workspace.rootProvisioning?.runId).toBe(id);
     await writeFile(join(workspace.cwd, "partial"), "retained");
-    const defaults = parseOrcaConfig({ ...config, workspace: { provider: "git-worktree", repo: "." } });
+    const defaults = parseOrreryConfig({ ...config, workspace: { provider: "git-worktree", repo: "." } });
     expect(defaults.workspace).not.toHaveProperty("isolateRoots");
     const second = await bootstrap({ ...opts, config: defaults });
     expect((await second.orchestrator.run(id)).run.status).toBe("completed");
@@ -81,7 +81,7 @@ it.skipIf(process.platform !== "linux")(
       "-qm",
       "base",
     );
-    const config = parseOrcaConfig({
+    const config = parseOrreryConfig({
       ...opts.config,
       plugins: [],
       workspace: { provider: "git-worktree", repo: ".", worktreeRoot: "trees", isolateRoots: true },
@@ -97,18 +97,18 @@ it.skipIf(process.platform !== "linux")(
     expect(git(opts.configDir, "worktree", "list", "--porcelain")).toContain(workspace.cwd);
     const missing = await app.orchestrator.startRun({ workflowId: "tiny" });
     const missingWorkspace = (await app.orchestrator.getState(missing)).run.workspace;
-    vi.spyOn(app.generations, "restore").mockRejectedValue(new OrcaError("RUN_STATE", "missing generation"));
+    vi.spyOn(app.generations, "restore").mockRejectedValue(new OrreryError("RUN_STATE", "missing generation"));
     await expect(app.orchestrator.run(missing)).rejects.toMatchObject({ code: "RUN_STATE" });
     expect((await app.orchestrator.events(missing)).some((event) => event.type === "run.started")).toBe(false);
     expect(git(opts.configDir, "worktree", "list", "--porcelain")).toContain(missingWorkspace.cwd);
   },
 );
 async function fixture(plugin: string, workflow = tiny) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-generation-bootstrap-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-generation-bootstrap-"));
   dirs.push(dir);
   await writeFile(join(dir, "flow.yaml"), workflow);
   await writeFile(join(dir, "plugin.mjs"), `export default { name: "test", register(api) { ${plugin} } };`);
-  const config = parseOrcaConfig({ workflows: ["flow.yaml"], templates: [], plugins: ["./plugin.mjs"] });
+  const config = parseOrreryConfig({ workflows: ["flow.yaml"], templates: [], plugins: ["./plugin.mjs"] });
   return { config, configDir: dir, logger: silentLogger };
 }
 // Same registrations, different entry bytes: the module cache would even keep running the old
@@ -147,7 +147,7 @@ it("resumes a parked run across bootstrap with an unchanged plugin and fails clo
       .replace("  done:", "  gate: { type: gate, question: Go?, options: [go] }\n  done:")
       .replace("  - { from: s, to: done }", "  - { from: s, to: gate }\n  - { from: gate, to: done }"),
   );
-  const config = parseOrcaConfig({ ...opts.config, humanInput: { mode: "pause" } });
+  const config = parseOrreryConfig({ ...opts.config, humanInput: { mode: "pause" } });
   const first = await bootstrap({ ...opts, config });
   const id = await (await first.generations.captureLaunch({ purpose: "workflow", workflowId: "tiny" })).startRun({});
   expect((await first.orchestrator.run(id)).run.status).toBe("paused");
@@ -166,7 +166,7 @@ it("resumes a parked run across bootstrap with an unchanged plugin and fails clo
   });
 });
 it("captures plugin agents, hosts and roles without sharing mutable registrations", async () => {
-  const agent = parseOrcaConfig({
+  const agent = parseOrreryConfig({
     agents: [{ id: "plugin-agent", command: "unused", hostId: "plugin-host", env: { TOKEN: "plugin-secret" } }],
   }).agents[0]!;
   const opts = await fixture(
@@ -223,16 +223,16 @@ edges:
   - { from: gate2, to: done }
 `,
     );
-    const config = parseOrcaConfig({ ...opts.config, plugins: [], humanInput: { mode: "pause" } });
+    const config = parseOrreryConfig({ ...opts.config, plugins: [], humanInput: { mode: "pause" } });
     const first = await bootstrap({ ...opts, config });
     const launch = await first.generations.captureLaunch({ purpose: "workflow", workflowId: "tiny" });
     const id = await launch.startRun({});
     expect((await first.orchestrator.run(id)).run.status).toBe("paused");
     const input = (await first.orchestrator.pendingInputs(id))[0]!;
-    const { autoHumanInput } = await import("@orca/engine");
+    const { autoHumanInput } = await import("@orrery/engine");
     const second = await bootstrap({
       ...opts,
-      config: parseOrcaConfig({ ...config, humanInput: { mode: "auto" } }),
+      config: parseOrreryConfig({ ...config, humanInput: { mode: "auto" } }),
       ...(mode === "explicit" ? { humanInput: autoHumanInput() } : {}),
     });
     if (mode === "replaced") second.orchestrator.humanInput = autoHumanInput();
@@ -247,7 +247,7 @@ it("refuses a restored provider closed over changed registration config before p
   const opts = await fixture(`const cwd=api.agents.resolve("worker").agent.env.PLUGIN_ROOT;
     api.setWorkspaceProvider({ name: "sandbox", async provision(){return {hostId:"local",cwd,provider:"sandbox"}} });`);
   const config = (root: string) =>
-    parseOrcaConfig({
+    parseOrreryConfig({
       ...opts.config,
       agents: [{ id: "worker", command: "unused", env: { PLUGIN_ROOT: root } }],
       program: { workflow: "tiny", itemWorkflow: "tiny" },
@@ -270,7 +270,7 @@ it.each(["", 'api.agents.mapRole("worker-role", "worker");'])(
   async (plugin) => {
     const opts = await fixture(plugin);
     const config = (model: string) =>
-      parseOrcaConfig({
+      parseOrreryConfig({
         ...opts.config,
         agents: [{ id: "worker", command: "unused", defaultModel: model }],
         program: { workflow: "tiny", itemWorkflow: "tiny" },
@@ -300,7 +300,7 @@ it.each(["", 'api.agents.mapRole("worker-role", "worker");'])(
   },
 );
 it("does not mistake matching plugin/config bytes for restorable ambient provider state", async () => {
-  const key = "ORCA_TEST_PLUGIN_AMBIENT_ROOT",
+  const key = "ORRERY_TEST_PLUGIN_AMBIENT_ROOT",
     old = process.env[key];
   const opts = await fixture(
     `const cwd=process.env.${key}; api.setWorkspaceProvider({ name:"ambient", async provision(){return {hostId:"local",cwd}} });`,
@@ -330,7 +330,7 @@ it.each([
 ])("refuses historical behavior-bearing plugin registrations after restart: %s", async (registration) => {
   const opts = await fixture(`const value = api.agents.resolve("worker").agent.env.ROOT; ${registration}`);
   const config = (value: string) =>
-    parseOrcaConfig({ ...opts.config, agents: [{ id: "worker", command: "unused", env: { ROOT: value } }] });
+    parseOrreryConfig({ ...opts.config, agents: [{ id: "worker", command: "unused", env: { ROOT: value } }] });
   const first = await bootstrap({ ...opts, config: config("old-target") });
   const launch = await first.generations.captureLaunch({ purpose: "workflow", workflowId: "tiny" });
   const id = await launch.startRun({});
@@ -342,7 +342,7 @@ it.each([
 
 it("pins the resolved Kepler task directory across ambient changes and restart", async () => {
   const opts = await fixture("");
-  const config = parseOrcaConfig({ ...opts.config, plugins: [], workspace: { provider: "kepler" } });
+  const config = parseOrreryConfig({ ...opts.config, plugins: [], workspace: { provider: "kepler" } });
   const previous = process.env.KEPLER_TASK_DIR;
   try {
     const original = join(opts.configDir, "original-task");
@@ -367,7 +367,7 @@ it("refuses incomplete recorded Kepler context rather than falling back to curre
   const opts = await fixture("");
   const app = await bootstrap({
     ...opts,
-    config: parseOrcaConfig({ ...opts.config, plugins: [], workspace: { provider: "kepler" } }),
+    config: parseOrreryConfig({ ...opts.config, plugins: [], workspace: { provider: "kepler" } }),
   });
   const material = app.generations.current;
   const incomplete = {
@@ -379,7 +379,7 @@ it("refuses incomplete recorded Kepler context rather than falling back to curre
 
 it("boots a same-version edit, restores old runs, and rejects only an ambiguous new launch", async () => {
   const opts = await fixture("");
-  const config = parseOrcaConfig({ ...opts.config, plugins: [] });
+  const config = parseOrreryConfig({ ...opts.config, plugins: [] });
   const first = await bootstrap({ ...opts, config });
   const launch = await first.generations.captureLaunch({ purpose: "workflow", workflowId: "tiny" });
   const id = await launch.startRun({});
@@ -409,7 +409,7 @@ it("boots a same-version edit, restores old runs, and rejects only an ambiguous 
 it("unrelated workflows can launch and recover while another current workflow has a version collision", async () => {
   const opts = await fixture("");
   await writeFile(join(opts.configDir, "other.yaml"), tiny.replace("id: tiny", "id: other"));
-  const config = parseOrcaConfig({ ...opts.config, plugins: [], workflows: ["flow.yaml", "other.yaml"] });
+  const config = parseOrreryConfig({ ...opts.config, plugins: [], workflows: ["flow.yaml", "other.yaml"] });
   const first = await bootstrap({ ...opts, config });
   await (await first.generations.captureLaunch({ purpose: "workflow", workflowId: "tiny" })).startRun({});
   await writeFile(join(opts.configDir, "flow.yaml"), tiny.replace("name: Tiny", "name: Edited"));
@@ -426,7 +426,7 @@ it.each([
   "api.plan.addSignalExtractor(() => []);",
 ])("refuses old no-plugin generations before newly installed executable behavior can run: %s", async (plugin) => {
   const opts = await fixture(plugin);
-  const first = await bootstrap({ ...opts, config: parseOrcaConfig({ ...opts.config, plugins: [] }) });
+  const first = await bootstrap({ ...opts, config: parseOrreryConfig({ ...opts.config, plugins: [] }) });
   const launch = await first.generations.captureLaunch({ purpose: "workflow", workflowId: "tiny" });
   const id = await launch.startRun({});
   const second = await bootstrap(opts);
@@ -441,7 +441,7 @@ it.each([
 
 it("still restores no-plugin generations under a newly installed declarative plugin", async () => {
   const opts = await fixture('api.agents.mapRole("worker-role", "worker");');
-  const config = parseOrcaConfig({ ...opts.config, agents: [{ id: "worker", command: "unused" }] });
+  const config = parseOrreryConfig({ ...opts.config, agents: [{ id: "worker", command: "unused" }] });
   const first = await bootstrap({ ...opts, config: { ...config, plugins: [] } });
   const launch = await first.generations.captureLaunch({ purpose: "workflow", workflowId: "tiny" });
   const id = await launch.startRun({});
@@ -451,16 +451,16 @@ it("still restores no-plugin generations under a newly installed declarative plu
 
 it("uses the JSON loader for startup rechecks of JSON-only syntax", async () => {
   const opts = await fixture("");
-  const path = join(opts.configDir, "orca.config.json");
-  await writeFile(path, '{"workflows":[],"templates":[],"storeDir":"ignored","storeDir":".orca"}');
+  const path = join(opts.configDir, "orrery.config.json");
+  await writeFile(path, '{"workflows":[],"templates":[],"storeDir":"ignored","storeDir":".orrery"}');
   const app = await bootstrap({ configPath: path, logger: silentLogger });
-  expect(app.config.storeDir).toBe(".orca");
+  expect(app.config.storeDir).toBe(".orrery");
   expect(app.generations.current.snapshot.savedRevision).toMatch(/^[a-f0-9]{64}$/);
 });
 
 it.each(["local", "git-worktree"] as const)("refuses missing recorded %s configuration directory", async (provider) => {
   const opts = await fixture("");
-  const config = parseOrcaConfig({
+  const config = parseOrreryConfig({
     ...opts.config,
     plugins: [],
     workspace: provider === "local" ? { provider } : { provider, repo: "." },
@@ -482,7 +482,7 @@ it("does not retain a removed plugin's built-in executor mutations in a later bo
   );
   const first = await bootstrap(opts);
   const historical = first.generations.current.snapshot.id;
-  const second = await bootstrap({ ...opts, config: parseOrcaConfig({ ...opts.config, plugins: [] }) });
+  const second = await bootstrap({ ...opts, config: parseOrreryConfig({ ...opts.config, plugins: [] }) });
   await expect(second.generations.restore(historical)).rejects.toMatchObject({ code: "RUN_STATE" });
   const launch = await second.generations.captureLaunch({ purpose: "workflow", workflowId: "tiny" });
   expect((await second.orchestrator.run(await launch.startRun({}))).run.status).toBe("completed");
@@ -490,11 +490,11 @@ it("does not retain a removed plugin's built-in executor mutations in a later bo
 
 it("rejects unavailable provider reconstruction before writing a run-specific private input record", async () => {
   const opts = await fixture("");
-  const app = await bootstrap({ ...opts, config: parseOrcaConfig({ ...opts.config, plugins: [] }) });
+  const app = await bootstrap({ ...opts, config: parseOrreryConfig({ ...opts.config, plugins: [] }) });
   const launch = await app.generations.captureLaunch({ purpose: "workflow", workflowId: "tiny" });
   const put = vi.spyOn(app.orchestrator.stores.execution, "putInputs");
   app.orchestrator.generationWorkspaceProvider = () => {
-    throw new OrcaError("RUN_STATE", "provider unavailable");
+    throw new OrreryError("RUN_STATE", "provider unavailable");
   };
   await expect(launch.startRun({})).rejects.toMatchObject({ code: "RUN_STATE" });
   expect(put).not.toHaveBeenCalled();

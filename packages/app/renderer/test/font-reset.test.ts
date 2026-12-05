@@ -4,7 +4,7 @@
  * A `<button>` or an `<input>` takes the user agent's font rather than the page's, so a class
  * that styles one resets it with `font: inherit`. Written in the class's own rule, that reset
  * has a class's specificity and comes later in the cascade than `tokens.css`, so it beats the
- * `orca-text-*` class on the same element: the crumbs read 14px where their `type: label` note
+ * `orrery-text-*` class on the same element: the crumbs read 14px where their `type: label` note
  * says 13. Inside `:where()` the reset has no specificity at all — it still beats the user
  * agent, as every author rule does, and it loses to any type class, which is the order wanted.
  *
@@ -53,19 +53,19 @@ describe("a control's font reset", () => {
   });
 
   it("covers every control class that took one, buttons and menu items with the crumbs", () => {
-    const where = rules(componentsCssSource).find((rule) => /^:where\(.*\.orca-btn,/.test(rule.selector));
+    const where = rules(componentsCssSource).find((rule) => /^:where\(.*\.orrery-btn,/.test(rule.selector));
     const listed = where?.selector.split(/[\s,()]+/) ?? [];
-    for (const control of [".orca-bare", ".orca-btn", ".orca-menu__item", ".orca-nav", ".orca-seg__btn"]) {
+    for (const control of [".orrery-bare", ".orrery-btn", ".orrery-menu__item", ".orrery-nav", ".orrery-seg__btn"]) {
       expect(listed, control).toContain(control);
     }
     expect(where?.body).toMatch(RESETS_FONT);
   });
 
   it("covers the crumbs and the … that folds them", () => {
-    const where = rules(componentsCssSource).find((rule) => /^:where\(.*\.orca-crumb\b/.test(rule.selector));
-    expect(where?.selector).toContain(".orca-objhead__elision");
+    const where = rules(componentsCssSource).find((rule) => /^:where\(.*\.orrery-crumb\b/.test(rule.selector));
+    expect(where?.selector).toContain(".orrery-objhead__elision");
     expect(where?.body).toMatch(RESETS_FONT);
-    for (const selector of [".orca-crumb", ".orca-objhead__elision"]) {
+    for (const selector of [".orrery-crumb", ".orrery-objhead__elision"]) {
       const own = rules(componentsCssSource).find((rule) => rule.selector === selector);
       expect(own?.body, selector).not.toMatch(/(^|;)\s*font\s*:/);
     }

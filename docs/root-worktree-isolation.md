@@ -19,7 +19,7 @@ direct client retains `runs.read`, `artifacts.read`, `workflows.read`, `runs.sta
 
 Before `git worktree add`, the provider resolves `baseBranch` to an exact commit
 and exclusively writes and syncs a versioned receipt at
-`<git-common-dir>/orca-root-workspaces/<runId>.json`. It binds the run, canonical
+`<git-common-dir>/orrery-root-workspaces/<runId>.json`. It binds the run, canonical
 repository/common directory, frozen commit, branch and path. Only a successful
 Git registration check publishes the separate `.json.ready` marker, which records
 the worktree's Git administration directory. A moving base branch is never used

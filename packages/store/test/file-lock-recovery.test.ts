@@ -18,7 +18,7 @@ const signal = () => {
 };
 
 it("a delayed stale remover cannot unlink a successor after another remover won", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-lock-race-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-lock-race-"));
   const lock = join(dir, "x.lock");
   const dead = join(lock, "owner.2147483647.dead-beef.json");
   await mkdir(lock);

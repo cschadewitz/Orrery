@@ -24,7 +24,7 @@ the resolved theme, set by the main process, so opening in dark does not flash w
 In the app, `packages/app/renderer/src/theme.ts` is the only code that touches
 `data-theme`, and `main.tsx` applies it before React mounts so the first paint is already
 right. The preference (`system`, `light`, `dark`) lives in the app's own `preferences.json`,
-not the ORCA YAML; `⌘⇧L` cycles it and the main process mirrors the choice into
+not the Orrery YAML; `⌘⇧L` cycles it and the main process mirrors the choice into
 `nativeTheme.themeSource`, so the OS-drawn chrome follows too. `AppearanceProvider` gives
 React components the actions (cycle, toggle, refresh) and nothing to read.
 
@@ -33,8 +33,8 @@ React components the actions (cycle, toggle, refresh) and nothing to read.
 `packages/design/css/components.css` is the reference implementation of every component in this system as
 token-bound classes, with no JavaScript and no hardcoded values. It is deliberately CSS-only:
 this app will be built by developers in React, and a CSS layer they can adopt piecemeal is
-more useful than a component bundle they must wrap. Names are `orca-` prefixed and BEM-ish
-(`orca-chip`, `orca-chip--failed`, `orca-tree-row__label`).
+more useful than a component bundle they must wrap. Names are `orrery-` prefixed and BEM-ish
+(`orrery-chip`, `orrery-chip--failed`, `orrery-tree-row__label`).
 
 `packages/design/src/component-api.d.ts` describes the props the React layer should expose
 over those classes. It is documentation, not a shipped type package.
@@ -48,10 +48,10 @@ description of what exists rather than a draft of what was once intended.
 
 ## A name and its value
 
-Three places read out a set of names and the values ORCA holds under them: the variables a
+Three places read out a set of names and the values Orrery holds under them: the variables a
 run was started with (step detail's run summary), a node's configuration (the Workflows
 inspector) and the variables a launch will send (the guided launch's review card). They are
-one primitive, `KeyValueList` (`ui/key-value-list.tsx`, over `.orca-kv` in the component
+one primitive, `KeyValueList` (`ui/key-value-list.tsx`, over `.orrery-kv` in the component
 layer), so a value reads the same wherever it appears. Editing a value is not this: the
 workflow editor's inspector and the launch form are `ConfigField` around a control.
 
@@ -64,7 +64,7 @@ workflow editor's inspector and the launch form are `ConfigField` around a contr
   `autoApproveWhen` — is an identifier a workflow file, a plugin or the runtime declared, not
   a label a person wrote for the screen, so rule 8 puts it in the Machine group. It is
   `mono-id`, the mono style at the 12/16 the label had as `caption`, so the switch moved
-  nothing; `.orca-kv__name` sets it medium, so a mono name is told from the mono value beside
+  nothing; `.orrery-kv__name` sets it medium, so a mono name is told from the mono value beside
   it by more than position.
 - **How a value is set is `ui/value-text.ts`'s decision, and never what it says.** A string
   is itself, without JSON's quotes; a number, a boolean, `null`, `{}` or `[]` is its JSON on
@@ -84,7 +84,7 @@ The Attention correction cards set a correction's values the same way, as indent
 
 ## A status, and a column of them
 
-**There is one status chip, `StatusChip`, and its box is the component layer's.** `.orca-chip`
+**There is one status chip, `StatusChip`, and its box is the component layer's.** `.orrery-chip`
 is `flex: none` and `min-width: max-content`: a minimum beats any `width` or `max-width` a
 surface could hand it, so no chip is ever drawn narrower than its glyph and word, and a row
 that runs out of room truncates its elastic column rather than the chip. `StatusChip` takes no
@@ -92,9 +92,9 @@ that runs out of room truncates its elastic column rather than the chip. `Status
 word ran out past its own ground in both. A surface lays out *around* a chip.
 
 **A list of statuses is a column, and `aligned` draws it.** `StatusChip aligned`
-(`.orca-chip--aligned`) is the longest status word's room plus the chip's own parts, written as
+(`.orrery-chip--aligned`) is the longest status word's room plus the chip's own parts, written as
 the width so the minimum above still wins for a longer label ("failed ×3"). The number is one
-custom property on `.orca`, `--chip-aligned-width`, because one other box must be exactly as
+custom property on `.orrery`, `--chip-aligned-width`, because one other box must be exactly as
 wide: a status column's row with no status — the run tree's never-run step — whose placeholder
 takes the same property in the chip's type. The plan's schedule column mixes schedule badges
 and settled items' chips, so `ScheduleBadge aligned` and `StatusChip aligned="schedule"` share
@@ -114,7 +114,7 @@ falls through to the OS.
 
 ## An id on screen
 
-**An id in a row or a header goes through `ObjectId`** (`ui/object-id.tsx`, over `.orca-objid`;
+**An id in a row or a header goes through `ObjectId`** (`ui/object-id.tsx`, over `.orrery-objid`;
 `ui/object-id-model.ts` is the plain half). The object's name leads, sans, cut at its end, and
 the id follows as a faint token: the kind's glyph from `semantics.json`'s `objectKind`, then the
 last six characters in `mono-id`, with the whole id in the token's `title`. With no name the
@@ -124,7 +124,7 @@ cut short is a different id. Its accessible name is the kind's word and the tail
 - **Six characters for every format.** A ULID's first ten characters are its timestamp, so ids
   minted together share their head and differ at the end; the tail is the half that differs. A
   list where two ids share six lengthens just those, from the front, over the *whole* list's
-  data rather than the rows in the window (`useIdTails`). An id in no format ORCA mints, twelve
+  data rather than the rows in the window (`useIdTails`). An id in no format Orrery mints, twelve
   characters or fewer, is drawn whole, because nothing says which end of it identifies it.
 - **Three variants.** `row` (the default), `header` — always faint, after a crumb's name and type
   label, and not re-saying the kind a screen reader has just heard — and `full`, the id verbatim
@@ -146,11 +146,11 @@ prefixes no screen shows.
 One policy (RULES.md rule 15), stated once at the top of `components.css` and kept by every
 class under it:
 
-- **A bounded label never wraps.** `.orca-chip`, `.orca-badge`, `.orca-pinned` and the title
+- **A bounded label never wraps.** `.orrery-chip`, `.orrery-badge`, `.orrery-pinned` and the title
   bar's waiting pill are one line, `flex: none` and `min-width: max-content`, so the outline
-  always encloses the text. `.orca-btn`, `.orca-seg`, `.orca-kbd`, a menu item and a crumb's
+  always encloses the text. `.orrery-btn`, `.orrery-seg`, `.orrery-kbd`, a menu item and a crumb's
   type and version are one line and keep their width in a flex line. A label allowed to be
-  longer than any box it sits in — an artifact reference's name (`.orca-ref__label`), a crumb's
+  longer than any box it sits in — an artifact reference's name (`.orrery-ref__label`), a crumb's
   name, a filter's id — is cut at its end *inside* its outline, and the caller puts the whole
   text in `title`. `text-overflow` has one value in the component layer: the end.
 - **A number and its noun are one unit.** The renderer writes a count through `counted`,
@@ -159,13 +159,13 @@ class under it:
   wrap only at the spaces around a ` · `. It is a character rather than a `nowrap` span so it
   holds in a `title`, an `aria-label` and a menu hint too. `count.test.ts` sweeps the sources for
   a count written as a bare interpolation.
-- **A bar stays one line.** `.orca-titlebar`, `.orca-statusbar` and `.orca-draftbar` are
+- **A bar stays one line.** `.orrery-titlebar`, `.orrery-statusbar` and `.orrery-draftbar` are
   `nowrap`, and the object header's height is a token. Controls and counts keep their width;
   the sentence that gives way first — a draft bar's note, message or conflict, the editor
-  bar's status, the status bar's read-only reason — carries `.orca-truncate` and its whole text
+  bar's status, the status bar's read-only reason — carries `.orrery-truncate` and its whole text
   in `title`. Rows never wrap either (rule 9).
 
-What wraps is a run of things in a card or a panel, between whole items: `.orca-chips` (with
+What wraps is a run of things in a card or a panel, between whole items: `.orrery-chips` (with
 `min-width: 0`, so a run of chips never holds its parent open past the box), a filter rail, a
 review's header. Config's narrow stacked layout is the one declared multi-line control
 variant: its buttons wrap their label *and* grow with it, so the outline still holds the text.
@@ -174,9 +174,9 @@ variant: its buttons wrap their label *and* grow with it, so the outline still h
 **A control's font reset never beats its type class.** A `<button>` or an `<input>` takes the
 user agent's font, so each control class resets it with `font: inherit` — in one `:where()`
 rule, at zero specificity. Written in the class's own rule, the reset came later than
-`tokens.css` at the same specificity and beat the `orca-text-*` class on the element: every
+`tokens.css` at the same specificity and beat the `orrery-text-*` class on the element: every
 button, menu item, nav item, segment and crumb rendered at the shell's 14/20 body instead of
-its noted `label`, and a `.orca-bare` button set in `mono-id` was sans. `font-reset.test.ts`
+its noted `label`, and a `.orrery-bare` button set in `mono-id` was sans. `font-reset.test.ts`
 holds every stylesheet to writing the reset only inside `:where()`.
 
 ## Density
@@ -205,7 +205,7 @@ A size is a **CSS custom property on the container whose track reads it**, and e
 spelled `var(--pane-<boundary>, var(--<token>))`:
 
 ```css
-.orca-body {
+.orrery-body {
   grid-template-columns: var(--pane-sidebar, var(--sidebar-width)) auto minmax(0, 1fr);
 }
 ```
@@ -241,7 +241,7 @@ the scrolling region of their split, the matrices and the canvas are bounded, an
 Five rules it keeps:
 
 - **Limits are tokens, not numbers in the component.** `--pane-min-sidebar`, `--pane-max-side`
-  and the rest, emitted as `PANE_GEOMETRY` in `@orca/design` because a clamp is arithmetic and
+  and the rest, emitted as `PANE_GEOMETRY` in `@orrery/design` because a clamp is arithmetic and
   no `var()` can be written inside one.
 - **The breakpoints win.** Below `bp-sidebar-collapse` the rail is icons at its own width and no
   sidebar splitter is rendered; below `bp-panel-overlay` the panel floats at the token's width
@@ -324,7 +324,7 @@ the surfaces register (`palette/sources.tsx`), because that data belongs to the 
 that holds it. Three are registered as of #206 — recent runs, agents, and search over step
 and artifact names — and they sit beside the palette (`palette/object-sources.tsx`) rather
 than inside a surface, because they are reads of the store rather than views of what a
-surface holds. Every row hands back a canonical `orca://` URL and is opened through the
+surface holds. Every row hands back a canonical `orrery://` URL and is opened through the
 route table, which is what keeps one resolver for links, crumbs and palette rows alike.
 
 Focus stays in the query field for as long as the palette is open. The highlighted row is
@@ -341,19 +341,19 @@ and the Agents surface's two from #176. Nothing was added to the chrome of any s
 which is the point of "the palette is the only place a phase-2 write action needs to be
 discoverable".
 
-**Two writes are deliberately not rows.** `config.set` is the save bar (`.orca-draftbar`):
+**Two writes are deliberately not rows.** `config.set` is the save bar (`.orrery-draftbar`):
 it does not write an object, it writes a *file* against a draft that is sitting on the
 screen, and a command that saved a form from somewhere else would save edits nobody was
 looking at. And a permission ask's "always" answer stays on the card, because only the card
 can read back what the daemon actually wrote — `alwaysOutcome` (`attention/card-model.ts`)
-has to see `permission.refused`, `permission.added` or neither before it says "ORCA will
+has to see `permission.refused`, `permission.added` or neither before it says "Orrery will
 not ask again", and a palette row that had closed the palette would have nowhere to say it.
 
 **Absent, or disabled with the reason — never silently dead.** One hook asks both questions
 (`palette/use-write-actions.ts`). Where the daemon does not serve the method the row is *not
 registered*, and a screen with no cancel row reads as a viewer rather than as something
 broken. Where the daemon is simply not answering the row stays, `aria-disabled`, with
-`useWritability()`'s own sentence in `.orca-palette__why` — the same sentence `Button`'s
+`useWritability()`'s own sentence in `.orrery-palette__why` — the same sentence `Button`'s
 `disabledReason` shows. A disabled row keeps its place in the roving order and is only
 skipped by `Enter`: the reason is *on* the row, so an order that stepped over it would put
 the reason out of reach of the keyboard.
@@ -429,9 +429,9 @@ the daemon already serves, and a palette row that opened a viewer over it would 
 way to look at the same file rather than a write. Both stay open as their own work.
 
 **A palette label sets its ids in mono, and an id is its token.** `Shortcut.labelMachine`
-names the substring of the label (and of the confirmation) that ORCA produced — an id token,
+names the substring of the label (and of the confirmation) that Orrery produced — an id token,
 a decision key — and the row draws that span in `mono-id` and the rest in sans, because mono
-means ORCA produced it and "Release claim on Database schema `⬡ 5M579G`" is two voices in one
+means Orrery produced it and "Release claim on Database schema `⬡ 5M579G`" is two voices in one
 sentence (rule 8). A label never carries a raw id: it names the object and follows the name
 with the token from `idText`, which the palette draws as an `ObjectId` token — the glyph as
 decoration, the kind as a word, so the option is named "… work item 5M579G". The whole id is
@@ -466,7 +466,7 @@ stood on `surface-overlay` — the scrim behind a modal, which never carries tex
 design-conformance review, so every menu was see-through grey. **An item's `hint` is a one-word
 meta** (a type, a date) in the eyebrow style, uppercase and unwrapped; a sentence a menu has to
 say is its `note`, which wraps. **Machine text is `hintMachine`**, the same trailing meta in mono
-and never re-cased — an intent id, a workflow's `id · vN · N nodes`, `orca://` — because the
+and never re-cased — an intent id, a workflow's `id · vN · N nodes`, `orrery://` — because the
 eyebrow's uppercase turned `ai-sdlc` into `AI-SDLC`. An item that names an object with an id
 takes it as `labelId`, drawn after the label as a faint `ObjectId` token (runs of one workflow
 share a name, and the token is what tells them apart); `labelKind` names the kind of an
@@ -483,7 +483,7 @@ menu pushes onto the layer stack and the one global `Esc` closes the topmost.
 
 **Placement flips rather than clips.** `placeMenu` is a pure function from the trigger rect,
 the menu's size and the viewport to `{ block, inline }`, which the component turns into
-`.orca-menu--above` / `.orca-menu--end`. Being pure is what makes it testable with real
+`.orrery-menu--above` / `.orrery-menu--end`. Being pure is what makes it testable with real
 numbers under a DOM that has no layout engine; the measurement is injectable for the same
 reason. A menu larger than the window does *not* flip — both sides clip, and moving it would
 only cost it the tie to its trigger.
@@ -524,7 +524,7 @@ window is a fixed *count* of rows around an anchor. Dividing by a zero row heigh
 all 50,000 rows, which is the freeze the virtualiser exists to prevent, and substituting a
 guessed height would be the second statement the design forbids.
 
-Two-line rows are `.orca-list--two-line`, whose height is `calc(var(--row-h) * 2)` — a ratio to
+Two-line rows are `.orrery-list--two-line`, whose height is `calc(var(--row-h) * 2)` — a ratio to
 the bound height, never a literal. The class is in the component layer beside the row it varies,
 and there is deliberately no second row height in `tokens.json`: a two-line row is two of the
 bound row, so density rebinds it with nothing else to keep in step. A surface's own two-line
@@ -532,7 +532,7 @@ row — the claims list's, while it asks or says what a release did — uses the
 
 ## Scrolling is structural, not remembered
 
-`body` is `overflow: hidden` and `.orca-window` is a three-row grid of `--bar-title` / `1fr` /
+`body` is `overflow: hidden` and `.orrery-window` is a three-row grid of `--bar-title` / `1fr` /
 `--bar-status`, so a box that outgrows its share is **clipped, not scrolled**: no scrollbar, no
 wheel, no keyboard way down. Content below the fold does not exist. That makes "did this author
 remember a scroller" the difference between a screen working and half of it being silently
@@ -540,16 +540,16 @@ unreachable, which is not a thing to leave to memory (#275).
 
 Two boxes in the shell own it so that a surface does not have to:
 
-- **`.orca-main`** and **`.orca-panel`** are `min-height: 0`. A flex or grid item's automatic
+- **`.orrery-main`** and **`.orrery-panel`** are `min-height: 0`. A flex or grid item's automatic
   minimum size is its content, so without that declaration a tall child stretches the column
   past the window instead of being bounded by it — and an `overflow-y: auto` under an unbounded
   parent has infinite room and scrolls nothing. Every box between a scroll region and the pane
   needs the same, which is why `min-height: 0` is on almost every layout class in the renderer's
   stylesheets and is never a tidy-up.
-- **`.orca-panel__body`** is the dock's one scroll region, so whatever a surface hands up as
+- **`.orrery-panel__body`** is the dock's one scroll region, so whatever a surface hands up as
   `content.body` scrolls without knowing it is in a dock. A surface cannot answer that question
   for itself — it does not know how tall the column is, or whether it is a grid column or an
-  overlay — so it does not have to. `.orca-panel`'s own `overflow: hidden` is the clip that
+  overlay — so it does not have to. `.orrery-panel`'s own `overflow: hidden` is the clip that
   keeps the enter animation and the overlay's shadow inside the column, and the head stays
   outside the region it labels.
 
@@ -562,14 +562,14 @@ A surface then chooses between two shapes, and the choice is about what it *is*:
 - **A split layout scrolls in its regions** — Runs, Plan, Config, Agents and the workflow viewer
   each bound their columns and put the scroll on the region that holds the long thing. **Do not
   then also scroll the root**: two scrollers in one column is the second-scroller trap, and
-  nothing may nest a scroller inside `.orca-list__scroller` — the virtualiser windows rows
+  nothing may nest a scroller inside `.orrery-list__scroller` — the virtualiser windows rows
   against that box, and a scroller inside it takes the wheel and breaks the arithmetic.
 
 A region that holds a `VirtualList` inside a scrolling root needs a **floor**, not just
 `flex: 1`: with the column overflowing there is no free space to grow into, and an item whose
 flex basis is zero shrinks to nothing — a "Failed" heading with no failures under it.
-`.orca-attn__failures` states six rows as `calc(var(--row-h) * 6)`, a ratio to the bound row
-height in the manner of `.orca-list--two-line`.
+`.orrery-attn__failures` states six rows as `calc(var(--row-h) * 6)`, a ratio to the bound row
+height in the manner of `.orrery-list--two-line`.
 
 Scrollbars need nothing: `color-scheme` travels with every theme block the generator emits (see
 the top of this file), so a scroller is in the theme the moment it exists.
@@ -633,12 +633,12 @@ streaming surface:
   **events**, per `30-long-running-content.md`: one `agent.update` renders many lines, so
   that is a larger buffer than 50,000 lines, not a smaller one.
 - **A line's number is its event's `seq`, not an ordinal.** Once the buffer has trimmed, or a
-  page has been loaded in front of it, there is no absolute line number ORCA can supply — so
+  page has been loaded in front of it, there is no absolute line number Orrery can supply — so
   the gutter shows the sequence number the line came from, and it repeats when one update
   rendered several lines. That is what makes the trim boundary addressable.
 
 **The docked panel has an owner.** The artifact it holds is a context at App level, not state
-inside a surface, so a chip on a step, a gate card and an `orca://artifact/spec.md@v3` deep
+inside a surface, so a chip on a step, a gate card and an `orrery://artifact/spec.md@v3` deep
 link can all put one there. Opening the panel itself stays the chrome's.
 
 ## The shape of a surface
@@ -722,7 +722,7 @@ disabled, saying why, until it is ticked. Underneath, Save and apply is still tw
 against the generation the save reported, after the save's reopen bind has settled. It closes
 with one sentence (`ConfigurationStudio.saveAndApply`): "Saved and applied", the restart step
 when the change needs one (#1358: "Quit and reopen the app" for the app's own daemon, "Restart
-orca serve" for any other), or "Saved, but not active" with what to do next. **Apply saved
+orrery serve" for any other), or "Saved, but not active" with what to do next. **Apply saved
 configuration** appears only while something saved is not active: an apply that was refused
 by a precondition or not answered, or, after **Read current configuration**, a saved revision
 the daemon reports as pending. The saved source's state in words, the saved revision and the
@@ -742,7 +742,7 @@ unacknowledged write leaves the person's edits in the draft, but a review is onl
 exact candidate and target it was made against. A target change clears the review, a failed
 raw save leaves the draft blocked, and reconciling the form after **Read current
 configuration** invalidates the adapter's review. In each case the next Save needs a fresh
-**Validate and review** of the edits as they now stand. The bar is the `.orca-draftbar` class
+**Validate and review** of the edits as they now stand. The bar is the `.orrery-draftbar` class
 the workflow editor also uses. It is drawn inline, not through `DraftBar`, so `DraftBar`'s
 `returnFocus` rule is not wired here yet: that is a known gap, not a design choice. `⌘S` saves a
 reviewed draft, registered in the `config` scope once there is a review to save.
@@ -776,10 +776,10 @@ client draws the same settings; the app falls back to the same table for an olde
 **A grant is edited in the sidecar, never in the YAML** (#176, ADR 0009). The Agents
 surface's cards carry one action, **Permissions**, which opens that agent's policy as an
 inspector beside them. It shows the whole effective policy in evaluation order: the
-configured rules first, **read-only** — they are `orca.config.yaml`'s, a person curated them,
+configured rules first, **read-only** — they are `orrery.config.yaml`'s, a person curated them,
 and nothing machine-written rewrites a hand-curated array, so the panel links to the Config
-form instead — then the sidecar's written grants, which are editable, and last **ORCA's
-defaults**, the floor `@orca/agents` appends when the config left `default:` unset (#140).
+form instead — then the sidecar's written grants, which are editable, and last **Orrery's
+defaults**, the floor `@orrery/agents` appends when the config left `default:` unset (#140).
 The defaults are a read-only group of their own with no link out of it: they are not a
 document, there is no file behind them and `config.set` cannot address them, so the way to
 change them is to write a fallthrough in the config, which opts out of them entirely. The
@@ -883,14 +883,14 @@ consecutive failure count but no next-attempt time, so a card could offer neithe
 nor the countdown beside it without inventing both (RULES.md rule 12).
 
 **And one number that does not exist.** #176 asked for "the auto-approval count explained".
-Nothing in ORCA counts auto-approvals: `decidePermission` is evaluated per tool call and no
+Nothing in Orrery counts auto-approvals: `decidePermission` is evaluated per tool call and no
 running total is kept, on the wire or off it. The panel says so in words rather than tallying
 anything client-side (RULES.md rule 12), which is also why `AgentHealthCardProps` has no
 `policy` field.
 
-## What the design assumes ORCA can provide
+## What the design assumes Orrery can provide
 
-Everything in these screens maps to something described in the ORCA model: events, steps,
+Everything in these screens maps to something described in the Orrery model: events, steps,
 attempts, artifacts and versions, run trees, gates and their option lists, permission asks,
 work items and their dependencies, risks with likelihood and impact, decision matrices with
 criteria and weights, scheduler classifications and explanations, the journal, hosts, agents,
@@ -901,7 +901,7 @@ called out on the screen that needs it so nobody implements a placeholder by acc
 
 1. **Progress percentage for a run.** The run tree shows an indeterminate meter, not a
    percentage, because a workflow graph with loops and conditional branches has no well-defined
-   completion fraction. If ORCA can produce an expected step count per workflow, this becomes
+   completion fraction. If Orrery can produce an expected step count per workflow, this becomes
    a determinate meter; until it can, it stays indeterminate by design.
 2. **Estimated time remaining.** Not shown anywhere. Deriving it would need historical step
    durations per workflow node, which the event log could supply but which is not part of the

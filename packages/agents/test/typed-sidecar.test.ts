@@ -7,7 +7,7 @@ import { mkdtemp, readFile, readdir, rename, rm, utimes, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { evaluateStrictPermission } from "@orca/core";
+import { evaluateStrictPermission } from "@orrery/core";
 import {
   bindInactiveTypedSidecarOwner,
   createInactiveTypedSidecarStore,
@@ -20,7 +20,7 @@ import {
   type InactiveTypedSidecarOwner,
   type ScopedRuleGrantAuthority,
   type TypedCompatibilityMarker,
-} from "@orca/agents";
+} from "@orrery/agents";
 import { actionFixture, complete, NOW, ruleFixture, stateFixture } from "./strict-permission-fixtures.js";
 
 const faults = vi.hoisted(() => ({
@@ -77,15 +77,15 @@ function revised(rule = ruleFixture()) {
   return { ...rule, ruleRevision: strictPermissionRuleRevision(rule) };
 }
 async function fixture(initialize = true) {
-  const root = await mkdtemp(join(tmpdir(), "orca-typed-sidecar-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-typed-sidecar-"));
   roots.push(root);
-  const file = join(root, "orca.permissions.json");
+  const file = join(root, "orrery.permissions.json");
   const marker: TypedCompatibilityMarker = {
     version: 1,
     workspaceRef: "test:workspace",
     sidecarRef: "test:sidecar",
-    format: "orca-permissions-v2",
-    minimumWriterContract: "orca-typed-sidecar-v1",
+    format: "orrery-permissions-v2",
+    minimumWriterContract: "orrery-typed-sidecar-v1",
     rootBindingRef: "test:original-root-binding",
     enrollmentRef: "test:enrollment",
     state: "enrolled",
@@ -287,7 +287,7 @@ describe("inactive typed sidecar owner and exact format", () => {
       ),
     ).rejects.toThrow();
     expect(await readFile(f.file, "utf8")).toBe(bytes);
-    expect(await readdir(f.root)).toEqual(["orca.permissions.json"]);
+    expect(await readdir(f.root)).toEqual(["orrery.permissions.json"]);
     expect(await f.store.readRules(actionFixture(), new AbortController().signal)).toMatchObject({
       state: "unavailable",
     });
@@ -508,7 +508,7 @@ describe("compare, protected approval and original grant rechecks", () => {
         .mockResolvedValueOnce({ ...f.marker, enrollmentRef: "new-enrollment" });
     await expect(f.store.createScopedRule(cmd, f.authority)).rejects.toThrow();
     expect(await readFile(f.file, "utf8")).toBe(before);
-    expect(await readdir(f.root)).toEqual(["orca.permissions.json"]);
+    expect(await readdir(f.root)).toEqual(["orrery.permissions.json"]);
   });
 
   it("Allow once/Deny and non-allow create decisions have no standing persistence command", async () => {
@@ -641,7 +641,7 @@ describe("fresh reads, expiry, revocation and uncertain publication", () => {
     expect(f.authority.authorizeGrant).toHaveBeenCalledTimes(2);
     if (mode === "after")
       await expect(f.store.createScopedRule(cmd, f.authority)).rejects.toMatchObject({ code: "CONFIG_STALE" });
-    expect(await readdir(f.root)).toEqual(["orca.permissions.json"]);
+    expect(await readdir(f.root)).toEqual(["orrery.permissions.json"]);
   });
 });
 
@@ -700,7 +700,7 @@ describe("cross-process strict policy ownership", () => {
       ["rule-1", "revoked"],
       ["child-rule", "approved"],
     ]);
-    expect(await readdir(f.root)).toEqual(["orca.permissions.json"]);
+    expect(await readdir(f.root)).toEqual(["orrery.permissions.json"]);
   });
 
   it("a crashed typed owner leaves closed evidence; neither typed nor legacy writers take it over", async () => {

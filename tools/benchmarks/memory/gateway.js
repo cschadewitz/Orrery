@@ -6,7 +6,7 @@
  * a token of its own that opens that route and no other. The gateway checks the token against
  * the route, hands the call to that agent's backend and records what the answer cost against
  * the benchmark request that is running (`setRequest`). So a call is attributed to the route
- * whose token it carried. ORCA records no token usage itself, and agents report theirs in
+ * whose token it carried. Orrery records no token usage itself, and agents report theirs in
  * different ways or not at all; the model's own usage figures, read here, are the one measure
  * they share.
  *
@@ -23,7 +23,7 @@
  * **What the tokens are, and are not.** They keep the routes apart for callers that hold only
  * their own token: a call cannot land on another agent's backend by mistake, and a caller with
  * no token gets nothing. They are not a boundary between the agents of a run. Every agent's
- * token is in the run's ORCA config, and the agents, the daemon and the harness are processes of
+ * token is in the run's Orrery config, and the agents, the daemon and the harness are processes of
  * one account, so an agent that goes looking can read another's. Nothing here should be given a
  * secret on the strength of these tokens.
  *

@@ -2,15 +2,15 @@
  * `ToolCallRow` — one tool call a step's agent made, as a head that always reads and a
  * body that opens.
  *
- * The head is the row: the tool's name in mono (rule 8 — a tool name is something ORCA
+ * The head is the row: the tool's name in mono (rule 8 — a tool name is something Orrery
  * produced), a one-line argument summary that truncates rather than wraps, and the state.
- * State is never colour alone (rule 4): `.orca-tool--pending`, `--failed` and `--awaiting`
+ * State is never colour alone (rule 4): `.orrery-tool--pending`, `--failed` and `--awaiting`
  * tint the row, and the word beside the name is what actually says which. A call waiting
  * on a person also says what it is waiting to be allowed to do, because that is the one
  * thing a person looking at the screen can act on.
  *
  * The body is `args` and `result` verbatim, in a well. Both were cut to 2,000 characters
- * when the event was written (`toolCallBody` in `@orca/core`, #220) and carry their full
+ * when the event was written (`toolCallBody` in `@orrery/core`, #220) and carry their full
  * length, so a body that was cut says so with the number rather than ending mid-token and
  * letting the reader assume that was all of it.
  *
@@ -33,10 +33,10 @@ const STATE_WORD: Record<ToolCallState, string> = {
 
 /** Which modifier the component layer draws for each state. `ok` is quiet (rule 6). */
 const STATE_CLASS: Record<ToolCallState, string> = {
-  pending: "orca-tool--pending",
+  pending: "orrery-tool--pending",
   ok: "",
-  failed: "orca-tool--failed",
-  "awaiting-permission": "orca-tool--awaiting",
+  failed: "orrery-tool--failed",
+  "awaiting-permission": "orrery-tool--awaiting",
 };
 
 export interface ToolCallRowProps {
@@ -50,18 +50,20 @@ export function ToolCallRow({ call, expanded }: ToolCallRowProps): JSX.Element {
   const body = call.args !== undefined || call.result !== undefined;
 
   return (
-    <details className={["orca-tool", STATE_CLASS[call.state]].filter(Boolean).join(" ")} {...(open ? { open } : {})}>
-      <summary className="orca-tool__head">
-        <span className={`orca-tool__name ${textClass("mono-strong")}`}>{call.tool}</span>
-        <span className={`orca-tool__arg ${textClass("mono-id")}`}>{call.argSummary}</span>
-        <span className={`orca-tool__meta ${textClass("caption")}`}>
-          {call.decision !== undefined && <span className="orca-faint">{call.decision}</span>}
+    <details className={["orrery-tool", STATE_CLASS[call.state]].filter(Boolean).join(" ")} {...(open ? { open } : {})}>
+      <summary className="orrery-tool__head">
+        <span className={`orrery-tool__name ${textClass("mono-strong")}`}>{call.tool}</span>
+        <span className={`orrery-tool__arg ${textClass("mono-id")}`}>{call.argSummary}</span>
+        <span className={`orrery-tool__meta ${textClass("caption")}`}>
+          {call.decision !== undefined && <span className="orrery-faint">{call.decision}</span>}
           <span>{STATE_WORD[call.state]}</span>
         </span>
       </summary>
-      {call.question !== undefined && <div className={`orca-tool__body ${textClass("mono-log")}`}>{call.question}</div>}
+      {call.question !== undefined && (
+        <div className={`orrery-tool__body ${textClass("mono-log")}`}>{call.question}</div>
+      )}
       {body && (
-        <div className={`orca-tool__body ${textClass("mono-log")}`}>
+        <div className={`orrery-tool__body ${textClass("mono-log")}`}>
           <Part label="args" body={call.args} />
           <Part label="result" body={call.result} />
         </div>
@@ -75,7 +77,7 @@ function Part({ label, body }: { label: string; body: ToolCall["args"] }): JSX.E
   const cut = body.length - body.text.length;
   return (
     <>
-      <Text style="caption" className="orca-faint" as="div">
+      <Text style="caption" className="orrery-faint" as="div">
         {label}
         {cut > 0 &&
           ` — showing ${body.text.length.toLocaleString("en-US")} of ${body.length.toLocaleString("en-US")} characters`}

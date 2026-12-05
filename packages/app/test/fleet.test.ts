@@ -14,7 +14,7 @@ import {
   type HelloResult,
   type InputsListResult,
   type RunsListResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { AlertItem, AlertsUpdate } from "../src/bridge.js";
 import { createAlerts, type AlertNotification } from "../src/main/alerts.js";
 import { DEFAULT_PREFERENCES } from "../src/preferences/schema.js";
@@ -50,7 +50,7 @@ function hello(identity = ID_A, over: Partial<HelloResult> = {}): HelloResult {
   return {
     identity,
     protocol: PROTOCOL_VERSION,
-    orcaVersion: "0.8.0",
+    orreryVersion: "0.8.0",
     capabilities: ["runs.read", "runs.subscribe"],
     ...over,
   };

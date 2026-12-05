@@ -25,7 +25,7 @@ def install(target):
     modules = target / 'node_modules'
     for name in PACKAGES:
         source = REPO / 'packages' / name
-        dest = modules / '@orca' / name
+        dest = modules / '@orrery' / name
         dest.mkdir(parents=True)
         shutil.copy2(source / 'package.json', dest / 'package.json')
         shutil.copytree(source / 'dist', dest / 'dist')
@@ -50,7 +50,7 @@ def install(target):
     for name in ('core', 'store', 'agents'):
         source = REPO / 'packages' / name
         for dep in json.loads((source / 'package.json').read_text()).get('dependencies', {}):
-            if not dep.startswith('@orca/'):
+            if not dep.startswith('@orrery/'):
                 external(dep, source)
     shutil.copy2(Path(__file__).with_name('child.mjs'), target / 'child.mjs')
     for p in target.rglob('*'):
@@ -67,7 +67,7 @@ class OwnedCleanupError(RuntimeError):
 
 @contextlib.contextmanager
 def proof_directory():
-    directory = tempfile.mkdtemp(prefix='orca-installed-proof-')
+    directory = tempfile.mkdtemp(prefix='orrery-installed-proof-')
     safe_to_remove = True
     try:
         yield directory
@@ -148,7 +148,7 @@ def main():
     if not shutil.which('strace'):
         raise RuntimeError('strace required; missing observation is not a pass')
     require_exitkill(shutil.which('strace'))
-    spec = importlib.util.spec_from_file_location('release', REPO / 'tools/deploy/orca-release.py')
+    spec = importlib.util.spec_from_file_location('release', REPO / 'tools/deploy/orrery-release.py')
     release = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(release)
     reports = []
@@ -161,7 +161,7 @@ def main():
             inventory = install(installed)
             (base / 'inventory.json').write_text(json.dumps(inventory))
             config = base / 'workspace'
-            store = config / '.orca'
+            store = config / '.orrery'
             for path in (config, store, store / 'workspace-identity', base / 'control', base / 'releases'):
                 path.mkdir(mode=0o700)
             (store / 'workspace-identity/id').write_text(str(uuid.uuid4()) + '\n')
@@ -179,7 +179,7 @@ def main():
                          'directory': directory(store / 'workspace-identity')},
                      'roles': [{'role': role, 'path': str(path), 'directory': directory(parent), 'target': str(config)}
                          for role, path, parent in (('config', config, config),
-                             ('sidecar', config / 'orca.permissions.json', config), ('store', store, store))],
+                             ('sidecar', config / 'orrery.permissions.json', config), ('store', store, store))],
                      'targets': [directory(config)]}
             binding_ref = hashlib.sha256(json.dumps(value, separators=(',', ':')).encode()).hexdigest()
             binding = {**value, 'rootBindingRef': binding_ref}

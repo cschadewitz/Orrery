@@ -1,10 +1,10 @@
 /**
- * `orca remote enroll <id>` (#883): the one deliberate step that lets this daemon delegate
+ * `orrery remote enroll <id>` (#883): the one deliberate step that lets this daemon delegate
  * steps to a configured remote. It connects once (the only connect that may pin the remote's
  * host keys on first use), checks the credential there, and records what it proved; every
  * later delegation trusts only that record.
  *
- * With no saved credential, or with `--issue`, the remote's ORCA CLI issues one over the same
+ * With no saved credential, or with `--issue`, the remote's Orrery CLI issues one over the same
  * verified ssh (#883 part 4): a client credential for this workspace's own principal, scoped
  * to the workflows this config's agents delegate to that remote.
  *
@@ -13,19 +13,19 @@
  * place of `--host-key` fingerprints read off its console. Enrollment still checks the key the
  * server presents against them, and refuses on a mismatch.
  */
-import { assertNoUnownedFirstRunMutation } from "@orca/protocol/first-run-fence";
+import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { OrcaError, workflowsDelegatedTo } from "@orca/core";
-import { enrolledCredentialFile, enrollRemote, readRemoteCredential, remoteFiles, remoteProfile } from "@orca/daemon";
-import { workspaceIdentity } from "@orca/store";
-import { advertisedEnrollmentKeys, readTailnet, TAILNET_TURN_ON, tailnetEnabled } from "@orca/protocol/tailnet";
+import { OrreryError, workflowsDelegatedTo } from "@orrery/core";
+import { enrolledCredentialFile, enrollRemote, readRemoteCredential, remoteFiles, remoteProfile } from "@orrery/daemon";
+import { workspaceIdentity } from "@orrery/store";
+import { advertisedEnrollmentKeys, readTailnet, TAILNET_TURN_ON, tailnetEnabled } from "@orrery/protocol/tailnet";
 import { loadConfig } from "../bootstrap.js";
 import type { CommandContext } from "./index.js";
 
 export async function remoteEnrollCommand(ctx: CommandContext): Promise<number> {
   const [, id, ...extra] = ctx.positionals;
-  if (!id || extra.length) throw new OrcaError("CONFIG_INVALID", "remote enroll needs one remote id from remotes:");
+  if (!id || extra.length) throw new OrreryError("CONFIG_INVALID", "remote enroll needs one remote id from remotes:");
   return enrollConfiguredRemote(ctx, id);
 }
 
@@ -46,13 +46,13 @@ export async function enrollConfiguredRemote(
     // A workspace the desktop app set up in first-run is written only by the daemon the app
     // launched. That daemon enrolls through `remotes.enroll` (#1206): the app's Config surface,
     // Remote daemons.
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
       `${(error as Error).message}. This workspace was set up by the desktop app, so only its own daemon may enroll a remote for it: open the app's Config surface and use Remote daemons.`,
     );
   }
   const remote = config.remotes.find((r) => r.id === id);
-  if (!remote) throw new OrcaError("CONFIG_INVALID", `no remotes[] entry has id ${id}`);
+  if (!remote) throw new OrreryError("CONFIG_INVALID", `no remotes[] entry has id ${id}`);
   const profile = remoteProfile(remote);
   const hostKeys = confirmedKeys
     ? [...confirmedKeys]
@@ -101,13 +101,13 @@ async function enrollmentHostKeys(ctx: CommandContext, destination: string, node
   const given = (ctx.flags["host-key"] as string[] | undefined) ?? [];
   if (!ctx.flags.tailnet) return given;
   if (!tailnetEnabled())
-    throw new OrcaError("CONFIG_INVALID", `--tailnet needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`);
-  if (given.length) throw new OrcaError("CONFIG_INVALID", "Pass either --tailnet or --host-key, not both.");
+    throw new OrreryError("CONFIG_INVALID", `--tailnet needs the tailnet-hosts feature. ${TAILNET_TURN_ON}`);
+  if (given.length) throw new OrreryError("CONFIG_INVALID", "Pass either --tailnet or --host-key, not both.");
   const read = await readTailnet();
   if (read.state !== "running")
-    throw new OrcaError("CONFIG_INVALID", "Tailscale is not installed, running and signed in on this computer.");
+    throw new OrreryError("CONFIG_INVALID", "Tailscale is not installed, running and signed in on this computer.");
   const found = advertisedEnrollmentKeys(read.snapshot, destination, node);
-  if (!found.ok) throw new OrcaError("CONFIG_INVALID", found.message);
+  if (!found.ok) throw new OrreryError("CONFIG_INVALID", found.message);
   ctx.err(
     `Using the host keys your tailnet's coordination server advertises for ${found.peer.dnsName}: ${found.fingerprints.join(", ")}`,
   );

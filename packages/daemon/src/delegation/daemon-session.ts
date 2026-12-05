@@ -1,10 +1,10 @@
 /**
- * A daemon-backed `AgentSession` (#883): a step whose agent is `type: orca-daemon` runs as a
- * run of a named workflow on another ORCA daemon, reached over the remote profile's SSH
- * tunnel (`@orca/protocol/remote-access`, #874), with the credential that daemon issued.
+ * A daemon-backed `AgentSession` (#883): a step whose agent is `type: orrery-daemon` runs as a
+ * run of a named workflow on another Orrery daemon, reached over the remote profile's SSH
+ * tunnel (`@orrery/protocol/remote-access`, #874), with the credential that daemon issued.
  *
  * - **Only to the enrolled daemon.** The session is opened over a tunnel that trusts only the
- *   host keys sealed at enrollment (`orca remote enroll`), and refuses before any admission
+ *   host keys sealed at enrollment (`orrery remote enroll`), and refuses before any admission
  *   unless the daemon there names the enrolled workspace and principal; every admission is
  *   bound to them with `expectedScope`.
  * - **One logical delegation, one remote run at a time.** A step's delegation is named by its
@@ -44,7 +44,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   newId,
-  OrcaError,
+  OrreryError,
   RunOriginSchema,
   silentLogger,
   systemClock,
@@ -53,7 +53,7 @@ import {
   type Clock,
   type Logger,
   type SessionConfigOption,
-} from "@orca/core";
+} from "@orrery/core";
 import type {
   AgentHost,
   AgentSession,
@@ -64,7 +64,7 @@ import type {
   TurnContext,
   TurnDeliverable,
   TurnResult,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   AdmissionsFindResultSchema,
   ArtifactsGetResultSchema,
@@ -80,7 +80,7 @@ import {
   RunsGetResultSchema,
   type ArtifactView,
   type OpenInputView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { RemoteDaemonClient, RemoteFault, RemoteUnreachable } from "./remote-client.js";
 import {
   delegationKey,
@@ -91,7 +91,7 @@ import {
   type DelegationReceipts,
 } from "./receipts.js";
 
-/** ACP shapes, through `@orca/agents`' own types: this package does not import the SDK. */
+/** ACP shapes, through `@orrery/agents`' own types: this package does not import the SDK. */
 type PromptInput = Parameters<AgentSession["prompt"]>[0];
 /** The task a delegated turn sends, and whether it holds a value the parent run protects (#363). */
 interface DelegatedTask {
@@ -141,8 +141,8 @@ export function delegationRefusal(
   reason: DelegationRefusalReason,
   message: string,
   details: Record<string, unknown> = {},
-): OrcaError {
-  return new OrcaError("DELEGATION_REFUSED", message, { reason, profile, ...details });
+): OrreryError {
+  return new OrreryError("DELEGATION_REFUSED", message, { reason, profile, ...details });
 }
 
 /**
@@ -341,29 +341,29 @@ export async function openDaemonSession(options: OpenDaemonSessionOptions): Prom
   });
   const refuse = (reason: DelegationRefusalReason, message: string, details?: Record<string, unknown>) =>
     delegationRefusal(options.profile, reason, message, details);
-  const fault = (error: unknown): OrcaError => classify(options.profile, options.transport, error);
+  const fault = (error: unknown): OrreryError => classify(options.profile, options.transport, error);
   try {
     const hello = HelloResultSchema.parse(
-      await client.call("hello", { client: "orca-daemon/delegation", ...helloOffer() }).catch((e: unknown) => {
+      await client.call("hello", { client: "orrery-daemon/delegation", ...helloOffer() }).catch((e: unknown) => {
         throw fault(e);
       }),
     );
     if (!daemonRelation(hello.protocol))
       throw refuse(
         "protocol",
-        `The daemon on ${options.remoteName} speaks protocol ${formatProtocolVersion(hello.protocol)}, which this daemon cannot delegate to. Update ORCA on one of them so both speak the same major version.`,
+        `The daemon on ${options.remoteName} speaks protocol ${formatProtocolVersion(hello.protocol)}, which this daemon cannot delegate to. Update Orrery on one of them so both speak the same major version.`,
         { remoteProtocol: formatProtocolVersion(hello.protocol) },
       );
     const changed = (what: string) =>
       refuse(
         "scope-changed",
-        `The daemon on ${options.remoteName} now names a different ${what} than when it was enrolled. Nothing was sent to run. If the change is intended, run \`orca remote enroll ${options.profile}\` again.`,
+        `The daemon on ${options.remoteName} now names a different ${what} than when it was enrolled. Nothing was sent to run. If the change is intended, run \`orrery remote enroll ${options.profile}\` again.`,
       );
     const missing = DELEGATION_METHODS.filter((m) => !hello.methods?.includes(m));
     if (missing.length)
       throw refuse(
         "admission-closed",
-        `The daemon on ${options.remoteName} does not take delegated runs (it does not answer ${missing.join(", ")}). It may be read-only, not in token mode, or an older ORCA.`,
+        `The daemon on ${options.remoteName} does not take delegated runs (it does not answer ${missing.join(", ")}). It may be read-only, not in token mode, or an older Orrery.`,
         { missing },
       );
     if (hello.identity && hello.identity.workspaceId !== options.binding.workspaceId) throw changed("workspace");
@@ -371,7 +371,7 @@ export async function openDaemonSession(options: OpenDaemonSessionOptions): Prom
     if (options.agent.gitRef !== undefined && !takesGitRef(hello))
       throw refuse(
         "protocol",
-        `The daemon on ${options.remoteName} speaks protocol ${formatProtocolVersion(hello.protocol)}, and does not take the git ref this agent names (its hello does not list \`gitRef\` in admitFields). Update ORCA there, or remove gitRef.`,
+        `The daemon on ${options.remoteName} speaks protocol ${formatProtocolVersion(hello.protocol)}, and does not take the git ref this agent names (its hello does not list \`gitRef\` in admitFields). Update Orrery there, or remove gitRef.`,
         { remoteProtocol: formatProtocolVersion(hello.protocol) },
       );
     const discovery = OperatorDiscoverySchema.parse(
@@ -410,7 +410,7 @@ export async function openDaemonSession(options: OpenDaemonSessionOptions): Prom
   } catch (error) {
     client.close();
     await options.transport.close().catch(() => undefined);
-    throw error instanceof OrcaError ? error : fault(error);
+    throw error instanceof OrreryError ? error : fault(error);
   }
 }
 
@@ -424,8 +424,8 @@ function remoteBusy(error: RemoteFault): boolean {
   return error.code === "STORE_LOCK_TIMEOUT";
 }
 
-function classify(profile: string, transport: DelegationTransport, error: unknown): OrcaError {
-  if (error instanceof OrcaError) return error;
+function classify(profile: string, transport: DelegationTransport, error: unknown): OrreryError {
+  if (error instanceof OrreryError) return error;
   if (error instanceof RemoteFault) {
     if (["AUTH_REQUIRED", "AUTH_INVALID", "AUTH_FORBIDDEN"].includes(error.code))
       return delegationRefusal(
@@ -456,7 +456,7 @@ function classify(profile: string, transport: DelegationTransport, error: unknow
       return delegationRefusal(profile, "workflow", `The remote daemon refused the workflow: ${error.message}`, {
         remoteCode: error.code,
       });
-    return new OrcaError("AGENT_PROTOCOL", `The remote daemon refused ${error.method}: ${error.message}`, {
+    return new OrreryError("AGENT_PROTOCOL", `The remote daemon refused ${error.method}: ${error.message}`, {
       profile,
       remoteCode: error.code,
     });
@@ -465,7 +465,7 @@ function classify(profile: string, transport: DelegationTransport, error: unknow
   if (permanent)
     return delegationRefusal(profile, permanent, "The SSH connection to the remote daemon cannot be used.");
   const method = error instanceof RemoteUnreachable ? error.method : "call";
-  return new OrcaError("AGENT_TRANSPORT", `No answer from the remote daemon (${method}).`, { profile });
+  return new OrreryError("AGENT_TRANSPORT", `No answer from the remote daemon (${method}).`, { profile });
 }
 
 class DaemonSession implements AgentSession {
@@ -501,7 +501,7 @@ class DaemonSession implements AgentSession {
     this.agentId = options.agent.id;
     this.hostId = options.host.spec.id;
     this.cwd = options.cwd;
-    this.acpSessionId = `orca-daemon:${options.profile}:${this.id}`;
+    this.acpSessionId = `orrery-daemon:${options.profile}:${this.id}`;
     this.pollMs = options.pollMs ?? 1_000;
     this.closed = new Promise((resolve) => (this.resolveClosed = resolve));
     this.terminated = new Promise((resolve, reject) => {
@@ -519,7 +519,7 @@ class DaemonSession implements AgentSession {
 
   setConfigOption(): Promise<SessionConfigOption[]> {
     return Promise.reject(
-      new OrcaError(
+      new OrreryError(
         "NOT_SUPPORTED",
         "a delegated agent has no session options; the remote workflow chooses its agents",
       ),
@@ -550,7 +550,7 @@ class DaemonSession implements AgentSession {
     const started = this.clock.now();
     const turn = options.turn;
     if (!turn)
-      throw new OrcaError("NOT_SUPPORTED", "a delegated agent runs workflow steps only", {
+      throw new OrreryError("NOT_SUPPORTED", "a delegated agent runs workflow steps only", {
         profile: this.options.profile,
       });
     const deadline = started + (options.timeoutMs ?? this.options.agent.turnTimeoutMs);
@@ -570,7 +570,7 @@ class DaemonSession implements AgentSession {
       throw delegationRefusal(
         this.options.profile,
         "protocol",
-        `This step's task holds a value the run keeps protected, and the daemon on ${this.options.remoteName} cannot take it as a protected input (its hello does not list \`sensitiveVars\` and \`protectedValues\` in admitFields). Nothing was sent; update ORCA there.`,
+        `This step's task holds a value the run keeps protected, and the daemon on ${this.options.remoteName} cannot take it as a protected input (its hello does not list \`sensitiveVars\` and \`protectedValues\` in admitFields). Nothing was sent; update Orrery there.`,
       );
     const signal = options.signal;
     let receipt = await this.resolve(turn, task, deadline, signal);
@@ -619,14 +619,14 @@ class DaemonSession implements AgentSession {
       }
       if (outcome === "timeout") {
         afterCancel(await (current.cancelling ??= this.cancelAndConfirm(runId, "the delegating step timed out")));
-        throw new OrcaError("STEP_TIMEOUT", `the remote run ${runId} did not finish within the turn timeout`, {
+        throw new OrreryError("STEP_TIMEOUT", `the remote run ${runId} did not finish within the turn timeout`, {
           profile: this.options.profile,
           remoteRunId: runId,
         });
       }
       settle(outcome.status);
       if (outcome.status !== "succeeded")
-        throw new OrcaError(
+        throw new OrreryError(
           "DELEGATED_RUN_FAILED",
           `the remote run ${runId} on ${this.options.remoteName} ${outcome.status}`,
           {
@@ -680,13 +680,13 @@ class DaemonSession implements AgentSession {
     const { runId: parentRunId, delegationId } = turn;
     const wait = async (what: string) => {
       if (this.clock.now() > deadline)
-        throw new OrcaError("STEP_TIMEOUT", `${what} did not settle within the turn timeout`, {
+        throw new OrreryError("STEP_TIMEOUT", `${what} did not settle within the turn timeout`, {
           profile: this.options.profile,
         });
       await sleep(this.pollMs, signal);
     };
     for (;;) {
-      if (signal?.aborted) throw new OrcaError("CANCELLED", "cancelled before the remote run was admitted");
+      if (signal?.aborted) throw new OrreryError("CANCELLED", "cancelled before the remote run was admitted");
       const receipt = this.options.receipts.read(parentRunId, delegationId);
       // A reservation made under another binding was never sent under: back it out, then decide.
       if (
@@ -972,7 +972,7 @@ class DaemonSession implements AgentSession {
   ): Promise<unknown> {
     return this.client.onOneConnection(async (call) => {
       const hello = HelloResultSchema.parse(
-        await call("hello", { client: "orca-daemon/delegation", ...helloOffer() }, this.bounded(deadline, signal)),
+        await call("hello", { client: "orrery-daemon/delegation", ...helloOffer() }, this.bounded(deadline, signal)),
       );
       if (hello.identity?.workspaceId !== this.options.binding.workspaceId)
         throw delegationRefusal(
@@ -984,7 +984,7 @@ class DaemonSession implements AgentSession {
         throw delegationRefusal(
           this.options.profile,
           "protocol",
-          `The daemon on ${this.options.remoteName} no longer takes a protected task (its hello does not list \`sensitiveVars\` and \`protectedValues\` in admitFields). Nothing was sent; update ORCA there.`,
+          `The daemon on ${this.options.remoteName} no longer takes a protected task (its hello does not list \`sensitiveVars\` and \`protectedValues\` in admitFields). Nothing was sent; update Orrery there.`,
         );
       beforeSend?.();
       return call("runs.admit", params, this.bounded(deadline, signal));
@@ -1062,7 +1062,7 @@ class DaemonSession implements AgentSession {
       throw delegationRefusal(
         this.options.profile,
         "protocol",
-        `The daemon on ${this.options.remoteName} cannot take this step's task as a protected input. Nothing was sent; update ORCA there.`,
+        `The daemon on ${this.options.remoteName} cannot take this step's task as a protected input. Nothing was sent; update Orrery there.`,
       );
     const params = {
       workflowId: receipt.binding.workflowId,
@@ -1082,11 +1082,11 @@ class DaemonSession implements AgentSession {
       throw delegationRefusal(
         this.options.profile,
         "protocol",
-        `The daemon on ${this.options.remoteName} no longer takes a run origin, which this step's earlier admission stated. Nothing was sent; update ORCA there to settle the step.`,
+        `The daemon on ${this.options.remoteName} no longer takes a run origin, which this step's earlier admission stated. Nothing was sent; update Orrery there to settle the step.`,
       );
     const admitted = (runId: string) => this.store({ ...current(), state: "admitted", remoteRunId: runId });
     const cancelled = () => {
-      if (unsent()) throw new OrcaError("CANCELLED", "cancelled before the remote run was admitted");
+      if (unsent()) throw new OrreryError("CANCELLED", "cancelled before the remote run was admitted");
       return this.abandon(current(), deadline);
     };
     for (let attempt = 0; ; attempt++) {
@@ -1117,7 +1117,7 @@ class DaemonSession implements AgentSession {
           await sleep(this.pollMs, signal);
           if (signal?.aborted) return this.abandon(current(), deadline);
           if (this.clock.now() > deadline)
-            throw new OrcaError(
+            throw new OrreryError(
               "STEP_TIMEOUT",
               "the remote daemon did not settle the admission within the turn timeout",
               {
@@ -1141,7 +1141,7 @@ class DaemonSession implements AgentSession {
       } catch (error) {
         // Another session moved the receipt on: back to the outer re-read before anything else
         // is sent.
-        if (error instanceof ReceiptConflict || error instanceof OrcaError) throw error;
+        if (error instanceof ReceiptConflict || error instanceof OrreryError) throw error;
         if (signal?.aborted) return cancelled();
         if (error instanceof RemoteFault) {
           if (error.code === "AUTH_FORBIDDEN" && /scope/i.test(error.message))
@@ -1157,7 +1157,7 @@ class DaemonSession implements AgentSession {
             throw classify(this.options.profile, this.options.transport, error);
         } else if (this.options.transport.failed()) throw classify(this.options.profile, this.options.transport, error);
         if (this.clock.now() > deadline)
-          throw new OrcaError("AGENT_TRANSPORT", "the remote daemon could not be reached to admit the run", {
+          throw new OrreryError("AGENT_TRANSPORT", "the remote daemon could not be reached to admit the run", {
             profile: this.options.profile,
           });
         this.logger.warn("delegation admission retrying", { profile: this.options.profile, attempt });
@@ -1178,7 +1178,7 @@ class DaemonSession implements AgentSession {
     } catch {
       // The receipt stays cancel-pending; the next session to this remote looks again.
     }
-    throw new OrcaError("CANCELLED", "cancelled while the remote run was admitted");
+    throw new OrreryError("CANCELLED", "cancelled while the remote run was admitted");
   }
 
   // ------------------------------------------------------------------ following
@@ -1203,10 +1203,14 @@ class DaemonSession implements AgentSession {
       }
       if (this.clock.now() > deadline) return "timeout";
       if (this.closing)
-        throw new OrcaError("AGENT_TRANSPORT", "the delegating session was closed while its remote run was followed", {
-          profile: this.options.profile,
-          remoteRunId: runId,
-        });
+        throw new OrreryError(
+          "AGENT_TRANSPORT",
+          "the delegating session was closed while its remote run was followed",
+          {
+            profile: this.options.profile,
+            remoteRunId: runId,
+          },
+        );
       if (current.failure !== undefined) {
         // The parent parked or failed on a forwarded question: the remote run must not go on
         // waiting for an answer nobody will send through this turn.
@@ -1370,7 +1374,7 @@ class DaemonSession implements AgentSession {
     } catch (error) {
       if (!turn.abort.signal.aborted)
         turn.failure =
-          error instanceof Error ? error : new OrcaError("INTERNAL", "forwarding a remote question failed");
+          error instanceof Error ? error : new OrreryError("INTERNAL", "forwarding a remote question failed");
       return;
     }
     if (optionId === undefined || turn.abort.signal.aborted) return;
@@ -1458,7 +1462,7 @@ class DaemonSession implements AgentSession {
     if (deliverables.length === 0) return;
     const run = RunsGetResultSchema.parse(await this.call("runs.get", { runId }, deadline, signal));
     if (run.run.status !== "succeeded")
-      throw new OrcaError("DELEGATED_RUN_FAILED", `the remote run ${runId} is ${run.run.status}, not succeeded`, {
+      throw new OrreryError("DELEGATED_RUN_FAILED", `the remote run ${runId} is ${run.run.status}, not succeeded`, {
         profile: this.options.profile,
         remoteRunId: runId,
       });
@@ -1486,7 +1490,7 @@ class DaemonSession implements AgentSession {
       }
       const mismatch = artifactMismatch(match, got.artifact, got.text, got.redacted);
       if (mismatch)
-        throw new OrcaError(
+        throw new OrreryError(
           "AGENT_PROTOCOL",
           `the remote daemon's copy of artifact ${match.name} does not match its record (${mismatch})`,
           { profile: this.options.profile, remoteRunId: runId, artifactId: match.id, mismatch },

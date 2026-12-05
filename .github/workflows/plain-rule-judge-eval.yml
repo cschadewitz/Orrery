@@ -15,12 +15,12 @@
 #
 # One-time setup, in Settings > Environments:
 #   environment  plain-rule-judge-eval, deployment branches: selected branches, `main` only, no required reviewers
-#   secret       ORCA_JUDGE_EVAL_ANTHROPIC_API_KEY  an Anthropic API key (runs `anthropic`, Claude Haiku 5.5)
+#   secret       ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY  an Anthropic API key (runs `anthropic`, Claude Haiku 5.5)
 # Optional, to also run the `openai-compatible` provider (environment secret and variables):
-#   secret   ORCA_JUDGE_EVAL_OPENAI_API_KEY
-#   variable ORCA_JUDGE_EVAL_OPENAI_MODEL   (required for that provider)
-#   variable ORCA_JUDGE_EVAL_OPENAI_URL     (default https://api.openai.com/v1/chat/completions)
-#   variable ORCA_JUDGE_EVAL_OPENAI_PRICE   ("input,output" USD per million tokens, for the cost column)
+#   secret   ORRERY_JUDGE_EVAL_OPENAI_API_KEY
+#   variable ORRERY_JUDGE_EVAL_OPENAI_MODEL   (required for that provider)
+#   variable ORRERY_JUDGE_EVAL_OPENAI_URL     (default https://api.openai.com/v1/chat/completions)
+#   variable ORRERY_JUDGE_EVAL_OPENAI_PRICE   ("input,output" USD per million tokens, for the cost column)
 # Without the Anthropic key the evaluation job is skipped and the summary says NOT RUN: no provider was evaluated,
 # which is not a pass. One run is one call per model-decided case (34), well under one US cent on Claude Haiku 5.5.
 name: Plain-rule judge eval
@@ -48,7 +48,7 @@ concurrency:
 jobs:
   key:
     name: plain-rule judge eval key
-    if: github.repository == 'cschadewitz/Project_Orca' && github.ref == 'refs/heads/main'
+    if: github.repository == 'cschadewitz/Orrery' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: plain-rule-judge-eval
@@ -64,12 +64,12 @@ jobs:
         run: |
           echo "present=$HAS_KEY" >> "$GITHUB_OUTPUT"
           if [ "$HAS_KEY" != "true" ]; then
-            echo "::warning::Plain-rule judge eval NOT RUN: the plain-rule-judge-eval environment has no ORCA_JUDGE_EVAL_ANTHROPIC_API_KEY secret."
+            echo "::warning::Plain-rule judge eval NOT RUN: the plain-rule-judge-eval environment has no ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY secret."
             {
               echo "## Plain-rule judge eval: NOT RUN"
               echo
               echo "No provider was evaluated, because the \`plain-rule-judge-eval\` environment has no"
-              echo "\`ORCA_JUDGE_EVAL_ANTHROPIC_API_KEY\` secret. This is not a pass."
+              echo "\`ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY\` secret. This is not a pass."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -96,12 +96,12 @@ jobs:
       - name: Run the eval set against the real providers
         shell: bash
         env:
-          ORCA_JUDGE_EVAL_ANTHROPIC_API_KEY: ${{ secrets.ORCA_JUDGE_EVAL_ANTHROPIC_API_KEY }}
-          ORCA_JUDGE_EVAL_OPENAI_API_KEY: ${{ secrets.ORCA_JUDGE_EVAL_OPENAI_API_KEY }}
-          ORCA_JUDGE_EVAL_OPENAI_MODEL: ${{ vars.ORCA_JUDGE_EVAL_OPENAI_MODEL }}
-          ORCA_JUDGE_EVAL_OPENAI_URL: ${{ vars.ORCA_JUDGE_EVAL_OPENAI_URL }}
-          ORCA_JUDGE_EVAL_OPENAI_PRICE: ${{ vars.ORCA_JUDGE_EVAL_OPENAI_PRICE }}
-          ORCA_JUDGE_EVAL_REPORT_DIR: ${{ runner.temp }}/plain-rule-eval
+          ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY: ${{ secrets.ORCA_JUDGE_EVAL_ANTHROPIC_API_KEY }}
+          ORRERY_JUDGE_EVAL_OPENAI_API_KEY: ${{ secrets.ORCA_JUDGE_EVAL_OPENAI_API_KEY }}
+          ORRERY_JUDGE_EVAL_OPENAI_MODEL: ${{ vars.ORRERY_JUDGE_EVAL_OPENAI_MODEL || vars.ORCA_JUDGE_EVAL_OPENAI_MODEL }}
+          ORRERY_JUDGE_EVAL_OPENAI_URL: ${{ vars.ORRERY_JUDGE_EVAL_OPENAI_URL || vars.ORCA_JUDGE_EVAL_OPENAI_URL }}
+          ORRERY_JUDGE_EVAL_OPENAI_PRICE: ${{ vars.ORRERY_JUDGE_EVAL_OPENAI_PRICE || vars.ORCA_JUDGE_EVAL_OPENAI_PRICE }}
+          ORRERY_JUDGE_EVAL_REPORT_DIR: ${{ runner.temp }}/plain-rule-eval
         run: |
           set -euo pipefail
           pnpm exec vitest run packages/agents/test/plain-rule-eval-live-701.test.ts \

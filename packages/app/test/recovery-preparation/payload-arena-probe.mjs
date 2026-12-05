@@ -18,7 +18,7 @@ const { DIAGNOSTICS_PRODUCTION_ENABLED } = await import(
   pathToFileURL(path.resolve(compiledDirectory, "../../diagnostics-contract.js")).href
 );
 assert.equal(DIAGNOSTICS_PRODUCTION_ENABLED, false);
-const parent = await mkdtemp(path.join(tmpdir(), "orca-arena-probe-"));
+const parent = await mkdtemp(path.join(tmpdir(), "orrery-arena-probe-"));
 const baseline = process.memoryUsage();
 let peak = baseline.heapUsed + baseline.external,
   heapPeak = baseline.heapUsed,

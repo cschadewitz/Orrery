@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, link, writeFile
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { strictPermissionRuleRevision, type ScopedRuleGrantAuthority } from "@orca/agents";
+import { strictPermissionRuleRevision, type ScopedRuleGrantAuthority } from "@orrery/agents";
 import { ruleFixture } from "../../agents/test/strict-permission-fixtures.js";
 import {
   ACCEPTED_MANAGED_TYPED_BUILDS,
@@ -45,13 +45,13 @@ afterEach(async () => {
 });
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 async function fixture(shared = false) {
-  const base = await mkdtemp(join(tmpdir(), "orca-managed-typed-"));
+  const base = await mkdtemp(join(tmpdir(), "orrery-managed-typed-"));
   roots.push(base);
   const config = join(base, "workspace"),
     control = join(base, "external-control");
   const releases = join(base, "releases");
-  const store = shared ? config : join(config, ".orca");
-  const sidecar = join(config, "orca.permissions.json");
+  const store = shared ? config : join(config, ".orrery");
+  const sidecar = join(config, "orrery.permissions.json");
   await mkdir(config, { mode: 0o700 });
   await mkdir(control, { mode: 0o700 });
   await mkdir(releases, { mode: 0o700 });
@@ -120,7 +120,7 @@ it("refuses conflicting, omitted, aliased, overlapping-control and broadened ori
   expect(() =>
     resolveManagedRootBinding([...f.roles, { role: "store", path: f.config }], f.control, f.releases),
   ).toThrow("conflicting role");
-  expect(() => resolveManagedRootBinding(f.roles, join(f.config, ".orca"), f.releases)).toThrow("control overlaps");
+  expect(() => resolveManagedRootBinding(f.roles, join(f.config, ".orrery"), f.releases)).toThrow("control overlaps");
   expect(() => resolveManagedRootBinding(f.roles, f.releases, f.releases)).toThrow("selected releases");
   const alias = join(f.base, "alias");
   await symlink(f.config, alias);
@@ -128,7 +128,7 @@ it("refuses conflicting, omitted, aliased, overlapping-control and broadened ori
     resolveManagedRootBinding(
       [
         { role: "config", path: alias },
-        { role: "sidecar", path: join(alias, "orca.permissions.json") },
+        { role: "sidecar", path: join(alias, "orrery.permissions.json") },
         { role: "store", path: f.store },
       ],
       f.control,

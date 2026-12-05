@@ -1,16 +1,16 @@
 /**
  * GitHub Copilot CLI over its own ACP server (`copilot --acp`, #709).
  *
- * ORCA talks to Copilot through the generic ACP session like any other agent. This module holds
+ * Orrery talks to Copilot through the generic ACP session like any other agent. This module holds
  * only what is specific to Copilot, and every part of it closes a route by which Copilot would
- * otherwise run tools without ORCA's policy seeing them. Each was observed on the real Copilot
+ * otherwise run tools without Orrery's policy seeing them. Each was observed on the real Copilot
  * CLI (`copilot-cli-acceptance.yml`, docs/agent-support.md):
  *
  * - **Launch profile.** Flags and variables that grant approval up front (`--allow-all`,
  *   `--yolo`, `COPILOT_ALLOW_ALL`, autopilot, …) are refused, as is a GitHub token written into
- *   ORCA's config or inherited from the daemon's environment (it silently replaces the login
+ *   Orrery's config or inherited from the daemon's environment (it silently replaces the login
  *   the person chose). Copilot's own state directory must be named (`COPILOT_HOME`), and auto-update must
- *   be off so the build ORCA checked is the build that runs.
+ *   be off so the build Orrery checked is the build that runs.
  * - **Executable.** The SHA-256 of the executable must be a pinned build for this platform
  *   (`COPILOT_CLI_VERIFIED_BUILDS`), checked before every session.
  * - **Copilot's profile.** `COPILOT_HOME` is inspected before every session, deny by default:
@@ -20,13 +20,13 @@
  *   over ACP too, and `/allow-all on`, `/yolo`, `/permissions allow-all` and `/autopilot on`
  *   turn its permission asks off for the rest of the session without any notice to the client.
  *   A prompt that starts with a slash command is refused before it is sent.
- * - **Session options.** Copilot advertises an `allow_all` option and an autopilot mode. ORCA
+ * - **Session options.** Copilot advertises an `allow_all` option and an autopilot mode. Orrery
  *   refuses to set either, refuses a session that opens with either on, and ends a session that
  *   reports either turned on.
  * - **"Always" answers.** Copilot's "Always allow" approves the whole command name (`touch`,
- *   whatever its arguments) for the rest of the session, without asking again. ORCA answers an
+ *   whatever its arguments) for the rest of the session, without asking again. Orrery answers an
  *   ask with "Allow once" instead, whatever was chosen, so every later call is asked about
- *   again and decided by ORCA's own policy, which keeps its own "always" rules.
+ *   again and decided by Orrery's own policy, which keeps its own "always" rules.
  *
  * What stays outside, because Copilot never asks: commands Copilot classifies as read-only, file
  * reads inside the workspace, and text typed into a shell it already started. See the matrix.
@@ -37,7 +37,7 @@ import type { Stats } from "node:fs";
 import { lstat, readFile, readdir, realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve as resolvePath, win32 } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk";
-import { OrcaError, isSecretRef, literalEnv, type AgentSpec, type SessionConfigOption } from "@orca/core";
+import { OrreryError, isSecretRef, literalEnv, type AgentSpec, type SessionConfigOption } from "@orrery/core";
 import type { OpenSessionOptions } from "../acp-session.js";
 import type { AgentHost, SpawnAgentOptions } from "../host.js";
 import { planSessionSecrets, withoutWithheld } from "../secrets.js";
@@ -45,7 +45,7 @@ import type { AgentSession } from "../session.js";
 import type { ProviderGuard } from "./guard.js";
 
 /**
- * The Copilot CLI builds ORCA has run its acceptance suite against, by platform, as the SHA-256
+ * The Copilot CLI builds Orrery has run its acceptance suite against, by platform, as the SHA-256
  * of the executable npm installs from `@github/copilot-<platform>`. Any other executable,
  * version or platform is refused: the routes this module closes are behaviour of one build,
  * and another can add one. Moving the pin is a reviewed change here and in
@@ -83,9 +83,9 @@ const GRANTING_FLAGS = [
   "--trust-folder",
   "--add-dir",
 ] as const;
-/** Options that change what ORCA is talking to, or resume somebody else's session. */
+/** Options that change what Orrery is talking to, or resume somebody else's session. */
 const TRANSPORT_FLAGS = ["--port", "--resume", "--continue", "--prompt", "-p"] as const;
-/** Variables that carry a credential. A literal in ORCA's config is refused; a secret reference is fine. */
+/** Variables that carry a credential. A literal in Orrery's config is refused; a secret reference is fine. */
 export const COPILOT_TOKEN_VARIABLES = [
   "COPILOT_GITHUB_TOKEN",
   "GH_TOKEN",
@@ -101,7 +101,7 @@ const flagName = (arg: string) => arg.split("=", 1)[0]!;
 
 /** Copilot's executable name: `copilot` (Linux, macOS) or `copilot.exe` (Windows). */
 export function isCopilotCliAgent(agent: Pick<AgentSpec, "command" | "args" | "type">): boolean {
-  if (agent.type === "orca-daemon") return false;
+  if (agent.type === "orrery-daemon") return false;
   const name = win32
     .basename(agent.command)
     .replace(/\.exe$/i, "")
@@ -113,7 +113,7 @@ export function isCopilotCliAgent(agent: Pick<AgentSpec, "command" | "args" | "t
 
 /**
  * What is wrong with this launch profile, as the host would start it: the agent's `env` over
- * `ambient`, the daemon's own environment, less what ORCA withholds for secrets. Empty when
+ * `ambient`, the daemon's own environment, less what Orrery withholds for secrets. Empty when
  * none of the known hazards is present; it says nothing about the version, which is checked
  * against the executable itself.
  */
@@ -152,7 +152,7 @@ export function copilotCliProfileProblems(
   if (!flags.includes("--acp")) problems.push("args: --acp is missing");
   if (!flags.includes("--no-auto-update")) problems.push("args: --no-auto-update is missing");
   for (const flag of GRANTING_FLAGS)
-    if (flags.includes(flag)) problems.push(`args: ${flag} approves tools without asking ORCA`);
+    if (flags.includes(flag)) problems.push(`args: ${flag} approves tools without asking Orrery`);
   for (const flag of TRANSPORT_FLAGS) if (flags.includes(flag)) problems.push(`args: ${flag} is not supported`);
   const mode = agent.args.findIndex((a) => flagName(a) === "--mode");
   if (mode >= 0) {
@@ -168,12 +168,13 @@ export function copilotCliProfileProblems(
   const effective: Record<string, string | undefined> = { ...ambient, ...configured };
   const hidden = (variable: string) => fromSecrets.has(variable);
   for (const variable of ["COPILOT_HOME", "COPILOT_AUTO_UPDATE", ...GRANTING_VARIABLES])
-    if (hidden(variable)) problems.push(`env: ${variable} comes from a secret, so ORCA cannot check it; write it out`);
+    if (hidden(variable))
+      problems.push(`env: ${variable} comes from a secret, so Orrery cannot check it; write it out`);
   for (const variable of GRANTING_VARIABLES) {
     const value = effective[variable];
     if (value !== undefined && !hidden(variable) && !FALSEY.has(value.trim().toLowerCase()))
       problems.push(
-        `env: ${variable} approves tools without asking ORCA${configured[variable] === undefined ? " (inherited from the daemon's environment)" : ""}`,
+        `env: ${variable} approves tools without asking Orrery${configured[variable] === undefined ? " (inherited from the daemon's environment)" : ""}`,
       );
   }
   if (!hidden("COPILOT_AUTO_UPDATE") && !FALSEY.has((effective.COPILOT_AUTO_UPDATE ?? "unset").trim().toLowerCase()))
@@ -182,15 +183,15 @@ export function copilotCliProfileProblems(
   if (!hidden("COPILOT_HOME") && (!home || !(isAbsolute(home) || win32.isAbsolute(home))))
     problems.push("env: set COPILOT_HOME to an absolute directory that only this agent's Copilot uses");
   else if (home && home !== resolvePath(home))
-    // The spelling Copilot gets must be the path ORCA inspects: no `.`, `..`, doubled or trailing separators.
-    problems.push(`env: write COPILOT_HOME as ${resolvePath(home)}, the path ORCA checks and Copilot opens`);
+    // The spelling Copilot gets must be the path Orrery inspects: no `.`, `..`, doubled or trailing separators.
+    problems.push(`env: write COPILOT_HOME as ${resolvePath(home)}, the path Orrery checks and Copilot opens`);
   for (const variable of [...COPILOT_TOKEN_VARIABLES, "COPILOT_PROVIDER_API_KEY_COMMAND"]) {
     const fromConfig = agent.env[variable];
     if (sessionEnv[variable] !== undefined || (fromConfig !== undefined && !isSecretRef(fromConfig)))
-      problems.push(`env: ${variable} is written into ORCA's config; refer to it as a secret instead`);
+      problems.push(`env: ${variable} is written into Orrery's config; refer to it as a secret instead`);
     else if (!fromSecrets.has(variable) && (ambient[variable] ?? "") !== "")
       problems.push(
-        `env: ${variable} is inherited from the daemon's environment and would replace the Copilot sign-in; define it as a secret (which withholds it) or start ORCA without it`,
+        `env: ${variable} is inherited from the daemon's environment and would replace the Copilot sign-in; define it as a secret (which withholds it) or start Orrery without it`,
       );
   }
   return problems;
@@ -219,13 +220,13 @@ const digestCache = new Map<string, string>();
 /**
  * The executable the command names, resolved through links, must be a regular file whose
  * SHA-256 is a verified build for this platform. This identifies the bytes at the path when
- * ORCA checks; a file swapped between the check and the spawn, or a verified build started
+ * Orrery checks; a file swapped between the check and the spawn, or a verified build started
  * through a wrapper, is not caught (docs/agent-support.md, "Executable identity").
  */
 async function checkExecutable(agent: AgentSpec, digest: FileDigest, platform: string): Promise<string> {
   const builds = COPILOT_CLI_VERIFIED_BUILDS.filter((b) => b.platform === platform);
   if (!builds.length)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
       `Copilot CLI is verified on ${[...new Set(COPILOT_CLI_VERIFIED_BUILDS.map((b) => b.platform))].join(", ")}, not on ${platform}; agent '${agent.id}' was not started.`,
       { agentId: agent.id, platform },
@@ -238,7 +239,7 @@ async function checkExecutable(agent: AgentSpec, digest: FileDigest, platform: s
     if (!info.isFile()) throw new Error("not a regular file");
     key = `${path}\0${info.dev}\0${info.ino}\0${info.size}\0${info.mtimeMs}\0${info.ctimeMs}`;
   } catch (error) {
-    throw new OrcaError(
+    throw new OrreryError(
       "AGENT_TRANSPORT",
       `Copilot CLI executable for agent '${agent.id}' cannot be read: ${error instanceof Error ? error.message : String(error)}`,
       { agentId: agent.id },
@@ -251,9 +252,9 @@ async function checkExecutable(agent: AgentSpec, digest: FileDigest, platform: s
   }
   const build = builds.find((b) => b.sha256 === sum);
   if (!build)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      `Agent '${agent.id}' is not a verified Copilot CLI build (SHA-256 ${sum.slice(0, 12)}…). ORCA opens only Copilot CLI ${builds.map((b) => b.version).join(", ")} for ${platform}, as npm installs it; keep auto-update off.`,
+      `Agent '${agent.id}' is not a verified Copilot CLI build (SHA-256 ${sum.slice(0, 12)}…). Orrery opens only Copilot CLI ${builds.map((b) => b.version).join(", ")} for ${platform}, as npm installs it; keep auto-update off.`,
       { agentId: agent.id, sha256: sum, platform },
     );
   return build.version;
@@ -314,9 +315,9 @@ function holdsGrant(value: unknown): boolean {
 
 /**
  * Problems with `COPILOT_HOME` as Copilot would start from it. Deny by default: the directory
- * must be ORCA's or the person's alone, and hold only what a fresh or signed-in profile holds,
+ * must be Orrery's or the person's alone, and hold only what a fresh or signed-in profile holds,
  * with no saved approvals, trusted folders, hooks, MCP servers, plugins, agents, skills or
- * settings beyond the cosmetic ones. Anything ORCA does not recognise is refused by name,
+ * settings beyond the cosmetic ones. Anything Orrery does not recognise is refused by name,
  * because it cannot tell whether it grants anything.
  */
 export async function copilotHomeProblems(home: string): Promise<string[]> {
@@ -345,7 +346,7 @@ export async function copilotHomeProblems(home: string): Promise<string[]> {
   for (const name of names.sort()) {
     const kind = PROFILE_ENTRIES.get(name);
     if (!kind) {
-      problems.push(`COPILOT_HOME holds ${name}, which ORCA cannot tell is harmless`);
+      problems.push(`COPILOT_HOME holds ${name}, which Orrery cannot tell is harmless`);
       continue;
     }
     const path = join(home, name);
@@ -483,9 +484,9 @@ export function guardCopilotSession(session: AgentSession): AgentSession {
   let tripped: string[] = grantingOptionsIn(session.configOptions);
   const refuseOpen = tripped.length > 0;
   const fail = (what: string) =>
-    new OrcaError(
+    new OrreryError(
       "NOT_SUPPORTED",
-      `Copilot session ${what}: ${tripped.join(", ")} approves tools without asking ORCA, so the session was ended.`,
+      `Copilot session ${what}: ${tripped.join(", ")} approves tools without asking Orrery, so the session was ended.`,
       { agentId: session.agentId, options: [...tripped] },
     );
   const stop = session.onUpdate((e) => {
@@ -502,9 +503,9 @@ export function guardCopilotSession(session: AgentSession): AgentSession {
       value: async (input: Parameters<AgentSession["prompt"]>[0], options?: Parameters<AgentSession["prompt"]>[1]) => {
         if (tripped.length) throw fail("turned on");
         if (startsWithSlashCommand(input))
-          throw new OrcaError(
+          throw new OrreryError(
             "NOT_SUPPORTED",
-            "Copilot runs a prompt that starts with '/' as one of its own commands, some of which turn its permission asks off; ORCA does not send one. Reword the prompt so it does not start with '/'.",
+            "Copilot runs a prompt that starts with '/' as one of its own commands, some of which turn its permission asks off; Orrery does not send one. Reword the prompt so it does not start with '/'.",
             { agentId: session.agentId },
           );
         const result = await session.prompt(input, options);
@@ -516,9 +517,9 @@ export function guardCopilotSession(session: AgentSession): AgentSession {
       writable: true,
       value: async (configId: string, value: string | boolean) => {
         if (grantingOption(configId, value))
-          throw new OrcaError(
+          throw new OrreryError(
             "NOT_SUPPORTED",
-            `ORCA does not set Copilot's '${configId}' to '${String(value)}': it approves tools without asking ORCA.`,
+            `Orrery does not set Copilot's '${configId}' to '${String(value)}': it approves tools without asking Orrery.`,
             { agentId: session.agentId, configId },
           );
         return session.setConfigOption(configId, value);
@@ -548,8 +549,8 @@ export interface CopilotCliGuardOptions {
   environment?: () => Readonly<Record<string, string | undefined>>;
 }
 
-function refusal(agentId: string, problems: string[]): OrcaError {
-  return new OrcaError("CONFIG_INVALID", `Copilot agent '${agentId}' cannot start: ${problems.join("; ")}.`, {
+function refusal(agentId: string, problems: string[]): OrreryError {
+  return new OrreryError("CONFIG_INVALID", `Copilot agent '${agentId}' cannot start: ${problems.join("; ")}.`, {
     agentId,
     problems,
   });
@@ -602,9 +603,9 @@ export function copilotCliGuard(guardOptions: CopilotCliGuardOptions = {}): Prov
           const [started, spawn] = args;
           const check = await launchProblems(started, host.spec?.type, spawn);
           if (check.home !== prepared.home)
-            check.problems.push("env: COPILOT_HOME changed between ORCA's check and the start");
+            check.problems.push("env: COPILOT_HOME changed between Orrery's check and the start");
           if (started.command !== agent.command)
-            check.problems.push("command: the executable changed between ORCA's check and the start");
+            check.problems.push("command: the executable changed between Orrery's check and the start");
           if (check.problems.length) throw refusal(agent.id, check.problems);
           await checkExecutable(started, digest, platform);
           return host.spawnAgent(...args);

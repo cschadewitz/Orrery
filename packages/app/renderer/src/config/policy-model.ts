@@ -13,7 +13,7 @@
  *   must not change the answer to every other one, so the sidecar has no fallthrough; the
  *   daemon *refuses* a document carrying one rather than stripping it. `serializeSidecar`
  *   writes `version` and `agents` and there is no branch here that could write a third key.
- * - **The key order is the daemon's writer's.** `@orca/agents` serialises with a fixed key
+ * - **The key order is the daemon's writer's.** `@orrery/agents` serialises with a fixed key
  *   order so a machine rewrite is a minimal diff, and it re-serialises whatever a client
  *   sends. Matching that order here is what keeps an edit's diff to the row that changed —
  *   but it is *not* how staleness is decided: `expectedRevision` is, and a client compares
@@ -46,7 +46,7 @@ import {
   PERMISSION_DECISIONS,
   SAVED_JUDGED_RULE_KINDS,
   type EffectivePermissionRule,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 /** What a rule matches. The wire's own shape, minus the `source` the daemon tags it with. */
 export type RuleMatch = EffectivePermissionRule["match"];
@@ -91,9 +91,9 @@ export function isJudgedRule(rule: SidecarRule): rule is JudgedSidecarRule {
 
 /**
  * The kinds a plain-language rule may name, and the longest criterion: `SAVED_JUDGED_RULE_KINDS`
- * and `JUDGED_RULE_CRITERION_MAX` in `@orca/protocol`, which the daemon's own schema enforces.
+ * and `JUDGED_RULE_CRITERION_MAX` in `@orrery/protocol`, which the daemon's own schema enforces.
  */
-export { JUDGED_RULE_CRITERION_MAX, SAVED_JUDGED_RULE_KINDS } from "@orca/protocol";
+export { JUDGED_RULE_CRITERION_MAX, SAVED_JUDGED_RULE_KINDS } from "@orrery/protocol";
 
 /**
  * What a plain-language rule's row is missing before the daemon would take it, or `undefined`.
@@ -164,7 +164,7 @@ export function sidecarRuleWarning(rule: TypedSidecarRule): string | undefined {
   if (rule.decision !== "allow") return undefined;
   const match = rule.match;
   if (match.command !== undefined || match.kind === "execute")
-    return "This sidecar allow is ignored by ORCA: a shell command's title and words are what the agent shows, not proof of what runs, so ORCA asks for each command. A command rule can deny or ask instead. Saving keeps the rule but does not make it effective.";
+    return "This sidecar allow is ignored by Orrery: a shell command's title and words are what the agent shows, not proof of what runs, so Orrery asks for each command. A command rule can deny or ask instead. Saving keeps the rule but does not make it effective.";
   let byTitle = false;
   if (match.titlePattern !== undefined) {
     try {
@@ -178,7 +178,7 @@ export function sidecarRuleWarning(rule: TypedSidecarRule): string | undefined {
   const byPath = [match.path, match.pathPrefix].some((path) => path !== undefined && hasSidecarPath(path));
   const ignored = match.kind === undefined || (!byTitle && !byPath && match.scope !== "workspace");
   return ignored
-    ? "This sidecar allow is ignored by ORCA because it is a wildcard. It must name a tool kind and narrow it by a path, path prefix, workspace scope or title pattern. Saving keeps the rule but does not make it effective."
+    ? "This sidecar allow is ignored by Orrery because it is a wildcard. It must name a tool kind and narrow it by a path, path prefix, workspace scope or title pattern. Saving keeps the rule but does not make it effective."
     : undefined;
 }
 
@@ -267,7 +267,7 @@ export function parseSidecar(text: string): SidecarDocument | undefined {
 
 /**
  * The version a sidecar holding any plain-language rule carries (#701):
- * `PERMISSION_JUDGED_VERSION` in `@orca/core`, mirrored for the same reason as the one above.
+ * `PERMISSION_JUDGED_VERSION` in `@orrery/core`, mirrored for the same reason as the one above.
  * Every earlier reader refuses it rather than reading a judged rule as a plain allow.
  */
 export const SIDECAR_JUDGED_VERSION = 4;
@@ -282,7 +282,7 @@ function versionFor(agents: Readonly<Record<string, { rules: readonly SidecarRul
 
 /**
  * The version a sidecar with any timed rule carries: `PERMISSION_LIFETIME_VERSION` in
- * `@orca/core`, mirrored because the renderer cannot import core (ADR 0008).
+ * `@orrery/core`, mirrored because the renderer cannot import core (ADR 0008).
  */
 export const SIDECAR_LIFETIME_VERSION = 3;
 
@@ -378,7 +378,7 @@ export function withRules(doc: SidecarDocument, agentId: string, rules: readonly
   return { version: doc.version, agents };
 }
 
-/** The keys of a match, in the order `@orca/agents` writes them. */
+/** The keys of a match, in the order `@orrery/agents` writes them. */
 const MATCH_KEYS: readonly string[] = ["kind", "titlePattern", "path", "pathPrefix", "scope", "command"];
 
 /** The keys of a rule, in that same writer's order. */

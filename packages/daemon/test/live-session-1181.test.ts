@@ -11,17 +11,17 @@ import {
   type AgentSession,
   type LiveSessionControl,
   type LiveSessionDiagnostics,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   AgentSpecSchema,
   FakeClock,
-  OrcaError,
+  OrreryError,
   TemplateRegistry,
   WorkflowRegistry,
   parseWorkflow,
   silentLogger,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orca/engine";
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
 import {
   CONTROL_METHODS,
   RUNS_CONTROL_SESSION_METHOD,
@@ -29,9 +29,9 @@ import {
   RunsControlSessionResultSchema,
   RunsLiveSessionResultSchema,
   eventTypeReadable,
-} from "@orca/protocol";
-import { memoryStores } from "@orca/store";
-import { ConfigModel, ControlModel, ReadModel, dispatch, methodsFor, type MethodContext } from "@orca/daemon";
+} from "@orrery/protocol";
+import { memoryStores } from "@orrery/store";
+import { ConfigModel, ControlModel, ReadModel, dispatch, methodsFor, type MethodContext } from "@orrery/daemon";
 
 const WORK = `
 id: work
@@ -90,7 +90,7 @@ function harness(
             kinds: opts.kinds ?? ["model", "permission-mode", "stop-task"],
             diagnostics: async () => opts.diagnostics ?? DIAGNOSTICS,
             apply: async (control: LiveSessionControl) => {
-              if (control.kind === "stop-task") throw new OrcaError("AGENT_PROTOCOL", "no such task");
+              if (control.kind === "stop-task") throw new OrreryError("AGENT_PROTOCOL", "no such task");
               applied.push(control);
               return { record: `applied ${control.kind}` };
             },
@@ -113,7 +113,7 @@ function harness(
   });
   const reads = new ReadModel({ orchestrator });
   const ctx: MethodContext = {
-    orcaVersion: "0.9.0-test",
+    orreryVersion: "0.9.0-test",
     capabilities: ["runs.read", "runs.subscribe", "runs.control"],
     reads,
     control: new ControlModel({ orchestrator, reads }),
@@ -194,7 +194,7 @@ describe("live session methods (#1144, #1181)", () => {
     expect(late.error?.code).toBe("RUN_STATE");
   });
 
-  it("refuses modes ORCA does not offer, controls the session does not take, and records no refusal", async () => {
+  it("refuses modes Orrery does not offer, controls the session does not take, and records no refusal", async () => {
     const h = harness();
     const { runId, stepRunId, driven } = await running(h);
     const send = (control: unknown, sessionId = "sess_live") =>

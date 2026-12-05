@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OrcaError, parseWorkflow, reduceRun, silentLogger, systemClock } from "@orca/core";
-import { executionEvents, fileStores } from "@orca/store";
+import { OrreryError, parseWorkflow, reduceRun, silentLogger, systemClock } from "@orrery/core";
+import { executionEvents, fileStores } from "@orrery/store";
 import type { RetryOperation } from "../../core/src/model/admission-retry.js";
 import type { RevisionCommand, RevisionReceipt } from "../../core/src/model/revision-input.js";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
@@ -25,10 +25,10 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 const faults = {
-  conflict: () => new OrcaError("RETRY_CONFLICT", "conflict"),
-  limit: () => new OrcaError("RETRY_LIMIT", "limit"),
+  conflict: () => new OrreryError("RETRY_CONFLICT", "conflict"),
+  limit: () => new OrreryError("RETRY_LIMIT", "limit"),
 };
-const stale = () => new OrcaError("REVISION_STALE", "stale");
+const stale = () => new OrreryError("REVISION_STALE", "stale");
 function deferred() {
   let resolve!: () => void;
   const promise = new Promise<void>((done) => {
@@ -49,7 +49,7 @@ const replacement = (receipt: RevisionReceipt) => ({
 });
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-revision-retry-fence-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-revision-retry-fence-"));
   dirs.push(dir);
   const stores = fileStores(dir);
   const definition = parseWorkflow(`
@@ -254,7 +254,7 @@ describe("revision retry run fence", () => {
     f.authorize.mockImplementation(async () => {
       if (!authorized) {
         expect(await f.stores.leases.get("run:run")).toBeDefined();
-        throw new OrcaError("RUN_STATE", "authority revoked");
+        throw new OrreryError("RUN_STATE", "authority revoked");
       }
     });
     const acquire = f.stores.leases.acquire.bind(f.stores.leases);
@@ -446,7 +446,7 @@ describe("revision retry run fence", () => {
     f.authorize.mockImplementation(async () => {
       if (!authorized) {
         expect(await f.stores.leases.get("run:run")).toBeDefined();
-        throw new OrcaError("RUN_STATE", "revoked during validation");
+        throw new OrreryError("RUN_STATE", "revoked during validation");
       }
     });
     const validate = f.validateFresh.getMockImplementation()!;

@@ -3,7 +3,7 @@
  *
  * The form walker never reads a Zod default: the getter runs a factory default, and a literal
  * one shares the same getter, so the walker cannot tell them apart without executing it. This
- * table is the pure value source instead. Each entry is copied by hand from `@orca/core`'s
+ * table is the pure value source instead. Each entry is copied by hand from `@orrery/core`'s
  * schema, keyed by the walker's path spelling (`[]` for an array item; a union's branches share
  * their parent's path), and holds only a JSON literal. `config-form-defaults.test.ts` proves
  * every entry still equals the schema's own default and names a non-secret field, so a changed
@@ -15,7 +15,7 @@
  */
 export const AUDITED_CONFIG_DEFAULTS: Readonly<Record<string, string | number | boolean | readonly string[]>> =
   Object.freeze({
-    storeDir: ".orca",
+    storeDir: ".orrery",
     "admissionRetry.maxClaimsPerWorkspace": 100_000,
     "admissionRetry.maxClaimsPerPrincipal": 10_000,
     "hosts[].sshBinary": "ssh",
@@ -30,7 +30,7 @@ export const AUDITED_CONFIG_DEFAULTS: Readonly<Record<string, string | number | 
     "program.itemWorkflow": "ai-sdlc",
     "workspace.hostId": "local",
     "workspace.baseBranch": "main",
-    "workspace.branchPrefix": "orca/",
+    "workspace.branchPrefix": "orrery/",
   });
 
 /** The audited default for `path`, as a fresh copy; undefined when the field is not listed. */

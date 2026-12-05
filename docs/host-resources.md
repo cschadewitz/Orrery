@@ -1,6 +1,6 @@
 # Advisory daemon-machine resources
 
-Issue #490 provides the version 1 contract in `@orca/protocol`, deterministic
+Issue #490 provides the version 1 contract in `@orrery/protocol`, deterministic
 `hostResourceFixture` / `workstreamSummaryFixture` values, an on-demand daemon
 collector and an authorized workstream-summary port. Nothing here registers a
 method, starts a monitor, changes execution or grants access. #491 owns the
@@ -175,7 +175,7 @@ trusted implementation seams, not transport input.
 
 ## Evidence and remaining acceptance
 
-[CI run 37237386507](https://github.com/cschadewitz/Project_Orca/actions/runs/37237386507)
+[CI run 37237386507](https://github.com/cschadewitz/Orrery/actions/runs/37237386507)
 passed for PR head `a94d78a5e7e8ebb8cd8274a71cbe0a4010058d93` on
 2026-10-05. Both Node 22 and Node 24 jobs checked out the synthetic merge
 `785b4f54f1b18eeba8cf4d2f00d83e9829253a90` with base

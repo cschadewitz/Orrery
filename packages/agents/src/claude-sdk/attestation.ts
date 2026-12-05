@@ -1,13 +1,13 @@
 /**
- * Which Claude Code a Claude Agent SDK session runs (#1124), checked from ORCA's own side.
+ * Which Claude Code a Claude Agent SDK session runs (#1124), checked from Orrery's own side.
  *
- * On the ACP route ORCA finds Claude Code among the adapter's descendants through a
- * session-start hook that reports a process id. Here ORCA starts `claude` itself, so it attests
+ * On the ACP route Orrery finds Claude Code among the adapter's descendants through a
+ * session-start hook that reports a process id. Here Orrery starts `claude` itself, so it attests
  * its own child directly: once the child has answered the SDK's `initialize` (so it has long
- * since exec'd), ORCA hashes `/proc/<pid>/exe` (the file the kernel runs for that process,
+ * since exec'd), Orrery hashes `/proc/<pid>/exe` (the file the kernel runs for that process,
  * wherever it is now and whatever is at its old path), checks before and after that the process
- * is still the same one (same start time) and still ORCA's own child, and compares the digest
- * with the one pinned for this SDK version and the Claude Code version ORCA's own preflight
+ * is still the same one (same start time) and still Orrery's own child, and compares the digest
+ * with the one pinned for this SDK version and the Claude Code version Orrery's own preflight
  * read (`claude --version`). Nothing the CLI reports about itself is read or executed.
  *
  * A pair is pinned by a reviewed change with an acceptance run (the
@@ -20,7 +20,7 @@ import { constants } from "node:fs";
 import { chmod, lstat, mkdir, mkdtemp, open, readFile, rename, rm, type FileHandle } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 
 /** The `@anthropic-ai/claude-agent-sdk` version this package pins (checked against the installed one in tests). */
 export const CLAUDE_AGENT_SDK_VERSION = "0.3.332";
@@ -47,9 +47,9 @@ export type ClaudeSdkRuntimeAttestation =
   | { verified: false; reason: string; sha256?: string | undefined };
 
 export interface AttestClaudeSdkRuntimeOptions {
-  /** ORCA's own child, the `claude` it spawned. */
+  /** Orrery's own child, the `claude` it spawned. */
   pid: number | undefined;
-  /** The Claude Code version ORCA's preflight read; undefined when unknown. */
+  /** The Claude Code version Orrery's preflight read; undefined when unknown. */
   claudeCodeVersion: string | undefined;
   pairs?: readonly ClaudeSdkVerifiedPair[] | undefined;
   sdkVersion?: string | undefined;
@@ -61,29 +61,29 @@ export interface AttestClaudeSdkRuntimeOptions {
   signal?: AbortSignal | undefined;
 }
 
-/** Attest ORCA's own `claude` child. Never throws; says why when it cannot verify. */
+/** Attest Orrery's own `claude` child. Never throws; says why when it cannot verify. */
 export async function attestClaudeSdkRuntime(o: AttestClaudeSdkRuntimeOptions): Promise<ClaudeSdkRuntimeAttestation> {
   const platform = o.platform ?? process.platform;
   const arch = o.arch ?? process.arch;
   const sdk = o.sdkVersion ?? CLAUDE_AGENT_SDK_VERSION;
   const target = `${platform}-${arch}`;
-  if (platform !== "linux") return { verified: false, reason: `ORCA does not attest Claude Code on ${target} yet` };
+  if (platform !== "linux") return { verified: false, reason: `Orrery does not attest Claude Code on ${target} yet` };
   const pair = (o.pairs ?? CLAUDE_SDK_VERIFIED_PAIRS).find(
     (p) => p.sdk === sdk && o.claudeCodeVersion !== undefined && p.claudeCode === o.claudeCodeVersion,
   );
   const pinned = pair?.images[target];
   if (o.pid === undefined || !Number.isInteger(o.pid) || o.pid <= 1)
-    return { verified: false, reason: "the process ORCA started is not known" };
+    return { verified: false, reason: "the process Orrery started is not known" };
   const parent = o.parentPid ?? process.pid;
   const before = await procIdentity(o.pid);
   if (!before || before.ppid !== parent)
-    return { verified: false, reason: "the process ORCA started is no longer its child" };
+    return { verified: false, reason: "the process Orrery started is no longer its child" };
   const read = await digestOf(`/proc/${o.pid}/exe`, o.signal);
   if ("error" in read) return { verified: false, reason: `its image cannot be read (${read.error})` };
   const { sha256 } = read;
   const after = await procIdentity(o.pid);
   if (!after || after.start !== before.start || after.ppid !== parent)
-    return { verified: false, reason: "the process ORCA started changed while its image was read" };
+    return { verified: false, reason: "the process Orrery started changed while its image was read" };
   if (pinned === undefined)
     return {
       verified: false,
@@ -91,21 +91,21 @@ export async function attestClaudeSdkRuntime(o: AttestClaudeSdkRuntimeOptions): 
       reason:
         o.claudeCodeVersion === undefined
           ? "its version is unknown"
-          : `Claude Code ${o.claudeCodeVersion} with Claude Agent SDK ${sdk} on ${target} is not a pair ORCA verified`,
+          : `Claude Code ${o.claudeCodeVersion} with Claude Agent SDK ${sdk} on ${target} is not a pair Orrery verified`,
     };
   if (pinned !== sha256)
     return {
       verified: false,
       sha256,
-      reason: `the image it runs is not the one ORCA verified for Claude Code ${o.claudeCodeVersion} on ${target}`,
+      reason: `the image it runs is not the one Orrery verified for Claude Code ${o.claudeCodeVersion} on ${target}`,
     };
   return { verified: true, claudeCode: pair!.claudeCode, sha256 };
 }
 
-/** Where ORCA keeps its own copies of verified images: `$XDG_CACHE_HOME/orca/claude-code`, else `~/.cache/…`. */
+/** Where Orrery keeps its own copies of verified images: `$XDG_CACHE_HOME/orrery/claude-code`, else `~/.cache/…`. */
 export function claudeSdkImageDir(env: Readonly<Record<string, string | undefined>> = process.env): string {
   const cache = env["XDG_CACHE_HOME"];
-  return join(cache !== undefined && isAbsolute(cache) ? cache : join(homedir(), ".cache"), "orca", "claude-code");
+  return join(cache !== undefined && isAbsolute(cache) ? cache : join(homedir(), ".cache"), "orrery", "claude-code");
 }
 
 export type ClaudeSdkInstallCheck =
@@ -113,25 +113,25 @@ export type ClaudeSdkInstallCheck =
       verified: true;
       claudeCode: string;
       sha256: string;
-      /** ORCA's own copy of the verified bytes: what runs. */ image: string;
+      /** Orrery's own copy of the verified bytes: what runs. */ image: string;
     }
   | { verified: false; reason: string; sha256?: string | undefined };
 
 /**
- * Before anything runs (#1318 review): the file ORCA resolved must be an image pinned for this
- * SDK on this platform, and what ORCA then runs (the version probe, the auth probe, the
- * session) is not that path but ORCA's own copy of exactly the bytes it hashed, written once
- * per image into a directory only ORCA's user can use and left read-only, and hashed again
+ * Before anything runs (#1318 review): the file Orrery resolved must be an image pinned for this
+ * SDK on this platform, and what Orrery then runs (the version probe, the auth probe, the
+ * session) is not that path but Orrery's own copy of exactly the bytes it hashed, written once
+ * per image into a directory only Orrery's user can use and left read-only, and hashed again
  * before each reuse. An update or
  * replacement of the install between the check and a launch therefore changes nothing that
- * runs. The one thing this cannot stop is a process running as the same user rewriting ORCA's
+ * runs. The one thing this cannot stop is a process running as the same user rewriting Orrery's
  * copy; such a process can already read the session's environment, and the runtime
  * attestation after `initialize` measures what actually runs again.
  */
 export async function checkClaudeSdkInstall(o: {
-  /** The real path of the `claude` ORCA resolved. */
+  /** The real path of the `claude` Orrery resolved. */
   executable: string;
-  /** Where ORCA keeps its copies (`claudeSdkImageDir()` unless given). */
+  /** Where Orrery keeps its copies (`claudeSdkImageDir()` unless given). */
   imageDir?: string | undefined;
   pairs?: readonly ClaudeSdkVerifiedPair[] | undefined;
   sdkVersion?: string | undefined;
@@ -143,7 +143,7 @@ export async function checkClaudeSdkInstall(o: {
   const arch = o.arch ?? process.arch;
   const sdk = o.sdkVersion ?? CLAUDE_AGENT_SDK_VERSION;
   const target = `${platform}-${arch}`;
-  if (platform !== "linux") return { verified: false, reason: `ORCA does not attest Claude Code on ${target} yet` };
+  if (platform !== "linux") return { verified: false, reason: `Orrery does not attest Claude Code on ${target} yet` };
   const read = await digestOf(o.executable, o.signal, { regular: true });
   if ("error" in read) return { verified: false, reason: `${o.executable} cannot be read (${read.error})` };
   const pair = (o.pairs ?? CLAUDE_SDK_VERIFIED_PAIRS).find((p) => p.sdk === sdk && p.images[target] === read.sha256);
@@ -151,18 +151,22 @@ export async function checkClaudeSdkInstall(o: {
     return {
       verified: false,
       sha256: read.sha256,
-      reason: `${o.executable} is not a Claude Code ORCA verified for Claude Agent SDK ${sdk} on ${target}`,
+      reason: `${o.executable} is not a Claude Code Orrery verified for Claude Agent SDK ${sdk} on ${target}`,
     };
   const staged = await stageImage(o.executable, read, o.imageDir ?? claudeSdkImageDir(), o.signal);
   if ("error" in staged)
-    return { verified: false, sha256: read.sha256, reason: `ORCA could not keep its own copy of it (${staged.error})` };
+    return {
+      verified: false,
+      sha256: read.sha256,
+      reason: `Orrery could not keep its own copy of it (${staged.error})`,
+    };
   return { verified: true, claudeCode: pair.claudeCode, sha256: read.sha256, image: staged.image };
 }
 
 /**
  * `checkClaudeSdkInstall` as a gate for `claudeSdkPreflight`'s `verifyInstall`: refuses an
  * unverified install before it is run at all, names the version it must report, and hands back
- * ORCA's own copy as the file to run.
+ * Orrery's own copy as the file to run.
  */
 export function requireVerifiedClaudeSdkInstall(
   agentId: string,
@@ -176,10 +180,10 @@ export function requireVerifiedClaudeSdkInstall(
       signal,
     });
     if (!result.verified)
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
-        `agent ${agentId} has nativeToolHook: experimental, but its Claude Code is not one ORCA verified: ${result.reason}. ` +
-          `ORCA refuses to run it at all; use the pinned Claude Code (docs/agents/claude-agent-sdk.md), or remove nativeToolHook.`,
+        `agent ${agentId} has nativeToolHook: experimental, but its Claude Code is not one Orrery verified: ${result.reason}. ` +
+          `Orrery refuses to run it at all; use the pinned Claude Code (docs/agents/claude-agent-sdk.md), or remove nativeToolHook.`,
         { agentId, executable, reason: result.reason },
       );
     return { claudeCode: result.claudeCode, executable: result.image };
@@ -187,8 +191,8 @@ export function requireVerifiedClaudeSdkInstall(
 }
 
 /**
- * ORCA's copy of the image `read` measured, at `<dir>/<sha256>/claude`: reused when it is there
- * as ORCA left it and its bytes hash to the pin again, otherwise written from `source` again, the bytes hashed as they are written
+ * Orrery's copy of the image `read` measured, at `<dir>/<sha256>/claude`: reused when it is there
+ * as Orrery left it and its bytes hash to the pin again, otherwise written from `source` again, the bytes hashed as they are written
  * and required to be the ones measured, then made read-only and moved into place in one rename.
  */
 async function stageImage(
@@ -203,7 +207,7 @@ async function stageImage(
     const image = join(final, "claude");
     const existing = await keptCopy(final, read.size);
     // A kept copy is used only once its bytes hash to the pin again; one that does not (or is
-    // not as ORCA left it) is replaced by a fresh copy.
+    // not as Orrery left it) is replaced by a fresh copy.
     if (existing === "kept") {
       const again = await digestOf(image, signal, { regular: true });
       if (!("error" in again) && again.sha256 === read.sha256) return { image };
@@ -221,7 +225,7 @@ async function stageImage(
         await out.close().catch(() => undefined);
       }
       if ("error" in copied) return { error: copied.error };
-      if (copied.sha256 !== read.sha256) return { error: "the file changed while ORCA read it" };
+      if (copied.sha256 !== read.sha256) return { error: "the file changed while Orrery read it" };
       await chmod(join(stage, "claude"), 0o500);
       await chmod(stage, 0o500);
       try {
@@ -243,16 +247,16 @@ async function stageImage(
   }
 }
 
-/** `dir`, created if missing, as a directory owned by ORCA's user that no one else can use. */
+/** `dir`, created if missing, as a directory owned by Orrery's user that no one else can use. */
 async function privateDir(dir: string): Promise<void> {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const info = await lstat(dir);
   if (!info.isDirectory() || info.uid !== process.getuid?.())
-    throw new Error(`${dir} is not a directory owned by ORCA's user`);
+    throw new Error(`${dir} is not a directory owned by Orrery's user`);
   if ((info.mode & 0o077) !== 0) await chmod(dir, 0o700);
 }
 
-/** Whether `<final>/claude` is a copy as ORCA leaves one: read-only, its own, the right size. */
+/** Whether `<final>/claude` is a copy as Orrery leaves one: read-only, its own, the right size. */
 async function keptCopy(final: string, size: number): Promise<"kept" | "missing" | "other"> {
   const uid = process.getuid?.();
   try {
@@ -265,7 +269,7 @@ async function keptCopy(final: string, size: number): Promise<"kept" | "missing"
   }
 }
 
-/** Remove a tree ORCA wrote, read-only directories included. */
+/** Remove a tree Orrery wrote, read-only directories included. */
 async function removeTree(path: string): Promise<void> {
   await chmod(path, 0o700).catch(() => undefined);
   await rm(path, { recursive: true, force: true }).catch(() => undefined);
@@ -302,7 +306,7 @@ async function digestOf(
       const now = await handle.stat();
       if (!now.isFile() || now.dev !== before.dev || now.ino !== before.ino) {
         await handle.close().catch(() => undefined);
-        return { error: "it changed while ORCA opened it" };
+        return { error: "it changed while Orrery opened it" };
       }
     }
   } catch (error) {

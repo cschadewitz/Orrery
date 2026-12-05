@@ -85,7 +85,7 @@ function harness(
 }
 
 const start = (seams: Partial<BundledDaemonOptions>, extra: Partial<BundledDaemonOptions> = {}) =>
-  startBundledDaemon({ entry: "/res/daemon/orca-daemon.mjs", cwd: "/home/casey", ...seams, ...extra });
+  startBundledDaemon({ entry: "/res/daemon/orrery-daemon.mjs", cwd: "/home/casey", ...seams, ...extra });
 
 it("closed validation captures one uncertain child without retry or timeout escalation", async () => {
   const h = harness({ probes: [false] }),
@@ -98,9 +98,9 @@ it("closed validation captures one uncertain child without retry or timeout esca
       startTimeoutMs: 2,
       onChild: captured,
       env: {
-        ORCA_MANAGED_UPDATE_CONTROL: "ordinary-control",
-        ORCA_MANAGED_UPDATE_ADDON: "ordinary-addon",
-        ORCA_FIRST_RUN_LAUNCH: "old",
+        ORRERY_MANAGED_UPDATE_CONTROL: "ordinary-control",
+        ORRERY_MANAGED_UPDATE_ADDON: "ordinary-addon",
+        ORRERY_FIRST_RUN_LAUNCH: "old",
       },
     }),
   ).rejects.toBeInstanceOf(DaemonStartError);
@@ -108,25 +108,25 @@ it("closed validation captures one uncertain child without retry or timeout esca
   expect(captured).toHaveBeenCalledWith(h.children[0]);
   expect(h.children[0]!.signals).toEqual([]);
   expect(h.calls[0]!.env).toMatchObject({
-    ORCA_UPDATE_ATTEMPT: "attempt",
-    ORCA_UPDATE_LAUNCH: "one-use",
-    ORCA_MANAGED_UPDATE_CONTROL: undefined,
-    ORCA_MANAGED_UPDATE_ADDON: undefined,
-    ORCA_FIRST_RUN_LAUNCH: undefined,
+    ORRERY_UPDATE_ATTEMPT: "attempt",
+    ORRERY_UPDATE_LAUNCH: "one-use",
+    ORRERY_MANAGED_UPDATE_CONTROL: undefined,
+    ORRERY_MANAGED_UPDATE_ADDON: undefined,
+    ORRERY_FIRST_RUN_LAUNCH: undefined,
   });
 });
 
 it("asks for the store's switch to SQLite only on the launch that asks, never inherited or on closed validation", async () => {
   const asked = harness();
   await start(asked.seams, { storeSwitch: { to: "sqlite", after: "a".repeat(64) }, env: {} });
-  expect(asked.calls[0]!.env).toMatchObject({ ORCA_STORE_SWITCH: `sqlite:${"a".repeat(64)}` });
+  expect(asked.calls[0]!.env).toMatchObject({ ORRERY_STORE_SWITCH: `sqlite:${"a".repeat(64)}` });
   const back = harness();
   await start(back.seams, { storeSwitch: { to: "files", after: "a".repeat(64) }, env: {} });
-  expect(back.calls[0]!.env).toMatchObject({ ORCA_STORE_SWITCH: `files:${"a".repeat(64)}` });
+  expect(back.calls[0]!.env).toMatchObject({ ORRERY_STORE_SWITCH: `files:${"a".repeat(64)}` });
 
   const inherited = harness();
-  await start(inherited.seams, { env: { ORCA_STORE_SWITCH: `sqlite:${"a".repeat(64)}` } });
-  expect(inherited.calls[0]!.env.ORCA_STORE_SWITCH).toBeUndefined();
+  await start(inherited.seams, { env: { ORRERY_STORE_SWITCH: `sqlite:${"a".repeat(64)}` } });
+  expect(inherited.calls[0]!.env.ORRERY_STORE_SWITCH).toBeUndefined();
 
   const closed = harness();
   await start(closed.seams, {
@@ -134,7 +134,7 @@ it("asks for the store's switch to SQLite only on the launch that asks, never in
     args: ["--read-only", "--no-resume"],
     storeSwitch: { to: "sqlite", after: "a".repeat(64) },
   });
-  expect(closed.calls[0]!.env.ORCA_STORE_SWITCH).toBeUndefined();
+  expect(closed.calls[0]!.env.ORRERY_STORE_SWITCH).toBeUndefined();
 });
 
 it("a closed validation stop sends one ordinary signal and never escalates", async () => {
@@ -154,8 +154,8 @@ it("closed validation refuses unsafe flags before spawn; ordinary children strip
     start(h.seams, { closedUpdate: { attempt: "attempt", token: "one-use" }, args: ["--read-only"] }),
   ).rejects.toThrow("without resume");
   expect(h.calls).toHaveLength(0);
-  await start(h.seams, { env: { ORCA_UPDATE_ATTEMPT: "old", ORCA_UPDATE_LAUNCH: "old" } });
-  expect(h.calls[0]!.env).toMatchObject({ ORCA_UPDATE_ATTEMPT: undefined, ORCA_UPDATE_LAUNCH: undefined });
+  await start(h.seams, { env: { ORRERY_UPDATE_ATTEMPT: "old", ORRERY_UPDATE_LAUNCH: "old" } });
+  expect(h.calls[0]!.env).toMatchObject({ ORRERY_UPDATE_ATTEMPT: undefined, ORRERY_UPDATE_LAUNCH: undefined });
 });
 
 describe("findBundledDaemon", () => {
@@ -259,7 +259,7 @@ describe("starting the bundled daemon", () => {
     expect(daemon.pid).toBe(4242);
     expect(h.calls).toHaveLength(1);
     expect(h.calls[0]!.args).toEqual([
-      "/res/daemon/orca-daemon.mjs",
+      "/res/daemon/orrery-daemon.mjs",
       "--cwd",
       "/home/casey",
       "serve",
@@ -273,27 +273,27 @@ describe("starting the bundled daemon", () => {
   it("runs the bundle under Electron-as-Node, from the workspace it serves", async () => {
     const h = harness();
     await start(h.seams, {
-      execPath: "/Applications/ORCA.app/Contents/MacOS/ORCA",
+      execPath: "/Applications/Orrery.app/Contents/MacOS/Orrery",
       cwd: "/work",
       env: { PATH: "/bin" },
     });
 
-    expect(h.calls[0]!.command).toBe("/Applications/ORCA.app/Contents/MacOS/ORCA");
+    expect(h.calls[0]!.command).toBe("/Applications/Orrery.app/Contents/MacOS/Orrery");
     expect(h.calls[0]!.cwd).toBe("/work");
     expect(h.calls[0]!.env).toEqual({ PATH: "/bin", ELECTRON_RUN_AS_NODE: "1" });
   });
 
   it("appends extra arguments after `serve`, which is how a later flag such as --read-only gets there", async () => {
     const h = harness();
-    await start(h.seams, { args: ["--read-only"], configPath: "/work/orca.config.yaml" });
+    await start(h.seams, { args: ["--read-only"], configPath: "/work/orrery.config.yaml" });
 
     const { args } = h.calls[0]!;
     expect(args.slice(0, 5)).toEqual([
-      "/res/daemon/orca-daemon.mjs",
+      "/res/daemon/orrery-daemon.mjs",
       "--cwd",
       "/home/casey",
       "--config",
-      "/work/orca.config.yaml",
+      "/work/orrery.config.yaml",
     ]);
     expect(args[args.length - 1]).toBe("--read-only");
     expect(args.indexOf("--read-only")).toBeGreaterThan(args.indexOf("serve"));
@@ -325,7 +325,7 @@ describe("starting the bundled daemon", () => {
     const h = harness({
       probes: [
         (child) => {
-          child.say("stderr", "error [CONFIG_INVALID]: orca.config.yaml: workspace.repo is required\n");
+          child.say("stderr", "error [CONFIG_INVALID]: orrery.config.yaml: workspace.repo is required\n");
           child.exit(1);
           return false;
         },
@@ -358,11 +358,11 @@ describe("starting the bundled daemon", () => {
     const daemon = await start(h.seams, { onExit: (e) => exits.push(e) });
     const child = h.children[0]!;
 
-    child.say("stdout", "orca daemon listening\n");
+    child.say("stdout", "orrery daemon listening\n");
     child.exit(null, "SIGSEGV");
     expect(exits).toHaveLength(1);
     expect(exits[0]!.signal).toBe("SIGSEGV");
-    expect(exits[0]!.output).toContain("orca daemon listening");
+    expect(exits[0]!.output).toContain("orrery daemon listening");
 
     exits.length = 0;
     const second = await start(harness().seams, { onExit: (e) => exits.push(e) });

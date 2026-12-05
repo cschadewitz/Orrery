@@ -8,8 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import * as core from "@orca/core";
-import * as store from "@orca/store";
+import * as core from "@orrery/core";
+import * as store from "@orrery/store";
 import { backends } from "../benchmarks/store-workloads/backends.js";
 import { allChecks, REPORT_SCHEMA_VERSION, runBenchmark } from "../benchmarks/store-workloads/harness.js";
 import { SCALES } from "../benchmarks/store-workloads/scales.js";
@@ -17,7 +17,7 @@ import { LOAD_PHASES, startReaders } from "../benchmarks/store-workloads/workloa
 import { summarize as summarizeReport } from "../benchmarks/store-workloads/summarize.js";
 import { prng, summarize } from "../benchmarks/store-workloads/stats.js";
 
-const scratch = await mkdtemp(join(tmpdir(), "orca-store-bench-test-"));
+const scratch = await mkdtemp(join(tmpdir(), "orrery-store-bench-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 
 describe("store workload benchmark", () => {

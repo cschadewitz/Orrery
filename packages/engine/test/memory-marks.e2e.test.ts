@@ -10,7 +10,7 @@ import {
   type AgentSession,
   type LocalMcpToolResult,
   type OpenSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   AgentSpecSchema,
   memoryEntries,
@@ -18,9 +18,9 @@ import {
   silentLogger,
   TemplateRegistry,
   WorkflowRegistry,
-  type OrcaEvent,
-} from "@orca/core";
-import { memoryStores, type Stores } from "@orca/store";
+  type OrreryEvent,
+} from "@orrery/core";
+import { memoryStores, type Stores } from "@orrery/store";
 import {
   LocalWorkspaceProvider,
   MEMORY_MARK_TOOL,
@@ -35,7 +35,7 @@ import {
 
 const WORKSPACE = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 const services: MemoryService[] = [];
-beforeEach(() => vi.stubEnv("ORCA_INCUBATING", "project-memory"));
+beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "project-memory"));
 afterEach(() => {
   for (const service of services.splice(0)) service.close();
   vi.unstubAllEnvs();
@@ -102,7 +102,7 @@ edges: [{ from: work, to: done }]
 
 const marked = async (stores: Stores, runId: string) =>
   (await stores.events.read(runId)).filter(
-    (e): e is Extract<OrcaEvent, { type: "agent.memory.marked" }> => e.type === "agent.memory.marked",
+    (e): e is Extract<OrreryEvent, { type: "agent.memory.marked" }> => e.type === "agent.memory.marked",
   );
 
 const source = (overrides: Partial<MemoryToolsSource> = {}): MemoryToolsSource => ({

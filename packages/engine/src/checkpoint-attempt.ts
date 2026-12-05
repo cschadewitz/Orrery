@@ -4,18 +4,18 @@
  * `Orchestrator.startCheckpointAttempt`; this module only reads.
  */
 import {
-  OrcaError,
+  OrreryError,
   RECOVERY_BLOCKER_TEXT,
   reduceRun,
   type Artifact,
-  type OrcaEvent,
+  type OrreryEvent,
   type RecoveryAssessment,
   type RecoveryBlocker,
   type RecoveryOption,
   type RunCheckpoint,
   type RunState,
-} from "@orca/core";
-import { executionEvents, type Stores } from "@orca/store";
+} from "@orrery/core";
+import { executionEvents, type Stores } from "@orrery/store";
 import { previewRecovery } from "./recovery-preview.js";
 
 export interface CheckpointSeedOptions {
@@ -44,9 +44,9 @@ export interface CheckpointSeed {
 export function checkpointBlocked(
   runId: string,
   option: Pick<RecoveryOption, "blockers" | "checkpointStepRunId"> | undefined,
-): OrcaError {
+): OrreryError {
   const blockers = option?.blockers ?? [];
-  return new OrcaError(
+  return new OrreryError(
     "RECOVERY_BLOCKED",
     `run ${runId} cannot be recovered from a checkpoint: ${blockers.map((b) => RECOVERY_BLOCKER_TEXT[b]).join(" ")}`.trim(),
     {
@@ -82,7 +82,7 @@ export async function resumeBlocked(stores: Stores, runId: string): Promise<void
   const option = assessment.options.find((o) => o.kind === "resume");
   const blockers = unique((option?.blockers ?? []).filter((b) => VERSION_BLOCKERS.has(b)));
   if (!blockers.length) return;
-  throw new OrcaError(
+  throw new OrreryError(
     blockers.includes("workflow-missing") ? "WORKFLOW_VERSION_NOT_FOUND" : "RUN_STATE",
     `run ${runId} cannot be resumed: ${blockers.map((b) => RECOVERY_BLOCKER_TEXT[b]).join(" ")}`,
     { runId, blockers },
@@ -111,14 +111,14 @@ export async function checkpointSeed(
     throw checkpointBlocked(sourceRunId, option);
   const checkpointStepRunId = option.checkpointStepRunId;
   const checkpoint = assessment.checkpoints.find((c) => c.stepRunId === checkpointStepRunId);
-  if (!checkpoint) throw new OrcaError("RUN_STATE", `run ${sourceRunId} has no checkpoint ${checkpointStepRunId}`);
+  if (!checkpoint) throw new OrreryError("RUN_STATE", `run ${sourceRunId} has no checkpoint ${checkpointStepRunId}`);
 
   const events = await executionEvents(await stores.events.read(sourceRunId), stores.execution);
   const source = reduceRun(events);
   const steps = checkpoint.reused.map((reused) => {
     const step = source.steps[reused.stepRunId];
     if (!step || step.status !== "completed" || !step.result || !step.completedAt)
-      throw new OrcaError("RUN_STATE", `run ${sourceRunId} step ${reused.stepRunId} is not a completed step`);
+      throw new OrreryError("RUN_STATE", `run ${sourceRunId} step ${reused.stepRunId} is not a completed step`);
     return {
       stepRunId: options.newStepId(),
       // A step a checkpoint attempt itself reused keeps pointing at the attempt that ran it.
@@ -134,7 +134,7 @@ export async function checkpointSeed(
     };
   });
   if (steps.at(-1)?.nodeId !== checkpoint.nodeId)
-    throw new OrcaError(
+    throw new OrreryError(
       "RUN_STATE",
       `run ${sourceRunId}: checkpoint ${checkpointStepRunId} is not the last reused step`,
     );
@@ -142,7 +142,7 @@ export async function checkpointSeed(
   const artifacts: Artifact[] = [];
   for (const id of new Set(steps.flatMap((s) => s.result.artifactIds))) {
     const artifact = source.artifacts[id] ?? (await stores.artifacts.get(id));
-    if (!artifact) throw new OrcaError("ARTIFACT_MISSING", `artifact ${id} reused by the checkpoint is missing`);
+    if (!artifact) throw new OrreryError("ARTIFACT_MISSING", `artifact ${id} reused by the checkpoint is missing`);
     artifacts.push(structuredClone(artifact));
   }
 
@@ -173,7 +173,7 @@ export async function checkpointSeed(
  */
 async function varsAt(
   stores: Stores,
-  sourceEvents: OrcaEvent[],
+  sourceEvents: OrreryEvent[],
   origin: { runId: string; stepRunId: string },
 ): Promise<Record<string, unknown>> {
   const first = sourceEvents[0];
@@ -183,6 +183,6 @@ async function varsAt(
       : await executionEvents(await stores.events.read(origin.runId), stores.execution);
   const completed = events.findIndex((e) => e.type === "step.completed" && e.payload.stepRunId === origin.stepRunId);
   if (completed < 0)
-    throw new OrcaError("RUN_STATE", `run ${origin.runId} has no completion for ${origin.stepRunId}`, { ...origin });
+    throw new OrreryError("RUN_STATE", `run ${origin.runId} has no completion for ${origin.stepRunId}`, { ...origin });
   return structuredClone(reduceRun(events.slice(0, completed + 1)).run.vars);
 }

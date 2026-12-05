@@ -1,16 +1,16 @@
 /**
  * Updating a remote server from the app (#879): the command it runs, how the updater's exit
  * reads, and the main process's one-at-a-time runner. The server side of these messages is
- * `tools/deploy/orca-release.py`; the ssh side is `SshTunnel.exec` (protocol tests).
+ * `tools/deploy/orrery-release.py`; the ssh side is `SshTunnel.exec` (protocol tests).
  */
 import { describe, expect, it, vi } from "vitest";
-import type { ManagedDeployment } from "@orca/protocol";
+import type { ManagedDeployment } from "@orrery/protocol";
 import {
   RemoteCommandRefused,
   TunnelRefusal,
   type RemoteCommand,
   type RemoteCommandExit,
-} from "@orca/protocol/remote-access";
+} from "@orrery/protocol/remote-access";
 import {
   classifyServerUpdate,
   SERVER_UPDATE_MAX_LINES,
@@ -23,8 +23,8 @@ import { ServerUpdater, type SavedApproval, type ServerConnection } from "../src
 
 const deployment: ManagedDeployment = {
   kind: "managed",
-  adapter: "/opt/orca/orca-release.py",
-  manifest: "/etc/orca/deployment.json",
+  adapter: "/opt/orrery/orrery-release.py",
+  manifest: "/etc/orrery/deployment.json",
   ring: "preview",
 };
 const err = (line: string): ServerUpdateProgress => ({ stream: "stderr", line });
@@ -34,9 +34,9 @@ describe("the command", () => {
   it("is the updater an operator would type, for this app's release, from the release confirmed", () => {
     expect(serverUpdateCommand(deployment, "0.8.0-rc.2", "0.7.1")).toEqual([
       "python3",
-      "/opt/orca/orca-release.py",
+      "/opt/orrery/orrery-release.py",
       "--deployment",
-      "/etc/orca/deployment.json",
+      "/etc/orrery/deployment.json",
       "update",
       "--bundle",
       "v0.8.0-rc.2",
@@ -52,9 +52,11 @@ describe("the command", () => {
 });
 
 describe("reading the updater's exit", () => {
-  it("takes the last orca-release line from stderr only", () => {
-    expect(updaterError([err("orca-release: first"), { stream: "stdout", line: "orca-release: no" }])).toBe("first");
-    expect(updaterError([err("orca-release: one"), err("noise"), err("orca-release:  two ")])).toBe("two");
+  it("takes the last orrery-release line from stderr only", () => {
+    expect(updaterError([err("orrery-release: first"), { stream: "stdout", line: "orrery-release: no" }])).toBe(
+      "first",
+    );
+    expect(updaterError([err("orrery-release: one"), err("noise"), err("orrery-release:  two ")])).toBe("two");
     expect(updaterError([err("plain")])).toBeUndefined();
   });
 
@@ -67,37 +69,37 @@ describe("reading the updater's exit", () => {
     ],
     [
       { kind: "exited", code: 1 },
-      [err("orca-release: Busy: update.lock; another update is running")],
+      [err("orrery-release: Busy: update.lock; another update is running")],
       { status: "another-update", detail: "Busy: update.lock; another update is running" },
     ],
     [
       { kind: "exited", code: 1 },
-      [err("orca-release: Server moved: it runs 0.8.0, not the 0.7.1 this update was confirmed against")],
+      [err("orrery-release: Server moved: it runs 0.8.0, not the 0.7.1 this update was confirmed against")],
       { status: "moved", detail: "Server moved: it runs 0.8.0, not the 0.7.1 this update was confirmed against" },
     ],
     [
       { kind: "exited", code: 1 },
-      [err("orca-release: Busy: admission.lock; work is starting")],
+      [err("orrery-release: Busy: admission.lock; work is starting")],
       { status: "work-running", detail: "Busy: admission.lock; work is starting" },
     ],
     [
       { kind: "exited", code: 1 },
-      [err("orca-release: Daemon busy: 2 runs active")],
+      [err("orrery-release: Daemon busy: 2 runs active")],
       { status: "work-running", detail: "Daemon busy: 2 runs active" },
     ],
     [
       { kind: "exited", code: 1 },
-      [err("orca-release: Unmanaged ORCA process blocks activation: 4242")],
+      [err("orrery-release: Unmanaged Orrery process blocks activation: 4242")],
       { status: "work-running" },
     ],
     [
       { kind: "exited", code: 1 },
-      [err("orca-release: Activation failed; previous release restored and healthy: health check")],
+      [err("orrery-release: Activation failed; previous release restored and healthy: health check")],
       { status: "failed", restored: true },
     ],
     [
       { kind: "exited", code: 1 },
-      [err("orca-release: Bundle signer does not match the pinned signer")],
+      [err("orrery-release: Bundle signer does not match the pinned signer")],
       { status: "failed", restored: false, detail: "Bundle signer does not match the pinned signer" },
     ],
     [{ kind: "exited", code: 3 }, [], { status: "failed", detail: "The updater exited with 3.", restored: false }],
@@ -139,7 +141,7 @@ describe("ServerUpdater", () => {
       declared?: ManagedDeployment | undefined;
       approved?: SavedApproval | undefined;
       profile?: boolean;
-      hellos?: (() => Promise<{ orcaVersion: string; workspaceId?: string }>)[];
+      hellos?: (() => Promise<{ orreryVersion: string; workspaceId?: string }>)[];
     } = {},
   ) {
     let finish: (exit: RemoteCommandExit) => void = () => {};
@@ -154,7 +156,7 @@ describe("ServerUpdater", () => {
       approved: "approved" in options ? options.approved : { ...paths, ...SERVER },
     };
     if (options.profile === false) state.connection = { epoch: 4 };
-    const hellos = [...(options.hellos ?? [async () => ({ orcaVersion: "0.8.0", workspaceId: WORKSPACE })])];
+    const hellos = [...(options.hellos ?? [async () => ({ orreryVersion: "0.8.0", workspaceId: WORKSPACE })])];
     const run = vi.fn<(command: readonly string[], onLine: typeof printer) => { command: RemoteCommand } | undefined>(
       (_command, onLine) => {
         printer = onLine;
@@ -224,7 +226,7 @@ describe("ServerUpdater", () => {
     ],
     [
       "a daemon that now points elsewhere",
-      { declared: { ...deployment, adapter: "/srv/other/orca-release.py" } },
+      { declared: { ...deployment, adapter: "/srv/other/orrery-release.py" } },
       /somewhere other than you approved/,
     ],
   ])("blocks and runs nothing for %s", async (_name, options, reason) => {
@@ -242,16 +244,16 @@ describe("ServerUpdater", () => {
     const r = rig({ approved: undefined });
     const preview = r.preview();
     expect(
-      r.updater.approve({ preview, adapter: "/srv/orca/orca-release.py", manifest: paths.manifest }),
+      r.updater.approve({ preview, adapter: "/srv/orrery/orrery-release.py", manifest: paths.manifest }),
     ).toMatchObject({
       ok: false,
       message: expect.stringContaining("not where this server says"),
     });
-    expect(r.updater.approve({ preview, adapter: "/opt/orca/run.py", manifest: paths.manifest })).toMatchObject({
+    expect(r.updater.approve({ preview, adapter: "/opt/orrery/run.py", manifest: paths.manifest })).toMatchObject({
       ok: false,
-      message: expect.stringContaining("orca-release.py"),
+      message: expect.stringContaining("orrery-release.py"),
     });
-    expect(r.updater.approve({ preview, adapter: paths.adapter, manifest: "/etc/orca/deployment" })).toMatchObject({
+    expect(r.updater.approve({ preview, adapter: paths.adapter, manifest: "/etc/orrery/deployment" })).toMatchObject({
       ok: false,
       message: expect.stringContaining(".json"),
     });
@@ -272,7 +274,7 @@ describe("ServerUpdater", () => {
     ["another connection", (r) => (r.state.connection = { ...r.state.connection, epoch: 5 })],
     ["another host key", (r) => (r.state.connection = { ...r.state.connection, hostKey: "SHA256:zzz" })],
     ["another server version", (r) => (r.state.serverVersion = "0.7.2")],
-    ["another hint", (r) => (r.state.declared = { ...deployment, manifest: "/etc/orca/other.json" })],
+    ["another hint", (r) => (r.state.declared = { ...deployment, manifest: "/etc/orrery/other.json" })],
   ])("refuses a preview once the server shows %s", async (_name, change) => {
     const r = rig();
     const preview = r.preview();
@@ -298,33 +300,33 @@ describe("ServerUpdater", () => {
     const first = r.updater.update({ preview });
     expect(r.updater.update({ preview })).toBe(first);
     expect(r.run).toHaveBeenCalledExactlyOnceWith(serverUpdateCommand(paths, "0.8.0", "0.7.1"), expect.any(Function));
-    r.print("stdout", "/opt/orca/releases/0.8.0");
+    r.print("stdout", "/opt/orrery/releases/0.8.0");
     r.finish({ kind: "exited", code: 0 });
     expect(await first).toEqual({ status: "updated", version: "0.8.0" });
     expect(r.hello).toHaveBeenCalledOnce();
-    expect(r.progress).toEqual([{ stream: "stdout", line: "/opt/orca/releases/0.8.0" }]);
+    expect(r.progress).toEqual([{ stream: "stdout", line: "/opt/orrery/releases/0.8.0" }]);
   });
 
   it("waits out a restart, but never reports an update the server has not confirmed", async () => {
     const restarting = rig({
       hellos: [
         () => Promise.reject(new Error("restarting")),
-        async () => ({ orcaVersion: "0.7.1", workspaceId: WORKSPACE }),
-        async () => ({ orcaVersion: "0.8.0", workspaceId: WORKSPACE }),
+        async () => ({ orreryVersion: "0.7.1", workspaceId: WORKSPACE }),
+        async () => ({ orreryVersion: "0.8.0", workspaceId: WORKSPACE }),
       ],
     });
     const pending = restarting.updater.update({ preview: restarting.preview() });
     restarting.finish({ kind: "exited", code: 0 });
     expect(await pending).toEqual({ status: "updated", version: "0.8.0" });
 
-    const stuck = rig({ hellos: [async () => ({ orcaVersion: "0.7.1", workspaceId: WORKSPACE })] });
+    const stuck = rig({ hellos: [async () => ({ orreryVersion: "0.7.1", workspaceId: WORKSPACE })] });
     const never = stuck.updater.update({ preview: stuck.preview() });
     stuck.finish({ kind: "exited", code: 0 });
     expect(await never).toEqual({ status: "unknown", reason: "not-confirmed", serverVersion: "0.7.1" });
     expect(stuck.hello).toHaveBeenCalledTimes(3);
 
     // Another workspace answering is not this server confirming.
-    const other = rig({ hellos: [async () => ({ orcaVersion: "0.8.0", workspaceId: "other" })] });
+    const other = rig({ hellos: [async () => ({ orreryVersion: "0.8.0", workspaceId: "other" })] });
     const elsewhere = other.updater.update({ preview: other.preview() });
     other.finish({ kind: "exited", code: 0 });
     expect(await elsewhere).toEqual({ status: "unknown", reason: "not-confirmed" });
@@ -343,7 +345,7 @@ describe("ServerUpdater", () => {
       hellos: [
         async () => {
           swap();
-          return { orcaVersion: "0.8.0", workspaceId: WORKSPACE };
+          return { orreryVersion: "0.8.0", workspaceId: WORKSPACE };
         },
       ],
     });
@@ -368,7 +370,7 @@ describe("ServerUpdater", () => {
   it("reads the outcome from the last lines it kept", async () => {
     const r = rig();
     const pending = r.updater.update({ preview: r.preview() });
-    r.print("stderr", "orca-release: Busy: update.lock; held by the timer");
+    r.print("stderr", "orrery-release: Busy: update.lock; held by the timer");
     for (let i = 0; i < SERVER_UPDATE_MAX_LINES; i++) r.print("stdout", `line ${i}`);
     r.finish({ kind: "exited", code: 1 });
     // The lock line fell out of the bounded window, so the exit code speaks.

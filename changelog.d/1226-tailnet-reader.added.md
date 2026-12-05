@@ -1,4 +1,4 @@
-- **protocol:** Remote daemon hosts can be found on your own Tailscale tailnet (#1225). ORCA reads
+- **protocol:** Remote daemon hosts can be found on your own Tailscale tailnet (#1225). Orrery reads
   the Tailscale client you are already signed in to, by its fixed install path, and never changes
   it or your tailnet. A profile picked from the tailnet is bound to the machine's stable node ID,
   so a renamed or reused name cannot redirect it, and a machine that runs Tailscale SSH can have

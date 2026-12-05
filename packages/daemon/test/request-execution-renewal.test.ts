@@ -4,11 +4,11 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import type { RunState, SubmissionResult } from "@orca/core";
-import type { ExecutionResumeAuthority } from "@orca/engine";
-import type { ResponseMessage } from "@orca/protocol";
-import { fileStores } from "@orca/store";
-import { ControlModel, ReadModel, startDaemon } from "@orca/daemon";
+import type { RunState, SubmissionResult } from "@orrery/core";
+import type { ExecutionResumeAuthority } from "@orrery/engine";
+import type { ResponseMessage } from "@orrery/protocol";
+import { fileStores } from "@orrery/store";
+import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
 import { submissionFixture } from "../../engine/test/request-submission-fixture.js";
 import { FileAdmissionStore } from "../../engine/src/program/submission-store.js";
 import { CredentialStore, OwnershipStore, orchestratorResolver, type IssueOptions } from "../src/auth/index.js";
@@ -42,7 +42,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 async function fixture(options: { beforeCompletion?: () => Promise<void> } = {}) {
-  const directory = await mkdtemp(join(tmpdir(), "orca-request-renewal-"));
+  const directory = await mkdtemp(join(tmpdir(), "orrery-request-renewal-"));
   const boots: { closeDaemon: () => Promise<void> }[] = [];
   const cleanupStarted = deferred<void>();
   let cleaning: Promise<void> | undefined;
@@ -141,7 +141,7 @@ async function fixture(options: { beforeCompletion?: () => Promise<void> } = {})
       return dispatch;
     };
     const daemon = await startDaemon({
-      orcaVersion: "test",
+      orreryVersion: "test",
       capabilities: ["runs.read", "runs.control"],
       reads,
       control: new ControlModel({ orchestrator: f.orc, reads }),

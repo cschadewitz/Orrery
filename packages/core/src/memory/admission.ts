@@ -20,13 +20,13 @@
  *     is stripped to make it match, so a question ("…?"), a negation ("No. …"), a quotation they
  *     mentioned ("The README said "…"") or a sentence with a qualifier or condition is not the note
  *     and waits. A choice among a workflow's options with no words of their own holds none.
- *   Text that came from tool output, a repository file or a web page is an agent's, ORCA's or
+ *   Text that came from tool output, a repository file or a web page is an agent's, Orrery's or
  *   outside words, never a person's, so under any method it can only ever make a proposal.
  *
  * Reaching the pinned core, leaving memory and changing owner are never admission's: they need a
  * person whatever a method says.
  */
-import type { OrcaConfig } from "../config.js";
+import type { OrreryConfig } from "../config.js";
 import type { MemoryEntry, MemoryPlace } from "../model/memory.js";
 import type { MemoryEvidence } from "./consolidate.js";
 import type { MemorySessionPlace } from "./place.js";
@@ -124,7 +124,7 @@ export function memoryAdmission(entry: MemoryEntry, context: MemoryAdmissionCont
 }
 
 /** A value of `memory.admission`: the name of one method below. */
-export type MemoryAdmissionMethodName = NonNullable<OrcaConfig["memory"]>["admission"];
+export type MemoryAdmissionMethodName = NonNullable<OrreryConfig["memory"]>["admission"];
 
 /**
  * The admission methods an owner may choose (`memory.admission`), exactly one per value the

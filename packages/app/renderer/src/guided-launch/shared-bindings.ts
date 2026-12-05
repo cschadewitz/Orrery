@@ -7,7 +7,7 @@ import type {
   LaunchReview as SharedLaunchReview,
   RetainedLaunch,
 } from "../../../src/configuration-launch-contract.js";
-import { RunsAdmitResultSchema } from "@orca/protocol";
+import { RunsAdmitResultSchema } from "@orrery/protocol";
 import type {
   LaunchDraft,
   LaunchIntent,

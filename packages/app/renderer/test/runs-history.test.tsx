@@ -8,8 +8,8 @@
 import type { JSX } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { STATUS_PRESENTATION } from "@orca/design";
-import type { RunSummaryView } from "@orca/protocol";
+import { STATUS_PRESENTATION } from "@orrery/design";
+import type { RunSummaryView } from "@orrery/protocol";
 import { RunsSurface, type RunsSurfaceProps } from "../src/runs/runs-surface.js";
 import { RUNS, RUN_DETAILS } from "./fixtures.js";
 import { installBridge, harness } from "./harness.js";

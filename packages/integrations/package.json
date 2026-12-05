@@ -1,5 +1,5 @@
 {
-  "name": "@orca/integrations",
+  "name": "@orrery/integrations",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -23,13 +23,13 @@
     "dist"
   ],
   "dependencies": {
-    "@orca/core": "workspace:*",
-    "@orca/store": "workspace:*",
-    "@orca/agents": "workspace:*",
-    "@orca/engine": "workspace:*",
+    "@orrery/core": "workspace:*",
+    "@orrery/store": "workspace:*",
+    "@orrery/agents": "workspace:*",
+    "@orrery/engine": "workspace:*",
     "@agentclientprotocol/sdk": "^2.8.0",
     "zod": "^4.6.7",
-    "@orca/protocol": "workspace:*",
+    "@orrery/protocol": "workspace:*",
     "@modelcontextprotocol/server": "2.4.0"
   }
 }

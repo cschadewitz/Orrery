@@ -1,5 +1,5 @@
 /**
- * `orca remote push-repo` (#1235): this repository's branch goes to a server `remote add` set up,
+ * `orrery remote push-repo` (#1235): this repository's branch goes to a server `remote add` set up,
  * only through the host key it pinned. The tunnel is a fake whose "server" is a temporary home on
  * this machine, where each remote command runs as its words, so real git runs on both sides.
  */
@@ -8,15 +8,15 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { SshTunnelOptions } from "@orca/protocol/remote-access";
-import { setProcessOptIns } from "@orca/core";
+import type { SshTunnelOptions } from "@orrery/protocol/remote-access";
+import { setProcessOptIns } from "@orrery/core";
 import { remoteCommand } from "../src/commands/remote.js";
 import type { CommandContext } from "../src/commands/index.js";
 
 const dirs: string[] = [];
 const saved = process.env.XDG_CONFIG_HOME;
 const temp = () => {
-  const dir = mkdtempSync(join(tmpdir(), "orca-push-repo-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-push-repo-"));
   dirs.push(dir);
   return dir;
 };
@@ -46,7 +46,7 @@ const env = {
   GIT_CONFIG_VALUE_1: "0",
 };
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
-const ON = { features: { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } } };
+const ON = { features: { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } } };
 
 function ctx(positionals: string[], flags: CommandContext["flags"], cwd: string) {
   const lines: string[] = [];
@@ -62,7 +62,7 @@ function setup() {
   git(local, "add", ".");
   git(local, "commit", "-q", "-m", "one");
   const home = temp();
-  mkdirSync(join(home, ".local/share/orca-server"), { recursive: true });
+  mkdirSync(join(home, ".local/share/orrery-server"), { recursive: true });
   const opened: SshTunnelOptions[] = [];
   const tunnel = (options: SshTunnelOptions) => ({
     pinnedKeys: "k",
@@ -81,7 +81,7 @@ function setup() {
   return { local, home, tunnel, opened };
 }
 
-describe("orca remote push-repo", () => {
+describe("orrery remote push-repo", () => {
   it("pushes the current branch over a pinned-only connection and prints the workspace settings", async () => {
     const { local, home, tunnel, opened } = setup();
     const { context, lines } = ctx(["push-repo", "casey@lab"], { name: "app" }, local);
@@ -89,9 +89,9 @@ describe("orca remote push-repo", () => {
     // The same profile id as `remote add casey@lab`, so the same pin file.
     expect(opened[0]).toMatchObject({ pinnedOnly: true, profile: { destination: "casey@lab" } });
     expect(opened[0]!.knownHostsFile).toBe(
-      join(process.env.XDG_CONFIG_HOME!, "orca", "known_hosts", opened[0]!.profile.id),
+      join(process.env.XDG_CONFIG_HOME!, "orrery", "known_hosts", opened[0]!.profile.id),
     );
-    const checkout = join(home, ".local/share/orca-server/checkouts/app");
+    const checkout = join(home, ".local/share/orrery-server/checkouts/app");
     expect(git(checkout, "rev-parse", "HEAD")).toBe(git(local, "rev-parse", "HEAD"));
     expect(lines.join("\n")).toContain(`repo: ${checkout}`);
     expect(lines.join("\n")).toContain("- refs/heads/main");
@@ -107,18 +107,18 @@ describe("orca remote push-repo", () => {
   });
 
   it("is on where the workspace's configuration opts in to tailnet-hosts (#1225)", async () => {
-    const saved = process.env.ORCA_EXPERIMENTAL;
-    delete process.env.ORCA_EXPERIMENTAL;
+    const saved = process.env.ORRERY_EXPERIMENTAL;
+    delete process.env.ORRERY_EXPERIMENTAL;
     try {
       const { local, tunnel } = setup();
       const { context } = ctx(["push-repo", "casey@lab"], { ref: ["main"] }, local);
       await expect(remoteCommand(context, { tunnel })).rejects.toThrow(/needs? the tailnet-hosts feature/);
-      writeFileSync(join(local, "orca.config.yaml"), "experimental:\n  tailnet-hosts: true\n");
+      writeFileSync(join(local, "orrery.config.yaml"), "experimental:\n  tailnet-hosts: true\n");
       // Past the feature check: the next refusal is the ref's own.
       await expect(remoteCommand(context, { tunnel })).rejects.toThrow(/not a full branch or tag name/);
     } finally {
       setProcessOptIns({});
-      if (saved !== undefined) process.env.ORCA_EXPERIMENTAL = saved;
+      if (saved !== undefined) process.env.ORRERY_EXPERIMENTAL = saved;
     }
   });
 

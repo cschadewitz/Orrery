@@ -6,11 +6,11 @@
  * route) it says why the judge did not, so the ask came to the person.
  *
  * The daemon carries it on the ask's free `context` record as `context.judge`
- * (`JudgeAskNoteSchema`). The wording is ORCA's own, from fixed verdicts and reason codes: never
+ * (`JudgeAskNoteSchema`). The wording is Orrery's own, from fixed verdicts and reason codes: never
  * model prose. A note this build does not recognise is not shown rather than guessed at.
  */
 import type { JSX } from "react";
-import { JudgeAskNoteSchema, type JudgeAskNote, type JudgeAskReason } from "@orca/protocol";
+import { JudgeAskNoteSchema, type JudgeAskNote, type JudgeAskReason } from "@orrery/protocol";
 import { textClass } from "../ui/index.js";
 
 /** The judge's note on an ask's context, when it carries one this build can read. */
@@ -38,7 +38,7 @@ const REASON_FAMILY: Readonly<Record<JudgeAskReason, JudgeAskNote["verdict"]>> =
 export interface JudgeNoteText {
   /** One sentence: what the judge said. */
   headline: string;
-  /** The judge's fixed reason, in ORCA's words, when it gave one. */
+  /** The judge's fixed reason, in Orrery's words, when it gave one. */
   reason?: string;
   /** The rule the verdict is about, by its id, when the judge named one it covered. */
   ruleId?: string;
@@ -46,7 +46,7 @@ export interface JudgeNoteText {
   advice: boolean;
 }
 
-/** ORCA's wording for a note. */
+/** Orrery's wording for a note. */
 export function judgeNoteText(note: JudgeAskNote): JudgeNoteText {
   const advice = note.advisory === true;
   // A reason only from the verdict's own family, as the daemon sends it: never a stale "your rule covers this".
@@ -59,7 +59,7 @@ export function judgeNoteText(note: JudgeAskNote): JudgeNoteText {
           return "The judge says your rule covers this form. It's advice only: you answer.";
         return advice
           ? "The judge recommends allowing this. It's advice only: you decide."
-          : "The judge said a rule covers this, but ORCA's check afterwards didn't hold, so you decide.";
+          : "The judge said a rule covers this, but Orrery's check afterwards didn't hold, so you decide.";
       case "not-covered":
         if (advice && note.kind === "elicitation")
           return "The judge says your rule doesn't cover this form. It's advice only: you answer.";
@@ -97,15 +97,15 @@ export function judgeNoteText(note: JudgeAskNote): JudgeNoteText {
 export function JudgeNote({ note }: { note: JudgeAskNote }): JSX.Element {
   const text = judgeNoteText(note);
   return (
-    <div className="orca-attn__judge" role="note" aria-label="Plain-language rule judge">
+    <div className="orrery-attn__judge" role="note" aria-label="Plain-language rule judge">
       <span className={textClass("caption")}>{text.headline}</span>
       {(text.reason || text.ruleId) && (
-        <span className={`orca-attn__judge-reason ${textClass("caption")}`}>
+        <span className={`orrery-attn__judge-reason ${textClass("caption")}`}>
           {text.reason}
           {text.ruleId && (
             <>
               {text.reason ? " " : ""}
-              Rule <span className={`orca-id ${textClass("mono-id")}`}>{text.ruleId}</span>.
+              Rule <span className={`orrery-id ${textClass("mono-id")}`}>{text.ruleId}</span>.
             </>
           )}
         </span>

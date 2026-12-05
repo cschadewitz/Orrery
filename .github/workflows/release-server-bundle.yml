@@ -9,15 +9,15 @@
 #            already published), and SOURCE_SHA is on its protected line release/X.Y. Main's
 #            tooling only.
 #   build    builds SOURCE_SHA (its own lockfile and toolchain) and assembles
-#            orca-server-VERSION-linux-x64.tar.xz with tools/deploy/server-bundle.py, plus the
+#            orrery-server-VERSION-linux-x64.tar.xz with tools/deploy/server-bundle.py, plus the
 #            SHA-256 manifest. Read-only token, no OIDC.
 #   sign     signs the manifest keylessly: cosign with this job's GitHub OIDC identity, logged in
 #            Sigstore's public transparency log. Runs nothing from SOURCE_SHA. The certificate's
 #            identity is this file on refs/heads/main, triggered by workflow_dispatch, which is
-#            exactly what tools/deploy/orca-release.py pins (BUNDLE_SIGNER). A pull request
+#            exactly what tools/deploy/orrery-release.py pins (BUNDLE_SIGNER). A pull request
 #            cannot produce that identity: its runs are on refs/pull/*, not main.
 #   verify   the acceptance check, on a clean host: a python:3.12-slim container with no gh,
-#            git, mise, pnpm or node runs main's orca-release.py `stage --bundle` on the signed
+#            git, mise, pnpm or node runs main's orrery-release.py `stage --bundle` on the signed
 #            files. That fetches the pinned cosign, verifies the signature against the pinned
 #            identity, unpacks and runs the release's demo, config validation and temporary
 #            daemon hello, exactly as an operator's server will.
@@ -109,7 +109,7 @@ jobs:
           [ "$(git rev-parse HEAD)" = "$SHA" ] || { echo "::error::checked out $(git rev-parse HEAD), not $SHA"; exit 1; }
           [ "$(node -p 'require("./package.json").version')" = "$VERSION" ] ||
             { echo "::error::package.json at $SHA is not version $VERSION"; exit 1; }
-          node packages/app/scripts/build-daemon.js --outfile "$RUNNER_TEMP/daemon/orca-daemon.mjs" --server
+          node packages/app/scripts/build-daemon.js --outfile "$RUNNER_TEMP/daemon/orrery-daemon.mjs" --server
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD) python3 tools/deploy/server-bundle.py assemble \
             --version "$VERSION" --sha "$SHA" --node "$(command -v node)" --node-version "$(node --version)" \
             --daemon-dir "$RUNNER_TEMP/daemon" --out "$RUNNER_TEMP/bundle"
@@ -142,17 +142,17 @@ jobs:
           SHA: ${{ inputs.source_sha }}
         run: |
           set -euo pipefail
-          stem="orca-server-$VERSION-linux-x64"
+          stem="orrery-server-$VERSION-linux-x64"
           manifest="bundle/$stem.manifest.json"
           [ "$(ls bundle | sort | tr '\n' ' ')" = "$stem.manifest.json $stem.tar.xz " ] ||
             { echo "::error::unexpected files: $(ls bundle)"; exit 1; }
           jq -e --arg v "$VERSION" --arg s "$SHA" --arg a "$stem.tar.xz" \
             --arg d "$(sha256sum "bundle/$stem.tar.xz" | cut -d' ' -f1)" \
-            '.schema == "orca-server-bundle/1" and .version == $v and .sourceSha == $s
+            '.schema == "orrery-server-bundle/1" and .version == $v and .sourceSha == $s
              and .archive.name == $a and .archive.sha256 == $d' "$manifest" > /dev/null ||
             { echo "::error::the manifest does not describe $stem.tar.xz at $SHA"; exit 1; }
 
-      # The cosign orca-release.py verifies with (its COSIGN_VERSION and COSIGN_SHA256), fetched
+      # The cosign orrery-release.py verifies with (its COSIGN_VERSION and COSIGN_SHA256), fetched
       # from the cosign release and checked against that digest. No third-party action runs in
       # the job that holds the OIDC token, and the repository's allowed-actions list needs no entry.
       - name: Install the pinned cosign
@@ -174,9 +174,9 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          manifest="bundle/orca-server-$VERSION-linux-x64.manifest.json"
+          manifest="bundle/orrery-server-$VERSION-linux-x64.manifest.json"
           cosign sign-blob --yes --bundle "$manifest.sigstore.json" "$manifest"
-          # The same identity orca-release.py pins; the clean-host check below proves it end to end.
+          # The same identity orrery-release.py pins; the clean-host check below proves it end to end.
           cosign verify-blob "$manifest" --bundle "$manifest.sigstore.json" \
             --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release-server-bundle.yml@refs/heads/main" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com
@@ -215,23 +215,23 @@ jobs:
           clean="$RUNNER_TEMP/clean"
           srv="$clean/srv"
           mkdir -p "$srv" "$clean/adapter"
-          cp tools/deploy/orca-release.py "$clean/adapter/"
-          cat > "$srv/orca.config.yaml" <<'YAML'
+          cp tools/deploy/orrery-release.py "$clean/adapter/"
+          cat > "$srv/orrery.config.yaml" <<'YAML'
           version: 1
-          storeDir: .orca
+          storeDir: .orrery
           hosts:
             - id: local
               type: local
           agents: []
-          workflows: ['${ORCA_RELEASE}/workflows/**/*.yaml']
-          templates: ['${ORCA_RELEASE}/templates/**/*.md']
+          workflows: ['${ORRERY_RELEASE}/workflows/**/*.yaml']
+          templates: ['${ORRERY_RELEASE}/templates/**/*.md']
           YAML
-          jq -n --arg root "$srv" '{root: $root, repository: "cschadewitz/Project_Orca", cwd: $root,
-            cliConfig: ($root + "/orca.config.yaml"), daemonConfig: ($root + "/orca.config.yaml"),
-            acpConfig: ($root + "/orca.config.yaml"), url: "http://127.0.0.1:6722", service: "orca.service",
+          jq -n --arg root "$srv" '{root: $root, repository: "cschadewitz/Orrery", cwd: $root,
+            cliConfig: ($root + "/orrery.config.yaml"), daemonConfig: ($root + "/orrery.config.yaml"),
+            acpConfig: ($root + "/orrery.config.yaml"), url: "http://127.0.0.1:6722", service: "orrery.service",
             launchAudit: "all-cli-acp-and-daemon-launches-migrated"}' > "$srv/deployment.json"
-          # ORCA's local authority identifies the OS user by uid and name, and a server's service
-          # account always has a name. The staging user is a synthetic, non-root `orca-stage`
+          # Orrery's local authority identifies the OS user by uid and name, and a server's service
+          # account always has a name. The staging user is a synthetic, non-root `orrery-stage`
           # with this job's uid and gid, added to copies of the image's own account files and
           # mounted read-only; nothing comes from the runner's account database.
           image=python:3.12-slim-bookworm
@@ -246,24 +246,24 @@ jobs:
             echo "::error::uid $uid already has an account in $image"
             exit 1
           fi
-          echo "orca-stage:x:$uid:$gid:ORCA staging:$srv:/usr/sbin/nologin" >> "$accounts/passwd"
+          echo "orrery-stage:x:$uid:$gid:Orrery staging:$srv:/usr/sbin/nologin" >> "$accounts/passwd"
           awk -F: -v id="$gid" '$3 == id { found = 1 } END { exit !found }' "$accounts/group" ||
-            echo "orca-stage:x:$gid:" >> "$accounts/group"
+            echo "orrery-stage:x:$gid:" >> "$accounts/group"
           # The image has Python 3 and util-linux; it has no gh, git, mise, pnpm or Node.
           docker run --rm --user "$uid:$gid" -e HOME="$srv" -v "$clean:$clean" -w "$srv" \
             -v "$accounts/passwd:/etc/passwd:ro" -v "$accounts/group:/etc/group:ro" \
             "$image" sh -c '
               name=$(python3 -I -c "import os, pwd; print(pwd.getpwuid(os.getuid()).pw_name)")
-              if [ "$name" != orca-stage ] || [ "$(id -u)" = 0 ]; then
-                echo "staging runs as uid $(id -u) ($name), not the non-root orca-stage" >&2
+              if [ "$name" != orrery-stage ] || [ "$(id -u)" = 0 ]; then
+                echo "staging runs as uid $(id -u) ($name), not the non-root orrery-stage" >&2
                 exit 1
               fi
               for tool in gh git mise pnpm node; do
                 if command -v "$tool" >/dev/null; then echo "clean host has $tool" >&2; exit 1; fi
               done
-              exec python3 -I "$0/adapter/orca-release.py" --deployment "$1/deployment.json" stage --bundle "$0/bundle"
+              exec python3 -I "$0/adapter/orrery-release.py" --deployment "$1/deployment.json" stage --bundle "$0/bundle"
             ' "$clean" "$srv"
-          if ! test -f "$srv/releases/v$VERSION/.orca-release.json"; then
+          if ! test -f "$srv/releases/v$VERSION/.orrery-release.json"; then
             ls -la "$srv/releases"
             echo "::error::v$VERSION was not staged"
             exit 1

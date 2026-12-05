@@ -14,8 +14,8 @@ import { ConnectionBoundary } from "./daemon-connection/boundary.js";
 import "./daemon-connection/connection.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "@orca/design/css/tokens.css";
-import "@orca/design/css/components.css";
+import "@orrery/design/css/tokens.css";
+import "@orrery/design/css/components.css";
 import "./app.css";
 import { installAppearance } from "./appearance.js";
 import { AppearanceProvider } from "./appearance-context.js";
@@ -30,16 +30,16 @@ import { createAnnouncements } from "./a11y/announce.js";
 import { AnnouncementsProvider } from "./a11y/announce-context.js";
 import { Routes } from "./routes.js";
 
-const keyboard = new KeyboardMap(window.orca.platform);
+const keyboard = new KeyboardMap(window.orrery.platform);
 keyboard.listen(window);
 const announcements = createAnnouncements();
-const appearance = installAppearance(window, window.orca.preferences, keyboard, announcements.say);
+const appearance = installAppearance(window, window.orrery.preferences, keyboard, announcements.say);
 /* All three outlive any one screen and none of them is React state: the layer stack is what
    Esc reads, the source registry is what the palette reads, and the notification stream is
    one bridge subscription shared by every screen that listens (see notifications.ts). */
 const layers = new LayerStack();
 const paletteSources = new PaletteSourceRegistry();
-const notifications = createNotificationStream(window.orca.notifications);
+const notifications = createNotificationStream(window.orrery.notifications);
 const root = document.getElementById("root");
 if (!root) throw new Error("renderer/index.html is missing #root");
 
@@ -51,8 +51,8 @@ createRoot(root).render(
           <NotificationProvider value={notifications}>
             <AppearanceProvider value={appearance}>
               <AnnouncementsProvider value={announcements}>
-                {window.orca.daemonConnection ? (
-                  <ConnectionBoundary bridge={window.orca.daemonConnection}>
+                {window.orrery.daemonConnection ? (
+                  <ConnectionBoundary bridge={window.orrery.daemonConnection}>
                     <Routes />
                   </ConnectionBoundary>
                 ) : (

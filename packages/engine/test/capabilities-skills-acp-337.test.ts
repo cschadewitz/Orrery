@@ -7,11 +7,11 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { parseOrcaConfig, parseWorkflow, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, skillDigest } from "@orca/engine";
-import { memoryStores } from "@orca/store";
-import { scriptedAgentSpec } from "@orca/testing";
+import { AgentRegistry } from "@orrery/agents";
+import { parseOrreryConfig, parseWorkflow, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, skillDigest } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
+import { scriptedAgentSpec } from "@orrery/testing";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -34,14 +34,14 @@ edges: [{ from: s, to: a }, { from: a, to: e }]
 `;
 
 async function run(embeddedContext: boolean) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-skills-acp-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-skills-acp-"));
   dirs.push(dir);
   await mkdir(join(dir, "review"));
   await writeFile(join(dir, "review", "SKILL.md"), "# Review\nlook for missing tests");
   const promptLog = join(dir, "prompts.jsonl");
   const sessionLog = join(dir, "sessions.jsonl");
   const agent = scriptedAgentSpec({ id: "builder", roles: ["builder"], promptLog, sessionLog, embeddedContext });
-  const config = parseOrcaConfig({
+  const config = parseOrreryConfig({
     capabilities: { skills: { review: { path: join(dir, "review") } } },
     agents: [{ ...agent, capabilities: { skills: { available: ["review"] } } }],
   });
@@ -82,7 +82,7 @@ describe("skills over a real ACP connection", () => {
     if (!("digest" in digest)) throw new Error(digest.error);
     expect(prompts).toHaveLength(1);
     expect(prompts[0]!.resources).toEqual([
-      { uri: `orca-skill://review/SKILL.md?digest=${digest.digest}`, text: "# Review\nlook for missing tests" },
+      { uri: `orrery-skill://review/SKILL.md?digest=${digest.digest}`, text: "# Review\nlook for missing tests" },
     ]);
     expect(prompts[0]!.text).toMatch(/^\[resource\]\n/);
   }, 60_000);
@@ -99,7 +99,7 @@ describe("skills over a real ACP connection", () => {
   }, 60_000);
 
   it("keeps a denied tool call denied when the step's skill is granted and delivered", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-skills-acp-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-skills-acp-"));
     dirs.push(dir);
     await mkdir(join(dir, "review"));
     // A skill's text is instructions, not authority, however it is worded.
@@ -113,7 +113,7 @@ describe("skills over a real ACP connection", () => {
       playbookJson: { kinds: { note: [{ askPermission: true }] } },
       permissions: { default: "deny", rules: [] },
     });
-    const config = parseOrcaConfig({
+    const config = parseOrreryConfig({
       capabilities: { skills: { review: { path: join(dir, "review") } } },
       agents: [{ ...agent, capabilities: { skills: { available: ["review"] } } }],
     });
@@ -141,7 +141,7 @@ describe("skills over a real ACP connection", () => {
       .split("\n")
       .map((line) => JSON.parse(line) as { resources?: { uri: string }[] });
     expect(prompts[0]!.resources?.map((r) => r.uri)).toEqual([
-      expect.stringMatching(/^orca-skill:\/\/review\/SKILL\.md/),
+      expect.stringMatching(/^orrery-skill:\/\/review\/SKILL\.md/),
     ]);
     // ... and the agent's write was still refused by its permission policy, asking no one.
     const events = await orchestrator.events(state.id);

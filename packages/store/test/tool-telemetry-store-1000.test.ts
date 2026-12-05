@@ -6,7 +6,7 @@ import { appendFile, chmod, link, mkdir, mkdtemp, readdir, readFile, rm, symlink
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AgentReportTelemetry, ToolCallTelemetry } from "@orca/core";
+import type { AgentReportTelemetry, ToolCallTelemetry } from "@orrery/core";
 import {
   fileStores,
   FileToolTelemetryStore,
@@ -17,7 +17,7 @@ import {
   TOOL_TELEMETRY_DIR,
   toolTelemetrySegment,
   type ToolTelemetryStore,
-} from "@orca/store";
+} from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 async function tmp(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "orca-telemetry-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-telemetry-"));
   dirs.push(dir);
   return dir;
 }
@@ -197,7 +197,7 @@ describe.runIf(process.platform !== "win32")("tool telemetry files", () => {
     const file = join(dir, TOOL_TELEMETRY_DIR, "run_a", "sess_1.jsonl");
     await appendFile(
       file,
-      `{"v":1,"id":"half\nnot json\n${JSON.stringify({ ...record("run_a", "sess_1", 1), source: "orca-observed" })}\n`,
+      `{"v":1,"id":"half\nnot json\n${JSON.stringify({ ...record("run_a", "sess_1", 1), source: "orrery-observed" })}\n`,
     );
     await store.append([record("run_a", "sess_1", 2)]);
     expect((await store.list({ runId: "run_a" })).map((r) => r.id)).toEqual(["sess_1:0", "sess_1:2"]);

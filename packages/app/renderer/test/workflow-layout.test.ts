@@ -7,8 +7,8 @@
  * all and that the grid step they make is a whole number of 16px steps.
  */
 import { describe, expect, it } from "vitest";
-import { GRAPH_GEOMETRY } from "@orca/design";
-import type { WorkflowView } from "@orca/protocol";
+import { GRAPH_GEOMETRY } from "@orrery/design";
+import type { WorkflowView } from "@orrery/protocol";
 import {
   arrowLabel,
   arrowMove,

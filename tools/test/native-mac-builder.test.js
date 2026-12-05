@@ -63,7 +63,7 @@ it("resolves the selected lock and validates inert hook/version/entitlement inte
 it("shows overlay arrays concatenate: an arm64 overlay alone does not remove x64 targets", () => {
   const overlay = {
     mac: { target: [{ target: "dir", arch: ["arm64"] }] },
-    extraResources: [{ from: "synthetic-identity", to: "orca-build.json" }],
+    extraResources: [{ from: "synthetic-identity", to: "orrery-build.json" }],
   };
   const merged = doMergeConfigs([structuredClone(config), overlay]);
   expect(merged.extraResources).toEqual([...config.extraResources, ...overlay.extraResources]);
@@ -79,9 +79,9 @@ it("inspects effective main/inherited/login-helper entitlements without invoking
     platformSpecificBuildOptions: {},
     info: { buildResourcesDir: "/synthetic/build" },
   });
-  const options = await helper.getOptionsForFile("/synthetic/ORCA.app", false, {});
-  const main = options("/synthetic/ORCA.app");
-  const child = options("/synthetic/ORCA.app/Contents/Frameworks/ORCA Helper.app");
+  const options = await helper.getOptionsForFile("/synthetic/Orrery.app", false, {});
+  const main = options("/synthetic/Orrery.app");
+  const child = options("/synthetic/Orrery.app/Contents/Frameworks/Orrery Helper.app");
   expect(main.hardenedRuntime).toBe(true);
   expect(child.entitlements).toBe(main.entitlements);
   const plist = readFileSync(main.entitlements, "utf8");
@@ -90,13 +90,13 @@ it("inspects effective main/inherited/login-helper entitlements without invoking
     "com.apple.security.cs.allow-unsigned-executable-memory",
     "com.apple.security.cs.disable-library-validation",
   ]);
-  expect(options("/synthetic/ORCA.app/Contents/Library/LoginItems/Helper.app").entitlements).toBeUndefined();
-  const explicit = await helper.getOptionsForFile("/synthetic/ORCA.app", false, {
+  expect(options("/synthetic/Orrery.app/Contents/Library/LoginItems/Helper.app").entitlements).toBeUndefined();
+  const explicit = await helper.getOptionsForFile("/synthetic/Orrery.app", false, {
     entitlements: "main.plist",
     entitlementsInherit: "child.plist",
     entitlementsLoginHelper: "login.plist",
   });
-  expect(explicit("/synthetic/ORCA.app").entitlements).toBe("main.plist");
+  expect(explicit("/synthetic/Orrery.app").entitlements).toBe("main.plist");
   expect(explicit("/synthetic/child").entitlements).toBe("child.plist");
   expect(new MacTargetHelper({ forceCodeSigning: false }).handleNullIdentity()).toBe(false);
   expect(() => new MacTargetHelper({ forceCodeSigning: true }).handleNullIdentity()).toThrow();
@@ -121,13 +121,13 @@ it.each([false, true])("afterSign runs only when signApp returns %s", async (sig
   expect(emitAfterSign).toHaveBeenCalledTimes(signed ? 1 : 0);
 });
 
-it.each([undefined, "/synthetic/ORCA.app"])(
+it.each([undefined, "/synthetic/Orrery.app"])(
   "non-MAS prepackaged=%s controls whether doPack runs",
   async (prepackaged) => {
     const doPack = vi.fn(async () => {});
     const containers = vi.fn();
     const context = {
-      appInfo: { productFilename: "ORCA" },
+      appInfo: { productFilename: "Orrery" },
       computeAppOutDir: () => "/synthetic/mac-arm64",
       getPlatformConfig: () => ({ platformName: "darwin", config: {} }),
       doPack,
@@ -135,6 +135,6 @@ it.each([undefined, "/synthetic/ORCA.app"])(
     };
     await MacPackager.prototype.packMacTargets.call(context, "/synthetic/out", Arch.arm64, [], prepackaged, {});
     expect(doPack).toHaveBeenCalledTimes(prepackaged ? 0 : 1);
-    expect(containers.mock.calls[0][0]).toBe(prepackaged ?? "/synthetic/mac-arm64/ORCA.app");
+    expect(containers.mock.calls[0][0]).toBe(prepackaged ?? "/synthetic/mac-arm64/Orrery.app");
   },
 );

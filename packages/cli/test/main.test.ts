@@ -1,8 +1,8 @@
-/** `orca --help` is a request, not a mistake: it exits 0. A bare `orca` is a mistake and exits 1. */
+/** `orrery --help` is a request, not a mistake: it exits 0. A bare `orrery` is a mistake and exits 1. */
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OrcaError, type Logger } from "@orca/core";
-import { ORCA_VERSION } from "../src/commands/index.js";
+import { OrreryError, type Logger } from "@orrery/core";
+import { ORRERY_VERSION } from "../src/commands/index.js";
 import { installProcessErrorHandlers, main } from "../src/main.js";
 
 function capture() {
@@ -15,11 +15,11 @@ function capture() {
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("orca --help", () => {
+describe("orrery --help", () => {
   it.each(["run", "demo", "plan"])("prints command-specific help for %s without opening a workspace", async (name) => {
     const { out } = capture();
     expect(await main([name, "--help"])).toBe(0);
-    expect(out.join("")).toContain(`usage: orca ${name}`);
+    expect(out.join("")).toContain(`usage: orrery ${name}`);
     expect(out.join("")).not.toContain("\ncommands:");
     if (name === "plan") expect(out.join("")).toContain("decide <decisionKey>");
   });
@@ -35,21 +35,21 @@ describe("orca --help", () => {
   it("prints usage to stdout and exits 0", async () => {
     const { out, err } = capture();
     expect(await main(["--help"])).toBe(0);
-    expect(out.join("")).toMatch(/^orca - /);
+    expect(out.join("")).toMatch(/^orrery - /);
     expect(err.join("")).toBe("");
   });
 
   it("exits 0 with a command too", async () => {
     const { out } = capture();
     expect(await main(["runs", "--help"])).toBe(0);
-    expect(out.join("")).toMatch(/usage: orca/);
+    expect(out.join("")).toMatch(/usage: orrery/);
   });
 
-  it("a bare `orca` prints usage to stderr and exits 1", async () => {
+  it("a bare `orrery` prints usage to stderr and exits 1", async () => {
     const { out, err } = capture();
     expect(await main([])).toBe(1);
     expect(out.join("")).toBe("");
-    expect(err.join("")).toMatch(/usage: orca/);
+    expect(err.join("")).toMatch(/usage: orrery/);
   });
 
   it("an unknown command exits 1", async () => {
@@ -59,10 +59,10 @@ describe("orca --help", () => {
   });
 });
 
-describe("orca --version", () => {
+describe("orrery --version", () => {
   // The root manifest is the release version and the only source of it: the packages under
   // packages/ stay at 0.1.0 (docs/RELEASING.md), so reading one of those reported a number
-  // no release ever carried (#229). `hello.orcaVersion` and the `orca serve` banner are the
+  // no release ever carried (#229). `hello.orreryVersion` and the `orrery serve` banner are the
   // same constant, so pinning it here pins all three.
   const root = createRequire(import.meta.url)("../../../package.json") as { version: string };
 
@@ -74,13 +74,13 @@ describe("orca --version", () => {
   });
 
   it("is the version the daemon hands out", () => {
-    expect(ORCA_VERSION).toBe(root.version);
+    expect(ORRERY_VERSION).toBe(root.version);
   });
 });
 
 /**
  * #268: without these, Node's default for an unobserved rejection is to end the process -
- * which for `orca serve` lapses every lease it holds over one run's failed append.
+ * which for `orrery serve` lapses every lease it holds over one run's failed append.
  */
 describe("the process error handlers", () => {
   function fakeLogger(lines: { msg: string; fields?: Record<string, unknown> }[]): Logger {
@@ -123,7 +123,7 @@ describe("the process error handlers", () => {
   it("a plain command logs the described error and exits non-zero", () => {
     const h = install(false);
     try {
-      process.emit("unhandledRejection", new OrcaError("STORE_WRITE", "no space left on device"), Promise.resolve());
+      process.emit("unhandledRejection", new OrreryError("STORE_WRITE", "no space left on device"), Promise.resolve());
       expect(h.lines).toHaveLength(1);
       expect(h.lines[0]!.msg).toBe("unhandled rejection");
       expect(h.lines[0]!.fields?.error).toMatchObject({ code: "STORE_WRITE", message: "no space left on device" });

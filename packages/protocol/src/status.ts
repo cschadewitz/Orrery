@@ -9,12 +9,12 @@
  * the wire as `DisplayStatus`.
  *
  * `DISPLAY_STATUSES` is the same list, in the same order, as `RUN_STATUSES` in
- * `@orca/design`; `packages/protocol/test` pins the values so the two cannot drift. It is
+ * `@orrery/design`; `packages/protocol/test` pins the values so the two cannot drift. It is
  * duplicated rather than imported because `protocol` depends on `core` and nothing else -
  * a daemon has no business importing a design package.
  */
 import { z } from "zod";
-import type { RunOutcome, RunStatus, StepStatus } from "@orca/core";
+import type { RunOutcome, RunStatus, StepStatus } from "@orrery/core";
 
 export const DISPLAY_STATUSES = [
   "running",

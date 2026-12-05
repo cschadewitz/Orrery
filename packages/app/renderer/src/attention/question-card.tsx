@@ -9,7 +9,7 @@
  * permission authority). Declining is an answer too: the agent is told the person would not
  * answer, rather than the turn being cancelled.
  *
- * The form is ORCA's checked subset of the agent's schema (`ElicitationFormSchema`), carried
+ * The form is Orrery's checked subset of the agent's schema (`ElicitationFormSchema`), carried
  * in the ask's `context`. The daemon checks the answer against the form the agent sent, so
  * this card's own checks are for the person, not for safety.
  *
@@ -24,7 +24,7 @@ import {
   type ElicitationForm,
   type ElicitationValue,
   type OpenInputView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { Button, ObjectId, Text, textClass } from "../ui/index.js";
 import { AnswerCard, type AnswerRequest } from "./answer-card.js";
 import { JudgeNote, judgeAskNote } from "./judge-note.js";
@@ -71,10 +71,10 @@ export function QuestionCard({ input, form, ...rest }: QuestionCardProps): JSX.E
         <>
           <span>{input.runName}</span>
           {" · "}
-          <span className={`orca-id ${textClass("mono-id")}`}>{agent?.id ?? "agent"}</span>
+          <span className={`orrery-id ${textClass("mono-id")}`}>{agent?.id ?? "agent"}</span>
           {agent?.hostId ? ` on ${agent.hostId}` : ""}
           {` · step `}
-          <span className={`orca-id ${textClass("mono-id")}`}>
+          <span className={`orrery-id ${textClass("mono-id")}`}>
             {input.nodeId ?? <ObjectId id={input.stepRunId} kind="step" />}
           </span>
         </>
@@ -151,7 +151,7 @@ function QuestionForm({
   };
   return (
     <form
-      className="orca-attn__form"
+      className="orrery-attn__form"
       onSubmit={(event) => {
         event.preventDefault();
         send();
@@ -166,8 +166,8 @@ function QuestionForm({
           onChange={(value) => set(field.key, value)}
         />
       ))}
-      <div className="orca-card__options">
-        <span className="orca-spacer" />
+      <div className="orrery-card__options">
+        <span className="orrery-spacer" />
         <Button
           size="sm"
           disabled={blocked !== undefined}
@@ -187,11 +187,11 @@ function QuestionForm({
         </Button>
       </div>
       {outcome !== undefined && (
-        <p className={`orca-card__hint ${textClass("caption")}`} role="status">
+        <p className={`orrery-card__hint ${textClass("caption")}`} role="status">
           {outcome}
         </p>
       )}
-      <p className={`orca-card__hint ${textClass("caption")}`}>
+      <p className={`orrery-card__hint ${textClass("caption")}`}>
         Your answer goes to the agent and is recorded in the run&rsquo;s log. Decline tells the agent you would not
         answer.
       </p>
@@ -226,12 +226,12 @@ function Field({
       const multi = field.kind === "multi";
       const picked = multi ? (Array.isArray(value) ? value : []) : value;
       return (
-        <fieldset className="orca-attn__field" disabled={disabled}>
-          <legend className="orca-attn__legend">{heading}</legend>
+        <fieldset className="orrery-attn__field" disabled={disabled}>
+          <legend className="orrery-attn__legend">{heading}</legend>
           {field.options.map((option) => {
             const checked = multi ? (picked as string[]).includes(option.value) : picked === option.value;
             return (
-              <label key={option.value} className="orca-attn__option">
+              <label key={option.value} className="orrery-attn__option">
                 <input
                   type={multi ? "checkbox" : "radio"}
                   name={field.key}
@@ -245,7 +245,7 @@ function Field({
                     }
                   }}
                 />
-                <span className="orca-attn__option-text">
+                <span className="orrery-attn__option-text">
                   <Text style="body">{option.label}</Text>
                   {option.description ? <Text style="caption">{option.description}</Text> : null}
                 </span>
@@ -258,15 +258,15 @@ function Field({
     case "boolean":
       // Two explicit choices, neither picked without a default: an unset box would read as No.
       return (
-        <fieldset className="orca-attn__field" disabled={disabled}>
-          <legend className="orca-attn__legend">{heading}</legend>
+        <fieldset className="orrery-attn__field" disabled={disabled}>
+          <legend className="orrery-attn__legend">{heading}</legend>
           {(
             [
               [true, "Yes"],
               [false, "No"],
             ] as const
           ).map(([choice, label]) => (
-            <label key={label} className="orca-attn__option">
+            <label key={label} className="orrery-attn__option">
               <input
                 type="radio"
                 name={field.key}
@@ -274,7 +274,7 @@ function Field({
                 checked={value === choice}
                 onChange={() => onChange(choice)}
               />
-              <span className="orca-attn__option-text">
+              <span className="orrery-attn__option-text">
                 <Text style="body">{label}</Text>
               </span>
             </label>
@@ -283,10 +283,10 @@ function Field({
       );
     case "number":
       return (
-        <label className="orca-attn__free orca-attn__field">
+        <label className="orrery-attn__free orrery-attn__field">
           {heading}
           <input
-            className={`orca-input ${textClass("body")}`}
+            className={`orrery-input ${textClass("body")}`}
             type="number"
             disabled={disabled}
             aria-label={title}
@@ -300,10 +300,10 @@ function Field({
       );
     case "text":
       return (
-        <label className="orca-attn__free orca-attn__field">
+        <label className="orrery-attn__free orrery-attn__field">
           {heading}
           <input
-            className={`orca-input ${textClass("body")}`}
+            className={`orrery-input ${textClass("body")}`}
             type="text"
             disabled={disabled}
             aria-label={title}

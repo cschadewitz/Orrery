@@ -1,6 +1,6 @@
 /** Strict revision RPC shapes. Export/registration is reserved until the production service is integrated. */
 import { z } from "zod";
-import { WorkflowInputSchemaSchema } from "@orca/core/schemas";
+import { WorkflowInputSchemaSchema } from "@orrery/core/schemas";
 
 const id = z.string().min(1).max(1024);
 const json: z.ZodType<unknown> = z.lazy(() =>

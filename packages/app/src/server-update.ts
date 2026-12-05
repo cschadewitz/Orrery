@@ -6,7 +6,7 @@
  * reports, in `hello.deployment`, that the managed server updater launched it and where that
  * updater is; that is a hint. The person enters the updater's two paths themselves and
  * approves them for that SSH profile, host key and workspace; the app runs only an approved
- * updater named `orca-release.py`, and refuses when the daemon's hint does not match it. Every
+ * updater named `orrery-release.py`, and refuses when the daemon's hint does not match it. Every
  * approval and update names one preview main made, and main rechecks the connection against
  * it. The update is that updater run on the server over the profile's own SSH connection
  * (`SshTunnel.exec`: the pinned host key, the person's key, no forwards), exactly the command
@@ -18,16 +18,16 @@
  * versions, the update lock shared with the server's timer (#878), and the admission barrier
  * that refuses while work is running and never cancels it.
  *
- * The updater's outcome is read from its exit and its `orca-release: ` error line, which is
+ * The updater's outcome is read from its exit and its `orrery-release: ` error line, which is
  * the server's own text and is shown as it is. ssh's own failure lines are never shown; they
  * become a refusal code (`SshTunnel.exec`).
  */
-import type { ServerRing } from "@orca/protocol";
+import type { ServerRing } from "@orrery/protocol";
 
 /** The versions the app offers to put on a server: a release tag's numbers. */
 export const SERVER_UPDATE_VERSION = /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/;
-/** The updater prints its failures as `orca-release: <message>` on stderr, and exits 1. */
-const UPDATER_ERROR = /^orca-release: (.*)$/;
+/** The updater prints its failures as `orrery-release: <message>` on stderr, and exits 1. */
+const UPDATER_ERROR = /^orrery-release: (.*)$/;
 /** Progress lines kept for the dialog; the server's output is short, but never unbounded. */
 export const SERVER_UPDATE_MAX_LINES = 200;
 
@@ -68,7 +68,7 @@ export interface ServerUpdateRequest {
 }
 
 /** The only updater file the app runs on a server, whatever directory the person names. */
-export const SERVER_UPDATER_NAME = "orca-release.py";
+export const SERVER_UPDATER_NAME = "orrery-release.py";
 
 /** How one update attempt ended, as the dialog says it. */
 export type ServerUpdateOutcome =
@@ -140,7 +140,7 @@ export function serverUpdateCommand(deployment: ServerUpdaterPaths, version: str
   ];
 }
 
-/** The updater's last `orca-release:` message, if it printed one. */
+/** The updater's last `orrery-release:` message, if it printed one. */
 export function updaterError(lines: readonly ServerUpdateProgress[]): string | undefined {
   for (let i = lines.length - 1; i >= 0; i--) {
     const entry = lines[i]!;
@@ -163,9 +163,9 @@ export function samePaths(a: ServerUpdaterPaths | undefined, b: ServerUpdaterPat
  * the command started (a dropped connection, a signal) is `unknown`, never "nothing changed";
  * a success is only provisional here, until a fresh hello confirms it (`ServerUpdater`).
  *
- * The messages matched are `orca-release.py`'s own: `Busy: update.lock` (another update
+ * The messages matched are `orrery-release.py`'s own: `Busy: update.lock` (another update
  * holds the lock), `Busy: admission.lock` and `Daemon busy:` (work is running; the CLI path's
- * blocker), an unmanaged ORCA process blocking activation, and `Activation failed; previous
+ * blocker), an unmanaged Orrery process blocking activation, and `Activation failed; previous
  * release restored and healthy`.
  */
 export function classifyServerUpdate(
@@ -186,7 +186,7 @@ export function classifyServerUpdate(
   if (
     /^Busy: admission\.lock\b/.test(detail) ||
     /^Daemon busy:/.test(detail) ||
-    /^Unmanaged ORCA process blocks activation/.test(detail)
+    /^Unmanaged Orrery process blocks activation/.test(detail)
   )
     return { status: "work-running", detail };
   return { status: "failed", detail, restored: /previous release restored and healthy/.test(detail) };

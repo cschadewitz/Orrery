@@ -11,11 +11,11 @@
  *   node agent.js --version    print the agent's version
  *
  * Environment (set by the harness from agents/stand-in.json):
- *   ORCA_BENCH_MODEL_URL    the gateway base URL for this agent
- *   ORCA_BENCH_MODEL_TOKEN  this agent's own gateway token
- *   ORCA_BENCH_MODEL        the model id to ask for
+ *   ORRERY_BENCH_MODEL_URL    the gateway base URL for this agent
+ *   ORRERY_BENCH_MODEL_TOKEN  this agent's own gateway token
+ *   ORRERY_BENCH_MODEL        the model id to ask for
  *
- * The ACP SDK is a dependency of `@orca/testing`, not of the repository root, and `tools/` has no
+ * The ACP SDK is a dependency of `@orrery/testing`, not of the repository root, and `tools/` has no
  * manifest of its own, so it is resolved from that package.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -66,13 +66,13 @@ async function runTool(cwd, call) {
 }
 
 async function askModel(messages) {
-  const base = process.env.ORCA_BENCH_MODEL_URL;
-  if (!base) throw new Error("ORCA_BENCH_MODEL_URL is not set");
+  const base = process.env.ORRERY_BENCH_MODEL_URL;
+  if (!base) throw new Error("ORRERY_BENCH_MODEL_URL is not set");
   const response = await fetch(`${base}/v1/messages`, {
     method: "POST",
     redirect: "error",
-    headers: { "content-type": "application/json", "x-api-key": process.env.ORCA_BENCH_MODEL_TOKEN ?? "" },
-    body: JSON.stringify({ model: process.env.ORCA_BENCH_MODEL ?? "", max_tokens: 4096, tools: TOOLS, messages }),
+    headers: { "content-type": "application/json", "x-api-key": process.env.ORRERY_BENCH_MODEL_TOKEN ?? "" },
+    body: JSON.stringify({ model: process.env.ORRERY_BENCH_MODEL ?? "", max_tokens: 4096, tools: TOOLS, messages }),
   });
   const body = await response.json().catch(() => undefined);
   if (!response.ok || body?.type !== "message")
@@ -91,11 +91,11 @@ async function main() {
   const sessions = new Map();
 
   const app = acp
-    .agent({ name: "orca-memory-bench-stand-in" })
+    .agent({ name: "orrery-memory-bench-stand-in" })
     .onRequest(acp.methods.agent.initialize, () => ({
       protocolVersion: acp.PROTOCOL_VERSION,
       agentCapabilities: { loadSession: false },
-      agentInfo: { name: "orca-memory-bench-stand-in", version: STAND_IN_AGENT_VERSION },
+      agentInfo: { name: "orrery-memory-bench-stand-in", version: STAND_IN_AGENT_VERSION },
     }))
     .onRequest(acp.methods.agent.authenticate, () => ({}))
     .onRequest(acp.methods.agent.session.new, (ctx) => {

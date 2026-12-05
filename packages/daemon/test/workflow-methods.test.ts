@@ -5,12 +5,12 @@
  * That is the point of this file: the viewer (#177) is specified against `ai-sdlc` and
  * `program`, so a test that invented its own two-node workflow would prove the projection
  * compiles and nothing about the graphs anyone will actually open. The workflows are loaded
- * from `workflows/*.yaml` exactly as `orca serve` loads them, so a change to one of those
+ * from `workflows/*.yaml` exactly as `orrery serve` loads them, so a change to one of those
  * files that the wire cannot express fails here.
  */
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { OrcaError, loadWorkflows, parseWorkflow } from "@orca/core";
+import { OrreryError, loadWorkflows, parseWorkflow } from "@orrery/core";
 import {
   HelloResultSchema,
   PROTOCOL_VERSION,
@@ -19,8 +19,8 @@ import {
   WorkflowsGetResultSchema,
   WorkflowsListResultSchema,
   type WorkflowView,
-} from "@orca/protocol";
-import { ReadModel, dispatch, methods, type MethodContext } from "@orca/daemon";
+} from "@orrery/protocol";
+import { ReadModel, dispatch, methods, type MethodContext } from "@orrery/daemon";
 import { fixture, type Fixture } from "./fixture.js";
 
 const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -57,7 +57,7 @@ beforeAll(async () => {
     f.orchestrator.workflows.register(def);
   f.orchestrator.workflows.register(parseWorkflow(SDLC, "sdlc.yaml"));
   reads = new ReadModel({ orchestrator: f.orchestrator });
-  ctx = { orcaVersion: "0.2.0-test", capabilities: ["runs.read"], storeDir: "/work/orca/.orca", reads };
+  ctx = { orreryVersion: "0.2.0-test", capabilities: ["runs.read"], storeDir: "/work/orrery/.orrery", reads };
 });
 
 async function call(method: string, params?: unknown) {
@@ -243,7 +243,7 @@ edges: [{ from: s, to: e }]
   it("answers WORKFLOW_NOT_FOUND for an id it has never heard of", async () => {
     expect((await call("workflows.get", { id: "nope" })).error?.code).toBe("WORKFLOW_NOT_FOUND");
     expect((await call("workflows.get", { id: "ai-sdlc::plan" })).error?.code).toBe("WORKFLOW_NOT_FOUND");
-    await expect(reads.workflowsGet({ id: "nope" })).rejects.toThrow(OrcaError);
+    await expect(reads.workflowsGet({ id: "nope" })).rejects.toThrow(OrreryError);
   });
 });
 
@@ -299,7 +299,7 @@ describe("runs.get traversal", () => {
 describe("hello", () => {
   it("advertises both workflow methods as reads, so --read-only answers them", async () => {
     const r = HelloResultSchema.parse((await call("hello", { client: "test/1", protocol: PROTOCOL_VERSION })).result);
-    // This context has no `control`, which is exactly what `orca serve --read-only` builds.
+    // This context has no `control`, which is exactly what `orrery serve --read-only` builds.
     expect(r.capabilities).toEqual(["runs.read"]);
     expect(r.methods).toContain("workflows.list");
     expect(r.methods).toContain("workflows.get");

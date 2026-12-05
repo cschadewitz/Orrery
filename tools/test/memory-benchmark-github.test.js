@@ -160,7 +160,7 @@ describe("memory benchmark: what GitHub is asked for the history", () => {
           accept: "application/vnd.github+json",
           authorization: `Bearer ${TOKEN}`,
           "x-github-api-version": "2022-11-28",
-          "user-agent": "orca-memory-benchmark",
+          "user-agent": "orrery-memory-benchmark",
         },
         redirect: "manual",
       },

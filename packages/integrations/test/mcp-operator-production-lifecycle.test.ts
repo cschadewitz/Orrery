@@ -11,7 +11,7 @@ import {
   RunsGetResultSchema,
   RunsContinueResultSchema,
   RevisionResultSchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import {
   ProductionFixture,
   accepted,
@@ -46,7 +46,7 @@ describe.each(transports)("compiled production lifecycle via %s", (transport) =>
 
   it("F01 authenticates actual discovery and backing HTTP/WS parity without inventing capabilities", async () => {
     const peer = await f.connect(transport);
-    const discovery = OperatorDiscoverySchema.parse(await tool(peer.client, "discover_orca", {}));
+    const discovery = OperatorDiscoverySchema.parse(await tool(peer.client, "discover_orrery", {}));
     expect(discovery.principalId).toBe("acceptance-owner");
     const socket = await f.socket();
     const http = OperatorDiscoverySchema.parse(rpcResult(await f.rpc("operator.discover", {})));

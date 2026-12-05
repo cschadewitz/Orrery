@@ -1,5 +1,5 @@
 /** Same-window replacement startup validation using the existing whole-image verifier. */
-import type { ClosedUpdateWindow } from "@orca/protocol/update-window";
+import type { ClosedUpdateWindow } from "@orrery/protocol/update-window";
 import type { MacFixedPathRecovery, FixedStartupIdentity } from "./mac-fixed-path-recovery.js";
 import { MacRestartVerification, type MacRestartProcess, type MacRestartResult } from "./mac-update-restart.js";
 import { macBounded, macAbortable } from "./mac-candidate-download.js";

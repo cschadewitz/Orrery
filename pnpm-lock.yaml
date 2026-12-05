@@ -189,7 +189,7 @@ importers:
       '@modelcontextprotocol/core':
         specifier: 2.4.0
         version: 2.4.0
-      '@orca/eslint-config':
+      '@orrery/eslint-config':
         specifier: workspace:*
         version: link:tools/eslint-config
       '@playwright/test':
@@ -231,7 +231,7 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(supports-color@7.2.0)(zod@4.6.7)
-      '@orca/core':
+      '@orrery/core':
         specifier: workspace:*
         version: link:../core
       ws:
@@ -244,10 +244,13 @@ importers:
 
   packages/app:
     dependencies:
-      '@orca/design':
+      '@orrery/core':
+        specifier: workspace:*
+        version: link:../core
+      '@orrery/design':
         specifier: workspace:*
         version: link:../design
-      '@orca/protocol':
+      '@orrery/protocol':
         specifier: workspace:*
         version: link:../protocol
       electron-updater:
@@ -269,7 +272,7 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@orca/daemon':
+      '@orrery/daemon':
         specifier: workspace:*
         version: link:../daemon
       '@testing-library/react':
@@ -302,28 +305,28 @@ importers:
 
   packages/cli:
     dependencies:
-      '@orca/agents':
+      '@orrery/agents':
         specifier: workspace:*
         version: link:../agents
-      '@orca/core':
+      '@orrery/core':
         specifier: workspace:*
         version: link:../core
-      '@orca/daemon':
+      '@orrery/daemon':
         specifier: workspace:*
         version: link:../daemon
-      '@orca/engine':
+      '@orrery/engine':
         specifier: workspace:*
         version: link:../engine
-      '@orca/integrations':
+      '@orrery/integrations':
         specifier: workspace:*
         version: link:../integrations
-      '@orca/protocol':
+      '@orrery/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@orca/store':
+      '@orrery/store':
         specifier: workspace:*
         version: link:../store
-      '@orca/testing':
+      '@orrery/testing':
         specifier: workspace:*
         version: link:../testing
       yaml:
@@ -341,19 +344,19 @@ importers:
 
   packages/daemon:
     dependencies:
-      '@orca/agents':
+      '@orrery/agents':
         specifier: workspace:*
         version: link:../agents
-      '@orca/core':
+      '@orrery/core':
         specifier: workspace:*
         version: link:../core
-      '@orca/engine':
+      '@orrery/engine':
         specifier: workspace:*
         version: link:../engine
-      '@orca/protocol':
+      '@orrery/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@orca/store':
+      '@orrery/store':
         specifier: workspace:*
         version: link:../store
       ws:
@@ -374,13 +377,13 @@ importers:
 
   packages/engine:
     dependencies:
-      '@orca/agents':
+      '@orrery/agents':
         specifier: workspace:*
         version: link:../agents
-      '@orca/core':
+      '@orrery/core':
         specifier: workspace:*
         version: link:../core
-      '@orca/store':
+      '@orrery/store':
         specifier: workspace:*
         version: link:../store
       zod:
@@ -399,19 +402,19 @@ importers:
       '@modelcontextprotocol/server':
         specifier: 2.4.0
         version: 2.4.0
-      '@orca/agents':
+      '@orrery/agents':
         specifier: workspace:*
         version: link:../agents
-      '@orca/core':
+      '@orrery/core':
         specifier: workspace:*
         version: link:../core
-      '@orca/engine':
+      '@orrery/engine':
         specifier: workspace:*
         version: link:../engine
-      '@orca/protocol':
+      '@orrery/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@orca/store':
+      '@orrery/store':
         specifier: workspace:*
         version: link:../store
       zod:
@@ -429,7 +432,7 @@ importers:
 
   packages/protocol:
     dependencies:
-      '@orca/core':
+      '@orrery/core':
         specifier: workspace:*
         version: link:../core
       zod:
@@ -438,7 +441,7 @@ importers:
 
   packages/store:
     dependencies:
-      '@orca/core':
+      '@orrery/core':
         specifier: workspace:*
         version: link:../core
       zod:
@@ -450,13 +453,13 @@ importers:
       '@agentclientprotocol/sdk':
         specifier: ^2.8.0
         version: 2.8.0(patch_hash=e885d8121a90acf5486a359abb277cbf4142449331ecad1dce7bb60210abc537)(@modelcontextprotocol/server@2.4.0)(zod@4.6.7)
-      '@orca/agents':
+      '@orrery/agents':
         specifier: workspace:*
         version: link:../agents
-      '@orca/core':
+      '@orrery/core':
         specifier: workspace:*
         version: link:../core
-      '@orca/store':
+      '@orrery/store':
         specifier: workspace:*
         version: link:../store
       yaml:

@@ -6,7 +6,7 @@ import {
   type MacRecoveryJournal,
   type MacReplacementPorts,
 } from "./mac-replacement-recovery.js";
-import type { RuntimeMaintenanceTargetSchema } from "@orca/protocol";
+import type { RuntimeMaintenanceTargetSchema } from "@orrery/protocol";
 import type { z } from "zod";
 import { macAbortable, macBounded } from "./mac-candidate-download.js";
 

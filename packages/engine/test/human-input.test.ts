@@ -1,9 +1,9 @@
 /** Persisted human input: `pause` mode parks a run (and its parents), `answer()` + `resume()` continue it. */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost } from "@orca/agents";
-import { FakeClock, parseWorkflow, TemplateRegistry, toGateOption, WorkflowRegistry } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orca/engine";
-import { memoryStores, fileStores, type Stores } from "@orca/store";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
+import { FakeClock, parseWorkflow, TemplateRegistry, toGateOption, WorkflowRegistry } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
+import { memoryStores, fileStores, type Stores } from "@orrery/store";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,7 +46,7 @@ const nodes = (s: {
 describe("pause mode", () => {
   for (const storage of ["memory", "file"] as const) {
     it(`${storage}: a workflow gate survives more than one agent turn deadline and a new interpreter`, async () => {
-      const dir = storage === "file" ? await mkdtemp(join(tmpdir(), "orca-durable-gate-")) : undefined;
+      const dir = storage === "file" ? await mkdtemp(join(tmpdir(), "orrery-durable-gate-")) : undefined;
       try {
         const first = make([GATED], dir ? fileStores(dir) : memoryStores());
         const parked = await first.orchestrator.startAndRun({ workflowId: "gated" });
@@ -62,7 +62,7 @@ describe("pause mode", () => {
       }
     });
     it(`${storage}: concurrent conflicting answers from separate interpreters accept exactly one`, async () => {
-      const dir = storage === "file" ? await mkdtemp(join(tmpdir(), "orca-answer-")) : undefined;
+      const dir = storage === "file" ? await mkdtemp(join(tmpdir(), "orrery-answer-")) : undefined;
       try {
         const stores = dir ? fileStores(dir) : memoryStores();
         const first = make([GATED], stores).orchestrator;

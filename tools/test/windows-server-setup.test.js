@@ -1,7 +1,7 @@
 /**
- * tools/deploy/orca-server-setup.ps1 (#1238) verifies the Windows server bundle on the host by
+ * tools/deploy/orrery-server-setup.ps1 (#1238) verifies the Windows server bundle on the host by
  * itself, so its pins must be the ones the rest of the release trusts: the Windows release
- * workflow's signer and cosign, and orca-release.py's carried Sigstore roots. Its behaviour runs
+ * workflow's signer and cosign, and orrery-release.py's carried Sigstore roots. Its behaviour runs
  * on Windows in the Windows server bundle check (tools/deploy/tests/windows-setup/run.ps1).
  */
 import { readFileSync } from "node:fs";
@@ -10,8 +10,8 @@ import { expect, it } from "vitest";
 
 const { parse } = createRequire(new URL("../../packages/cli/package.json", import.meta.url))("yaml");
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
-const setup = read("tools/deploy/orca-server-setup.ps1");
-const adapter = read("tools/deploy/orca-release.py");
+const setup = read("tools/deploy/orrery-server-setup.ps1");
+const adapter = read("tools/deploy/orrery-release.py");
 const value = (name) => setup.match(new RegExp(`^\\$${name} = "([^"]*)"$`, "m"))?.[1];
 
 it("trusts exactly the Windows release workflow's signer and cosign", () => {
@@ -44,7 +44,7 @@ it("fetches a release's Windows bundle only by the record its release workflow w
   );
 });
 
-it("accepts a carried Sigstore root only by the pins orca-release.py has", () => {
+it("accepts a carried Sigstore root only by the pins orrery-release.py has", () => {
   const pins = (text) => [...text.matchAll(/"([0-9a-f]{64})"/g)].map((match) => match[1]);
   const ours = pins(setup.match(/\$TrustedRootSha256 = @\(([^)]*)\)/)[1]);
   expect(ours).toEqual(pins(adapter.match(/TRUSTED_ROOT_SHA256 = \(([^)]*)\)/)[1]));
@@ -55,8 +55,8 @@ it("accepts a carried Sigstore root only by the pins orca-release.py has", () =>
 it("is run end to end on Windows by the Windows server bundle check, in Windows PowerShell", () => {
   const check = parse(read(".github/workflows/windows-server-bundle.yml"));
   for (const path of [
-    "tools/deploy/orca-server-setup.ps1",
-    "tools/deploy/orca-windows-ssh.ps1",
+    "tools/deploy/orrery-server-setup.ps1",
+    "tools/deploy/orrery-windows-ssh.ps1",
     "tools/deploy/tests/windows-setup/**",
   ])
     expect(check.on.pull_request.paths).toContain(path);
@@ -82,14 +82,14 @@ it("gives the client's Windows setup session longer than every download deadline
 
 it("documents the OpenSSH Server bootstrap as a checked download, ships it, and tests it on Windows", () => {
   const docs = read("docs/MULTI-MACHINE.md");
-  expect(docs).toContain("orca-cli remote windows-ssh");
+  expect(docs).toContain("orrery remote windows-ssh");
   // Never a download piped into an elevated session.
   expect(docs).not.toMatch(/\|\s*iex\b|Invoke-Expression/);
   const builder = parse(read("packages/app/electron-builder.yml"));
   const setup = builder.extraResources.find((entry) => entry.to === "server-setup");
-  expect(setup.filter).toContain("orca-windows-ssh.ps1");
+  expect(setup.filter).toContain("orrery-windows-ssh.ps1");
   // Its digest is the shipped copy's: the same bytes on every checkout.
-  expect(read(".gitattributes")).toMatch(/^tools\/deploy\/orca-windows-ssh\.ps1 text eol=lf$/m);
-  expect(read("tools/deploy/orca-windows-ssh.ps1")).toContain("Windows Update");
+  expect(read(".gitattributes")).toMatch(/^tools\/deploy\/orrery-windows-ssh\.ps1 text eol=lf$/m);
+  expect(read("tools/deploy/orrery-windows-ssh.ps1")).toContain("Windows Update");
   expect(read("tools/deploy/tests/windows-setup/run.ps1")).toContain('"openssh.ps1"');
 });

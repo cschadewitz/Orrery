@@ -1,5 +1,5 @@
 /**
- * `orca claims ...` - who owns which work item, and taking an item away from a run that died.
+ * `orrery claims ...` - who owns which work item, and taking an item away from a run that died.
  *
  *   claims [--run <runId>] [--json]           list held claims with the owning run's status
  *   claims release <workItemId> [--force]     free the item; refused while its owner could still resume
@@ -9,7 +9,7 @@
  * When a run is gone for good - cancelled, its log rolled back, its workflow deleted - a fresh
  * dispatcher over the same items reports every one of them as `claimed`; this is the way out.
  */
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import { bootstrap } from "../bootstrap.js";
 import type { CommandContext } from "./index.js";
 
@@ -39,16 +39,16 @@ export async function claimsCommand(ctx: CommandContext): Promise<number> {
     case "release": {
       const workItemId = args[0];
       if (!workItemId)
-        throw new OrcaError(
+        throw new OrreryError(
           "CONFIG_INVALID",
-          "claims release needs a work item id (orca claims release <workItemId> [--force])",
+          "claims release needs a work item id (orrery claims release <workItemId> [--force])",
         );
       const released = await app.orchestrator.releaseClaim(workItemId, { force: Boolean(ctx.flags.force) });
       if (json) return (ctx.out(JSON.stringify(released, null, 2)), 0);
       ctx.out(`released ${workItemId} from run ${released.runId} (${released.owner}, branch ${released.branch})`);
       // The claim decides who may launch the item; its status is projected from the owning
       // run's log, and a dead run's log never moves on. Say so rather than let the operator
-      // wonder why `orca plan dispatch` still does not offer the item.
+      // wonder why `orrery plan dispatch` still does not offer the item.
       const item = await app.orchestrator.stores.workItems.get(workItemId);
       if (item?.status === "in-progress")
         ctx.err(
@@ -58,6 +58,6 @@ export async function claimsCommand(ctx: CommandContext): Promise<number> {
     }
 
     default:
-      throw new OrcaError("CONFIG_INVALID", `unknown claims subcommand '${sub}' (list, release)`);
+      throw new OrreryError("CONFIG_INVALID", `unknown claims subcommand '${sub}' (list, release)`);
   }
 }

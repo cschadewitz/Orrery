@@ -1,10 +1,10 @@
-/** `orca auth issue --judge-disclosure` writes the owner's plain-rule judge disclosure grant (#701). */
+/** `orrery auth issue --judge-disclosure` writes the owner's plain-rule judge disclosure grant (#701). */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { plainRuleDisclosureQuery } from "@orca/agents/review-judge";
-import { openAuthDirectory } from "@orca/daemon";
+import { plainRuleDisclosureQuery } from "@orrery/agents/review-judge";
+import { openAuthDirectory } from "@orrery/daemon";
 import { authCommand } from "../src/commands/auth.js";
 import type { CommandContext } from "../src/commands/index.js";
 
@@ -16,7 +16,7 @@ const judge = {
 };
 async function writeConfig(withJudge: boolean) {
   await writeFile(
-    join(dir, "orca.config.yaml"),
+    join(dir, "orrery.config.yaml"),
     [
       "version: 1",
       "workflows: []",
@@ -39,7 +39,7 @@ async function writeConfig(withJudge: boolean) {
   );
 }
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "orca-auth-disclosure-"));
+  dir = await mkdtemp(join(tmpdir(), "orrery-auth-disclosure-"));
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

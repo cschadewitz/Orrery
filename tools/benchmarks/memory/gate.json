@@ -3,7 +3,7 @@
   "revision": 1,
   "arms": {
     "baseline": "agent-memory",
-    "candidates": ["orca-memory", "both"]
+    "candidates": ["orrery-memory", "both"]
   },
   "configurations": {
     "mustPass": ["claude-code", "codex"],

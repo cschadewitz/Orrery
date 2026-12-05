@@ -39,7 +39,7 @@ const sdkRow = (extra = {}) => ({
   ...extra,
 });
 const sdkReceipt = (extra = {}) => ({
-  format: "orca-enforcement-receipt/1",
+  format: "orrery-enforcement-receipt/1",
   kind: "installed",
   driver: "claude-agent-sdk",
   agent: "claude-sdk",

@@ -30,7 +30,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const tmp = () => {
-  const dir = mkdtempSync(join(tmpdir(), "orca-courier-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-courier-"));
   dirs.push(dir);
   return dir;
 };
@@ -55,7 +55,7 @@ function internet(overrides: { record?: Record<string, unknown>; cosign?: Buffer
     draft: false,
     prerelease: false,
     tag_name: `v${VERSION}`,
-    body: `notes\n<!-- orca-server-run: 42 sha256:${digests[0]} sha256:${digests[1]} sha256:${digests[2]} -->`,
+    body: `notes\n<!-- orrery-server-run: 42 sha256:${digests[0]} sha256:${digests[1]} sha256:${digests[2]} -->`,
     assets: Object.entries(files).map(([name, data]) => ({
       name,
       digest: `sha256:${sha(data)}`,
@@ -109,7 +109,7 @@ function internet(overrides: { record?: Record<string, unknown>; cosign?: Buffer
 
 describe("the courier's pins", () => {
   it("match the host's adapter exactly", () => {
-    const adapter = readFileSync(new URL("../../../tools/deploy/orca-release.py", import.meta.url), "utf8");
+    const adapter = readFileSync(new URL("../../../tools/deploy/orrery-release.py", import.meta.url), "utf8");
     expect(adapter).toContain(`BUNDLE_REPOSITORY = "${BUNDLE_REPOSITORY}"`);
     expect(adapter).toContain(`COSIGN_VERSION = "${COSIGN_VERSION}"`);
     expect(adapter).toContain(`PUSHED_TRUSTED_ROOT = "${TRUSTED_ROOT_FILE}"`);
@@ -246,7 +246,7 @@ describe("pushCourier", () => {
       }),
     };
   };
-  const OWN = /^\.cache\/orca-courier\/[0-9a-f]{32}$/;
+  const OWN = /^\.cache\/orrery-courier\/[0-9a-f]{32}$/;
 
   it("pushes every file into a directory it made, by a name it chose, and checks each arrived intact", async () => {
     const { transport, commands, uploads } = host();
@@ -289,13 +289,13 @@ describe("pushCourier", () => {
   it("removes nothing but a directory of its own shape", async () => {
     const { transport, commands } = host();
     await dropCourier(transport, { relative: "/", path: "/" });
-    await dropCourier(transport, { relative: ".cache/orca-courier/../..", path: "/" });
+    await dropCourier(transport, { relative: ".cache/orrery-courier/../..", path: "/" });
     expect(commands).toEqual([]);
   });
 });
 
 describe("setupCommand with a pushed bundle", () => {
-  const confirmed = { account: "casey", root: "/home/casey/.local/share/orca-server", current: null };
+  const confirmed = { account: "casey", root: "/home/casey/.local/share/orrery-server", current: null };
   it("passes the scratch directory as an offline --bundle, and refuses anything else", () => {
     expect(setupCommand(VERSION, 6722, confirmed, "/tmp/tmp.Ab12Cd").slice(-3)).toEqual([
       "--bundle",

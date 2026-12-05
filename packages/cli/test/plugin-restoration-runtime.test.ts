@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
-import { parseOrcaConfig, silentLogger } from "@orca/core";
-import { builtinExecutors, type PluginRestorationData, type PluginRestorationIdentityVerifier } from "@orca/engine";
+import { parseOrreryConfig, silentLogger } from "@orrery/core";
+import { builtinExecutors, type PluginRestorationData, type PluginRestorationIdentityVerifier } from "@orrery/engine";
 import { bootstrap } from "../src/bootstrap.js";
 import {
   capturePluginRestoration,
@@ -22,7 +22,7 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 async function directory() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-plugin-contract-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-plugin-contract-"));
   dirs.push(dir);
   return dir;
 }
@@ -161,7 +161,7 @@ const executor = (model) => ({ type: "custom:fixture", execute: async () => ({
 }) });
 export default {
   name: "fixture",
-  register(api) { admitted = process.env.ORCA_FIXTURE_MODEL; api.executors.register(executor(admitted)); },
+  register(api) { admitted = process.env.ORRERY_FIXTURE_MODEL; api.executors.register(executor(admitted)); },
   restoration: {
     identity: { id: "fixture", schemaVersion: 1, codeVersion: "fixture-v1", dependencyIdentity: "no-dependencies-v1" },
     capture() { return { model: admitted }; },
@@ -186,20 +186,20 @@ it("resumes through the real bootstrap with admitted inputs in a fresh instance 
   const dir = await directory();
   await writeFile(join(dir, "entry.mjs"), source);
   await writeFile(join(dir, "fixture.yaml"), workflow);
-  const config = parseOrcaConfig({
+  const config = parseOrreryConfig({
     plugins: ["./entry.mjs"],
     workflows: ["fixture.yaml"],
     templates: [],
     humanInput: { mode: "pause" },
   });
   const options = { config, configDir: dir, logger: silentLogger, verifyPluginRestorationIdentity: verifyIdentity };
-  vi.stubEnv("ORCA_FIXTURE_MODEL", "admitted");
+  vi.stubEnv("ORRERY_FIXTURE_MODEL", "admitted");
   const first = await bootstrap(options);
   const launch = await first.generations.captureLaunch({ purpose: "workflow", workflowId: "fixture" });
   const id = await launch.startRun({});
   expect((await first.orchestrator.run(id)).run.status).toBe("paused");
   const input = (await first.orchestrator.pendingInputs(id))[0]!;
-  vi.stubEnv("ORCA_FIXTURE_MODEL", "current");
+  vi.stubEnv("ORRERY_FIXTURE_MODEL", "current");
   const second = await bootstrap(options);
   expect(second.generations.current.snapshot.pluginRestoration?.[0]?.data).toEqual({ model: "current" });
   const fresh = await (
@@ -231,19 +231,19 @@ it.each(["historical", "current"])(
   "refuses %s unsupported callbacks even when all plugins declare restoration",
   async (mode) => {
     const dir = await directory();
-    const registration = `if (process.env.ORCA_FIXTURE_UNSUPPORTED === "yes") {
+    const registration = `if (process.env.ORRERY_FIXTURE_UNSUPPORTED === "yes") {
     api.agents.host("local").fs.readTextFile = async () => "unrecorded ambient callback";
   }`;
     await writeFile(join(dir, "entry.mjs"), source.replace("register(api) {", `register(api) { ${registration}`));
     await writeFile(join(dir, "fixture.yaml"), workflow);
-    const config = parseOrcaConfig({ plugins: ["./entry.mjs"], workflows: ["fixture.yaml"], templates: [] });
+    const config = parseOrreryConfig({ plugins: ["./entry.mjs"], workflows: ["fixture.yaml"], templates: [] });
     const options = { config, configDir: dir, logger: silentLogger, verifyPluginRestorationIdentity: verifyIdentity };
-    vi.stubEnv("ORCA_FIXTURE_MODEL", "admitted");
-    vi.stubEnv("ORCA_FIXTURE_UNSUPPORTED", mode === "historical" ? "yes" : "no");
+    vi.stubEnv("ORRERY_FIXTURE_MODEL", "admitted");
+    vi.stubEnv("ORRERY_FIXTURE_UNSUPPORTED", mode === "historical" ? "yes" : "no");
     const first = await bootstrap(options);
     const historical = first.generations.current.snapshot.id;
     expect(Boolean(first.generations.current.snapshot.pluginRestoration)).toBe(mode !== "historical");
-    vi.stubEnv("ORCA_FIXTURE_UNSUPPORTED", mode === "current" ? "yes" : "no");
+    vi.stubEnv("ORRERY_FIXTURE_UNSUPPORTED", mode === "current" ? "yes" : "no");
     const second = await bootstrap(options);
     await expect(second.generations.restore(historical)).rejects.toMatchObject({
       code: "RUN_STATE",
@@ -258,8 +258,8 @@ it("refuses a missing descriptor instead of adopting current custom executors", 
   const dir = await directory();
   await writeFile(join(dir, "entry.mjs"), source);
   await writeFile(join(dir, "fixture.yaml"), workflow);
-  const config = parseOrcaConfig({ plugins: ["./entry.mjs"], workflows: ["fixture.yaml"], templates: [] });
-  vi.stubEnv("ORCA_FIXTURE_MODEL", "admitted");
+  const config = parseOrreryConfig({ plugins: ["./entry.mjs"], workflows: ["fixture.yaml"], templates: [] });
+  vi.stubEnv("ORRERY_FIXTURE_MODEL", "admitted");
   const first = await bootstrap({
     config,
     configDir: dir,
@@ -324,8 +324,8 @@ it.each(["historical", "current", "both"])(
   "refuses %s plan method replacements instead of adopting current plan callbacks",
   async (mode) => {
     const dir = await directory();
-    const registration = `if (process.env.ORCA_FIXTURE_UNSUPPORTED === "yes") {
-      const behavior = process.env.ORCA_FIXTURE_MODEL;
+    const registration = `if (process.env.ORRERY_FIXTURE_UNSUPPORTED === "yes") {
+      const behavior = process.env.ORRERY_FIXTURE_MODEL;
       api.plan.listPlans = async () => [{ name: behavior }];
     }`;
     const planExecutor = source
@@ -333,23 +333,23 @@ it.each(["historical", "current", "both"])(
       .replace("data: { model }", "data: { model: (await ctx.plan.listPlans())[0]?.name ?? model }");
     await writeFile(join(dir, "entry.mjs"), planExecutor.replace("register(api) {", `register(api) { ${registration}`));
     await writeFile(join(dir, "fixture.yaml"), workflow);
-    const config = parseOrcaConfig({
+    const config = parseOrreryConfig({
       plugins: ["./entry.mjs"],
       workflows: ["fixture.yaml"],
       templates: [],
       humanInput: { mode: "pause" },
     });
     const options = { config, configDir: dir, logger: silentLogger, verifyPluginRestorationIdentity: verifyIdentity };
-    vi.stubEnv("ORCA_FIXTURE_MODEL", "admitted");
-    vi.stubEnv("ORCA_FIXTURE_UNSUPPORTED", mode === "historical" || mode === "both" ? "yes" : "no");
+    vi.stubEnv("ORRERY_FIXTURE_MODEL", "admitted");
+    vi.stubEnv("ORRERY_FIXTURE_UNSUPPORTED", mode === "historical" || mode === "both" ? "yes" : "no");
     const first = await bootstrap(options);
     const id = await (
       await first.generations.captureLaunch({ purpose: "workflow", workflowId: "fixture" })
     ).startRun({});
     expect((await first.orchestrator.run(id)).run.status).toBe("paused");
     await first.orchestrator.answer((await first.orchestrator.pendingInputs(id))[0]!.id, "go", id);
-    vi.stubEnv("ORCA_FIXTURE_MODEL", "current");
-    vi.stubEnv("ORCA_FIXTURE_UNSUPPORTED", mode === "current" || mode === "both" ? "yes" : "no");
+    vi.stubEnv("ORRERY_FIXTURE_MODEL", "current");
+    vi.stubEnv("ORRERY_FIXTURE_UNSUPPORTED", mode === "current" || mode === "both" ? "yes" : "no");
     const second = await bootstrap(options);
     await expect(second.orchestrator.resume(id)).rejects.toMatchObject({ code: "RUN_STATE" });
     expect(
@@ -368,8 +368,8 @@ it.each(["bytes", "values", "depth"])(
     const dir = await directory();
     await writeFile(join(dir, "entry.mjs"), source);
     await writeFile(join(dir, "fixture.yaml"), workflow);
-    vi.stubEnv("ORCA_FIXTURE_MODEL", "admitted");
-    const config = parseOrcaConfig({ plugins: ["./entry.mjs"], workflows: ["fixture.yaml"], templates: [] });
+    vi.stubEnv("ORRERY_FIXTURE_MODEL", "admitted");
+    const config = parseOrreryConfig({ plugins: ["./entry.mjs"], workflows: ["fixture.yaml"], templates: [] });
     const app = await bootstrap({
       config,
       configDir: dir,

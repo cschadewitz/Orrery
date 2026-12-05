@@ -1,5 +1,5 @@
 /**
- * Which Claude Code a Claude Agent SDK session runs (#1124): ORCA hashes the image of its own
+ * Which Claude Code a Claude Agent SDK session runs (#1124): Orrery hashes the image of its own
  * `claude` child (`/proc/<pid>/exe`) once it has answered `initialize`, and compares it with the
  * digest pinned for this SDK version and the Claude Code version its preflight read. With
  * `required` (the agent's `nativeToolHook: experimental`) an unverified one is refused before
@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, OrcaError, type Logger } from "@orca/core";
+import { AgentSpecSchema, OrreryError, type Logger } from "@orrery/core";
 import {
   CLAUDE_AGENT_SDK_VERSION,
   CLAUDE_SDK_VERIFIED_PAIRS,
@@ -45,12 +45,12 @@ let dir: string;
 const children: ChildProcess[] = [];
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-attest-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-attest-")));
 });
 afterEach(async () => {
   for (const c of children.splice(0)) c.kill("SIGKILL");
   await Promise.all(sessions.splice(0).map((s) => s.close()));
-  // ORCA leaves its image copies read-only.
+  // Orrery leaves its image copies read-only.
   execFileSync("chmod", ["-R", "u+w", dir]);
   await rm(dir, { recursive: true, force: true });
 });
@@ -81,7 +81,7 @@ it("pins the Claude Agent SDK version this package depends on", async () => {
   }
 });
 
-describe.runIf(process.platform === "linux")("attesting ORCA's own child (#1124)", () => {
+describe.runIf(process.platform === "linux")("attesting Orrery's own child (#1124)", () => {
   const child = () => {
     const c = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
     children.push(c);
@@ -101,8 +101,8 @@ describe.runIf(process.platform === "linux")("attesting ORCA's own child (#1124)
     const c = child();
     const other = { ...nodePair(), images: { [`${process.platform}-${process.arch}`]: "0".repeat(64) } };
     const cases: [Parameters<typeof attestClaudeSdkRuntime>[0], RegExp][] = [
-      [{ pid: c.pid, claudeCodeVersion: "2.1.332", pairs: [other] }, /image it runs is not the one ORCA verified/],
-      [{ pid: c.pid, claudeCodeVersion: "2.1.999", pairs: [nodePair()] }, /2\.1\.999 .* is not a pair ORCA verified/],
+      [{ pid: c.pid, claudeCodeVersion: "2.1.332", pairs: [other] }, /image it runs is not the one Orrery verified/],
+      [{ pid: c.pid, claudeCodeVersion: "2.1.999", pairs: [nodePair()] }, /2\.1\.999 .* is not a pair Orrery verified/],
       [{ pid: c.pid, claudeCodeVersion: undefined, pairs: [nodePair()] }, /version is unknown/],
       [{ pid: c.pid, claudeCodeVersion: "2.1.332", pairs: [nodePair()], sdkVersion: "0.0.1" }, /is not a pair/],
       [{ pid: c.pid, claudeCodeVersion: "2.1.332", pairs: [nodePair()], platform: "darwin" }, /does not attest/],
@@ -165,10 +165,10 @@ describe.runIf(process.platform === "linux")("a session's Claude Code (#1124)", 
   });
 
   it("refuses a required one that is not verified, before any work, and leaves no process behind", async () => {
-    const error = await open({ required: true, pairs: [nodePair("2.1.000")] }).catch((e: unknown) => e as OrcaError);
-    expect(error).toBeInstanceOf(OrcaError);
+    const error = await open({ required: true, pairs: [nodePair("2.1.000")] }).catch((e: unknown) => e as OrreryError);
+    expect(error).toBeInstanceOf(OrreryError);
     expect(error).toMatchObject({ code: "NOT_SUPPORTED" });
-    expect((error as OrcaError).message).toMatch(/not one ORCA verified: Claude Code 2\.1\.332 .* is not a pair/);
+    expect((error as OrreryError).message).toMatch(/not one Orrery verified: Claude Code 2\.1\.332 .* is not a pair/);
     const log = await readFile(join(dir, "claude.log"), "utf8");
     expect(log).toContain('"subtype":"initialize"');
     expect(log).not.toContain('"type":"user"');
@@ -190,7 +190,7 @@ describe.runIf(process.platform === "linux")("a session's Claude Code (#1124)", 
     for (const end = Date.now() + 10_000; !results.length && Date.now() < end;)
       await new Promise((r) => setTimeout(r, 25));
     expect(results).toMatchObject([{ verified: false, sha256: NODE_DIGEST }]);
-    expect(warnings).toContain("the Claude Code this session runs is not one ORCA verified");
+    expect(warnings).toContain("the Claude Code this session runs is not one Orrery verified");
   });
 
   it("never runs, or believes, a path the CLI reports about itself", async () => {
@@ -206,7 +206,7 @@ describe.runIf(process.platform === "linux")("a session's Claude Code (#1124)", 
     );
     expect((await session.prompt("hello")).stopReason).toBe("end_turn");
     await session.close();
-    // What was hashed is what the kernel runs for ORCA's child, not what the child said.
+    // What was hashed is what the kernel runs for Orrery's child, not what the child said.
     expect(results).toEqual([{ verified: true, claudeCode: "2.1.332", sha256: NODE_DIGEST }]);
     expect(existsSync(marker)).toBe(false);
   });
@@ -262,7 +262,7 @@ describe.runIf(process.platform === "linux")("the open stays bounded through the
     const error = await open(({ signal }) => {
       stopped = signal;
       return new Promise(() => undefined);
-    }).catch((e: unknown) => e as OrcaError);
+    }).catch((e: unknown) => e as OrreryError);
     expect(error).toMatchObject({ code: "AGENT_TRANSPORT", details: { startup: "timeout" } });
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(stopped?.aborted).toBe(true);
@@ -277,7 +277,7 @@ describe.runIf(process.platform === "linux")("the open stays bounded through the
         return new Promise(() => undefined);
       },
       { signal: ac.signal },
-    ).catch((e: unknown) => e as OrcaError);
+    ).catch((e: unknown) => e as OrreryError);
     expect(error).toMatchObject({ code: "CANCELLED" });
     await neverStarted();
   });
@@ -287,15 +287,15 @@ describe.runIf(process.platform === "linux")("the open stays bounded through the
       process.kill(pid!, "SIGKILL");
       await new Promise((r) => setTimeout(r, 200));
       return { verified: true, claudeCode: "2.1.332", sha256: NODE_DIGEST };
-    }).catch((e: unknown) => e as OrcaError);
-    expect(error).toBeInstanceOf(OrcaError);
-    expect((error as OrcaError).message).toMatch(/exited/);
+    }).catch((e: unknown) => e as OrreryError);
+    expect(error).toBeInstanceOf(OrreryError);
+    expect((error as OrreryError).message).toMatch(/exited/);
     await neverStarted();
   });
 
   it("refuses an unverified child and retires the MCP listing it sent while starting", async () => {
     const error = await open(() => Promise.resolve({ verified: false, reason: "synthetic" })).catch(
-      (e: unknown) => e as OrcaError,
+      (e: unknown) => e as OrreryError,
     );
     expect(error).toMatchObject({ code: "NOT_SUPPORTED" });
     await neverStarted();
@@ -322,7 +322,7 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
       id: "claude",
       driver: "claude-agent-sdk",
       command,
-      env: { ANTHROPIC_API_KEY: "sk-orca-1124-credential" },
+      env: { ANTHROPIC_API_KEY: "sk-orrery-1124-credential" },
     });
   const images = () => join(dir, "images");
   const pair = (digest: string, claudeCode = "2.1.332"): ClaudeSdkVerifiedPair => ({
@@ -338,9 +338,9 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
       cwd: dir,
       baseEnv: { PATH: process.env.PATH },
       verifyInstall: requireVerifiedClaudeSdkInstall("claude", { pairs: [pair("0".repeat(64))], imageDir: images() }),
-    }).catch((e: unknown) => e as OrcaError);
+    }).catch((e: unknown) => e as OrreryError);
     expect(error).toMatchObject({ code: "NOT_SUPPORTED" });
-    expect((error as OrcaError).message).toMatch(/refuses to run it at all/);
+    expect((error as OrreryError).message).toMatch(/refuses to run it at all/);
     expect(existsSync(ran)).toBe(false);
   });
 
@@ -353,11 +353,11 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
       verifyInstall: requireVerifiedClaudeSdkInstall("claude", { pairs: [pair(digest)], imageDir: images() }),
     });
     expect(ok.version).toBe("2.1.332");
-    // What ran is ORCA's own read-only copy of the bytes it checked, not the install path.
+    // What ran is Orrery's own read-only copy of the bytes it checked, not the install path.
     expect(ok.executable).toBe(join(images(), digest, "claude"));
     expect((await stat(ok.executable)).mode & 0o777).toBe(0o500);
     expect((await stat(join(images(), digest))).mode & 0o777).toBe(0o500);
-    expect(await readFile(ran, "utf8")).toContain("ANTHROPIC_API_KEY=sk-orca-1124-credential");
+    expect(await readFile(ran, "utf8")).toContain("ANTHROPIC_API_KEY=sk-orrery-1124-credential");
     await rm(ran);
     const mismatch = await claudeSdkPreflight({
       agent: agent(claude),
@@ -367,20 +367,20 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
         pairs: [pair(digest, "2.1.000")],
         imageDir: images(),
       }),
-    }).catch((e: unknown) => e as OrcaError);
+    }).catch((e: unknown) => e as OrreryError);
     expect(mismatch).toMatchObject({ code: "NOT_SUPPORTED" });
-    expect((mismatch as OrcaError).message).toMatch(/verified for Claude Code 2\.1\.000, but it reports 2\.1\.332/);
+    expect((mismatch as OrreryError).message).toMatch(/verified for Claude Code 2\.1\.000, but it reports 2\.1\.332/);
   });
 
   it("refuses a candidate that is not a regular file, a FIFO included, without blocking on it", async () => {
     const check = requireVerifiedClaudeSdkInstall("claude", { pairs: [], imageDir: images() });
-    const error = await check(dir, new AbortController().signal).catch((e: unknown) => e as OrcaError);
+    const error = await check(dir, new AbortController().signal).catch((e: unknown) => e as OrreryError);
     expect(error).toMatchObject({ code: "NOT_SUPPORTED" });
     const fifo = join(dir, "fifo");
     execFileSync("mkfifo", [fifo]);
     // An ordinary open of a FIFO with no writer would wait forever.
-    const fifoError = await check(fifo, new AbortController().signal).catch((e: unknown) => e as OrcaError);
-    expect((fifoError as OrcaError).message).toMatch(/not a regular file/);
+    const fifoError = await check(fifo, new AbortController().signal).catch((e: unknown) => e as OrreryError);
+    expect((fifoError as OrreryError).message).toMatch(/not a regular file/);
   });
 
   it("hashes a kept copy again before reusing it, and replaces one that no longer matches", async () => {
@@ -389,7 +389,7 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
     const verifyInstall = requireVerifiedClaudeSdkInstall("claude", { pairs: [pair(digest)], imageDir: images() });
     const first = await claudeSdkPreflight({ ...options, verifyInstall });
     await rm(ran);
-    // The kept copy changes to other bytes of the same length, still read-only and ORCA's own.
+    // The kept copy changes to other bytes of the same length, still read-only and Orrery's own.
     const tampered = join(dir, "tampered-ran");
     const original = await readFile(first.executable, "utf8");
     const other = `#!/bin/sh\nenv >> "${tampered}"\necho "2.1.332 (Claude Code)"\n#`;
@@ -404,7 +404,7 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
     const second = await claudeSdkPreflight({ ...options, verifyInstall });
     expect(second.executable).toBe(first.executable);
     expect(existsSync(tampered)).toBe(false);
-    expect(await readFile(ran, "utf8")).toContain("ANTHROPIC_API_KEY=sk-orca-1124-credential");
+    expect(await readFile(ran, "utf8")).toContain("ANTHROPIC_API_KEY=sk-orrery-1124-credential");
     expect(
       createHash("sha256")
         .update(await readFile(second.executable))
@@ -447,14 +447,14 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
       ...base,
       verifyInstall: stalled(timedSignals),
       verifyTimeoutMs: 50,
-    }).catch((e: unknown) => e as OrcaError);
+    }).catch((e: unknown) => e as OrreryError);
     expect(timedOut).toMatchObject({ code: "AGENT_TRANSPORT", details: { reason: "verify-timeout" } });
     expect(timedSignals[0]!.aborted).toBe(true);
 
     const cancel = new AbortController();
     const cancelSignals: AbortSignal[] = [];
     const pending = claudeSdkPreflight({ ...base, verifyInstall: stalled(cancelSignals), signal: cancel.signal }).catch(
-      (e: unknown) => e as OrcaError,
+      (e: unknown) => e as OrreryError,
     );
     await new Promise((r) => setTimeout(r, 20));
     cancel.abort();
@@ -467,7 +467,7 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
       ...base,
       signal: AbortSignal.abort(),
       verifyInstall: async () => ((called = true), { claudeCode: "2.1.332" }),
-    }).catch((e: unknown) => e as OrcaError);
+    }).catch((e: unknown) => e as OrreryError);
     expect(before).toMatchObject({ code: "CANCELLED" });
     expect(called).toBe(false);
 

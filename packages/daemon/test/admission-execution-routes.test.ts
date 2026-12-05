@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { parseOrcaConfig, silentLogger } from "@orca/core";
+import { parseOrreryConfig, silentLogger } from "@orrery/core";
 import { bootstrap } from "../../cli/src/bootstrap.js";
 import { ControlModel } from "../src/control.js";
 import { ReadModel } from "../src/read-model.js";
@@ -15,7 +15,7 @@ afterEach(async () => {
   for (const cleanup of close.splice(0).reverse()) await cleanup();
 });
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-admission-routes-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-admission-routes-"));
   close.push(() => rm(dir, { recursive: true, force: true }));
   await writeFile(
     join(dir, "workflow.yaml"),
@@ -23,7 +23,7 @@ async function fixture() {
   );
   const app = await bootstrap({
     configDir: dir,
-    config: parseOrcaConfig({ workflows: ["*.yaml"], templates: [] }),
+    config: parseOrreryConfig({ workflows: ["*.yaml"], templates: [] }),
     logger: silentLogger,
   });
   const credentials = new CredentialStore();

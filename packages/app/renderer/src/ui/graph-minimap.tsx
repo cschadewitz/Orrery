@@ -1,7 +1,7 @@
 /**
  * `GraphMinimap` — the whole of a graph canvas's drawing, small, in the canvas's corner, with
  * a rectangle for the part the canvas is showing. Click in it to centre the view there; drag
- * the rectangle to pan. Not the list's status minimap (`.orca-minimap`), which is a gutter of
+ * the rectangle to pan. Not the list's status minimap (`.orrery-minimap`), which is a gutter of
  * ticks beside a scroller.
  *
  * **Boxes, not nodes.** Each node is a rectangle in its tone — the run's status where a run is
@@ -24,7 +24,7 @@
  * it. Anything it covers is still reachable — the canvas pans under it.
  */
 import { useRef, type JSX, type PointerEvent as ReactPointerEvent } from "react";
-import { GRAPH_GEOMETRY } from "@orca/design";
+import { GRAPH_GEOMETRY } from "@orrery/design";
 import {
   inside,
   minimapGeometry,
@@ -115,9 +115,9 @@ export function GraphMinimap({
   };
 
   return (
-    <div className="orca-graphmap" aria-hidden="true">
+    <div className="orrery-graphmap" aria-hidden="true">
       <svg
-        className="orca-graphmap__svg"
+        className="orrery-graphmap__svg"
         viewBox={`0 0 ${box.width} ${box.height}`}
         focusable="false"
         onPointerDown={onPointerDown}
@@ -127,8 +127,8 @@ export function GraphMinimap({
       >
         {nodes.map((node) => {
           const at = toMinimap(geometry, node);
-          const classes = ["orca-graphmap__node", `orca-graphmap__node--${node.tone ?? "plain"}`];
-          if (node.selected) classes.push("orca-graphmap__node--selected");
+          const classes = ["orrery-graphmap__node", `orrery-graphmap__node--${node.tone ?? "plain"}`];
+          if (node.selected) classes.push("orrery-graphmap__node--selected");
           return (
             <rect
               key={node.id}
@@ -142,7 +142,7 @@ export function GraphMinimap({
           );
         })}
         <rect
-          className="orca-graphmap__view"
+          className="orrery-graphmap__view"
           x={frame.x}
           y={frame.y}
           width={Math.max(0, frame.width)}

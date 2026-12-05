@@ -15,9 +15,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
-import type { DraftGraphPath, DraftIssue } from "@orca/protocol";
-import { parseOrcaConfig, type ValidationContext } from "@orca/core";
-import { AgentRegistry } from "@orca/agents";
+import type { DraftGraphPath, DraftIssue } from "@orrery/protocol";
+import { parseOrreryConfig, type ValidationContext } from "@orrery/core";
+import { AgentRegistry } from "@orrery/agents";
 import { capabilityChecker } from "../../engine/src/capabilities.js";
 import { validateDraft } from "../src/workflow-drafts.js";
 
@@ -27,10 +27,10 @@ const GOLDEN = resolve("packages/app/renderer/test/fixtures/validation-rules.jso
  * The agents, hosts, secrets and capability catalog of the active generation: a real registry,
  * so the capability and secret rows (#337) come from the same checker activation uses.
  */
-const skills = mkdtempSync(join(tmpdir(), "orca-validation-rules-"));
+const skills = mkdtempSync(join(tmpdir(), "orrery-validation-rules-"));
 writeFileSync(join(skills, "review.md"), "Review carefully.\n");
 const registry = AgentRegistry.fromConfig(
-  parseOrcaConfig({
+  parseOrreryConfig({
     hosts: [
       { id: "local", type: "local" },
       { id: "build-box", type: "ssh", host: "build.example" },

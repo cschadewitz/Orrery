@@ -32,7 +32,7 @@ const scratch = await realpath(options.scratch);
 const output = resolve(options.output);
 await mkdir(output, { mode: 0o700 }); // Never overwrite an earlier report.
 const started = performance.now();
-const root = await mkdtemp(join(scratch, "orca-persistence-"));
+const root = await mkdtemp(join(scratch, "orrery-persistence-"));
 const report = {
   schemaVersion: 1,
   status: "unrun",

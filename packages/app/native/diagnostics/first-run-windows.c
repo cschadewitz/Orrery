@@ -86,8 +86,8 @@ static napi_value observation(napi_env env,HANDLE fd,const char *path) {
 }
 static int filename(const wchar_t *name,int writing) {
   if(!component(name))return 0;
-  const wchar_t *names[]={L"orca.config.yaml",L"workflow.yaml",L"task.json",L"instruction.md",L"result.json",
-    L"selection.json",L".orca-first-run-ownership.json",L"claim.json",L"writer.json",L"child.json",L"identity.json",
+  const wchar_t *names[]={L"orrery.config.yaml",L"workflow.yaml",L"task.json",L"instruction.md",L"result.json",
+    L"selection.json",L".orrery-first-run-ownership.json",L"claim.json",L"writer.json",L"child.json",L"identity.json",
     L"terminal.json",L"recovery-request.json",L"recovery.json",L"ended-after-reboot.json",NULL};
   for(unsigned i=0;names[i];++i)if(!wcscmp(name,names[i]))return 1;
   if(wcslen(name)==25 && !wcsncmp(name,L"config-rebind-",14) && !wcscmp(name+20,L".json")) {
@@ -185,7 +185,7 @@ static napi_value call(napi_env env,napi_callback_info cb) {
     if(!expected_parent(env,argv[2],held.fd[held.count-1],path))goto fail;
     SECURITY_DESCRIPTOR sd; unsigned char acl[256]; identities ids; win_stat st; OVERLAPPED position={0};
     if(!user_identities(&ids) || !new_security(&sd,acl,&ids))goto fail;
-    fd=relative_open(held.fd[held.count-1],L".orca-first-run-writer.lock",GENERIC_READ|GENERIC_WRITE|READ_CONTROL,
+    fd=relative_open(held.fd[held.count-1],L".orrery-first-run-writer.lock",GENERIC_READ|GENERIC_WRITE|READ_CONTROL,
       NT_OPEN_IF,0,&sd,FILE_SHARE_READ|FILE_SHARE_WRITE);
     if(fd==INVALID_HANDLE_VALUE || !file_safe(fd,&st) || st.st_size ||
       !LockFileEx(fd,LOCKFILE_EXCLUSIVE_LOCK|LOCKFILE_FAIL_IMMEDIATELY,0,MAXDWORD,MAXDWORD,&position) || !FlushFileBuffers(fd))goto fail;
@@ -237,7 +237,7 @@ static napi_value call(napi_env env,napi_callback_info cb) {
       rename->FileNameLength=(DWORD)(wcslen(name)*sizeof(wchar_t)); memcpy(rename->FileName,name,rename->FileNameLength);
       set_information_fn set=NULL; FARPROC address=GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"NtSetInformationFile");
       memcpy(&set,&address,sizeof(set)); IO_STATUS_BLOCK status;
-      if(!set || set(fd,&status,rename,(ULONG)(sizeof(FILE_RENAME_INFO)+rename->FileNameLength),ORCA_FILE_RENAME_INFORMATION)<0 || !FlushFileBuffers(fd))goto fail;
+      if(!set || set(fd,&status,rename,(ULONG)(sizeof(FILE_RENAME_INFO)+rename->FileNameLength),ORRERY_FILE_RENAME_INFORMATION)<0 || !FlushFileBuffers(fd))goto fail;
     }
     napi_get_undefined(env,&result); goto done;
   }

@@ -1,6 +1,6 @@
 /**
  * The Claude Agent SDK session driver (#1120): one streaming `query()` per session, turns that
- * settle on `result`, interrupt and close, ACP-shaped updates. ORCA's permission answers on
+ * settle on `result`, interrupt and close, ACP-shaped updates. Orrery's permission answers on
  * these sessions (#1122) are tested in `claude-sdk-permissions-1122.test.ts`.
  *
  * `claude` here is a stand-in (fixtures/claude-sdk-stand-in.mjs) that speaks the SDK's control
@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { OrcaError, configOptionValues } from "@orca/core";
+import { OrreryError, configOptionValues } from "@orrery/core";
 import {
   claudeContent,
   CLAUDE_AGENT_SDK_VERSION,
@@ -34,7 +34,7 @@ let dir: string;
 let claude: string;
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-session-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-session-")));
   claude = join(dir, "claude");
   await writeFile(claude, `#!/bin/sh\nexec "${process.execPath}" "${STAND_IN}" "$@"\n`);
   await chmod(claude, 0o755);
@@ -207,7 +207,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
 
   it("keeps the options as they were when Claude Code refuses a change, with none of its text", async () => {
     const session = await open({ STAND_IN_REFUSE_CONFIG: SENTINEL });
-    const failure = (await session.setConfigOption("model", "sonnet").catch((x: unknown) => x)) as OrcaError;
+    const failure = (await session.setConfigOption("model", "sonnet").catch((x: unknown) => x)) as OrreryError;
     expect(failure.code).toBe("AGENT_PROTOCOL");
     expect(failure.message + JSON.stringify(failure.details)).not.toContain(SENTINEL);
     expect(session.configOptions[0]!.currentValue).toBe("default");
@@ -238,7 +238,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
     // max (ok), the reset to default (ok), the model (refused), putting max back (refused).
     const session = await open({ STAND_IN_REFUSE_SET_MODEL: "1", STAND_IN_FLAGS_OK: "2" });
     await session.setConfigOption("effort", "max");
-    const failure = (await session.setConfigOption("model", "sonnet").catch((x: unknown) => x)) as OrcaError;
+    const failure = (await session.setConfigOption("model", "sonnet").catch((x: unknown) => x)) as OrreryError;
     expect(failure.code).toBe("AGENT_TRANSPORT");
     expect(failure.message).toMatch(/refused to undo it; the session was stopped/);
     expect(failure.message + JSON.stringify(failure.details)).not.toContain(SENTINEL);
@@ -265,17 +265,17 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
   });
 
   it("gives claude only the environment it was handed, not the daemon's", async () => {
-    process.env.ORCA_TEST_DAEMON_ONLY = "leak";
+    process.env.ORRERY_TEST_DAEMON_ONLY = "leak";
     try {
-      const session = await open({ ORCA_TEST_AGENT_VALUE: "kept" });
+      const session = await open({ ORRERY_TEST_AGENT_VALUE: "kept" });
       const events = collect(session);
       await session.prompt("env");
       const env = JSON.parse(texts(events)[0]!) as Record<string, string>;
-      expect(env.ORCA_TEST_AGENT_VALUE).toBe("kept");
-      expect(env.ORCA_TEST_DAEMON_ONLY).toBeUndefined();
+      expect(env.ORRERY_TEST_AGENT_VALUE).toBe("kept");
+      expect(env.ORRERY_TEST_DAEMON_ONLY).toBeUndefined();
       expect(Object.keys(env).filter((k) => k.startsWith("ANTHROPIC_"))).toEqual([]);
     } finally {
-      delete process.env.ORCA_TEST_DAEMON_ONLY;
+      delete process.env.ORRERY_TEST_DAEMON_ONLY;
     }
   });
 
@@ -283,7 +283,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
     const session = await open();
     const events = collect(session);
     await session.prompt(`tools ${join(dir, "notes.txt")}`);
-    // The read is ORCA's default allow, Bash is asked and nobody answers, Grep is never run.
+    // The read is Orrery's default allow, Bash is asked and nobody answers, Grep is never run.
     expect(JSON.parse(texts(events).at(-1)!)).toEqual({ read: "ran", bash: "deny", grep: "denied", todo: "ran" });
     const calls = events.filter((e) => e.summary.kind === "tool_call").map((e) => e.summary);
     expect(calls.map((c) => [c.title, c.toolKind])).toEqual([
@@ -306,7 +306,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
       { content: "write", status: "in_progress", priority: "medium" },
     ]);
 
-    // A read of a path ORCA protects is denied too.
+    // A read of a path Orrery protects is denied too.
     const guarded = await open({}, { protectedPaths: { readOnly: [], noAccess: [join(dir, "secret")] } });
     const guardedEvents = collect(guarded);
     await guarded.prompt(`tools ${join(dir, "secret", "key")}`);
@@ -362,8 +362,8 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
 
   it("maps result errors without any CLI text, and max turns to max_turn_requests", async () => {
     const session = await open();
-    const failure = (await session.prompt(`fail ${SENTINEL}`).catch((x: unknown) => x)) as OrcaError;
-    expect(failure).toBeInstanceOf(OrcaError);
+    const failure = (await session.prompt(`fail ${SENTINEL}`).catch((x: unknown) => x)) as OrreryError;
+    expect(failure).toBeInstanceOf(OrreryError);
     expect(failure.code).toBe("AGENT_PROTOCOL");
     expect(failure.message + JSON.stringify(failure.details)).not.toContain(SENTINEL);
     expect((await session.prompt("maxturns")).stopReason).toBe("max_turn_requests");
@@ -371,7 +371,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
 
   it("fails the turn when claude exits during it, and ends the session", async () => {
     const session = await open();
-    const failure = (await session.prompt("die").catch((x: unknown) => x)) as OrcaError;
+    const failure = (await session.prompt("die").catch((x: unknown) => x)) as OrreryError;
     expect(failure.code).toBe("AGENT_TRANSPORT");
     await session.closed;
     await session.terminated;
@@ -412,16 +412,16 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
   it("fails the open, with nothing left running, when claude does not start a session", async () => {
     const silent = (await open({ STAND_IN_STARTUP: "silent" }, { startupTimeoutMs: 300 }).catch(
       (x: unknown) => x,
-    )) as OrcaError;
+    )) as OrreryError;
     expect(silent.code).toBe("AGENT_TRANSPORT");
     expect(silent.message).toMatch(/did not answer in time/);
     await startupTermination(silent);
 
-    const exits = (await open({ STAND_IN_STARTUP: "exit" }).catch((x: unknown) => x)) as OrcaError;
+    const exits = (await open({ STAND_IN_STARTUP: "exit" }).catch((x: unknown) => x)) as OrreryError;
     expect(exits.message).toMatch(/exited before it answered|refused to start a session/);
     await startupTermination(exits);
 
-    const old = (await open({ STAND_IN_STARTUP: "old" }).catch((x: unknown) => x)) as OrcaError;
+    const old = (await open({ STAND_IN_STARTUP: "old" }).catch((x: unknown) => x)) as OrreryError;
     expect(old.message).toMatch(/refused to start a session/);
     expect(old.message + JSON.stringify(old.details)).not.toMatch(/onFailure/);
     await startupTermination(old);
@@ -435,7 +435,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
 });
 
 describe("prompt content and update mapping (#1120)", () => {
-  it("turns ORCA prompt blocks into Claude content and refuses what it cannot carry", () => {
+  it("turns Orrery prompt blocks into Claude content and refuses what it cannot carry", () => {
     expect(claudeContent("hi")).toEqual([{ type: "text", text: "hi" }]);
     expect(
       claudeContent([

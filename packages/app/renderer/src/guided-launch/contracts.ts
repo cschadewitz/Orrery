@@ -5,7 +5,7 @@ import type {
   RunsAdmitResult,
   ValidationResultView,
   WorkflowInputSchemaView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type {
   CheckoutEvidence,
   EditorTarget,

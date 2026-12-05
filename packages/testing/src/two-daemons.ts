@@ -1,7 +1,7 @@
 /**
  * Two real daemons on one machine, for multi-machine tests (#885 phase 1).
  *
- * Each daemon is the compiled CLI's `orca serve` in its own process, with its own store
+ * Each daemon is the compiled CLI's `orrery serve` in its own process, with its own store
  * directory, its own `HOME`, its own port and its own local bearer token, so nothing one
  * daemon writes can be read by the other and each can be stopped on its own. The tests that
  * build on this - the app watching several daemons (#879), remote host profiles (#882), a
@@ -12,12 +12,12 @@
  * current user on `127.0.0.1`, with a fresh pinned host key and a client key limited to local
  * forwarding, through which a test forwards a port to the other daemon. The client reads only
  * a generated config, so no ambient `~/.ssh/config`, agent or control socket takes part. It needs `/usr/sbin/sshd`; without it the helper
- * answers `undefined` so a suite can skip, unless `ORCA_REQUIRE_SSHD=1` says the run must
+ * answers `undefined` so a suite can skip, unless `ORRERY_REQUIRE_SSHD=1` says the run must
  * have it (the CI job that installs it sets that, so a missing sshd fails rather than skips).
  *
  * Needs `pnpm run build` first: it launches `packages/cli/dist/main.js`, the same entry the
  * desktop bundles, not the TypeScript sources. The environment is deliberately small - no
- * ambient ORCA endpoints, tokens, `NODE_OPTIONS` or agent credentials reach a daemon.
+ * ambient Orrery endpoints, tokens, `NODE_OPTIONS` or agent credentials reach a daemon.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -33,16 +33,16 @@ import { repoRoot } from "./child-bundle.js";
 /** The compiled CLI entry each daemon runs. */
 export const CLI_ENTRY = join(repoRoot, "packages", "cli", "dist", "main.js");
 /** Set to `1` where a run must have sshd: `loopbackSshd` then throws instead of answering `undefined`. */
-export const REQUIRE_SSHD_ENV = "ORCA_REQUIRE_SSHD";
+export const REQUIRE_SSHD_ENV = "ORRERY_REQUIRE_SSHD";
 
 const READY_MS = 20_000;
 
 export interface TestDaemonOptions {
   /** A label for errors and the temp directory; also the daemon's name in a pair. */
   name: string;
-  /** Extra `orca serve` flags, such as `--read-only`. `--port 0` is always given. */
+  /** Extra `orrery serve` flags, such as `--read-only`. `--port 0` is always given. */
   args?: readonly string[];
-  /** `orca.config.yaml` for the store. Defaults to no workflows and no templates. */
+  /** `orrery.config.yaml` for the store. Defaults to no workflows and no templates. */
   config?: string;
   /** Extra environment for the daemon process, on top of the minimal one. */
   env?: Readonly<Record<string, string>>;
@@ -53,7 +53,7 @@ export interface TestDaemonOptions {
   /** How long `close` waits after SIGTERM, and again after SIGKILL. Defaults to 5 s. */
   stopMs?: number;
   /**
-   * Runs once `orca.config.yaml` is written and before the daemon starts, with the store's
+   * Runs once `orrery.config.yaml` is written and before the daemon starts, with the store's
    * working directory: for a fixture that needs more beside the config, such as the claim of a
    * workspace the desktop app set up in first-run (#1206).
    */
@@ -69,7 +69,7 @@ export interface TestDaemon {
   /** `http://127.0.0.1:<port>`, as the daemon printed it. */
   readonly url: string;
   readonly port: number;
-  /** The store's working directory (`orca.config.yaml` and `.orca/` live here). */
+  /** The store's working directory (`orrery.config.yaml` and `.orrery/` live here). */
   readonly dir: string;
   /** The daemon's own local-owner bearer token, read from its token file. */
   readonly token: string;
@@ -89,12 +89,12 @@ export interface TwoDaemons {
 export async function startTestDaemon(options: TestDaemonOptions): Promise<TestDaemon> {
   const entry = options.entry ?? CLI_ENTRY;
   if (!existsSync(entry)) throw new Error(`${entry} is missing; run \`pnpm run build\` first`);
-  const root = await mkdtemp(join(tmpdir(), `orca-daemon-${options.name}-`));
+  const root = await mkdtemp(join(tmpdir(), `orrery-daemon-${options.name}-`));
   const dir = join(root, "store");
   const home = join(root, "home");
   await mkdir(dir);
   await mkdir(home);
-  await writeFile(join(dir, "orca.config.yaml"), options.config ?? "workflows: []\ntemplates: []\n");
+  await writeFile(join(dir, "orrery.config.yaml"), options.config ?? "workflows: []\ntemplates: []\n");
   try {
     await options.prepare?.(dir);
   } catch (error) {
@@ -201,7 +201,7 @@ export async function rpc(url: string, method: string, params: unknown, token: s
   } catch {
     body = undefined;
   }
-  if (!body || typeof body.ok !== "boolean") throw new Error(`${method}: HTTP ${status} with no ORCA answer`);
+  if (!body || typeof body.ok !== "boolean") throw new Error(`${method}: HTTP ${status} with no Orrery answer`);
   return body;
 }
 
@@ -288,7 +288,7 @@ const SSH_STEP_MS = 5_000;
 
 /**
  * A throwaway sshd for the current user on loopback, or `undefined` where there is no sshd
- * and `ORCA_REQUIRE_SSHD` is not `1`. Linux and macOS only: Windows has no `/usr/sbin/sshd`.
+ * and `ORRERY_REQUIRE_SSHD` is not `1`. Linux and macOS only: Windows has no `/usr/sbin/sshd`.
  *
  * The boundary is the current user on this machine, not a second machine: sshd logs in as
  * the same account, so it isolates *configuration*, not privilege. What it does limit is what
@@ -306,7 +306,7 @@ export async function loopbackSshd(options: LoopbackSshdOptions = {}): Promise<L
     if (process.env[REQUIRE_SSHD_ENV] === "1") throw new Error(`${REQUIRE_SSHD_ENV}=1 but ${SSHD} is not installed`);
     return undefined;
   }
-  const root = await mkdtemp(join(tmpdir(), "orca-sshd-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-sshd-"));
   const processes: ChildProcessWithoutNullStreams[] = [];
   const close = async () => {
     await Promise.all(processes.map((child) => stop(child)));
@@ -316,8 +316,8 @@ export async function loopbackSshd(options: LoopbackSshdOptions = {}): Promise<L
     const user = userInfo().username;
     const hostKey = join(root, "hostkey");
     const identity = join(root, "client");
-    await run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "orca-fixture-host", "-f", hostKey]);
-    await run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "orca-fixture-client", "-f", identity]);
+    await run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "orrery-fixture-host", "-f", hostKey]);
+    await run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "orrery-fixture-client", "-f", identity]);
     const authorized = join(root, "authorized_keys");
     const clientKey = (await readFile(`${identity}.pub`, "utf8")).trim();
     const restrictions = options.commands

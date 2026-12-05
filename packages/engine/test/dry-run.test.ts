@@ -9,12 +9,12 @@ import {
   composeAgentPrompt,
   DRY_RUN_MAX_PROMPT_BYTES,
   DRY_RUN_MAX_PROMPTS_BYTES,
-  OrcaError,
+  OrreryError,
   parseDeliverablesBlock,
   parseWorkflow,
   sha256,
   type WorkflowDefinition,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   completed,
   cutToJsonBytes,
@@ -27,7 +27,7 @@ import {
   startDryRun,
   type NodeExecutor,
   type Orchestrator,
-} from "@orca/engine";
+} from "@orrery/engine";
 import { harness, loadShippedWorkflows, type TestHarness } from "./helpers.js";
 
 /** No lone surrogate: what a cut that split a character would leave. */
@@ -182,12 +182,12 @@ describe("dry run (#183)", () => {
     // The task, then the paragraph and the deliverables block the engine appends.
     const task = design.text.split("\n\nUse only the explicitly")[0]!;
     expect(design.text.startsWith(composeAgentPrompt(task, []))).toBe(true);
-    expect(design.text).toMatch(/\n## Deliverables\n[\s\S]*<!-- orca:deliverables[\s\S]*-->\n$/);
+    expect(design.text).toMatch(/\n## Deliverables\n[\s\S]*<!-- orrery:deliverables[\s\S]*-->\n$/);
     expect(task).toContain(workItem.title);
     const deliverables = parseDeliverablesBlock(design.text);
     expect(deliverables.map((d) => d.kind)).toContain("spec");
     // Each visit's private output slot, under the placeholder workspace that names no directory.
-    for (const d of deliverables) expect(d.path).toContain(`.orca-attempts/${handle.runId}/${step.id}/`);
+    for (const d of deliverables) expect(d.path).toContain(`.orrery-attempts/${handle.runId}/${step.id}/`);
     // The durable step keeps only the hash of that text, and the report none of it.
     const data = step.result?.data as Record<string, unknown>;
     expect(data.promptHash).toBe(sha256(design.text));
@@ -360,7 +360,7 @@ edges:
       { surprise: true },
     ]) {
       const error = await refused(fixtures);
-      expect(error).toBeInstanceOf(OrcaError);
+      expect(error).toBeInstanceOf(OrreryError);
       expect(error).toMatchObject({ code: "DRY_RUN_FIXTURE_INVALID" });
     }
     expect(await o.stores.events.listRuns()).toEqual([]);
@@ -496,7 +496,7 @@ edges:
 
   it("leaves no run behind when the definition snapshot cannot be written", async () => {
     const { o } = await spied();
-    vi.spyOn(o.stores.execution, "putGeneration").mockRejectedValue(new OrcaError("RUN_STATE", "store refused"));
+    vi.spyOn(o.stores.execution, "putGeneration").mockRejectedValue(new OrreryError("RUN_STATE", "store refused"));
     const definition = (await loadShippedWorkflows()).get("ai-sdlc");
     await expect(startDryRun(o, { definition, vars: { workItem } })).rejects.toThrow(/store refused/);
     expect(await o.stores.events.listRuns()).toEqual([]);

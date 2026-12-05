@@ -1,6 +1,6 @@
 /**
- * ORCA's native tool hook on the Claude Agent SDK route, in process (#1123): the `PreToolUse`
- * callback decides every call as the ACP route's hook program does (ORCA's own files, the policy,
+ * Orrery's native tool hook on the Claude Agent SDK route, in process (#1123): the `PreToolUse`
+ * callback decides every call as the ACP route's hook program does (Orrery's own files, the policy,
  * then a call running outside the workspace asks), every failure is an explicit deny, and with
  * `diagnostics.toolCalls: keep` it records the ACP hook's v1 telemetry line per decided call,
  * handed to the engine through the same `attach` / `drain` / `finish` a spool offers.
@@ -19,7 +19,7 @@ import {
   silentLogger,
   type ConfiguredPermissionPolicy,
   type HookTelemetryLine,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   CLAUDE_SDK_DENIALS,
   checkClaudePreTool,
@@ -39,9 +39,9 @@ let ws: string;
 let protectedDir: string;
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-hook-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-hook-")));
   ws = join(dir, "ws");
-  protectedDir = join(dir, "orca-private");
+  protectedDir = join(dir, "orrery-private");
   await mkdir(join(ws, "src"), { recursive: true });
   await mkdir(protectedDir, { recursive: true });
 });
@@ -91,7 +91,7 @@ function bridge(extra: Partial<Parameters<typeof claudeSdkPermissionBridge>[0]> 
 /** A line without what only differs by clock: when and how long. */
 const stable = ({ at: _at, latencyMs: _latency, ...rest }: HookTelemetryLine) => rest;
 
-describe("ORCA's native tool hook, in process (#1123)", () => {
+describe("Orrery's native tool hook, in process (#1123)", () => {
   it("records the ACP hook's telemetry line for each call, decided the same way", async () => {
     const frames: ClaudePreToolFrame[] = [
       { toolName: "Read", toolInput: { file_path: join(ws, "src", "a.ts") }, cwd: ws, toolUseId: "t1" },

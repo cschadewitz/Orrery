@@ -3,7 +3,7 @@
  *
  * Artifacts in the AI-SDLC (intent.md, spec.md, plan.md, ...) are markdown files
  * whose YAML front matter carries the machine-readable part: status, verdicts,
- * decomposition items, links to parent artifacts. ORCA reads that front matter
+ * decomposition items, links to parent artifacts. Orrery reads that front matter
  * to drive decisions and loops without having to parse prose.
  */
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";

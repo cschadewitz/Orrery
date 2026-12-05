@@ -2,16 +2,16 @@
  * Offline Cline CLI ACP fixtures (#711).
  *
  * Nothing here starts a process. `ScriptedClinePeer` is two in-memory pipes that speak
- * newline-delimited JSON-RPC to ORCA's real `openAcpSession`, through a `LocalHost` whose
+ * newline-delimited JSON-RPC to Orrery's real `openAcpSession`, through a `LocalHost` whose
  * `spawnAgent` is replaced. The wire values follow Cline CLI 3.0.75's ACP server as read in its
  * source (`apps/cli/src/acp/` at the pinned commit): the `initialize` reply, the four session
  * options, the three permission options and the permission request shape (`title` as
- * `tool: summary`, `rawInput` as the tool's input, no `locations`). They say what ORCA does
+ * `tool: summary`, `rawInput` as the tool's input, no `locations`). They say what Orrery does
  * with such messages; what the installed Cline does is the acceptance suite's job.
  */
 import { PassThrough } from "node:stream";
 import { vi } from "vitest";
-import { LocalHost, stdioAcpStream, type ProcessExit } from "@orca/agents";
+import { LocalHost, stdioAcpStream, type ProcessExit } from "@orrery/agents";
 
 export const CLINE_VERSION = "3.0.75";
 export const CLINE_SESSION_ID = "cline-fixture-session-1";
@@ -166,7 +166,7 @@ export class ScriptedClinePeer {
   }
 }
 
-/** A local host whose `spawnAgent` hands ORCA the peer's pipes instead of a child process. */
+/** A local host whose `spawnAgent` hands Orrery the peer's pipes instead of a child process. */
 export function scriptedClineHost(peer: ScriptedClinePeer) {
   const host = new LocalHost({ id: "local", type: "local" });
   let exit!: (e: ProcessExit) => void;

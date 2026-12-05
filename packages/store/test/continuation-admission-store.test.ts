@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { childBundle } from "@orca/testing/child-bundle";
+import { childBundle } from "@orrery/testing/child-bundle";
 import { JsonlLogDir } from "../src/jsonl-log.js";
 import { JsonlEventStore } from "../src/jsonl-event-store.js";
 import { ProtectedEventStore } from "../src/protected-event-store.js";
@@ -17,7 +17,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-continuation-journal-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-continuation-journal-"));
   dirs.push(dir);
   return { dir, log: new JsonlLogDir(dir), file: join(dir, "run.jsonl") };
 }

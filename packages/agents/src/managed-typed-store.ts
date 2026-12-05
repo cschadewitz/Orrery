@@ -1,6 +1,6 @@
 /** Internal retained owner identity. No marker/JSON/client input manufactures a binding. */
 import { isDeepStrictEqual } from "node:util";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import {
   createInactiveTypedSidecarStore,
   retainedTypedSidecarOwner,
@@ -22,7 +22,7 @@ export type ManagedTypedStoreAvailability =
   | { readonly available: false; readonly reason: "trusted-linux-owner-unavailable" }
   | {
       readonly available: true;
-      readonly contract: "orca-typed-sidecar-v1";
+      readonly contract: "orrery-typed-sidecar-v1";
       readonly binding: ManagedTypedStoreBinding;
       readonly store: InactiveTypedSidecarStore;
     };
@@ -37,7 +37,7 @@ export function assertManagedTypedStoreBinding(binding: ManagedTypedStoreBinding
   return undefined;
 }
 function unavailable(): never {
-  throw new OrcaError("NOT_SUPPORTED", "original managed typed owner unavailable");
+  throw new OrreryError("NOT_SUPPORTED", "original managed typed owner unavailable");
 }
 /** Only the original trusted owner may supply its synchronous lifetime assertion.
  * Marker is a consistency binding, never proof of ownership. Identity alone is cached.
@@ -74,7 +74,7 @@ export function managedTypedStoreProvider(owner: InactiveTypedSidecarOwner): Man
       // attempt an unlocked read here while the same retained writer holds its lock.
       await checkCurrent();
       assertManagedTypedStoreBinding(retained);
-      return { available: true, contract: "orca-typed-sidecar-v1", binding: retained, store };
+      return { available: true, contract: "orrery-typed-sidecar-v1", binding: retained, store };
     } catch {
       return { available: false, reason: "trusted-linux-owner-unavailable" };
     }

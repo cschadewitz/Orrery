@@ -1,13 +1,13 @@
 /**
- * What happened to each operation ORCA's own file executor authorized (#703), read from the
+ * What happened to each operation Orrery's own file executor authorized (#703), read from the
  * run's events. The executor writes `agent.fs.authorized` and waits for it before the I/O can
  * start, then `agent.fs.completed` after it. An authorization with no outcome means the
  * daemon stopped (or the outcome could not be written) after the operation was allowed to
  * start: whether the file was read or written is not known, so it is `execution-unknown`,
- * never assumed done or not done, and ORCA never repeats it on its own. A write that failed
+ * never assumed done or not done, and Orrery never repeats it on its own. A write that failed
  * after it may have changed the file (`effect-unknown`) is execution-unknown too.
  */
-import type { OrcaEvent } from "./events.js";
+import type { OrreryEvent } from "./events.js";
 
 export type OwnedFsExecutionState = "completed" | "failed" | "not-dispatched" | "execution-unknown";
 
@@ -31,7 +31,7 @@ export interface OwnedFsExecution {
 }
 
 /** Every authorized `fs/*` operation in `events`, in order, with its state. */
-export function ownedFsExecutions(events: readonly OrcaEvent[]): OwnedFsExecution[] {
+export function ownedFsExecutions(events: readonly OrreryEvent[]): OwnedFsExecution[] {
   const out = new Map<string, OwnedFsExecution>();
   const settled = new Set<string>();
   for (const e of events) {

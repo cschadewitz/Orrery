@@ -8,7 +8,7 @@
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ConfigApplyResult, ConfigGetResult, TemplateCatalog, TemplateRenameResult } from "@orca/protocol";
+import type { ConfigApplyResult, ConfigGetResult, TemplateCatalog, TemplateRenameResult } from "@orrery/protocol";
 import type { TemplateBridge } from "../../src/template-bridge.js";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { promptsUrl, resolveRoute } from "../src/route-table.js";

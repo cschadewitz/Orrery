@@ -1,7 +1,7 @@
 /** Read-only resource cards. Takes shared snapshots through a closed fixture gate; never reads the bridge. */
 import { useEffect, useId, type JSX, type ReactNode } from "react";
-import { CONNECTION_PRESENTATION } from "@orca/design";
-import type { ResourceMetric } from "@orca/protocol";
+import { CONNECTION_PRESENTATION } from "@orrery/design";
+import type { ResourceMetric } from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { Card, Chip, Text, counted, unit } from "../ui/index.js";
 import {
@@ -50,8 +50,8 @@ export function ResourceView({ state }: { state: ResourceViewState }): JSX.Eleme
   const connection = CONNECTION_PRESENTATION[state.connection];
 
   return (
-    <section className="orca-resources" aria-labelledby={titleId}>
-      <header className="orca-resources__header">
+    <section className="orrery-resources" aria-labelledby={titleId}>
+      <header className="orrery-resources__header">
         <div>
           <Text as="h2" style="title" id={titleId}>
             Daemon resources
@@ -99,7 +99,7 @@ export function ResourceView({ state }: { state: ResourceViewState }): JSX.Eleme
               The daemon’s OS-visible machine, including unrelated load. Desktop-client and SSH execution-host readings
               are unsupported. Physical host capacity is unknown; configured limits are not collected.
             </Text>
-            <dl className="orca-resources__identity">
+            <dl className="orrery-resources__identity">
               <Fact label="Daemon instance">{snapshot.daemonInstanceId}</Fact>
               <Fact label="Collector instance (opaque alias)">{snapshot.hostId}</Fact>
               <Fact label="Boot identity">{"value" in snapshot.bootId ? snapshot.bootId.value : "Unknown"}</Fact>
@@ -127,7 +127,7 @@ export function ResourceView({ state }: { state: ResourceViewState }): JSX.Eleme
               </Text>
             </Card>
           )}
-          <section aria-label="Advisory warnings" className="orca-resources__warnings">
+          <section aria-label="Advisory warnings" className="orrery-resources__warnings">
             <Text as="h3" style="heading">
               {retained ? "Last observed advisory warnings" : "Advisory warnings"}
             </Text>
@@ -148,7 +148,7 @@ export function ResourceView({ state }: { state: ResourceViewState }): JSX.Eleme
               </Text>
             )}
           </section>
-          <div className="orca-resources__grid">
+          <div className="orrery-resources__grid">
             <Metric
               title="Whole-machine CPU"
               metric={supportedMetric(snapshot, "cpu", snapshot.cpu)}
@@ -273,7 +273,7 @@ export function ResourceView({ state }: { state: ResourceViewState }): JSX.Eleme
                 )}
               </Metric>
             ))}
-            <Metric title="Active ORCA workstreams" metric={snapshot.workstreams} retained={retained}>
+            <Metric title="Active Orrery workstreams" metric={snapshot.workstreams} retained={retained}>
               {(v) => (
                 <>
                   <Value>{v.activeRoots} active roots</Value>
@@ -315,7 +315,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }): JSX.
 
 function Value({ children }: { children: ReactNode }): JSX.Element {
   return (
-    <Text as="p" style="mono-strong" className="orca-resources__value">
+    <Text as="p" style="mono-strong" className="orrery-resources__value">
       {children}
     </Text>
   );
@@ -334,7 +334,7 @@ function Metric<T>({
 }): JSX.Element {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="orca-resources__metric">
+    <section aria-labelledby={id} className="orrery-resources__metric">
       <Card>
         <Text as="h3" style="heading" id={id}>
           {title}
@@ -360,7 +360,7 @@ function MetricNote<T>({ metric, retained }: { metric: ResourceMetric<T>; retain
               ? "Last known"
               : "Observed";
   return (
-    <div className="orca-resources__note">
+    <div className="orrery-resources__note">
       <Chip>{label}</Chip>
       {"reason" in metric && (
         <Text as="p" style="caption">

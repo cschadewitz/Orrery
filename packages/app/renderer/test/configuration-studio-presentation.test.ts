@@ -1,6 +1,6 @@
 /** #1362: every key the daemon describes has a person's label, a tier and a group in the app's table. */
 import { describe, expect, it } from "vitest";
-import { ConfigFormSchemaSchema } from "@orca/protocol";
+import { ConfigFormSchemaSchema } from "@orrery/protocol";
 import { describeConfigFormSchema } from "../../../daemon/src/config-form-schema.js";
 import type { FieldShape } from "../src/config/structured-form/contracts.js";
 import {

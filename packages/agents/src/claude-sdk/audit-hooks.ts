@@ -21,7 +21,7 @@
  */
 import type * as acp from "@agentclientprotocol/sdk";
 import type { HookCallback, HookCallbackMatcher, HookEvent, HookInput } from "@anthropic-ai/claude-agent-sdk";
-import { boundedReportText, boundedReportValue, redactSecretValues } from "@orca/core";
+import { boundedReportText, boundedReportValue, redactSecretValues } from "@orrery/core";
 import type { AgentReportInput } from "../session.js";
 
 /** The events the audit trail observes, in the order the SDK lists them. */
@@ -100,7 +100,7 @@ export function claudeSdkAuditNotice(input: HookInput): acp.SessionUpdate | unde
         sessionUpdate: "notice",
         severity: "warning",
         title: `Claude Code denied a call to ${toolCategory(i.tool_name)}`,
-        description: "Claude Code refused this call itself, before ORCA was asked.",
+        description: "Claude Code refused this call itself, before Orrery was asked.",
       };
     case "ConfigChange": {
       const source = typeof i.source === "string" ? SETTINGS_SOURCES[i.source] : undefined;
@@ -133,7 +133,7 @@ export interface ClaudeSdkAuditOptions {
   report?: ((report: AgentReportInput) => void) | undefined;
   /** Receives each timeline notice (#1145), redacted. Its failure drops that notice. */
   notice?: ((update: acp.SessionUpdate) => void) | undefined;
-  /** ORCA's id of the turn under way, if any. */
+  /** Orrery's id of the turn under way, if any. */
   turnId: () => string | undefined;
   /** The values the session's secret references were delivered: taken out of every text. */
   secretValues?: readonly string[] | undefined;

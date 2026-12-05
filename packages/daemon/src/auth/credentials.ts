@@ -2,7 +2,7 @@
  * Bearer credentials: the smallest mechanism that gives a client a verified identity.
  *
  * A token is `orca1.<id>.<secret>`. The id is public - it names the credential in the audit
- * log, in `orca auth list` and in a revocation - and the secret is 256 random bits. The daemon
+ * log, in `orrery auth list` and in a revocation - and the secret is 256 random bits. The daemon
  * keeps only the SHA-256 of the secret, so the credentials file is not itself a credential: a
  * person who can read it cannot call the daemon with it. A fast hash is enough because the
  * secret is random rather than chosen; there is nothing to brute-force from a dictionary.
@@ -21,7 +21,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
-import { withFileLock } from "@orca/store";
+import { withFileLock } from "@orrery/store";
 import {
   PRESETS,
   MEMORY_PERMISSIONS,
@@ -132,7 +132,7 @@ function sha256(secret: string): Buffer {
 
 /**
  * Twelve base64url characters, never starting with `-`: an id is typed as a command-line
- * argument (`orca auth revoke <id>`), where a leading dash reads as an option.
+ * argument (`orrery auth revoke <id>`), where a leading dash reads as an option.
  */
 export function newCredentialId(): string {
   for (;;) {

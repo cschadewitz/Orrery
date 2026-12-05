@@ -13,7 +13,7 @@
  * list `runs.recovery` (before protocol 2.5) is never asked.
  */
 import { useEffect, useRef, useState } from "react";
-import { RUNS_RECOVERY_METHOD, type FollowedRun, type RecoveryAssessment } from "@orca/protocol";
+import { RUNS_RECOVERY_METHOD, type FollowedRun, type RecoveryAssessment } from "@orrery/protocol";
 import { useConnection } from "../../chrome/use-connection.js";
 import { RECOVERY_QUIET } from "./board-model.js";
 
@@ -49,7 +49,7 @@ function keyOf(followed: FollowedRun): string | undefined {
 
 export function useBoardRecovery(runs: readonly FollowedRun[], scope: string): ReadonlyMap<string, BoardRecovery> {
   const connection = useConnection();
-  const bridge = window.orca.runs;
+  const bridge = window.orrery.runs;
   const readable = connection.methods.includes(RUNS_RECOVERY_METHOD) && bridge.recovery !== undefined;
   // The held assessments, by run; `state` is a new object on every change so the card redraws.
   const held = useRef<Scoped>({ scope, token: {}, entries: new Map() });

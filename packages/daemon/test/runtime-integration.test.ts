@@ -5,23 +5,23 @@ import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
-import { AgentRegistry, LocalHost, type AgentSession } from "@orca/agents";
+import { AgentRegistry, LocalHost, type AgentSession } from "@orrery/agents";
 import {
-  OrcaError,
+  OrreryError,
   AgentSpecSchema,
   TemplateRegistry,
   WorkflowRegistry,
   WorkflowDefinitionSchema,
   type WorkflowDefinition,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   Orchestrator,
   PausingHumanInput,
   LocalWorkspaceProvider,
   LiveHumanInput,
   runLeaseResource,
-} from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 import {
   ControlModel,
   ReadModel,
@@ -32,7 +32,7 @@ import {
   orchestratorResolver,
   startDaemon,
   type DaemonHandle,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -58,7 +58,7 @@ const definition = (id = "typed", version = "1", minimum = 1): WorkflowDefinitio
   });
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-runtime-integration-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-runtime-integration-"));
   cleanup.push(() => rm(dir, { recursive: true, force: true }));
   const stores = memoryStores();
   const workflows = new WorkflowRegistry().register(definition()).register(definition("hidden"));
@@ -80,7 +80,7 @@ async function fixture() {
     liveInput: { port: livePort, executionSignal: () => execution.signal },
   });
   const reads = new ReadModel({ orchestrator });
-  const permissionsFile = join(dir, "orca.permissions.json");
+  const permissionsFile = join(dir, "orrery.permissions.json");
   const control = new ControlModel({ orchestrator, reads, permissionsFile });
   const workflowInputs = new WorkflowInputsModel({ resolve: orchestratorDefinitionResolver(orchestrator) });
   const credentials = new CredentialStore();
@@ -95,7 +95,7 @@ async function fixture() {
     })
   ).token;
   const daemon: DaemonHandle = await startDaemon({
-    orcaVersion: "integration",
+    orreryVersion: "integration",
     capabilities: ["runs.read", "runs.control", "runs.subscribe"],
     reads,
     control,
@@ -235,7 +235,7 @@ describe("authorized typed launch admission", () => {
 
   it("uses the same protected preflight contract over WebSocket", async () => {
     const h = await fixture();
-    const socket = new WebSocket(h.daemon.socketUrl!, ["orca.v1", `orca.bearer.${h.client}`]);
+    const socket = new WebSocket(h.daemon.socketUrl!, ["orrery.v1", `orrery.bearer.${h.client}`]);
     await new Promise<void>((resolve, reject) => {
       socket.once("open", resolve);
       socket.once("error", reject);
@@ -715,7 +715,7 @@ describe("standing permission acceptance", () => {
 });
 
 it("recovers from an ownership persistence failure after a later durable write succeeds", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "orca-owner-recovery-"));
+  const directory = await mkdtemp(join(tmpdir(), "orrery-owner-recovery-"));
   cleanup.push(() => rm(directory, { recursive: true, force: true }));
   const file = join(directory, "ownership.json");
   const ownership = new OwnershipStore(file);
@@ -739,7 +739,7 @@ it("keeps the first live cancellation reason and actor together under concurrent
     execute: async (ctx) => {
       started();
       await new Promise<void>((_resolve, reject) =>
-        ctx.signal.addEventListener("abort", () => reject(new OrcaError("CANCELLED", String(ctx.signal.reason))), {
+        ctx.signal.addEventListener("abort", () => reject(new OrreryError("CANCELLED", String(ctx.signal.reason))), {
           once: true,
         }),
       );

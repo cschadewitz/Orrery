@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AGENT_REPORT_INGRESS, type ConfiguredPermissionPolicy, type HookTelemetryLine } from "@orca/core";
+import { AGENT_REPORT_INGRESS, type ConfiguredPermissionPolicy, type HookTelemetryLine } from "@orrery/core";
 import {
   CLAUDE_SDK_AUDIT_DEFERRED_OUTPUTS,
   CLAUDE_SDK_AUDIT_EVENTS,
@@ -30,7 +30,7 @@ let dir: string;
 let ws: string;
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-audit-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-audit-")));
   ws = join(dir, "ws");
   await mkdir(ws, { recursive: true });
 });
@@ -203,7 +203,7 @@ describe.runIf(process.platform !== "win32")("the audit trail on a session (#114
       source: "project_settings",
       path: join(ws, ".claude", "settings.json"),
     });
-    // Every report is of the turn under way, by ORCA's id for it.
+    // Every report is of the turn under way, by Orrery's id for it.
     const turns = new Set(reports.map((r) => r.turnId));
     expect(turns.size).toBe(1);
     expect([...turns][0]).toMatch(/^[0-9a-f-]{36}$/);
@@ -235,7 +235,7 @@ describe.runIf(process.platform !== "win32")("the audit trail on a session (#114
     expect(hooks.every((h) => JSON.stringify(h.answer) === "{}")).toBe(true);
     const notices = updates.filter((u) => u.summary.kind === "notice").map((u) => u.summary.text);
     expect(notices).toEqual([
-      "Claude Code denied a call to Bash. Claude Code refused this call itself, before ORCA was asked.",
+      "Claude Code denied a call to Bash. Claude Code refused this call itself, before Orrery was asked.",
       "Claude Code's project settings changed",
       "Claude Code compacted the conversation. Compaction was asked for.",
     ]);

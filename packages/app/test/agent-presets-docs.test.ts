@@ -122,8 +122,8 @@ describe("connect-an-agent presets and the docs", () => {
     ).toEqual(launchOf(cline));
   });
 
-  it("builds OpenCode's isolated profile, its ORCA rules included, as the example shows it", () => {
-    const example = "```yaml\n" + read("docs/preparation/opencode-acp-710/orca.opencode.example.yaml") + "```";
+  it("builds OpenCode's isolated profile, its Orrery rules included, as the example shows it", () => {
+    const example = "```yaml\n" + read("docs/preparation/opencode-acp-710/orca.opencode.example.yaml") + "```"; // rename-keep: docs/preparation is not renamed, so the file keeps its name
     const opencode = documentedAgent(example, "opencode-acp-710");
     expect(
       agentPreset("opencode").launch(opencode.command as string, { profileRoot: "/REPLACE-WITH-PROFILE-ROOT" }),

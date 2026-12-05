@@ -22,7 +22,7 @@
  * intent whose request is still out, or mint a second key.
  */
 import { randomUUID } from "node:crypto";
-import type { RunsRecoverResult } from "@orca/protocol";
+import type { RunsRecoverResult } from "@orrery/protocol";
 import type { RecoveryIntentOutcome, RecoveryIntentView } from "../bridge.js";
 import { daemonEndpoint, type DaemonTargetSnapshot } from "../daemon-connection.js";
 import { type IntentEncryption, type IntentScope, ProtectedJournal } from "./admission-intents.js";

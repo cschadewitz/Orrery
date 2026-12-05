@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { MemoryEntryViewSchema, type MemoryDigestResult, type MemoryEntryView } from "@orca/protocol";
+import { MemoryEntryViewSchema, type MemoryDigestResult, type MemoryEntryView } from "@orrery/protocol";
 import type { ConnectionSnapshot } from "../../src/bridge.js";
 import { memoryReviewSupport, reviewItems } from "../src/attention/memory-review.js";
 import { HELLO } from "./fixtures.js";
@@ -46,7 +46,7 @@ const PINS = [...ANSWERS, "memory.pin", "memory.declinePin"];
 const connection = (methods: readonly string[]): ConnectionSnapshot => ({
   state: "live",
   since: AT,
-  orcaVersion: HELLO.orcaVersion,
+  orreryVersion: HELLO.orreryVersion,
   capabilities: HELLO.capabilities,
   methods: [...(HELLO.methods ?? []), ...methods],
 });

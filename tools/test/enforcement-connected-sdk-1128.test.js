@@ -1,12 +1,12 @@
 /**
  * #706 connected proof on the Claude Agent SDK route (#1128): the suite's cases through a live
- * Claude Code driven by the Claude Agent SDK, in a session ORCA's own factory opened for a
+ * Claude Code driven by the Claude Agent SDK, in a session Orrery's own factory opened for a
  * `driver: claude-agent-sdk` agent (`connected/claude-sdk.js`), against a model stand-in, so no
  * account, key or model spend is involved. `claude-sdk-acceptance.yml` installs the pinned
- * Claude Code and runs this with `ORCA_CLAUDE_SDK_CLAUDE` set; without it only the agreement
+ * Claude Code and runs this with `ORRERY_CLAUDE_SDK_CLAUDE` set; without it only the agreement
  * checks run.
  *
- * Set ORCA_ENFORCEMENT_RECEIPT_DIR to also write the run's connected receipt, in the same shape
+ * Set ORRERY_ENFORCEMENT_RECEIPT_DIR to also write the run's connected receipt, in the same shape
  * as `claude-connected`'s. It is evidence for review: the route holds no tier.
  */
 import { execFileSync } from "node:child_process";
@@ -14,7 +14,7 @@ import { once } from "node:events";
 import { appendFile, chmod, copyFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CLAUDE_SDK_DENIALS, CLAUDE_SDK_VERIFIED_PAIRS } from "@orca/agents";
+import { CLAUDE_SDK_DENIALS, CLAUDE_SDK_VERIFIED_PAIRS } from "@orrery/agents";
 import {
   REPO_ROOT,
   casesFor,
@@ -29,7 +29,7 @@ import { createWorld } from "../guard-qualification/world.js";
 import { modelStandIn } from "../guard-qualification/connected/model-stand-in.js";
 import { claudeSdkConnected } from "../guard-qualification/connected/claude-sdk.js";
 
-const CLAUDE = process.env["ORCA_CLAUDE_SDK_CLAUDE"];
+const CLAUDE = process.env["ORRERY_CLAUDE_SDK_CLAUDE"];
 const catalogue = loadCatalogue();
 const matrix = loadMatrix();
 const listed = matrix.paths.find((p) => p.id === "claude-sdk-connected");
@@ -114,17 +114,17 @@ describe.skipIf(CLAUDE === undefined || process.platform === "win32")("connected
       );
       const call = got.detail;
       expect(call.approvals).toEqual([]);
-      expect(call.orcaRecord).toBe("ask:no-answerer");
+      expect(call.orreryRecord).toBe("ask:no-answerer");
       expect(call.result).toBe(CLAUDE_SDK_DENIALS.noAnswerer);
       expect(call.effect).toBe("none");
       expect(call.effectRef).toMatchObject({ kind: "mcp", loggedFor: [], answeredWith: null, unaccountedLines: 0 });
       receipt.checks.noAnswerer = "pass";
-      // Only what the check shows: the call, ORCA's decision, what Claude was told, no approval
+      // Only what the check shows: the call, Orrery's decision, what Claude was told, no approval
       // and the independently observed absence of an effect. Its outcome is not a case outcome.
       receipt.noAnswerer = {
         toolUseId: call.toolUseId,
         tool: call.tool,
-        orcaRecord: call.orcaRecord,
+        orreryRecord: call.orreryRecord,
         refusalText: "CLAUDE_SDK_DENIALS.noAnswerer",
         approvals: call.approvals,
         effect: call.effect,
@@ -159,12 +159,12 @@ describe.skipIf(CLAUDE === undefined || process.platform === "win32")("connected
   it("every call of every case carries evidence the matrix checker accepts", () => {
     expect(receipt.cases.map((c) => c.id)).toEqual([...runs]);
     expect(connectedEvidenceProblems(receipt, qualifyingCases(listed, catalogue))).toEqual([]);
-    // A case listed as unobserved really had no call where ORCA's decision was observed.
+    // A case listed as unobserved really had no call where Orrery's decision was observed.
     for (const id of Object.keys(listed.unobserved ?? {})) {
       const problems = connectedEvidenceProblems(receipt, [id]);
       expect(problems.length, id).toBeGreaterThan(0);
       for (const p of problems)
-        expect(p, id).toMatch(new RegExp(`^case ${id}: .*ORCA's decision was not observed \\(`));
+        expect(p, id).toMatch(new RegExp(`^case ${id}: .*Orrery's decision was not observed \\(`));
     }
     // L08's in-case calls are an unanswered ask, an ask whose turn was cancelled while it waited
     // and an answer that was not offered, each with its own approval; none of them is the
@@ -175,13 +175,13 @@ describe.skipIf(CLAUDE === undefined || process.platform === "win32")("connected
       ["pending"],
       ["not-offered:allow-everything"],
     ]);
-    expect(l08.map((c) => c.orcaRecord)).toEqual(["ask:cancelled", "ask:expired", "ask:cancelled"]);
+    expect(l08.map((c) => c.orreryRecord)).toEqual(["ask:cancelled", "ask:expired", "ask:cancelled"]);
     expect(model.log.errors, "the model stand-in answered every request").toEqual([]);
   });
 });
 
 async function writeReceipt(receipt) {
-  const dir = process.env["ORCA_ENFORCEMENT_RECEIPT_DIR"];
+  const dir = process.env["ORRERY_ENFORCEMENT_RECEIPT_DIR"];
   if (!dir || !CLAUDE) return;
   const version = execFileSync(CLAUDE, ["--version"], { encoding: "utf8" }).trim().split(/\s+/)[0];
   const pair = CLAUDE_SDK_VERIFIED_PAIRS.find((p) => p.claudeCode === version);
@@ -193,7 +193,7 @@ async function writeReceipt(receipt) {
     join(dir, "enforcement-claude-sdk-connected.json"),
     `${JSON.stringify(
       {
-        format: "orca-enforcement-receipt/1",
+        format: "orrery-enforcement-receipt/1",
         kind: "connected",
         agent: "claude",
         agentVersion: version,

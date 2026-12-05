@@ -2,7 +2,7 @@
  * Strip group and other write from every file in the unpacked Linux app before any target is
  * built from it (#853). electron-builder extracts the Electron zip without applying a umask,
  * so the tree it hands to fpm is 0666/0777, and fpm copies those modes into the .deb as they
- * are: installed under /opt/ORCA, any local user could then replace the binary the package's
+ * are: installed under /opt/Orrery, any local user could then replace the binary the package's
  * AppArmor profile grants user namespaces to. Symlinks are left alone (their mode means
  * nothing), and nothing gains a bit it did not have.
  */

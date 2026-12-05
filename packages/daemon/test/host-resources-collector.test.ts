@@ -1,6 +1,6 @@
 /** Deterministic collector, source-boundary, pressure, reset and privacy checks. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HOST_RESOURCE_LIMITS, HostResourceSnapshotSchema } from "@orca/protocol";
+import { HOST_RESOURCE_LIMITS, HostResourceSnapshotSchema } from "@orrery/protocol";
 import { HostResourceCollector, type HostResourceSources } from "../src/host-resources/index.js";
 import { readCgroup } from "../src/host-resources/sources.js";
 import { cpuCounters, cpusetCount, memoryCounters } from "../src/host-resources/parsers.js";

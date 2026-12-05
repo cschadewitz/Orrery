@@ -17,13 +17,13 @@
  * time the core keeps its most recently confirmed entries that fit and says how many were left out.
  *
  * Each line shows the entry's kind, trust, age and source, so a session can weigh an unconfirmed
- * note. Private entries are left out unless the workspace allows them (`allowPrivate`): ORCA does
+ * note. Private entries are left out unless the workspace allows them (`allowPrivate`): Orrery does
  * not know whether a repository is public.
  */
 import { createHash } from "node:crypto";
 import type { MemoryEntry, MemoryKind, MemoryTrust } from "../model/memory.js";
 import { MEMORY_PLACE_PRECEDENCE } from "../model/memory.js";
-import { OrcaError } from "../errors.js";
+import { OrreryError } from "../errors.js";
 
 /** The pinned core's budget: one figure for the plan's "a few hundred" and "about 2,000" (#1396). */
 export const MEMORY_CORE_BUDGET_TOKENS = 500;
@@ -66,7 +66,7 @@ export interface MemoryBrief extends BriefRecord {
 }
 
 const HEADER =
-  "## What ORCA remembers for this work\n\n" +
+  "## What Orrery remembers for this work\n\n" +
   "Notes from earlier work in this scope. Each says how far it is trusted and how old it is; weigh an " +
   "inferred or old note accordingly, and prefer what you see in the code when they disagree.\n";
 
@@ -94,7 +94,7 @@ export function composeBrief(entries: readonly MemoryEntry[], options: BriefOpti
     const cost = estimateTokens(line) + 1;
     if (coreUsed + cost > coreBudget || used + cost > budget) {
       if (options.strict)
-        throw new OrcaError(
+        throw new OrreryError(
           "MEMORY_INVALID",
           `the pinned core is over its budget of ${coreBudget} tokens; unpin an entry`,
           { reason: "core-over-budget", budget: coreBudget },

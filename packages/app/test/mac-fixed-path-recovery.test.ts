@@ -16,9 +16,9 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { createServer, type Server } from "node:net";
-import { fenceDirectory } from "@orca/protocol/first-run-fence";
+import { fenceDirectory } from "@orrery/protocol/first-run-fence";
 import { afterEach, expect, it as platformIt, vi } from "vitest";
-import { ClosedUpdateWindow, enterUpdateWriter, provisionUpdateWindow } from "@orca/protocol/update-window";
+import { ClosedUpdateWindow, enterUpdateWriter, provisionUpdateWindow } from "@orrery/protocol/update-window";
 import { createPairTreePort, type PairTreePort } from "../src/main/mac-fixed-path-files.js";
 import { MacFixedPathRecovery, type FixedPathRecoveryPorts } from "../src/main/mac-fixed-path-recovery.js";
 import { MacClosedWindowCommit } from "../src/main/mac-closed-window-commit.js";
@@ -46,11 +46,11 @@ async function provisionFixture(beforeProvision?: (layout: FixtureLayout) => Pro
   // roots hashing to one range) can refuse a new disposable fixture. Select another
   // tree only during initial provisioning; never retry capture or recovery operations.
   for (let attempt = 0; ; attempt++) {
-    const base = await mkdtemp(join(process.cwd(), "orca-fixed-pair-"));
+    const base = await mkdtemp(join(process.cwd(), "orrery-fixed-pair-"));
     roots.push(base);
     const control = join(base, "recovery"),
       data = [join(base, "app"), join(base, "store")],
-      binary = join(base, "Orca.app");
+      binary = join(base, "Orrery.app");
     for (const path of [control, ...data, binary]) await mkdir(path, { mode: 0o700 });
     // Fenced roots get identities whose slots lie outside kernel autobind (#807, #819, #1084),
     // so only the contention a test injects can refuse them.

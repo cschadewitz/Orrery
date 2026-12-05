@@ -1,5 +1,5 @@
 /**
- * `orca judge budget ...` - the owner's steps for the plain-language rule judge's daily budget (#701).
+ * `orrery judge budget ...` - the owner's steps for the plain-language rule judge's daily budget (#701).
  *
  *   judge budget status   read-only: whether this machine can keep the budget durably, where, and whether the budget
  *                         is not created yet, ready, or refused
@@ -9,31 +9,31 @@
  *                         and the new one also starts with that day fully spent
  *
  * The budget lives in the store (`<store>/review-judge/budget.json`) and its anchor in a per-user directory outside
- * it (`qualifiedJudgeBudget` in `@orca/daemon`), so restoring the store cannot hand back budget already spent. A
+ * it (`qualifiedJudgeBudget` in `@orrery/daemon`), so restoring the store cannot hand back budget already spent. A
  * budget is never created or replaced by the daemon on its own: only these explicit steps do it. Windows is not
  * supported: the judge stays unavailable there.
  */
 import { lstat, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { OrcaError } from "@orca/core";
-import { JUDGE_BUDGET_FILENAME } from "@orca/agents/judge-budget";
-import { describeJudgeBudgetUnavailable, inspectJudgeBudget, qualifiedJudgeBudget } from "@orca/daemon";
-import { assertNoUnownedFirstRunMutation } from "@orca/protocol/first-run-fence";
-import { workspaceIdentity } from "@orca/store";
+import { OrreryError } from "@orrery/core";
+import { JUDGE_BUDGET_FILENAME } from "@orrery/agents/judge-budget";
+import { describeJudgeBudgetUnavailable, inspectJudgeBudget, qualifiedJudgeBudget } from "@orrery/daemon";
+import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
+import { workspaceIdentity } from "@orrery/store";
 import { loadConfig } from "../bootstrap.js";
 import type { CommandContext } from "./index.js";
 
 export async function judgeCommand(ctx: CommandContext): Promise<number> {
   const [area, sub = "status"] = ctx.positionals;
-  if (area !== "budget") throw new OrcaError("CONFIG_INVALID", "usage: orca judge budget [status | init | reset]");
+  if (area !== "budget") throw new OrreryError("CONFIG_INVALID", "usage: orrery judge budget [status | init | reset]");
   if (sub !== "status" && sub !== "init" && sub !== "reset")
-    throw new OrcaError("CONFIG_INVALID", `unknown judge budget step '${sub}': use status, init or reset`);
+    throw new OrreryError("CONFIG_INVALID", `unknown judge budget step '${sub}': use status, init or reset`);
   const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
   const storeDir = resolve(configDir, config.storeDir);
   try {
     if (!(await lstat(storeDir)).isDirectory()) throw new Error("not a directory");
   } catch {
-    ctx.err(`There is no store at ${storeDir} yet. Start ORCA once in this workspace, then run this again.`);
+    ctx.err(`There is no store at ${storeDir} yet. Start Orrery once in this workspace, then run this again.`);
     return 1;
   }
   if (sub !== "status")
@@ -62,13 +62,13 @@ export async function judgeCommand(ctx: CommandContext): Promise<number> {
       return 0;
     case "uncertain":
       ctx.err(
-        "Writing the new budget began but did not finish, so either the old budget or the new one may now be in place. Run `orca judge budget status` to see which; if it reports the budget refused, run `orca judge budget reset` again.",
+        "Writing the new budget began but did not finish, so either the old budget or the new one may now be in place. Run `orrery judge budget status` to see which; if it reports the budget refused, run `orrery judge budget reset` again.",
       );
       return 1;
     case "refused":
       ctx.err(
         result.reason === "exists"
-          ? "A budget already exists, so nothing was changed. Use `orca judge budget reset` only if `orca judge budget status` reports it as refused."
+          ? "A budget already exists, so nothing was changed. Use `orrery judge budget reset` only if `orrery judge budget status` reports it as refused."
           : result.reason === "clock"
             ? "The system clock could not be read, or is before a day the budget already recorded, so nothing was changed."
             : result.reason === "anchor"
@@ -85,7 +85,7 @@ export async function judgeCommand(ctx: CommandContext): Promise<number> {
 async function status(ctx: CommandContext, storeDir: string): Promise<number> {
   const workspaceId = await readWorkspaceId(storeDir);
   if (!workspaceId) {
-    ctx.err("This store has no workspace identity yet. Start ORCA once in this workspace, then run this again.");
+    ctx.err("This store has no workspace identity yet. Start Orrery once in this workspace, then run this again.");
     return 1;
   }
   const inspected = await inspectJudgeBudget({ storeDir, workspaceId });
@@ -95,10 +95,10 @@ async function status(ctx: CommandContext, storeDir: string): Promise<number> {
   }
   ctx.out(`budget  ${join(inspected.storeDir, JUDGE_BUDGET_FILENAME)}`);
   ctx.out(`anchor  ${inspected.anchorDir}${inspected.anchorCreated ? "" : " (not created yet)"}`);
-  ctx.out("storage eligible: the anchor is outside the store and every restore ORCA supports");
+  ctx.out("storage eligible: the anchor is outside the store and every restore Orrery supports");
   switch (inspected.budget.state) {
     case "uninitialized":
-      ctx.out("budget  not created: run `orca judge budget init`");
+      ctx.out("budget  not created: run `orrery judge budget init`");
       return 0;
     case "ready":
       ctx.out(
@@ -113,7 +113,7 @@ async function status(ctx: CommandContext, storeDir: string): Promise<number> {
       ctx.out(
         inspected.budget.reason === "clock"
           ? "budget  refused: the system clock is before a day the budget already recorded. Fix the clock, or wait for that day; a reset cannot start before it."
-          : "budget  refused: it is unreadable or disagrees with its anchor (for example after the store was restored). Run `orca judge budget reset`; the new budget starts with today spent.",
+          : "budget  refused: it is unreadable or disagrees with its anchor (for example after the store was restored). Run `orrery judge budget reset`; the new budget starts with today spent.",
       );
       return 1;
   }

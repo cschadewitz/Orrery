@@ -24,11 +24,11 @@ describe("pi agents (#705)", () => {
   });
 
   it("says pi never asks for every pi agent, launch profile included", () => {
-    const launch = piAcpLaunch({ agentDir: "/srv/orca/pi-agent", pi: "/opt/pi/bin/pi" });
+    const launch = piAcpLaunch({ agentDir: "/srv/orrery/pi-agent", pi: "/opt/pi/bin/pi" });
     expect(launch).toEqual({
       command: "pi-acp",
       args: [],
-      env: { PI_CODING_AGENT_DIR: "/srv/orca/pi-agent", PI_ACP_PI_COMMAND: "/opt/pi/bin/pi" },
+      env: { PI_CODING_AGENT_DIR: "/srv/orrery/pi-agent", PI_ACP_PI_COMMAND: "/opt/pi/bin/pi" },
     });
     expect(piFindings(launch)).toEqual([expect.objectContaining({ id: "pi-never-asks", effect: "bypass" })]);
     expect(piFindings({ command: "pi-acp", args: [], env: {} }).map((f) => f.id)).toEqual([

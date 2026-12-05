@@ -3,13 +3,13 @@
  * says everything it has to.
  *
  * A report is one file per invocation. It holds one entry in `runs` per (task, configuration,
- * arm, seed), and each run names every version the numbers depend on: the ORCA commit and
+ * arm, seed), and each run names every version the numbers depend on: the Orrery commit and
  * version, each agent's own version and its adapter's, and the exact model id that answered.
  * A run that cannot name one of them is `incomplete` with the reason `missing-version`, because
  * a number that cannot be tied to what produced it cannot be compared with anything.
  *
  * Everything that differs between two identical runs lives under a key called `volatile`:
- * timings, the machine, ORCA's generated ids. Strip those (`stable`) and two runs of the same
+ * timings, the machine, Orrery's generated ids. Strip those (`stable`) and two runs of the same
  * task, configuration, arm and seed against the stand-in model are equal.
  *
  * A figure nobody measured is null, because a zero would be a claim: `costMicroUsd` (what the
@@ -262,7 +262,7 @@ export const REPORT_SHAPE = {
     configuration: { id: "string", workflow: { id: "string", "version?": "string" }, roles: "strings" },
     arm: { id: "string", carries: listOf("string"), agents: "records" },
     seed: "count",
-    orca: { "commit?": "string", "dirty?": "boolean", "version?": "string", "protocol?": "string" },
+    orrery: { "commit?": "string", "dirty?": "boolean", "version?": "string", "protocol?": "string" },
     agents: listOf({
       id: "string",
       provider: "string",
@@ -381,8 +381,8 @@ function shapeProblems(value, shape, path, problems) {
 /** Every version a run has to name, as `[what, value]`; the ones with no value are missing. */
 export function runVersions(run) {
   return [
-    ["the ORCA commit", run.orca.commit],
-    ["the ORCA version", run.orca.version],
+    ["the Orrery commit", run.orrery.commit],
+    ["the Orrery version", run.orrery.version],
     ["the task revision", run.task.revision],
     ...run.agents.flatMap((agent) => [
       [`agent ${agent.id}'s version`, agent.versions.agent],

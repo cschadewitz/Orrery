@@ -10,7 +10,7 @@
  * What the tree does *below* its roots is `run-tree.test.tsx`; the timeline is
  * `timeline.test.tsx`.
  *
- * Everything below goes through `window.orca`, which is the whole of "the daemon" as far as
+ * Everything below goes through `window.orrery`, which is the whole of "the daemon" as far as
  * the renderer is concerned. The fake's read methods genuinely filter and page (see
  * `fake-bridge.ts`), so a screen that sent the wrong `runs.list` params fails here rather
  * than against a real store three waves later.
@@ -20,8 +20,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { STATUS_PRESENTATION, THEMES } from "@orca/design";
-import type { NotificationMessage } from "@orca/protocol";
+import { STATUS_PRESENTATION, THEMES } from "@orrery/design";
+import type { NotificationMessage } from "@orrery/protocol";
 import { RunsSurface } from "../src/runs/runs-surface.js";
 import { AS_OF, RUNS } from "./fixtures.js";
 import { installBridge, harness, type Harness } from "./harness.js";
@@ -77,7 +77,7 @@ describe("the Runs surface", () => {
 
     // The fixture's order is the daemon's: newest first by creation.
     expect(rows().map((row) => row.id)).toEqual(RUNS.map((run) => `tree-row-${run.id}`));
-    expect(rows().every((row) => row.classList.contains("orca-tree-row"))).toBe(true);
+    expect(rows().every((row) => row.classList.contains("orrery-tree-row"))).toBe(true);
 
     // `run-old` is the failed one at the top; a row says status, name, duration, agent.
     const old = within(rows()[0]!);
@@ -182,20 +182,20 @@ describe("the Runs surface", () => {
   });
 
   /* The gutter is over the whole filtered list rather than the rendered window, and only
-     the three statuses `.orca-minimap__tick--*` has a colour for get a mark: a run that
+     the three statuses `.orrery-minimap__tick--*` has a colour for get a mark: a run that
      failed, one waiting on a person, one that cannot proceed. The other five are on their
      rows and nowhere else. `virtual-list.test.tsx` proves a mark can be off screen. */
   it("marks the failed and the waiting run in the status gutter, and nothing else", async () => {
     renderRuns();
     await screen.findByRole("tree", { name: "Run tree" });
 
-    const ticks = [...document.querySelectorAll(".orca-minimap__tick")];
+    const ticks = [...document.querySelectorAll(".orrery-minimap__tick")];
     expect(ticks.map((tick) => tick.getAttribute("aria-label"))).toEqual([
       `SSO rollout, ${STATUS_PRESENTATION.failed.word}`,
       `Document the rollout, ${STATUS_PRESENTATION.waiting.word}`,
     ]);
-    expect(ticks[0]!.classList.contains("orca-minimap__tick--failed")).toBe(true);
-    expect(ticks[1]!.classList.contains("orca-minimap__tick--waiting")).toBe(true);
+    expect(ticks[0]!.classList.contains("orrery-minimap__tick--failed")).toBe(true);
+    expect(ticks[1]!.classList.contains("orrery-minimap__tick--waiting")).toBe(true);
 
     // Clicking one selects nothing — it takes you to the row, which is a different act.
     fireEvent.click(ticks[0]!);
@@ -314,7 +314,7 @@ describe("the Runs surface", () => {
 
     await screen.findByRole("tree", { name: "Run tree" });
     expect(screen.getByText(/these runs are the last the daemon sent/)).toBeTruthy();
-    expect(document.querySelectorAll(".orca-stale-value").length).toBe(RUNS.length);
+    expect(document.querySelectorAll(".orrery-stale-value").length).toBe(RUNS.length);
   });
 
   it("leaves no bridge subscription behind when it unmounts", async () => {
@@ -371,7 +371,7 @@ describe("the Runs surface in both themes", () => {
       setTheme(theme);
 
       const container = document.createElement("div");
-      container.className = "orca";
+      container.className = "orrery";
       document.body.append(container);
       render(
         <Providers>
@@ -383,7 +383,7 @@ describe("the Runs surface in both themes", () => {
       expect(rows()).toHaveLength(RUNS.length);
 
       // Status: the chip is bound to its own token rather than to a colour typed here.
-      const chip = container.querySelector(".orca-chip--failed")!;
+      const chip = container.querySelector(".orrery-chip--failed")!;
       expect(resolved(chip, "color"), theme).toBe(expectedToken(theme, "status-failed"));
 
       // Selection: `surface-selected` plus the accent rail, which is a different thing from

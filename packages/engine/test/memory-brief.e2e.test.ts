@@ -5,7 +5,7 @@
  */
 import { rm } from "node:fs/promises";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentRegistry, LocalHost, type AgentSession, type OpenSessionOptions } from "@orca/agents";
+import { AgentRegistry, LocalHost, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
 import {
   AgentSpecSchema,
   memorySessionPlace,
@@ -14,9 +14,9 @@ import {
   TemplateRegistry,
   WorkflowRegistry,
   type MutationActor,
-  type OrcaEvent,
-} from "@orca/core";
-import { memoryStores, type Stores } from "@orca/store";
+  type OrreryEvent,
+} from "@orrery/core";
+import { memoryStores, type Stores } from "@orrery/store";
 import {
   daemonOwnerPeople,
   LocalWorkspaceProvider,
@@ -36,7 +36,7 @@ const services: MemoryService[] = [];
 afterAll(async () => {
   for (const d of dirs) await rm(d, { recursive: true, force: true });
 });
-beforeEach(() => vi.stubEnv("ORCA_INCUBATING", "project-memory"));
+beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "project-memory"));
 afterEach(() => {
   for (const service of services.splice(0)) service.close();
   vi.unstubAllEnvs();
@@ -54,7 +54,7 @@ nodes:
     agent: { role: builder }
     prompt: ${JSON.stringify(prompt)}
     produces:
-      - { kind: note, path: ".orca/brief/note.md" }
+      - { kind: note, path: ".orrery/brief/note.md" }
   remembered: { type: end, outcome: failure }
   done: { type: end, outcome: success }
 edges:
@@ -92,7 +92,7 @@ async function setup(prompt: string, withBrief: boolean) {
 
 const turnStarted = async (stores: Stores, runId: string) =>
   (await stores.events.read(runId)).find(
-    (e): e is Extract<OrcaEvent, { type: "agent.turn.started" }> => e.type === "agent.turn.started",
+    (e): e is Extract<OrreryEvent, { type: "agent.turn.started" }> => e.type === "agent.turn.started",
   )!;
 
 describe("the brief in an agent step", () => {
@@ -103,11 +103,11 @@ describe("the brief in an agent step", () => {
     // Routing never saw memory: the `when: memory != null` edge was not taken.
     expect(state.run.outcome).toBe("success");
     const prompt = (await h.prompts()).find((p) => p.text.includes("Build the login form."))!.text;
-    expect(prompt).toContain("What ORCA remembers for this work");
+    expect(prompt).toContain("What Orrery remembers for this work");
     expect(prompt.split("Run the linter before committing.")).toHaveLength(2);
-    // The brief comes after the task and before ORCA's deliverable instructions.
-    expect(prompt.indexOf("What ORCA remembers")).toBeGreaterThan(prompt.indexOf("Build the login form."));
-    expect(prompt.indexOf("What ORCA remembers")).toBeLessThan(prompt.indexOf("Use only the explicitly supplied"));
+    // The brief comes after the task and before Orrery's deliverable instructions.
+    expect(prompt.indexOf("What Orrery remembers")).toBeGreaterThan(prompt.indexOf("Build the login form."));
+    expect(prompt.indexOf("What Orrery remembers")).toBeLessThan(prompt.indexOf("Use only the explicitly supplied"));
     const started = await turnStarted(stores, state.run.id);
     expect(started.payload.memory?.entries).toHaveLength(1);
     expect(started.payload.memory?.hash).toMatch(/^[0-9a-f]{64}$/);
@@ -122,8 +122,8 @@ describe("the brief in an agent step", () => {
     const state = await h.orchestrator.startAndRun({ workflowId: "brief" });
     expect(state.run.status, JSON.stringify(state.run.error)).toBe("completed");
     const prompt = (await h.prompts()).find((p) => p.text.includes("Now build the login form."))!.text;
-    expect(prompt.split("What ORCA remembers")).toHaveLength(2);
-    expect(prompt.indexOf("What ORCA remembers")).toBeLessThan(prompt.indexOf("Now build the login form."));
+    expect(prompt.split("What Orrery remembers")).toHaveLength(2);
+    expect(prompt.indexOf("What Orrery remembers")).toBeLessThan(prompt.indexOf("Now build the login form."));
     expect(JSON.stringify(await stores.events.read(state.run.id))).not.toContain("Run the linter");
   });
 
@@ -136,9 +136,9 @@ describe("the brief in an agent step", () => {
     expect(state.run.status, JSON.stringify(state.run.error)).toBe("completed");
     const prompt = (await h.prompts()).find((p) => p.text.includes("Now build the login form."))!.text;
     // Once, verbatim, at the first placement; no transformed copy of its text anywhere.
-    expect(prompt.split("What ORCA remembers")).toHaveLength(2);
+    expect(prompt.split("What Orrery remembers")).toHaveLength(2);
     expect(prompt.toUpperCase().split("RUN THE LINTER BEFORE COMMITTING.")).toHaveLength(2);
-    expect(prompt.indexOf("What ORCA remembers")).toBeLessThan(prompt.indexOf(" then "));
+    expect(prompt.indexOf("What Orrery remembers")).toBeLessThan(prompt.indexOf(" then "));
     const started = await turnStarted(stores, state.run.id);
     expect(started.payload.promptPreview).toBe("[REDACTED]");
     expect(started.payload.memory?.entries).toHaveLength(1);
@@ -149,7 +149,7 @@ describe("the brief in an agent step", () => {
     const workflows = new WorkflowRegistry();
     workflows.register(parseWorkflow(workflow("Build the login form."), "brief.yaml"));
     const stores = memoryStores();
-    // The first turn delivers nothing, so ORCA asks again with a follow-up prompt.
+    // The first turn delivers nothing, so Orrery asks again with a follow-up prompt.
     const h = await harness(
       { kinds: { note: [{ skip: true }, { data: { status: "done" }, body: "noted" }] } },
       { workflows, stores },
@@ -168,21 +168,21 @@ describe("the brief in an agent step", () => {
     const state = await h.orchestrator.startAndRun({ workflowId: "brief" });
     expect(state.run.status, JSON.stringify(state.run.error)).toBe("completed");
     const turns = (await stores.events.read(state.run.id)).filter(
-      (e): e is Extract<OrcaEvent, { type: "agent.turn.started" }> => e.type === "agent.turn.started",
+      (e): e is Extract<OrreryEvent, { type: "agent.turn.started" }> => e.type === "agent.turn.started",
     );
     expect(turns.map((t) => t.payload.followUp)).toEqual([0, 1]);
     expect(turns[0]!.payload.memory?.entries).toHaveLength(1);
     for (const turn of turns.slice(1)) expect(turn.payload.memory).toBeUndefined();
   });
 
-  it("without a brief source, the prompt is the one ORCA sends today", async () => {
+  it("without a brief source, the prompt is the one Orrery sends today", async () => {
     const plain = await setup("Build the login form.", false);
     const given = await setup("Build the login form.", true);
     await plain.h.orchestrator.startAndRun({ workflowId: "brief" });
     const state = await given.h.orchestrator.startAndRun({ workflowId: "brief" });
     const without = (await plain.h.prompts()).find((p) => p.text.includes("Build the login form."))!.text;
     const withBrief = (await given.h.prompts()).find((p) => p.text.includes("Build the login form."))!.text;
-    expect(without).not.toContain("What ORCA remembers");
+    expect(without).not.toContain("What Orrery remembers");
     const brief = (await given.memory.briefForRun(state.run.id, memorySessionPlace(WORKSPACE)))!.text;
     // The same prompt with the brief taken out, once the per-run paths are made the same.
     const same = (text: string, dir: string, runId: string) =>
@@ -202,7 +202,7 @@ describe("the brief in an agent step", () => {
     const state = await h.orchestrator.startAndRun({ workflowId: "brief" });
     expect(state.run.status, JSON.stringify(state.run.error)).toBe("completed");
     const prompt = (await h.prompts()).find((p) => p.text.includes("Build the login form."))!.text;
-    expect(prompt).not.toContain("What ORCA remembers");
+    expect(prompt).not.toContain("What Orrery remembers");
     expect((await turnStarted(stores, state.run.id)).payload.memory).toBeUndefined();
   });
 
@@ -288,7 +288,7 @@ describe("delegated workers (#1396 leaves them to #1410)", () => {
     registry.addAgent(
       AgentSpecSchema.parse({
         id: "remote-a",
-        type: "orca-daemon",
+        type: "orrery-daemon",
         profile: "box-a",
         workflow: "remote-task",
         command: "unused",
@@ -342,7 +342,7 @@ edges: [{ from: work, to: done }]
       },
     });
     const text =
-      "## What ORCA remembers for this work\n\n- [convention · stated · today · from statement] Parent note.";
+      "## What Orrery remembers for this work\n\n- [convention · stated · today · from statement] Parent note.";
     const composed = vi.fn(async () => ({
       text,
       tokens: 30,
@@ -357,7 +357,7 @@ edges: [{ from: work, to: done }]
     const toRemote = sent.find((s) => s.agentId === "remote-a")!;
     expect(toRemote.prompt).not.toContain("Parent note.");
     expect(toRemote.task ?? "").not.toContain("Parent note.");
-    expect(toRemote.prompt).not.toContain("orca-memory-");
+    expect(toRemote.prompt).not.toContain("orrery-memory-");
     // The same workflow on a local agent is told.
     await orchestrator.startAndRun({ workflowId: "to-local-a" });
     expect(composed).toHaveBeenCalledTimes(1);

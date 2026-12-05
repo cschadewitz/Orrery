@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ORCA design system — font build.
+ * Orrery design system — font build.
  *
  *   pnpm run design:fonts
  *
@@ -17,7 +17,7 @@
  *                                  so without a bundled symbol face every status glyph falls
  *                                  through to whatever the OS happens to have — a different
  *                                  face per platform, at chip scale, next to the word. These
- *                                  two are subset to exactly the glyphs ORCA renders (no
+ *                                  two are subset to exactly the glyphs Orrery renders (no
  *                                  Latin, not even a space), which is why they can sit at the
  *                                  front of the stacks in tokens.json without touching text.
  *
@@ -68,7 +68,7 @@ const TEXT = chars(
 const BOX = chars(range(0x2500, 0x257f));
 
 /**
- * The glyphs ORCA renders as glyphs: the eight run statuses, the connection states, agent
+ * The glyphs Orrery renders as glyphs: the eight run statuses, the connection states, agent
  * health, the breadcrumb separator, the command key, the surfaces and the object kinds.
  * Kept in sync with packages/design/semantics.json by the check below, and the other way —
  * nothing here that semantics.json no longer renders — by packages/design/test/fonts.test.ts.

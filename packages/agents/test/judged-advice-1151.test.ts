@@ -1,10 +1,10 @@
 /**
  * The advice kinds (#1151, #1152): a judged rule whose `advice` names a kind of ask gets the judge's recommendation
- * on that ask, built from ORCA's own description of it. It never allows: the judge's covered verdict is `advise`,
+ * on that ask, built from Orrery's own description of it. It never allows: the judge's covered verdict is `advise`,
  * and the lane only reports it. Shared by the Claude SDK and Codex routes; each route decides where it shows it.
  */
 import { describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, JudgedPermissionRuleSchema } from "@orca/core";
+import { AgentSpecSchema, JudgedPermissionRuleSchema } from "@orrery/core";
 import { judgedAdvice, loadEffectivePermissionPolicy } from "../src/index.js";
 import { judgedLane } from "../src/judged-lane.js";
 import {
@@ -43,7 +43,7 @@ describe("advice rules (#1151, #1152)", () => {
     expect(JudgedPermissionRuleSchema.safeParse({ ...PLAN_RULE, advice: "other" }).success).toBe(false);
   });
 
-  it("asks only the rules naming the kind, with ORCA's description, and marks the verdict advisory", async () => {
+  it("asks only the rules naming the kind, with Orrery's description, and marks the verdict advisory", async () => {
     const policy = await policyOf([
       PLAN_RULE,
       { match: {}, advice: "elicitations", judge: { criterion: "Forms asking for passwords." } },

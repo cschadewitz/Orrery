@@ -20,7 +20,7 @@ import { loadGate } from "../benchmarks/memory/gate.js";
 import { main, plan, PLAN_BYTES, PLANNED_ARMS, planOf, render, SAID, USAGE } from "../benchmarks/memory/plan.js";
 
 const program = fileURLToPath(new URL("../benchmarks/memory/plan.js", import.meta.url));
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-plan-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-plan-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 let files = 0;
 /** A name in the scratch directory that no file has yet. */
@@ -207,12 +207,14 @@ describe("memory benchmark: the plan's program", () => {
     const every = run(["--every-provider"]);
     expect([every.status, every.stdout, every.stderr]).toEqual([0, "anthropic\n", ""]);
     const keyed = run(["--every-provider"], {
-      ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY: "a-key-in-a-test",
-      ORCA_MEMORY_BENCH_OPENAI_API_KEY: "another",
+      ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY: "a-key-in-a-test",
+      ORRERY_MEMORY_BENCH_OPENAI_API_KEY: "another",
     });
     expect([keyed.status, keyed.stdout, keyed.stderr]).toEqual([0, "anthropic\n", ""]);
     const out = fresh();
-    const written = run(["--providers", "", "--out", out], { ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY: "a-key-in-a-test" });
+    const written = run(["--providers", "", "--out", out], {
+      ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY: "a-key-in-a-test",
+    });
     expect([written.status, written.stderr]).toEqual([0, ""]);
     expect(written.stdout.split("\n")[0]).toBe("NOT RUN: no configuration of the benchmark can be run in this job.");
     expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ started: [], run: [], providers: [] });

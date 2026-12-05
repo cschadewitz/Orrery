@@ -1,13 +1,13 @@
 /** #330: the wire shapes of typed launch inputs and the reserved preflight. */
 import { describe, expect, it } from "vitest";
-import { WorkflowInputSchemaSchema } from "@orca/core/schemas";
+import { WorkflowInputSchemaSchema } from "@orrery/core/schemas";
 import {
   WORKFLOWS_VALIDATE_INPUTS_METHOD,
   WorkflowInputSchemaViewSchema,
   WorkflowViewSchema,
   WorkflowsValidateInputsParamsSchema,
   WorkflowsValidateInputsResultSchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 describe("workflows.validateInputs (#330)", () => {
   it("reserves the method name", () => {

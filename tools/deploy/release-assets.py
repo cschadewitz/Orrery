@@ -93,14 +93,14 @@ def check_metadata(root, text, version, arch):
         raise RuntimeError(f"Update metadata for {arch} must name exactly one installer")
     entry = files[0]
     name = entry.get("url", "")
-    if Path(name).name != name or name != f"ORCA-{version}-win-{arch}.exe":
+    if Path(name).name != name or name != f"Orrery-{version}-win-{arch}.exe":
         raise RuntimeError("Unexpected installer architecture/path")
     if meta.get("path") != name or meta.get("sha512") != entry.get("sha512"):
         raise RuntimeError(f"Legacy update metadata for {arch} disagrees with files[]")
     for key in ("size", "blockMapSize"):
         if key in entry and not entry[key].isdigit():
             raise RuntimeError(f"Invalid {key} in update metadata for {arch}")
-    # ORCA's NSIS installer is per-user. The updater uses this flag to run its elevation
+    # Orrery's NSIS installer is per-user. The updater uses this flag to run its elevation
     # helper, so anything but absent/false means the metadata does not describe our build.
     if entry.get("isAdminRightsRequired", "false") != "false":
         raise RuntimeError(f"Per-user installer metadata for {arch} must not require admin rights")

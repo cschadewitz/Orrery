@@ -36,7 +36,7 @@ import {
   RunsResumeResultSchema,
   WorkflowsGetResultSchema,
   WorkflowsListResultSchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { fakeBridge, type FakeBridge } from "./fake-bridge.js";
 import { PLAN_ID } from "./fixtures-plan.js";
 import { DEFAULT_PREFERENCES } from "../../src/preferences/schema.js";
@@ -62,7 +62,7 @@ async function result<T>(
 }
 
 describe("fixtures", () => {
-  it("are what @orca/protocol says a result is", async () => {
+  it("are what @orrery/protocol says a result is", async () => {
     const { bridge: b } = bridge();
     HelloResultSchema.parse(await result(b.hello()));
     RunsListResultSchema.parse(await result(b.runs.list()));
@@ -82,7 +82,7 @@ describe("fixtures", () => {
     AgentsListResultSchema.parse(await result(b.agents.list()));
   });
 
-  it("are what @orca/protocol says a plan result is (#169)", async () => {
+  it("are what @orrery/protocol says a plan result is (#169)", async () => {
     const { bridge: b } = bridge();
     const planId = PLAN_ID;
     PlansListResultSchema.parse(await result(b.plan.list()));
@@ -285,20 +285,20 @@ describe("notifications", () => {
 });
 
 describe("installation", () => {
-  it("is what window.orca is, and puts back what was there before", async () => {
-    expect((window as { orca?: unknown }).orca).toBeUndefined();
+  it("is what window.orrery is, and puts back what was there before", async () => {
+    expect((window as { orrery?: unknown }).orrery).toBeUndefined();
     const fake = fakeBridge({ platform: "linux" });
     const restore = fake.install();
-    expect(window.orca.platform).toBe("linux");
-    expect(await result(Promise.resolve(window.orca.preferences.write({ theme: "dark" })))).toEqual({
+    expect(window.orrery.platform).toBe("linux");
+    expect(await result(Promise.resolve(window.orrery.preferences.write({ theme: "dark" })))).toEqual({
       theme: "dark",
       density: {},
       panes: {},
       alerts: DEFAULT_PREFERENCES.alerts,
       updates: DEFAULT_PREFERENCES.updates,
     });
-    expect(window.orca.preferences.read().theme).toBe("dark");
+    expect(window.orrery.preferences.read().theme).toBe("dark");
     restore();
-    expect((window as { orca?: unknown }).orca).toBeUndefined();
+    expect((window as { orrery?: unknown }).orrery).toBeUndefined();
   });
 });

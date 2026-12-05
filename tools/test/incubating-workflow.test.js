@@ -21,7 +21,7 @@ describe("the incubating features workflow", () => {
 
   it("runs the whole suite with every incubating flag on, and only when there is one", () => {
     const test = step("Test with every incubating flag on");
-    expect(test.env).toEqual({ ORCA_INCUBATING: "all" });
+    expect(test.env).toEqual({ ORRERY_INCUBATING: "all" });
     expect(test.if).toBe("steps.flags.outputs.names != ''");
     expect(step("Build").if).toBe("steps.flags.outputs.names != ''");
   });

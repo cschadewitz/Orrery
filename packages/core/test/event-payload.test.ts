@@ -1,6 +1,6 @@
 /** Display readers tolerate historical data without invoking arbitrary string coercion. */
 import { describe, expect, it } from "vitest";
-import { EventPayload, coerceWorkflowString } from "@orca/core";
+import { EventPayload, coerceWorkflowString } from "@orrery/core";
 
 describe("EventPayload", () => {
   it("preserves primitive text and optional-field spellings", () => {

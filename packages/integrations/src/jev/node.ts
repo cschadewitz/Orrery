@@ -2,10 +2,10 @@
  * The `custom:jev-eval` node's fields. The core workflow schema keeps custom nodes loose, so
  * this is where the fields are checked - by the executor's `validate` when the workflows are
  * loaded (#308) and again at the top of `execute`, per docs/EXTENSIBILITY.md - so a bad node
- * fails `orca validate` and bootstrap, and a run that reaches one anyway fails with
+ * fails `orrery validate` and bootstrap, and a run that reaches one anyway fails with
  * WORKFLOW_INVALID rather than reaching the provider.
  */
-import { ArtifactRefSchema } from "@orca/core";
+import { ArtifactRefSchema } from "@orrery/core";
 import { z } from "zod";
 
 /** Question ids and choice option ids: they become JSON keys and `choice == '<id>'` edge tests. */
@@ -63,7 +63,7 @@ export const JevEvalNodeSchema = z.strictObject({
   onError: z.enum(["fail", "record"]).default("fail"),
   /**
    * `true` states that asking the model again is safe: an evaluation changes nothing outside
-   * ORCA. Only then may `maxAttempts` repeat an attempt whose request was already sent (a timeout
+   * Orrery. Only then may `maxAttempts` repeat an attempt whose request was already sent (a timeout
    * or lost response leaves its outcome unknown). Failures before the request is sent are
    * retried either way (#357).
    */

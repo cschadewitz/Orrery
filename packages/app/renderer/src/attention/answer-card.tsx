@@ -20,7 +20,7 @@
  * - **A note is kept with the decision.** `human.answered` carries it as of unit W (#238),
  *   while the run still branches on the answer alone — so the field says the note is kept
  *   with the answer, and says nothing about it changing where the run goes.
- * - **"Always" is stated, not inferred.** ORCA will not read an agent's option ids and guess
+ * - **"Always" is stated, not inferred.** Orrery will not read an agent's option ids and guess
  *   that `allow_always` means allow, so the two always-buttons say which way the rule goes;
  *   what they wrote comes back in `permission` and is reported verbatim (`alwaysOutcome`).
  *   The one-time answer they send goes the same way as the rule: an option `destructive`
@@ -35,7 +35,7 @@ import { useUpdateDraft } from "../update-drafts.js";
 import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode, type Ref } from "react";
 import { Button, Card, Text, textClass } from "../ui/index.js";
 import { scopeProps } from "../keyboard-map.js";
-import type { OpenInputView } from "@orca/protocol";
+import type { OpenInputView } from "@orrery/protocol";
 import { bindOptions, defaultSelection, isFreeText, type GateOption } from "./card-model.js";
 import { DEFAULT_RULE_LIFETIME, StandingRuleReview, lifetimeDuration, previewRefAt } from "./standing-rule-review.js";
 import { useCardKeys } from "./use-card-keys.js";
@@ -189,7 +189,7 @@ export function AnswerCard({
      buttons down with it. Not having chosen yet is only a reason the submit cannot go, and
      disabling the options for it would be a card that cannot be answered at all. */
   const blocked = !artifactsReady
-    ? "the artifacts this decision is about have not loaded; ORCA will not offer an answer it cannot show the basis for"
+    ? "the artifacts this decision is about have not loaded; Orrery will not offer an answer it cannot show the basis for"
     : cannotWrite !== undefined
       ? cannotWrite
       : pending
@@ -266,7 +266,7 @@ export function AnswerCard({
       /* Assertive when it is genuinely asking (rule 11, and the one interruption the design
          intends). A card replayed inline in a finished run is not asking anybody. */
       interrupt={placement === "inbox"}
-      className="orca-attn__card"
+      className="orrery-attn__card"
     >
       {/* The card owns the `card` scope, so a keypress anywhere inside it — including on an
           option button — resolves to this card's keys before the list's (#149). A single
@@ -286,16 +286,16 @@ export function AnswerCard({
            the waited duration because a name that ticks is a name that re-announces. */
         aria-label={cardName(tone, question)}
         onFocus={onFocus}
-        className="orca-attn__card-body"
+        className="orrery-attn__card-body"
       >
-        <p className={`orca-card__q ${textClass("body-strong")}`}>{question}</p>
-        <div className={`orca-card__sub ${textClass("caption")}`}>{subtitle}</div>
-        {command !== undefined && <div className={`orca-card__cmd ${textClass("mono-log")}`}>{command}</div>}
+        <p className={`orrery-card__q ${textClass("body-strong")}`}>{question}</p>
+        <div className={`orrery-card__sub ${textClass("caption")}`}>{subtitle}</div>
+        {command !== undefined && <div className={`orrery-card__cmd ${textClass("mono-log")}`}>{command}</div>}
         {/* Scrolls inside its own box, so a long plan never pushes the answer off the card;
             focusable, so it scrolls from the keyboard too. */}
         {detail !== undefined && (
           <div
-            className={`orca-well orca-card__detail ${textClass("mono-log")}`}
+            className={`orrery-well orrery-card__detail ${textClass("mono-log")}`}
             tabIndex={0}
             role="region"
             aria-label="What the agent sent with this ask"
@@ -303,7 +303,7 @@ export function AnswerCard({
             {detail}
           </div>
         )}
-        {detailNote !== undefined && <p className={`orca-card__detail-note ${textClass("caption")}`}>{detailNote}</p>}
+        {detailNote !== undefined && <p className={`orrery-card__detail-note ${textClass("caption")}`}>{detailNote}</p>}
         {judgeNote}
         {refs}
 
@@ -312,10 +312,10 @@ export function AnswerCard({
         ) : (
           <>
             {free ? (
-              <label className="orca-attn__free">
+              <label className="orrery-attn__free">
                 <Text style="caption">Answer</Text>
                 <input
-                  className={`orca-input ${textClass("body")}`}
+                  className={`orrery-input ${textClass("body")}`}
                   value={text}
                   onChange={(event) => {
                     edited.current = true;
@@ -326,7 +326,7 @@ export function AnswerCard({
               </label>
             ) : null}
 
-            <div className="orca-card__options">
+            <div className="orrery-card__options">
               {bound.map(({ option, digit }) => (
                 <Button
                   key={option.id}
@@ -340,11 +340,11 @@ export function AnswerCard({
                     setSelected(option.id);
                   }}
                 >
-                  {digit !== undefined && <kbd className={`orca-kbd ${textClass("mono-id")}`}>{digit}</kbd>}
+                  {digit !== undefined && <kbd className={`orrery-kbd ${textClass("mono-id")}`}>{digit}</kbd>}
                   {option.label}
                 </Button>
               ))}
-              <span className="orca-spacer" />
+              <span className="orrery-spacer" />
               <Button
                 size="sm"
                 tone="primary"
@@ -357,7 +357,7 @@ export function AnswerCard({
               {offerAlways && (
                 <>
                   {/* Two buttons and not one, because which way the standing rule goes is the
-                  client's to state (#160): ORCA will not read an agent's option ids and
+                  client's to state (#160): Orrery will not read an agent's option ids and
                   guess. What they actually wrote comes back on the result. */}
                   <Button
                     size="sm"
@@ -406,26 +406,26 @@ export function AnswerCard({
             {/* The consequences, under the options rather than on them: an option's button is a
             row-height control and a clause is a sentence (rule 9). */}
             {bound.some(({ option }) => option.consequence) && (
-              <ul className="orca-attn__consequences">
+              <ul className="orrery-attn__consequences">
                 {bound
                   .filter(({ option }) => option.consequence)
                   .map(({ option }) => (
                     <li key={option.id} className={textClass("caption")}>
-                      <span className="orca-attn__consequence-for">{option.label}</span> — {option.consequence}
+                      <span className="orrery-attn__consequence-for">{option.label}</span> — {option.consequence}
                     </li>
                   ))}
               </ul>
             )}
 
             {noteOpen && (
-              <label className="orca-attn__note">
+              <label className="orrery-attn__note">
                 <Text style="caption">
                   Note — recorded with the answer in the run&rsquo;s log. The run branches on the answer alone.
                 </Text>
                 {noteReach ? <Text style="caption">{noteReach}</Text> : null}
                 <input
                   ref={noteField}
-                  className={`orca-input ${textClass("body")}`}
+                  className={`orrery-input ${textClass("body")}`}
                   value={note}
                   aria-label="Note"
                   onChange={(event) => {
@@ -446,12 +446,12 @@ export function AnswerCard({
             )}
 
             {outcome !== undefined && (
-              <p className={`orca-card__hint ${textClass("caption")}`} role="status">
+              <p className={`orrery-card__hint ${textClass("caption")}`} role="status">
                 {outcome}
               </p>
             )}
 
-            <p className={`orca-card__hint ${textClass("caption")}`}>
+            <p className={`orrery-card__hint ${textClass("caption")}`}>
               {goToRun
                 ? "1–9 choose · Enter answers · ⇧Enter adds a note · G opens the run"
                 : "1–9 choose · Enter answers · ⇧Enter adds a note"}

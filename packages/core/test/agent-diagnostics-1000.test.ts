@@ -1,6 +1,6 @@
 /** `agents[].diagnostics` (#1000): off unless turned on, bounded retention. */
 import { describe, expect, it } from "vitest";
-import { AgentSpecSchema, HookTelemetryLineSchema, parseOrcaConfig } from "@orca/core";
+import { AgentSpecSchema, HookTelemetryLineSchema, parseOrreryConfig } from "@orrery/core";
 
 const acp = { id: "claude", command: "claude-agent-acp" };
 
@@ -12,7 +12,7 @@ describe("agents[].diagnostics", () => {
       retainDays: 30,
     });
     expect(
-      parseOrcaConfig({ agents: [{ ...acp, diagnostics: { toolCalls: "keep" } }] }).agents[0]!.diagnostics,
+      parseOrreryConfig({ agents: [{ ...acp, diagnostics: { toolCalls: "keep" } }] }).agents[0]!.diagnostics,
     ).toEqual({
       toolCalls: "keep",
       retainDays: 30,
@@ -30,10 +30,10 @@ describe("agents[].diagnostics", () => {
       expect(AgentSpecSchema.safeParse({ ...acp, diagnostics }).success, JSON.stringify(diagnostics)).toBe(false);
   });
 
-  it("does not apply to an orca-daemon agent", () => {
+  it("does not apply to an orrery-daemon agent", () => {
     const result = AgentSpecSchema.safeParse({
       id: "remote",
-      type: "orca-daemon",
+      type: "orrery-daemon",
       profile: "p",
       workflow: "w",
       diagnostics: { toolCalls: "keep" },

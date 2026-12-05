@@ -118,7 +118,7 @@ it("charges before a provider starts and retains its returned bytes until actual
 });
 
 it("bounds maximum checkpoint/open buffers, owns returned plaintext and retires persistent keys", async () => {
-  const parent = await mkdtemp(join(tmpdir(), "orca-payload-regression-"));
+  const parent = await mkdtemp(join(tmpdir(), "orrery-payload-regression-"));
   parents.push(parent);
   const root = join(parent, "private"),
     memory = new ControlledPayloadMemory();

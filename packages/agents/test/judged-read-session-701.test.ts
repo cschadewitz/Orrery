@@ -1,5 +1,5 @@
 /**
- * Where a plain-language rule may allow a read (#701 activation review): only a read ORCA performs itself
+ * Where a plain-language rule may allow a read (#701 activation review): only a read Orrery performs itself
  * (`fs/read_text_file`), of the file it verified and then reads. The same read asked for by the agent in its own
  * permission request, which the agent carries out itself, goes to the person and the judge is not asked. A real ACP
  * agent over stdio, with a fake judge standing in for #701's.
@@ -9,11 +9,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, composeBrief, type JudgedDecision, type MemoryEntry } from "@orca/core";
-import { LocalHost, openAcpSession, type PermissionRuleRecord } from "@orca/agents";
+import { AgentSpecSchema, composeBrief, type JudgedDecision, type MemoryEntry } from "@orrery/core";
+import { LocalHost, openAcpSession, type PermissionRuleRecord } from "@orrery/agents";
 import type { JudgePermission, PlainRuleJudgeOutcome } from "../src/review-judge/plain-rule.js";
 
-/** Reads each file in `READS` through ORCA, then asks permission for `ASK` (a read the agent would do itself). */
+/** Reads each file in `READS` through Orrery, then asks permission for `ASK` (a read the agent would do itself). */
 const readingAgent = `
 const rl = require("node:readline").createInterface({ input: process.stdin });
 const send = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
@@ -93,15 +93,15 @@ async function turn(opts: {
   /** The turn's prompt; "go" by default. */
   prompt?: string;
 }) {
-  const dir = await temp("orca-judged-read-");
+  const dir = await temp("orrery-judged-read-");
   await mkdir(join(dir, "docs"));
   await writeFile(join(dir, "docs", "a.md"), "hello\n");
   await writeFile(join(dir, "docs", `${DUMMY_SECRET}.md`), "hello\n");
-  const secretFile = join(await temp("orca-judged-read-secret-"), "token");
+  const secretFile = join(await temp("orrery-judged-read-secret-"), "token");
   await writeFile(secretFile, DUMMY_SECRET);
-  const log = join(await temp("orca-judged-read-log-"), "results.json");
+  const log = join(await temp("orrery-judged-read-log-"), "results.json");
   // The permission sidecar the session reads its policy from, as well as the agent's own rules.
-  const sidecar = join(await temp("orca-judged-read-config-"), "permissions.json");
+  const sidecar = join(await temp("orrery-judged-read-config-"), "permissions.json");
   const path = (p: string) => join(dir, p);
   const agent = AgentSpecSchema.parse({
     id: "reader",
@@ -168,8 +168,8 @@ async function turn(opts: {
   return { outcomes, decisions, rules, asked };
 }
 
-describe("a plain-language rule allows a read ORCA performs itself (#701)", () => {
-  it("allows ORCA's own read of a verified file once, with nobody asked", async () => {
+describe("a plain-language rule allows a read Orrery performs itself (#701)", () => {
+  it("allows Orrery's own read of a verified file once, with nobody asked", async () => {
     const judge = fakeJudge();
     const out = await turn({ judge, reads: ["docs/a.md"] });
     expect(out.asked).toHaveLength(0);
@@ -209,7 +209,7 @@ describe("a plain-language rule allows a read ORCA performs itself (#701)", () =
     expect(out.decisions).toEqual(["fs:judged"]);
     const request = JSON.stringify(judge.mock.calls[0]![0]);
     expect(request).not.toContain("MEMORY-NOTE-1396");
-    expect(request).not.toContain("What ORCA remembers");
+    expect(request).not.toContain("What Orrery remembers");
   });
 
   it("asks the person, with the judge's reason, when the judge does not allow it", async () => {
@@ -229,7 +229,7 @@ describe("a plain-language rule allows a read ORCA performs itself (#701)", () =
     expect(out.decisions).toEqual(["ask:reject_once"]);
   });
 
-  it("sends ORCA's own label for the read, never the agent's wording", async () => {
+  it("sends Orrery's own label for the read, never the agent's wording", async () => {
     const judge = fakeJudge();
     await turn({ judge, reads: ["docs/a.md"] });
     expect(judge.mock.calls[0]![0].action.title).toBe("Read docs/a.md");
@@ -261,7 +261,7 @@ describe("a plain-language rule allows a read ORCA performs itself (#701)", () =
 
   it("does not read a judged file that stopped being eligible after the decision, before the I/O", async () => {
     // A second name outside the workspace: the single-link rule the judge relied on no longer holds.
-    const outside = await temp("orca-judged-read-outside-");
+    const outside = await temp("orrery-judged-read-outside-");
     const linked = await turn({
       judge: fakeJudge(),
       reads: ["docs/a.md"],

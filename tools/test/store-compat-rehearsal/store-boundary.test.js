@@ -1,5 +1,5 @@
 /**
- * Store-side rows of docs/preparation/store-compatibility-rehearsal, against this checkout only.
+ * Store-side rows of docs/archive/preparation/store-compatibility-rehearsal, against this checkout only.
  *
  * The stores here are hand-written in the shape v0.6.0 wrote - no `executionPayloadRef`, no
  * `journal`, no private-execution, workspace identity or auth - and are synthetic. They are
@@ -19,7 +19,7 @@ import {
   JsonlEventStore,
   ProtectedEventStore,
   workspaceIdentity,
-} from "@orca/store";
+} from "@orrery/store";
 import { inventoryRecoveryRoots } from "../../../packages/store/src/recovery-inventory.ts";
 import { STORE_COMPONENTS } from "../../../packages/store/src/recovery-manifest.ts";
 import { validateRecoveryManifest } from "../../../packages/store/src/recovery-validation.ts";
@@ -28,7 +28,7 @@ import { compareSnapshots, copyToNew, snapshotRoots } from "../../store-compat-r
 const cli = resolve("packages/cli/src/main.ts");
 const reader = resolve("tools/store-compat-rehearsal/schema-read.js");
 // Operator settings must not reach a disposable workspace.
-const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("ORCA_")));
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("ORRERY_")));
 const RUN = "run_old";
 const OLD_LINES = [
   {
@@ -41,7 +41,7 @@ const OLD_LINES = [
       workflowId: "review",
       workflowVersion: "1",
       workspace: { hostId: "local", cwd: "/w" },
-      vars: { ticket: "ORCA-1" },
+      vars: { ticket: "Orrery-1" },
     },
   },
   { id: "evt_1", seq: 1, runId: RUN, at: "2026-09-29T00:00:01.000Z", type: "run.started", payload: {} },
@@ -68,13 +68,16 @@ afterEach(async () => {
   for (const base of bases.splice(0)) await rm(base, { recursive: true, force: true });
 });
 async function oldShapedWorkspace() {
-  const base = await mkdtemp(join(tmpdir(), "orca-store-boundary-"));
+  const base = await mkdtemp(join(tmpdir(), "orrery-store-boundary-"));
   bases.push(base);
   const workspace = join(base, "workspace");
-  await mkdir(join(workspace, ".orca", "runs"), { recursive: true });
-  await writeFile(join(workspace, "orca.config.yaml"), "version: 1\nstoreDir: .orca\nworkflows: []\ntemplates: []\n");
-  await writeFile(join(workspace, ".orca", "runs", `${RUN}.jsonl`), jsonl(OLD_LINES));
-  return { base, workspace, store: join(workspace, ".orca") };
+  await mkdir(join(workspace, ".orrery", "runs"), { recursive: true });
+  await writeFile(
+    join(workspace, "orrery.config.yaml"),
+    "version: 1\nstoreDir: .orrery\nworkflows: []\ntemplates: []\n",
+  );
+  await writeFile(join(workspace, ".orrery", "runs", `${RUN}.jsonl`), jsonl(OLD_LINES));
+  return { base, workspace, store: join(workspace, ".orrery") };
 }
 const added = (comparison) => comparison.added.map((path) => path.replace(/^workspace:/, ""));
 
@@ -104,8 +107,8 @@ it("same epoch: an unmarked store a 0.7 daemon wrote is stamped and read with no
   const after = compareSnapshots(before, await snapshotRoots({ workspace }));
   expect(after.removed).toEqual([]);
   expect(after.changed).toEqual([]);
-  expect(added(after)).toContain(".orca/store-format.json");
-  expect(added(after).filter((path) => path.startsWith(".orca/format-backups"))).toEqual([]);
+  expect(added(after)).toContain(".orrery/store-format.json");
+  expect(added(after).filter((path) => path.startsWith(".orrery/format-backups"))).toEqual([]);
 }, 120_000);
 
 it("D1/D2 after carry-forward: read commands and the read-only daemon add new-epoch state to the converted store", async () => {
@@ -123,8 +126,8 @@ it("D1/D2 after carry-forward: read commands and the read-only daemon add new-ep
   // Existing bytes are untouched; what is new is key material and a configuration generation.
   expect(afterRead.removed).toEqual([]);
   expect(afterRead.changed).toEqual([]);
-  expect(added(afterRead)).toContain(".orca/private-execution/.execution-key");
-  expect(added(afterRead).some((path) => /^\.orca\/private-execution\/.+\.generation\.json$/.test(path))).toBe(true);
+  expect(added(afterRead)).toContain(".orrery/private-execution/.execution-key");
+  expect(added(afterRead).some((path) => /^\.orrery\/private-execution\/.+\.generation\.json$/.test(path))).toBe(true);
 
   const daemonBefore = await snapshotRoots({ workspace: daemonWorkspace });
   const daemon = spawn(
@@ -154,9 +157,9 @@ it("D1/D2 after carry-forward: read commands and the read-only daemon add new-ep
   // "Read-only" omits run controls; it does not make the first open write-free.
   expect(added(afterDaemon)).toEqual(
     expect.arrayContaining([
-      ".orca/.workspace-identified",
-      ".orca/workspace-identity/id",
-      ".orca/private-execution/.execution-key",
+      ".orrery/.workspace-identified",
+      ".orrery/workspace-identity/id",
+      ".orrery/private-execution/.execution-key",
       "auth/local-client.token",
       "auth/credentials.json",
     ]),
@@ -261,12 +264,12 @@ it("R1-R3: a whole-backup restore matches the pre-upgrade bytes; partial and mix
   // Writes made after the backup are listed for separate reconciliation, not recovered.
   const reconcile = compareSnapshots(pre, upgraded);
   expect(reconcile.removed).toEqual([]);
-  expect(reconcile.changed).toEqual([{ path: `workspace:.orca/runs/${RUN}.jsonl`, fields: ["size", "sha256"] }]);
+  expect(reconcile.changed).toEqual([{ path: `workspace:.orrery/runs/${RUN}.jsonl`, fields: ["size", "sha256"] }]);
   expect(added(reconcile)).toEqual(
     expect.arrayContaining([
-      ".orca/.workspace-identified",
-      ".orca/workspace-identity/id",
-      ".orca/private-execution/.execution-key",
+      ".orrery/.workspace-identified",
+      ".orrery/workspace-identity/id",
+      ".orrery/private-execution/.execution-key",
     ]),
   );
 
@@ -276,12 +279,12 @@ it("R1-R3: a whole-backup restore matches the pre-upgrade bytes; partial and mix
     await mkdir(join(path, ".."));
     await copyToNew(backup, path);
   }
-  await rename(join(partial, ".orca", "runs", `${RUN}.jsonl`), join(base, "partial", "withheld.jsonl"));
-  await copyFile(join(retained, ".orca", "runs", `${RUN}.jsonl`), join(mixed, ".orca", "runs", `${RUN}.jsonl`));
+  await rename(join(partial, ".orrery", "runs", `${RUN}.jsonl`), join(base, "partial", "withheld.jsonl"));
+  await copyFile(join(retained, ".orrery", "runs", `${RUN}.jsonl`), join(mixed, ".orrery", "runs", `${RUN}.jsonl`));
   const partialResult = compareSnapshots(pre, await snapshotRoots({ workspace: partial }));
   const mixedResult = compareSnapshots(pre, await snapshotRoots({ workspace: mixed }));
   expect(partialResult.equal).toBe(false);
-  expect(partialResult.removed).toEqual([`workspace:.orca/runs/${RUN}.jsonl`]);
+  expect(partialResult.removed).toEqual([`workspace:.orrery/runs/${RUN}.jsonl`]);
   expect(mixedResult.equal).toBe(false);
-  expect(mixedResult.changed).toEqual([{ path: `workspace:.orca/runs/${RUN}.jsonl`, fields: ["size", "sha256"] }]);
+  expect(mixedResult.changed).toEqual([{ path: `workspace:.orrery/runs/${RUN}.jsonl`, fields: ["size", "sha256"] }]);
 });

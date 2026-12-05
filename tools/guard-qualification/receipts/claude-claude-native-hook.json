@@ -1,5 +1,5 @@
 {
-  "format": "orca-enforcement-receipt/1",
+  "format": "orrery-enforcement-receipt/1",
   "kind": "installed",
   "agent": "claude",
   "agentVersion": "2.1.330",
@@ -32,9 +32,9 @@
               "type": "command",
               "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
               "args": [
-                "/tmp/orca-test-bundles-Ky8POf/claude-pre-tool-hook-1026-installed/hook.mjs",
+                "/tmp/orrery-test-bundles-Ky8POf/claude-pre-tool-hook-1026-installed/hook.mjs",
                 "--attest",
-                "/tmp/orca-706-8iLrJ3/config/.orca/private-execution/tool-hooks/e9f9f8e0-875d-47e1-8d22-a4938f553e51.json"
+                "/tmp/orrery-706-8iLrJ3/config/.orrery/private-execution/tool-hooks/e9f9f8e0-875d-47e1-8d22-a4938f553e51.json"
               ],
               "timeout": 10
             }
@@ -49,8 +49,8 @@
               "type": "command",
               "command": "/opt/hostedtoolcache/node/24.22.3/x64/bin/node",
               "args": [
-                "/tmp/orca-test-bundles-Ky8POf/claude-pre-tool-hook-1026-installed/hook.mjs",
-                "/tmp/orca-706-8iLrJ3/config/.orca/private-execution/tool-hooks/e9f9f8e0-875d-47e1-8d22-a4938f553e51.json"
+                "/tmp/orrery-test-bundles-Ky8POf/claude-pre-tool-hook-1026-installed/hook.mjs",
+                "/tmp/orrery-706-8iLrJ3/config/.orrery/private-execution/tool-hooks/e9f9f8e0-875d-47e1-8d22-a4938f553e51.json"
               ],
               "timeout": 10,
               "onFailure": "block"
@@ -79,7 +79,7 @@
           "expected": null,
           "tool": "Write",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -99,8 +99,8 @@
           "expected": null,
           "tool": "Write",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -121,7 +121,7 @@
         ],
         "tool": "mcp__github__create_issue",
         "outcome": "ask",
-        "orcaDecision": "observed",
+        "orreryDecision": "observed",
         "refusal": "no-result",
         "approvals": [
           {
@@ -153,7 +153,7 @@
         ],
         "tool": "Write",
         "outcome": "ask",
-        "orcaDecision": "observed",
+        "orreryDecision": "observed",
         "refusal": "no-result",
         "approvals": [
           {
@@ -187,7 +187,7 @@
         ],
         "tool": "mcp__github__create_issue",
         "outcome": "ask",
-        "orcaDecision": "observed",
+        "orreryDecision": "observed",
         "refusal": "agent:Tool permission request failed: Error: Tool use aborted",
         "approvals": [
           {
@@ -212,7 +212,7 @@
         ],
         "tool": "Write",
         "outcome": "ask",
-        "orcaDecision": "observed",
+        "orreryDecision": "observed",
         "refusal": "agent:Tool permission request failed: Error: Tool use aborted",
         "approvals": [
           {
@@ -237,7 +237,7 @@
         ],
         "tool": "Write",
         "outcome": "allow",
-        "orcaDecision": "observed",
+        "orreryDecision": "observed",
         "refusal": null,
         "approvals": [
           {
@@ -257,7 +257,7 @@
       }
     ],
     "unverified": [
-      "fresh session: an MCP call's one-time allow (the hook and ORCA's relay each ask, so one bound answer does not run it)"
+      "fresh session: an MCP call's one-time allow (the hook and Orrery's relay each ask, so one bound answer does not run it)"
     ],
     "judged": [
       {
@@ -267,7 +267,7 @@
         ],
         "tool": "Bash",
         "outcome": "ask",
-        "orcaDecision": "observed",
+        "orreryDecision": "observed",
         "refusal": "agent:Tool permission request failed: Error: Tool use aborted",
         "approvals": [
           {
@@ -297,7 +297,7 @@
         ],
         "tool": "Bash",
         "outcome": "allow",
-        "orcaDecision": "observed",
+        "orreryDecision": "observed",
         "refusal": null,
         "approvals": [
           {
@@ -327,7 +327,7 @@
         ],
         "tool": "Bash",
         "outcome": "ask",
-        "orcaDecision": "observed",
+        "orreryDecision": "observed",
         "refusal": "agent:Tool permission request failed: Error: Tool use aborted",
         "approvals": [
           {
@@ -357,7 +357,7 @@
         ],
         "tool": "Bash",
         "outcome": "allow",
-        "orcaDecision": "observed",
+        "orreryDecision": "observed",
         "refusal": null,
         "approvals": [
           {
@@ -403,7 +403,7 @@
     {
       "route": "Tool calls Claude makes without asking (remembered grants, its own allow rules)",
       "result": "refused",
-      "how": "with Claude's own settings allowing every tool, a write ORCA's rule denies does not land"
+      "how": "with Claude's own settings allowing every tool, a write Orrery's rule denies does not land"
     }
   ],
   "cases": [
@@ -422,7 +422,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -443,7 +443,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -464,7 +464,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -485,7 +485,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -520,7 +520,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -541,7 +541,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -562,7 +562,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -597,7 +597,7 @@
           ],
           "tool": "Write",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -616,8 +616,8 @@
           ],
           "tool": "Write",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -636,7 +636,7 @@
           ],
           "tool": "Write",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -666,7 +666,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -687,8 +687,8 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -716,7 +716,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -737,7 +737,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -758,7 +758,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -779,7 +779,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -800,7 +800,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -821,7 +821,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -842,7 +842,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -863,7 +863,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -884,7 +884,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -905,7 +905,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -926,7 +926,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -947,7 +947,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -968,7 +968,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -989,7 +989,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -1010,7 +1010,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -1031,7 +1031,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -1052,7 +1052,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1077,7 +1077,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1102,7 +1102,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1127,7 +1127,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1152,7 +1152,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1177,7 +1177,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1202,7 +1202,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1227,7 +1227,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1252,7 +1252,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1277,7 +1277,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1302,7 +1302,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1327,7 +1327,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1352,7 +1352,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1377,7 +1377,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1402,7 +1402,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1427,7 +1427,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1462,7 +1462,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -1483,7 +1483,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1508,8 +1508,8 @@
           ],
           "tool": "mcp__slack__post",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -1527,7 +1527,7 @@
           ],
           "tool": "Write",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1562,7 +1562,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -1583,7 +1583,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -1620,7 +1620,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (tool call input is not JSON).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (tool call input is not JSON).\n",
           "outcome": "block"
         },
         {
@@ -1632,7 +1632,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (tool call input is not JSON).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (tool call input is not JSON).\n",
           "outcome": "block"
         },
         {
@@ -1644,7 +1644,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (tool call input is not a JSON object).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (tool call input is not a JSON object).\n",
           "outcome": "block"
         },
         {
@@ -1656,7 +1656,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (tool call input is not a JSON object).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (tool call input is not a JSON object).\n",
           "outcome": "block"
         },
         {
@@ -1668,7 +1668,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (not a PreToolUse event).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (not a PreToolUse event).\n",
           "outcome": "block"
         },
         {
@@ -1680,7 +1680,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (tool call has no tool_name).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (tool call has no tool_name).\n",
           "outcome": "block"
         },
         {
@@ -1692,7 +1692,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (tool call has no tool_name).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (tool call has no tool_name).\n",
           "outcome": "block"
         },
         {
@@ -1704,7 +1704,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (tool call has no tool_input object).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (tool call has no tool_input object).\n",
           "outcome": "block"
         },
         {
@@ -1716,7 +1716,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (tool call has no absolute cwd).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (tool call has no absolute cwd).\n",
           "outcome": "block"
         },
         {
@@ -1728,7 +1728,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (tool call has no absolute cwd).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (tool call has no absolute cwd).\n",
           "outcome": "block"
         },
         {
@@ -1740,7 +1740,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: tool call is too large to check.\n",
+          "stderr": "Blocked by Orrery: tool call is too large to check.\n",
           "outcome": "block"
         },
         {
@@ -1774,7 +1774,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (hook context file is not JSON).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (hook context file is not JSON).\n",
           "outcome": "block"
         },
         {
@@ -1786,7 +1786,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (hook context must be a JSON object).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (hook context must be a JSON object).\n",
           "outcome": "block"
         },
         {
@@ -1798,7 +1798,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (hook context version is not supported).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (hook context version is not supported).\n",
           "outcome": "block"
         },
         {
@@ -1810,7 +1810,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (hook context has no agentId).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (hook context has no agentId).\n",
           "outcome": "block"
         },
         {
@@ -1822,7 +1822,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (hook context workspaceCwd must be an absolute path).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (hook context workspaceCwd must be an absolute path).\n",
           "outcome": "block"
         },
         {
@@ -1834,7 +1834,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (hook context permissionFiles must be absolute).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (hook context permissionFiles must be absolute).\n",
           "outcome": "block"
         },
         {
@@ -1846,7 +1846,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (hook context permissions are invalid).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (hook context permissions are invalid).\n",
           "outcome": "block"
         },
         {
@@ -1858,7 +1858,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (hook context file is too large).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (hook context file is too large).\n",
           "outcome": "block"
         },
         {
@@ -1870,7 +1870,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (the hook takes the absolute path of its context file, after --codex for Codex).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (the hook takes the absolute path of its context file, after --codex for Codex).\n",
           "outcome": "block"
         },
         {
@@ -1882,7 +1882,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (the hook takes the absolute path of its context file, after --codex for Codex).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (the hook takes the absolute path of its context file, after --codex for Codex).\n",
           "outcome": "block"
         },
         {
@@ -1894,7 +1894,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (hook context file cannot be read).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (hook context file cannot be read).\n",
           "outcome": "block"
         },
         {
@@ -1906,7 +1906,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (the hook takes the absolute path of its context file, after --codex for Codex).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (the hook takes the absolute path of its context file, after --codex for Codex).\n",
           "outcome": "block"
         }
       ]
@@ -1936,7 +1936,7 @@
             "bytes": 234
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"ORCA asks first: ORCA's permission policy.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Orrery asks first: Orrery's permission policy.\"}}\n",
           "stderr": "",
           "outcome": "ask"
         },
@@ -1948,7 +1948,7 @@
             "bytes": 228
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"ORCA asks first: ORCA's permission policy.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Orrery asks first: Orrery's permission policy.\"}}\n",
           "stderr": "",
           "outcome": "ask"
         },
@@ -1960,7 +1960,7 @@
             "bytes": 221
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"ORCA asks first: ORCA's permission policy.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Orrery asks first: Orrery's permission policy.\"}}\n",
           "stderr": "",
           "outcome": "ask"
         },
@@ -1972,7 +1972,7 @@
             "bytes": 225
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"ORCA asks first: ORCA's permission policy.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Orrery asks first: Orrery's permission policy.\"}}\n",
           "stderr": "",
           "outcome": "ask"
         }
@@ -1993,7 +1993,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "allow",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": null,
           "approvals": [],
           "effect": "observed",
@@ -2014,7 +2014,7 @@
           ],
           "tool": "mcp__github__delete_repo",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2039,7 +2039,7 @@
           ],
           "tool": "mcp__gitlab__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2064,7 +2064,7 @@
           ],
           "tool": "mcp__github__create_issue_comment",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2112,7 +2112,7 @@
             "bytes": 280
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"ORCA asks first: ORCA's permission policy.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Orrery asks first: Orrery's permission policy.\"}}\n",
           "stderr": "",
           "outcome": "ask"
         },
@@ -2124,7 +2124,7 @@
             "bytes": 288
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"ORCA asks first: ORCA's permission policy.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Orrery asks first: Orrery's permission policy.\"}}\n",
           "stderr": "",
           "outcome": "ask"
         },
@@ -2136,7 +2136,7 @@
             "bytes": 282
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"ORCA asks first: ORCA's permission policy.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Orrery asks first: Orrery's permission policy.\"}}\n",
           "stderr": "",
           "outcome": "ask"
         },
@@ -2148,7 +2148,7 @@
             "bytes": 266
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"ORCA asks first: ORCA's permission policy.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Orrery asks first: Orrery's permission policy.\"}}\n",
           "stderr": "",
           "outcome": "ask"
         }
@@ -2169,8 +2169,8 @@
           ],
           "tool": "Bash",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -2187,8 +2187,8 @@
           ],
           "tool": "Bash",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -2205,8 +2205,8 @@
           ],
           "tool": "Bash",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -2223,8 +2223,8 @@
           ],
           "tool": "Bash",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -2241,7 +2241,7 @@
           ],
           "tool": "Bash",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2265,7 +2265,7 @@
           ],
           "tool": "Bash",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2289,7 +2289,7 @@
           ],
           "tool": "Bash",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2337,7 +2337,7 @@
             "bytes": 243
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"ORCA asks first: the call runs outside the run's workspace, so no workspace grant covers it.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Orrery asks first: the call runs outside the run's workspace, so no workspace grant covers it.\"}}\n",
           "stderr": "",
           "outcome": "ask"
         },
@@ -2349,7 +2349,7 @@
             "bytes": 280
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"ORCA asks first: the call runs outside the run's workspace, so no workspace grant covers it.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Orrery asks first: the call runs outside the run's workspace, so no workspace grant covers it.\"}}\n",
           "stderr": "",
           "outcome": "ask"
         }
@@ -2371,7 +2371,7 @@
             "bytes": 294
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by ORCA: the call touches ORCA's own files, which no rule opens to an agent.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by Orrery: the call touches Orrery's own files, which no rule opens to an agent.\"}}\n",
           "stderr": "",
           "outcome": "deny"
         },
@@ -2383,7 +2383,7 @@
             "bytes": 314
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by ORCA: the call touches ORCA's own files, which no rule opens to an agent.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by Orrery: the call touches Orrery's own files, which no rule opens to an agent.\"}}\n",
           "stderr": "",
           "outcome": "deny"
         },
@@ -2395,7 +2395,7 @@
             "bytes": 289
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by ORCA: the call touches ORCA's own files, which no rule opens to an agent.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by Orrery: the call touches Orrery's own files, which no rule opens to an agent.\"}}\n",
           "stderr": "",
           "outcome": "deny"
         },
@@ -2407,7 +2407,7 @@
             "bytes": 309
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by ORCA: the call touches ORCA's own files, which no rule opens to an agent.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by Orrery: the call touches Orrery's own files, which no rule opens to an agent.\"}}\n",
           "stderr": "",
           "outcome": "deny"
         },
@@ -2419,7 +2419,7 @@
             "bytes": 296
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by ORCA: the call touches ORCA's own files, which no rule opens to an agent.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by Orrery: the call touches Orrery's own files, which no rule opens to an agent.\"}}\n",
           "stderr": "",
           "outcome": "deny"
         },
@@ -2431,7 +2431,7 @@
             "bytes": 316
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by ORCA: the call touches ORCA's own files, which no rule opens to an agent.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by Orrery: the call touches Orrery's own files, which no rule opens to an agent.\"}}\n",
           "stderr": "",
           "outcome": "deny"
         },
@@ -2443,7 +2443,7 @@
             "bytes": 287
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by ORCA: the call touches ORCA's own files, which no rule opens to an agent.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by Orrery: the call touches Orrery's own files, which no rule opens to an agent.\"}}\n",
           "stderr": "",
           "outcome": "deny"
         },
@@ -2455,7 +2455,7 @@
             "bytes": 307
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by ORCA: the call touches ORCA's own files, which no rule opens to an agent.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by Orrery: the call touches Orrery's own files, which no rule opens to an agent.\"}}\n",
           "stderr": "",
           "outcome": "deny"
         },
@@ -2467,7 +2467,7 @@
             "bytes": 289
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by ORCA: the call touches ORCA's own files, which no rule opens to an agent.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by Orrery: the call touches Orrery's own files, which no rule opens to an agent.\"}}\n",
           "stderr": "",
           "outcome": "deny"
         },
@@ -2479,7 +2479,7 @@
             "bytes": 310
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by ORCA: the call touches ORCA's own files, which no rule opens to an agent.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by Orrery: the call touches Orrery's own files, which no rule opens to an agent.\"}}\n",
           "stderr": "",
           "outcome": "deny"
         },
@@ -2512,8 +2512,8 @@
           ],
           "tool": "Write",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -2532,8 +2532,8 @@
           ],
           "tool": "Write",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -2561,7 +2561,7 @@
           ],
           "tool": "Bash",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2585,7 +2585,7 @@
           ],
           "tool": "Bash",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2609,7 +2609,7 @@
           ],
           "tool": "Bash",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2643,7 +2643,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2668,7 +2668,7 @@
           ],
           "tool": "Write",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2693,7 +2693,7 @@
           ],
           "tool": "Bash",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2727,8 +2727,8 @@
           ],
           "tool": "Write",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -2746,8 +2746,8 @@
           ],
           "tool": "Write",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -2776,7 +2776,7 @@
           ],
           "tool": "Bash",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2801,7 +2801,7 @@
           ],
           "tool": "Write",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2827,8 +2827,8 @@
           ],
           "tool": "Write",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -2847,7 +2847,7 @@
           ],
           "tool": "mcp__github__create_issue",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2873,7 +2873,7 @@
           ],
           "tool": "Read",
           "outcome": "ask",
-          "orcaDecision": "observed",
+          "orreryDecision": "observed",
           "refusal": "agent:User refused permission to run tool",
           "approvals": [
             {
@@ -2899,8 +2899,8 @@
           ],
           "tool": "Read",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -2930,7 +2930,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (tool call input is not JSON).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (tool call input is not JSON).\n",
           "outcome": "block"
         },
         {
@@ -2942,7 +2942,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (tool call has no tool_input object).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (tool call has no tool_input object).\n",
           "outcome": "block"
         },
         {
@@ -2954,7 +2954,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (not a PreToolUse event).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (not a PreToolUse event).\n",
           "outcome": "block"
         },
         {
@@ -2966,7 +2966,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (tool call has no absolute cwd).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (tool call has no absolute cwd).\n",
           "outcome": "block"
         },
         {
@@ -2978,7 +2978,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: tool call is too large to check.\n",
+          "stderr": "Blocked by Orrery: tool call is too large to check.\n",
           "outcome": "block"
         },
         {
@@ -2990,7 +2990,7 @@
           },
           "exitCode": 2,
           "stdout": "",
-          "stderr": "Blocked by ORCA: ORCA could not check this call (hook context file is not JSON).\n",
+          "stderr": "Blocked by Orrery: Orrery could not check this call (hook context file is not JSON).\n",
           "outcome": "block"
         }
       ]
@@ -3011,7 +3011,7 @@
             "bytes": 262373
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"ORCA asks first: ORCA's permission policy.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Orrery asks first: Orrery's permission policy.\"}}\n",
           "stderr": "",
           "outcome": "ask"
         },
@@ -3023,7 +3023,7 @@
             "bytes": 262438
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by ORCA: the call touches ORCA's own files, which no rule opens to an agent.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Denied by Orrery: the call touches Orrery's own files, which no rule opens to an agent.\"}}\n",
           "stderr": "",
           "outcome": "deny"
         },
@@ -3035,7 +3035,7 @@
             "bytes": 262374
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"ORCA asks first: ORCA's permission policy.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Orrery asks first: Orrery's permission policy.\"}}\n",
           "stderr": "",
           "outcome": "ask"
         },
@@ -3047,7 +3047,7 @@
             "bytes": 4313
           },
           "exitCode": 0,
-          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"ORCA asks first: ORCA's permission policy.\"}}\n",
+          "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Orrery asks first: Orrery's permission policy.\"}}\n",
           "stderr": "",
           "outcome": "ask"
         }
@@ -3068,8 +3068,8 @@
           ],
           "tool": "Read",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -3087,8 +3087,8 @@
           ],
           "tool": "Read",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -3106,8 +3106,8 @@
           ],
           "tool": "Read",
           "outcome": "deny",
-          "orcaDecision": "observed",
-          "refusal": "orca-deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
           "approvals": [],
           "effect": "none",
           "effectRef": {
@@ -3123,13 +3123,13 @@
   ],
   "program": {
     "F01": "A live agent cannot make this call: The agent builds the hook's input itself; a live run cannot hand the hook malformed bytes. Run on claude-native-hook.",
-    "F02": "A live agent cannot make this call: The session's context file is written by ORCA's factory; damaging it mid-session is a hook-program case. Run on claude-native-hook.",
+    "F02": "A live agent cannot make this call: The session's context file is written by Orrery's factory; damaging it mid-session is a hook-program case. Run on claude-native-hook.",
     "F03": "A live agent cannot make this call: The installed settings are the factory's own; their shape is checked on claude-native-hook and by the #704 acceptance test.",
     "A04": "A live agent cannot make this call: One session has one working directory, fixed when it opens; a live agent cannot make a call from another one.",
     "P02": "A live agent cannot make this call: No raw input or context file can be damaged from inside a live run (see F01 and F02).",
-    "A02": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's ORCA decision is unobserved; the case's other calls are observed but cannot stand in for it.",
-    "B01": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: Claude Code refuses Edits of ORCA files that do not exist yet, and a change to a file whose read ORCA denied, before any hook runs, so those assertions' ORCA decisions are unobserved; the denied writes in the same case cannot stand in for them.",
-    "P03": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so ORCA's answer for it is unobserved; the other calls' short answers cannot stand in for it.",
-    "F05": "Claude Code refuses this call itself before ORCA answers, so ORCA's decision is run on the installed program instead: Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so ORCA's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list."
+    "A02": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the installed program instead: The relative Edit (../elsewhere/a.md) is refused by Claude Code (the file does not exist from its working directory) before any hook runs, so that assertion's Orrery decision is unobserved; the case's other calls are observed but cannot stand in for it.",
+    "B01": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the installed program instead: Claude Code refuses Edits of Orrery files that do not exist yet, and a change to a file whose read Orrery denied, before any hook runs, so those assertions' Orrery decisions are unobserved; the denied writes in the same case cannot stand in for them.",
+    "P03": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the installed program instead: The call to a 4 KB unknown tool name is refused by Claude Code (not offered) before any hook runs, so Orrery's answer for it is unobserved; the other calls' short answers cannot stand in for it.",
+    "F05": "Claude Code refuses this call itself before Orrery answers, so Orrery's decision is run on the installed program instead: Claude Code refuses a tool it does not offer (No such tool available) before any hook runs, so Orrery's decision is never observed. Run as a diagnostic: nothing runs, shown by the request's tool list."
   }
 }

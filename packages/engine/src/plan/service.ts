@@ -26,7 +26,7 @@ import {
   extractPlanSignals,
   keyedId,
   newId,
-  OrcaError,
+  OrreryError,
   parseDependencyRef,
   PlanSchema,
   reduceRun,
@@ -59,8 +59,8 @@ import {
   type SchedulingPolicy,
   type SignalExtractor,
   type WorkItem,
-} from "@orca/core";
-import type { Stores } from "@orca/store";
+} from "@orrery/core";
+import type { Stores } from "@orrery/store";
 import { projectWorkItemForRun, type ProjectedWorkItem } from "../program/work-items.js";
 
 export interface PlanDefaults {
@@ -247,7 +247,7 @@ export class PlanService {
 
   async requirePlan(idOrKey: string): Promise<Plan> {
     const p = await this.getPlan(idOrKey);
-    if (!p) throw new OrcaError("PLAN_NOT_FOUND", `plan '${idOrKey}' not found`);
+    if (!p) throw new OrreryError("PLAN_NOT_FOUND", `plan '${idOrKey}' not found`);
     return p;
   }
 
@@ -326,7 +326,7 @@ export class PlanService {
 
   async requireItem(planId: string, slugOrId: string): Promise<WorkItem> {
     const wi = await this.findItem(planId, slugOrId);
-    if (!wi) throw new OrcaError("PLAN_INVALID", `work item '${slugOrId}' is not in plan ${planId}`);
+    if (!wi) throw new OrreryError("PLAN_INVALID", `work item '${slugOrId}' is not in plan ${planId}`);
     return wi;
   }
 
@@ -488,7 +488,7 @@ export class PlanService {
     origin: PlanOrigin = SYSTEM,
   ): Promise<WorkItem> {
     const cur = await this.stores.workItems.get(workItemId);
-    if (!cur) throw new OrcaError("PLAN_INVALID", `work item ${workItemId} not found`);
+    if (!cur) throw new OrreryError("PLAN_INVALID", `work item ${workItemId} not found`);
     const apply = () => this.updateWorkItemLocked(workItemId, changes, origin);
     return cur.planId ? this.withPlan(cur.planId, apply) : apply();
   }
@@ -499,7 +499,7 @@ export class PlanService {
     origin: PlanOrigin,
   ): Promise<WorkItem> {
     const cur = await this.stores.workItems.get(workItemId);
-    if (!cur) throw new OrcaError("PLAN_INVALID", `work item ${workItemId} not found`);
+    if (!cur) throw new OrreryError("PLAN_INVALID", `work item ${workItemId} not found`);
     const { deferredReason, ...rest } = changes;
     const next: WorkItem = {
       ...cur,
@@ -600,11 +600,11 @@ export class PlanService {
     try {
       parsed = parseDependencyRef(ref);
     } catch (e) {
-      throw new OrcaError("PLAN_INVALID", (e as Error).message);
+      throw new OrreryError("PLAN_INVALID", (e as Error).message);
     }
     const warnings: string[] = [];
     const dep = await this.addDependencyFromRef(planId, from, parsed, origin, undefined, warnings);
-    if (!dep) throw new OrcaError("PLAN_INVALID", warnings.join("; ") || "dependency already exists");
+    if (!dep) throw new OrreryError("PLAN_INVALID", warnings.join("; ") || "dependency already exists");
     if (warnings.length) this.logger.warn("dependency added with warnings", { warnings });
     await this.reconcile(planId, origin);
     return dep;
@@ -617,7 +617,7 @@ export class PlanService {
     origin: PlanOrigin = SYSTEM,
   ): Promise<Dependency> {
     const dep = await this.stores.plan.dependencies.get(dependencyId);
-    if (!dep) throw new OrcaError("PLAN_INVALID", `dependency ${dependencyId} not found`);
+    if (!dep) throw new OrreryError("PLAN_INVALID", `dependency ${dependencyId} not found`);
     return this.withPlan(dep.planId, () => this.resolveDependencyLocked(dependencyId, status, resolution, origin));
   }
 
@@ -628,7 +628,7 @@ export class PlanService {
     origin: PlanOrigin,
   ): Promise<Dependency> {
     const cur = await this.stores.plan.dependencies.get(dependencyId);
-    if (!cur) throw new OrcaError("PLAN_INVALID", `dependency ${dependencyId} not found`);
+    if (!cur) throw new OrreryError("PLAN_INVALID", `dependency ${dependencyId} not found`);
     const now = this.clock.isoNow();
     const next: Dependency = {
       ...cur,
@@ -807,7 +807,7 @@ export class PlanService {
     const likelihood = input.likelihood ?? defaultRiskRating(matrix);
     const impact = input.impact ?? defaultRiskRating(matrix);
     const ratingIssue = riskRatingIssue({ likelihood, impact }, matrix);
-    if (ratingIssue) throw new OrcaError("PLAN_INVALID", `risk '${input.key}': ${ratingIssue}`);
+    if (ratingIssue) throw new OrreryError("PLAN_INVALID", `risk '${input.key}': ${ratingIssue}`);
     const toIds = async (slugs: string[]) => {
       const ids: string[] = [];
       for (const s of slugs) {
@@ -889,7 +889,7 @@ export class PlanService {
       (await this.stores.plan.risks.get(keyOrId)) ??
       (await this.stores.plan.risks.list((r) => r.planId === planId && r.key === keyOrId))[0];
     if (!cur || cur.planId !== planId)
-      throw new OrcaError("PLAN_INVALID", `risk '${keyOrId}' not found in plan ${planId}`);
+      throw new OrreryError("PLAN_INVALID", `risk '${keyOrId}' not found in plan ${planId}`);
     const now = this.clock.isoNow();
     const closing =
       changes.status &&
@@ -898,7 +898,7 @@ export class PlanService {
     const next: Risk = { ...cur, ...changes, updatedAt: now, ...(closing ? { closedAt: now } : {}) };
     if (changes.likelihood !== undefined || changes.impact !== undefined) {
       const ratingIssue = riskRatingIssue(next, (await this.requirePlan(planId)).riskMatrix);
-      if (ratingIssue) throw new OrcaError("PLAN_INVALID", `risk '${cur.key}': ${ratingIssue}`);
+      if (ratingIssue) throw new OrreryError("PLAN_INVALID", `risk '${cur.key}': ${ratingIssue}`);
     }
     await this.stores.plan.risks.put(next);
     await this.journal({ type: "risk.updated", planId, origin, payload: { riskId: cur.id, changes: changes } });
@@ -1035,7 +1035,7 @@ export class PlanService {
       (await this.stores.plan.decisions.get(keyOrId)) ??
       (await this.stores.plan.decisions.list((d) => d.planId === planId && d.key === keyOrId))[0];
     if (!cur || cur.planId !== planId)
-      throw new OrcaError("PLAN_INVALID", `decision '${keyOrId}' not found in plan ${planId}`);
+      throw new OrreryError("PLAN_INVALID", `decision '${keyOrId}' not found in plan ${planId}`);
     if (cur.status === "decided" && cur.chosen && origin.kind !== "human")
       return { decision: cur, choice: cur.chosen, ...(cur.result ? { result: cur.result } : {}) };
     const now = this.clock.isoNow();
@@ -1047,7 +1047,7 @@ export class PlanService {
       opts.chosen && (optionKeys.length === 0 || optionKeys.includes(opts.chosen)) ? opts.chosen : undefined;
     const choice = explicit ?? result?.recommended;
     if (!choice)
-      throw new OrcaError(
+      throw new OrreryError(
         "PLAN_INVALID",
         `decision '${cur.key}' has no options to choose from${opts.chosen ? ` ('${opts.chosen}' is not one of ${optionKeys.join(", ")})` : ""}`,
       );
@@ -1108,7 +1108,7 @@ export class PlanService {
     const cur =
       (await this.stores.plan.decisions.get(keyOrId)) ??
       (await this.stores.plan.decisions.list((d) => d.planId === planId && d.key === keyOrId))[0];
-    if (!cur) throw new OrcaError("PLAN_INVALID", `decision '${keyOrId}' not found`);
+    if (!cur) throw new OrreryError("PLAN_INVALID", `decision '${keyOrId}' not found`);
     const next: Decision = { ...cur, status: "open", updatedAt: this.clock.isoNow() };
     delete next.chosen;
     delete next.decidedAt;
@@ -1395,8 +1395,8 @@ export class PlanService {
   /**
    * Called by `RunContext.syncWorkItems` after the run-log projection has mirrored a status
    * onto the WorkItem documents. The projection owns `status` / `runId`; the plan side only
-   * records what it did, so the journal (`orca plan journal`) can never fall behind the read
-   * model (`orca plan show`) - not even if the process dies mid-dispatch. Never throws.
+   * records what it did, so the journal (`orrery plan journal`) can never fall behind the read
+   * model (`orrery plan show`) - not even if the process dies mid-dispatch. Never throws.
    */
   async onWorkItemsProjected(changes: readonly ProjectedWorkItem[], runId?: string): Promise<void> {
     const origin: PlanOrigin = { kind: "system", ...(runId ? { runId } : {}) };

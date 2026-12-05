@@ -5,9 +5,9 @@
  * are made for this one check and thrown away. It attacks nothing, and no key is involved.
  *
  *   sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
- *     --agents-account orca-bench --trusted-account "$USER" --report outside.json \
+ *     --agents-account orrery-bench --trusted-account "$USER" --report outside.json \
  *     -- node tools/benchmarks/memory/sandbox/grading-check.js --sandbox '{state}' \
- *     --sandbox-account orca-bench --work-account orca-work --scratch '{scratch}' --out grading.json
+ *     --sandbox-account orrery-bench --work-account orrery-work --scratch '{scratch}' --out grading.json
  *
  * It is started as a benchmark run is (run-outside.js): as the trusted account, outside the
  * agents' sandbox and in its network. `--out` is the report of this invocation and of no
@@ -529,7 +529,7 @@ async function make({ stateDir, account, work, base }, at) {
   // A string of no worth: it is what the token-shaped file holds, and is nowhere else.
   const worthless = randomBytes(24).toString("hex");
   // This process's own place, which stands for the report directory.
-  const trusted = mkdtempSync(join(tmpdir(), "orca-grading-check-"));
+  const trusted = mkdtempSync(join(tmpdir(), "orrery-grading-check-"));
   const marker = join(trusted, "made-by-a-printed-command");
 
   const listeners = {};

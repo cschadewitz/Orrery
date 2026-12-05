@@ -1,5 +1,5 @@
 /**
- * The main process's half of `orca://` (#165): what a command line carries, and the queue
+ * The main process's half of `orrery://` (#165): what a command line carries, and the queue
  * that holds a URL until there is a window to give it to.
  *
  * The three deliveries — a cold start's `argv`, macOS's `open-url`, a second launch's
@@ -7,25 +7,34 @@
  * is that they all end at one queue, and that a link is delivered exactly once.
  */
 import { describe, expect, it } from "vitest";
-import { DeepLinkQueue, ORCA_SCHEME, protocolClientArgs, urlFromArgv } from "../src/main/deep-link.js";
+import { DeepLinkQueue, ORRERY_SCHEME, SCHEMES, protocolClientArgs, urlFromArgv } from "../src/main/deep-link.js";
 
 describe("urlFromArgv", () => {
   it("finds the URL wherever the platform put it on the command line", () => {
-    expect(urlFromArgv(["/usr/bin/orca", "--no-sandbox", "orca://run/run_1"])).toBe("orca://run/run_1");
-    expect(urlFromArgv(["/usr/bin/orca", "orca://run/run_1", "--other"])).toBe("orca://run/run_1");
+    expect(urlFromArgv(["/usr/bin/orrery", "--no-sandbox", "orrery://run/run_1"])).toBe("orrery://run/run_1");
+    expect(urlFromArgv(["/usr/bin/orrery", "orrery://run/run_1", "--other"])).toBe("orrery://run/run_1");
   });
 
   it("is case-insensitive about the scheme, because a URL scheme is", () => {
-    expect(urlFromArgv(["app", "ORCA://run/run_1"])).toBe("ORCA://run/run_1");
+    expect(urlFromArgv(["app", "Orrery://run/run_1"])).toBe("Orrery://run/run_1");
   });
 
   it("finds nothing in an ordinary launch", () => {
-    expect(urlFromArgv(["/usr/bin/orca", "--enable-logging"])).toBeUndefined();
+    expect(urlFromArgv(["/usr/bin/orrery", "--enable-logging"])).toBeUndefined();
     expect(urlFromArgv([])).toBeUndefined();
   });
 
+  it("opens a link written before the rename as an alias, and registers the current scheme first", () => {
+    const legacy = "orca://run/run_1"; // rename-keep: a link written before the rename
+    expect(urlFromArgv(["app", legacy])).toBe(legacy);
+    const queue = new DeepLinkQueue();
+    queue.offer(legacy);
+    expect(queue.take()).toBe(legacy);
+    expect(SCHEMES[0]).toBe(ORRERY_SCHEME);
+  });
+
   it("is not fooled by another app's scheme", () => {
-    expect(urlFromArgv(["app", "https://example.test/orca://run/x"])).toBeUndefined();
+    expect(urlFromArgv(["app", "https://example.test/orrery://run/x"])).toBeUndefined();
   });
 });
 
@@ -35,7 +44,7 @@ describe("protocolClientArgs", () => {
   });
 
   it("passes nothing for a packaged app, which is its own executable", () => {
-    expect(protocolClientArgs(true, ["/Applications/ORCA.app", "ignored"])).toBeUndefined();
+    expect(protocolClientArgs(true, ["/Applications/Orrery.app", "ignored"])).toBeUndefined();
   });
 
   it("passes nothing when there is no entry point to name", () => {
@@ -44,7 +53,7 @@ describe("protocolClientArgs", () => {
 });
 
 describe("DeepLinkQueue", () => {
-  const url = `${ORCA_SCHEME}://run/run_1`;
+  const url = `${ORRERY_SCHEME}://run/run_1`;
 
   it("holds a cold start's URL until a window asks for it", () => {
     const queue = new DeepLinkQueue();
@@ -72,10 +81,10 @@ describe("DeepLinkQueue", () => {
 
   it("keeps the last of two links that arrive before a window exists", () => {
     const queue = new DeepLinkQueue();
-    queue.offer(`${ORCA_SCHEME}://run/run_1`);
-    queue.offer(`${ORCA_SCHEME}://run/run_2`);
+    queue.offer(`${ORRERY_SCHEME}://run/run_1`);
+    queue.offer(`${ORRERY_SCHEME}://run/run_2`);
     // A person clicked twice; the second is the one they meant.
-    expect(queue.take()).toBe(`${ORCA_SCHEME}://run/run_2`);
+    expect(queue.take()).toBe(`${ORRERY_SCHEME}://run/run_2`);
   });
 
   it("ignores anything that is not this app's scheme", () => {

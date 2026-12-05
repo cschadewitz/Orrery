@@ -4,7 +4,7 @@
 # writes nothing but dispatches. Feeding a version again is a no-op in feed-publish.yml, so a
 # repeated dispatch is safe.
 #
-# release-attach-signed.yml writes `<!-- orca-signed-run: RUN_ID sha256:HEX -->` into the
+# release-attach-signed.yml writes `<!-- orrery-signed-run: RUN_ID sha256:HEX -->` into the
 # draft's notes when it attaches the signed x64 installer. A release is dispatched only when
 # that marker exists, names one run, and its digest equals the published installer's digest;
 # anything else is left for a manual dispatch, with a note.
@@ -26,14 +26,14 @@ feed_release() {
     note "$tag: not published; skipped."
     return 0
   fi
-  markers=$(jq -r '.body // ""' <<<"$json" | grep -oE '<!-- orca-signed-run: [0-9]+ sha256:[0-9a-f]{64} -->' || true)
+  markers=$(jq -r '.body // ""' <<<"$json" | grep -oE '<!-- orrery-signed-run: [0-9]+ sha256:[0-9a-f]{64} -->' || true)
   if [[ $(grep -c . <<<"$markers") -ne 1 ]]; then
     note "$tag: no single signed-run record in its notes; dispatch feed-publish.yml by hand."
     return 0
   fi
   run=$(awk '{print $3}' <<<"$markers")
   digest=$(awk '{print $4}' <<<"$markers")
-  asset=$(jq -r --arg n "ORCA-$version-win-x64.exe" '[.assets[] | select(.name == $n) | .digest] | .[0] // ""' <<<"$json")
+  asset=$(jq -r --arg n "Orrery-$version-win-x64.exe" '[.assets[] | select(.name == $n) | .digest] | .[0] // ""' <<<"$json")
   if [[ "$asset" != "$digest" ]]; then
     note "$tag: the published installer ($asset) is not the one signed run $run recorded ($digest); not fed."
     return 0

@@ -1,4 +1,4 @@
-# ORCA expression language
+# Orrery expression language
 
 Used for edge conditions (`when:`), decision sources, loop conditions and
 `{{ ... }}` interpolations in prompt templates. It is deliberately tiny and

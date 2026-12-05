@@ -234,7 +234,7 @@ describe("an automatic install asks again right before the stop", () => {
   });
 });
 
-it("ORCA_UPDATE_IDLE_SECONDS only raises the 15-minute floor, except for the loopback test feed", () => {
+it("ORRERY_UPDATE_IDLE_SECONDS only raises the 15-minute floor, except for the loopback test feed", () => {
   const feed = "https://updates.example.net/";
   expect(idleThreshold(undefined, feed)).toEqual({});
   // An ordinary packaged launch ignores a shorter inherited value.
