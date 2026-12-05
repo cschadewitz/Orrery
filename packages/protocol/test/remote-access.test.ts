@@ -1174,7 +1174,7 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
       sockets.push(socket);
       // Windows resets loopback sockets the tunnel tears down; that is not a test failure.
       socket.on("error", () => {});
-      socket.end("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\norrery");
+      socket.end("HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\norrery");
     });
     await new Promise<void>((r) => server.listen(port, "127.0.0.1", r));
     servers.push(server);

@@ -36,7 +36,7 @@ function Invoke-Setup([string]$mode, [string]$at = $root, [string]$from = $carri
   } finally {
     $ErrorActionPreference = $previous
   }
-  $values = @($lines | Where-Object { $_ -like "orrery-setup: *" } | ForEach-Object { ConvertFrom-Json $_.Substring(12) })
+  $values = @($lines | Where-Object { $_ -like "orrery-setup: *" } | ForEach-Object { ConvertFrom-Json $_.Substring("orrery-setup: ".Length) })
   $lines | ForEach-Object { Write-Host "    $_" }
   return [pscustomobject]@{
     code = $code

@@ -222,6 +222,11 @@ const fail = (message) => {
 };
 
 /** The run lines of `orrery runs`, in a stable order (backends may list them differently). */
+// The workspaces here come from a released build's own `demo`, from before the Orrery rename: it
+// writes its config and names its store (an absolute storeDir, so never moved) the old way.
+const DEMO_STORE = ".orca"; // rename-keep: the released demo's store directory
+const DEMO_CONFIG = "orca.config.yaml"; // rename-keep: the released demo's config file
+
 const runLines = (output) =>
   output
     .split("\n")
@@ -243,7 +248,7 @@ function workspaceAt(dir) {
   if (opened.code !== 0) throw new Error(`the current build could not open the demo store:\n${opened.output}`);
   const runs = runLines(opened.output);
   if (!runs.length) throw new Error("the demo store has no runs");
-  const workItems = readFileSync(join(dir, ".orrery", "work-items.json"), "utf8");
+  const workItems = readFileSync(join(dir, DEMO_STORE, "work-items.json"), "utf8");
   return {
     dir,
     runs,
@@ -255,12 +260,12 @@ function workspaceAt(dir) {
 // 1. The workspace to convert, and a baseline workspace for each release.
 const target = workspaceAt(join(scratch, "workspace"));
 const workspace = target.dir;
-const source = join(workspace, ".orrery");
+const source = join(workspace, DEMO_STORE);
 const baselines = new Map(legacy.map(({ tag }) => [tag, workspaceAt(join(scratch, `baseline-${tag}`))]));
 // The workspace's config as it was, naming the file store: what a released Orrery that was already
 // running had read.
 const oldConfig = join(scratch, "old.config.yaml");
-writeFileSync(oldConfig, readFileSync(join(workspace, "orrery.config.yaml"), "utf8"));
+writeFileSync(oldConfig, readFileSync(join(workspace, DEMO_CONFIG), "utf8"));
 
 // 2. A released daemon of each version already running on the workspace; then the conversion,
 // with the shipped CLI. It must leave the file store exactly as it was.
@@ -275,10 +280,10 @@ const sourceBefore = snapshot(source);
 const converted = cli(current, workspace, ["store", "sqlite", "convert"]);
 report.convert = converted.output.trim();
 if (converted.code !== 0) throw new Error(`convert failed:\n${converted.output}`);
-const store = join(workspace, ".orrery-sqlite");
+const store = join(workspace, `${DEMO_STORE}-sqlite`);
 const sourceChanges = diff(sourceBefore, snapshot(source));
 if (sourceChanges.length) fail(`the conversion changed the file store: ${sourceChanges.slice(0, 5).join(", ")}`);
-if (!readFileSync(join(workspace, "orrery.config.yaml"), "utf8").includes(".orrery-sqlite"))
+if (!readFileSync(join(workspace, DEMO_CONFIG), "utf8").includes(`${DEMO_STORE}-sqlite`))
   fail("the workspace's config does not name the converted store");
 
 // 3. Every released build, every command that opens the store, started after the conversion:
@@ -412,7 +417,7 @@ if (!/CHANGED since/.test(report.drift))
 
 // 5. The shipped in-place switch still refuses, even with the opt-in an earlier draft had, and changes nothing.
 const fresh = workspaceAt(join(scratch, "refused"));
-const freshBefore = snapshot(join(fresh.dir, ".orrery"));
+const freshBefore = snapshot(join(fresh.dir, DEMO_STORE));
 const refused = spawnSync(process.execPath, [current, "store", "sqlite", "switch"], {
   cwd: fresh.dir,
   encoding: "utf8",
@@ -420,7 +425,7 @@ const refused = spawnSync(process.execPath, [current, "store", "sqlite", "switch
 });
 if (refused.status === 0 || !/SWITCH_REFUSED|not available/.test(`${refused.stdout}${refused.stderr}`))
   fail(`the shipped \`orrery store sqlite switch\` did not refuse: ${refused.stdout}${refused.stderr}`);
-if (diff(freshBefore, snapshot(join(fresh.dir, ".orrery"))).length)
+if (diff(freshBefore, snapshot(join(fresh.dir, DEMO_STORE))).length)
   fail("the refused shipped switch changed the store");
 
 // 6. The current build still has everything, on SQLite.

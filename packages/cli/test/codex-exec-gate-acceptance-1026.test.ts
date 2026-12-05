@@ -453,7 +453,7 @@ describe.skipIf(ADAPTER === undefined).each([
     expect(written!.subject).toMatchObject({
       paths: [join(workspace, "real", "new.txt")],
       written: [join(workspace, "alias", "new.txt")],
-      bytes: 10,
+      bytes: 12,
       sha256: createHash("sha256").update("orrery-1026\n").digest("hex"),
     });
   }, 180_000);

@@ -99,6 +99,8 @@ const parentConfig = JSON.stringify({
       destination: "orrery@worker",
       identityFile: "/home/orrery/.ssh/id_ed25519",
       serverConfig: `${MACHINE_WORKSPACE}/orrery.config.yaml`,
+      // An omitted command still means the pre-rename one; the worker runs this build's CLI.
+      serverCommand: "orrery",
     },
   ],
   agents: [
