@@ -218,10 +218,15 @@ export async function watch({
       "no ring state (the feed is off): a 404 cannot be told from an empty ring; only servers-first is checked",
     );
   const desktopOffers = new Map();
+  // A HEAD asks for the bytes as stored: Cloudflare compresses a JSON answer for a client that
+  // accepts gzip, and a compressed HEAD carries no Content-Length to compare with the size.
   const feed = (name, token, method = "GET") =>
     fetch(new URL(name, base), {
       method,
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(method === "HEAD" ? { "Accept-Encoding": "identity" } : {}),
+      },
       redirect: "manual",
     });
   const github = async (path) => {

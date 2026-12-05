@@ -17,6 +17,11 @@
 //    attestation.js), and the qualification profiles of the renamed requirements are mapped to
 //    the profiles of the same requirements before the rename (renamed-profiles.json).
 //
+// 3. The CLI's bin names (packages/cli/package.json): before the rename the CLI installs as both
+//    `orca` and `orca-cli`, and the rename makes both `orrery`. The raw manifest must name each
+//    command once, so a key the rename duplicated is kept once when every copy has the same
+//    target, and refused when the copies disagree.
+//
 // Idempotent: a second run finds nothing to re-derive.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -183,12 +188,40 @@ export async function enforcementReceipts(base = "HEAD") {
   }
 }
 
+/** Keeps one of each bin name the rename duplicated in a package manifest; conflicting targets are refused. */
+export function cliBinNames(path = at("packages/cli/package.json")) {
+  const text = readFileSync(path, "utf8");
+  const block = /("bin":\s*\{\n)([^{}]*?)(\n\s*\})/.exec(text);
+  if (!block) refuse(`${relative(ROOT, path)}: no bin object`);
+  const lines = block[2].split("\n");
+  const entries = lines.map((line) => {
+    const entry = /^(\s*)"([^"]+)":\s*"([^"]*)",?\s*$/.exec(line);
+    if (!entry) refuse(`${relative(ROOT, path)}: unexpected bin line ${JSON.stringify(line)}`);
+    return { indent: entry[1], name: entry[2], target: entry[3] };
+  });
+  const kept = [];
+  for (const entry of entries) {
+    const earlier = kept.find((k) => k.name === entry.name);
+    if (!earlier) kept.push(entry);
+    else if (earlier.target !== entry.target)
+      refuse(`${relative(ROOT, path)}: bin ${entry.name} names both ${earlier.target} and ${entry.target}`);
+  }
+  if (kept.length === entries.length) return;
+  const body = kept.map((k, i) => `${k.indent}"${k.name}": "${k.target}"${i < kept.length - 1 ? "," : ""}`).join("\n");
+  writeFileSync(
+    path,
+    text.slice(0, block.index) + block[1] + body + block[3] + text.slice(block.index + block[0].length),
+  );
+  changed.push(`${relative(ROOT, path)}: bin ${kept.map((k) => k.name).join(", ")} (was ${entries.length} entries)`);
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
   const base = args[0] === "--base" ? args[1] : "HEAD";
   try {
     nativeMacFixture();
     await enforcementReceipts(base);
+    cliBinNames();
     for (const line of changed) process.stdout.write(`re-derived ${line}\n`);
     process.stdout.write(`post-codemod: ${changed.length} re-derived, everything else still matches\n`);
   } catch (error) {

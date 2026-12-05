@@ -49,8 +49,13 @@ function world({ offers = { internal: "0.7.1-rc.1", stable: "0.7.0" }, bodies = 
       return reply(200, yml(version, "x64", files[`ORCA-${version}-win-x64.exe`] ?? ""));
     }
     if (files[name] === undefined) return reply(404);
+    // Like Cloudflare: a HEAD that accepts compression gets no Content-Length.
     if (init.method === "HEAD")
-      return new Response(null, { status: 200, headers: { "Content-Length": String(files[name].length) } });
+      return new Response(null, {
+        status: 200,
+        headers:
+          init.headers?.["Accept-Encoding"] === "identity" ? { "Content-Length": String(files[name].length) } : {},
+      });
     return reply(200, files[name]);
   };
   return { fetch, calls };
