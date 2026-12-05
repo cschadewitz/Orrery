@@ -6,8 +6,8 @@ import {
   type EventAppendedParams,
   type NotificationMessage,
   type StepChangedParams,
-} from "@orca/protocol";
-import { startDaemon, type DaemonHandle, type SubscriptionSource } from "@orca/daemon";
+} from "@orrery/protocol";
+import { startDaemon, type DaemonHandle, type SubscriptionSource } from "@orrery/daemon";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import { DaemonSubscription, type SocketFactory, type SocketHandlers } from "../src/client/subscription.js";
 import { createNotificationStream } from "../renderer/src/notifications.js";
@@ -19,7 +19,7 @@ import { createNotificationStream } from "../renderer/src/notifications.js";
  * The chain the first block exercises is the real one, minus Electron: a real daemon with a
  * real WebSocket, the main process's `DaemonClient.subscribe()`, an IPC pair standing in for
  * `webContents.send` / `ipcRenderer.on`, and the renderer's own `createNotificationStream` at
- * the far end. That last module imports `@orca/protocol` and nothing else — no bridge module,
+ * the far end. That last module imports `@orrery/protocol` and nothing else — no bridge module,
  * no daemon, no Electron — which is ADR 0008's boundary and the point of the test: what
  * reaches a screen is a protocol type that travelled, not an object the renderer reached
  * across the process line to fetch.
@@ -32,30 +32,30 @@ import { createNotificationStream } from "../renderer/src/notifications.js";
  * timing and a real socket would make the test about a real daemon's restart time instead.
  */
 
-type OrcaEvent = EventAppendedParams["event"];
+type OrreryEvent = EventAppendedParams["event"];
 
 /**
  * The daemon's feed, as an append-only log. `seq` is per run and gap-free, which is the
  * property the cursor rests on; nothing else about a store matters here.
  */
 class TestEvents implements SubscriptionSource {
-  private readonly log = new Map<string, OrcaEvent[]>();
-  private readonly listeners = new Set<{ listener: (e: OrcaEvent) => void; runId: string | undefined }>();
+  private readonly log = new Map<string, OrreryEvent[]>();
+  private readonly listeners = new Set<{ listener: (e: OrreryEvent) => void; runId: string | undefined }>();
   private at = Date.UTC(2026, 2, 1, 9, 0, 0);
 
-  subscribe(listener: (event: OrcaEvent) => void, filter?: { runId?: string | undefined }): () => void {
+  subscribe(listener: (event: OrreryEvent) => void, filter?: { runId?: string | undefined }): () => void {
     const entry = { listener, runId: filter?.runId };
     this.listeners.add(entry);
     return () => void this.listeners.delete(entry);
   }
 
-  async eventsRange(runId: string, range?: { after?: number | undefined }): Promise<OrcaEvent[]> {
+  async eventsRange(runId: string, range?: { after?: number | undefined }): Promise<OrreryEvent[]> {
     const all = this.log.get(runId) ?? [];
     return range?.after === undefined ? [...all] : all.filter((e) => e.seq > range.after!);
   }
 
   /** Append and fan out, the way `BaseEventStore` does: durable first, listeners after. */
-  append(runId: string, type: OrcaEvent["type"], payload: object): OrcaEvent {
+  append(runId: string, type: OrreryEvent["type"], payload: object): OrreryEvent {
     const list = this.log.get(runId) ?? [];
     this.at += 1000;
     const event = {
@@ -65,7 +65,7 @@ class TestEvents implements SubscriptionSource {
       at: new Date(this.at).toISOString(),
       type,
       payload,
-    } as OrcaEvent;
+    } as OrreryEvent;
     list.push(event);
     this.log.set(runId, list);
     for (const { listener, runId: only } of this.listeners) if (!only || only === runId) listener(event);
@@ -109,7 +109,7 @@ describe("daemon to renderer", () => {
   it("replays a notification to the renderer, typed, over the bridge", async () => {
     const events = new TestEvents();
     daemon = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.subscribe"],
       auth: { mode: "loopback-unauthenticated" },
       source: events,

@@ -23,7 +23,7 @@ import {
   written,
 } from "./memory-benchmark-verdicts.js";
 
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-grading-verdict-test-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-grading-verdict-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const verdict = asking("grading-holds.jq", scratch);
 const { said, holds } = verdict;

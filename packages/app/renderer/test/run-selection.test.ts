@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { EMPTY_INDEX, buildSelectionIndex, reduceSelection, type RunSelection } from "../src/runs/use-run-selection.js";
 
 /* A log where `s-build-1` runs from seq 3, `s-build-2` from seq 7, and seqs 0-2 are the
-   run's own — which is the shape every ORCA log has. */
+   run's own — which is the shape every Orrery log has. */
 const index = buildSelectionIndex([
   { seq: 0 },
   { seq: 1 },

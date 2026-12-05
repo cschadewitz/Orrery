@@ -3,10 +3,10 @@
  * same form a person answers on the ACP route (#1133), and the person's answer becomes the
  * tool's `answers`, as Claude Code's own question UI fills them in.
  *
- * The form is the one Claude's ACP adapter sends ORCA for the same tool: per question, a choice
+ * The form is the one Claude's ACP adapter sends Orrery for the same tool: per question, a choice
  * (`question_<n>`, a list for a multi-select question) and an optional free-text box beside it
  * (`question_<n>_custom`), nothing required, so a person can skip a question. It is checked by
- * `elicitationForm`, like every agent question, and declined if it is beyond what ORCA shows.
+ * `elicitationForm`, like every agent question, and declined if it is beyond what Orrery shows.
  * An option's `preview` is not shown: the form has no place for it.
  *
  * The answer is folded the way that adapter folds it. A single-select question is answered by
@@ -15,7 +15,7 @@
  * text together are its answer, comma-joined in Claude Code's own quoting. A decline answers
  * nothing, which Claude tells the model as the person not answering.
  */
-import { elicitationForm, type ElicitationAnswer, type ElicitationForm } from "@orca/core";
+import { elicitationForm, type ElicitationAnswer, type ElicitationForm } from "@orrery/core";
 
 /** The tool Claude asks the person with. */
 export const CLAUDE_ASK_USER_QUESTION = "AskUserQuestion";
@@ -29,7 +29,7 @@ interface Question {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** The tool input's questions, or undefined when it has none ORCA can show. */
+/** The tool input's questions, or undefined when it has none Orrery can show. */
 function questionsOf(input: unknown): Question[] | undefined {
   if (!isRecord(input) || !Array.isArray(input.questions)) return undefined;
   const questions: Question[] = [];
@@ -58,14 +58,14 @@ const pick = (i: number) => `question_${i}`;
 const custom = (i: number) => `question_${i}_custom`;
 
 /**
- * The form a person answers for one `AskUserQuestion` call, or why ORCA declines to show it.
+ * The form a person answers for one `AskUserQuestion` call, or why Orrery declines to show it.
  * `questions` is what the answer is folded against.
  */
 export function askUserQuestionForm(
   input: unknown,
 ): { form: ElicitationForm; questions: readonly Question[] } | { refused: string } {
   const questions = questionsOf(input);
-  if (!questions) return { refused: "the question has no options ORCA can show" };
+  if (!questions) return { refused: "the question has no options Orrery can show" };
   const single = questions.length === 1;
   const properties: Record<string, unknown> = {};
   questions.forEach((q, i) => {

@@ -3,25 +3,25 @@ import { fileURLToPath } from "node:url";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentRegistry, LocalHost } from "@orca/agents";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
 import {
   loadTemplates,
   loadWorkflows,
-  parseOrcaConfig,
+  parseOrreryConfig,
   readJsonl,
   silentLogger,
   type JsonlParser,
   type TemplateRegistry,
   type WorkflowRegistry,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, type OrchestratorOptions } from "@orca/engine";
-import { memoryStores } from "@orca/store";
-import { scriptedAgentSpec, type PlaybookInput } from "@orca/testing";
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, type OrchestratorOptions } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
+import { scriptedAgentSpec, type PlaybookInput } from "@orrery/testing";
 
 export const repoRoot = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..");
 
-/** Same glob patterns `orca run` uses by default, so the tests exercise the file set the CLI does. */
-const shipped = parseOrcaConfig({});
+/** Same glob patterns `orrery run` uses by default, so the tests exercise the file set the CLI does. */
+const shipped = parseOrreryConfig({});
 
 export function loadShippedWorkflows(): Promise<WorkflowRegistry> {
   return loadWorkflows(shipped.workflows, repoRoot);
@@ -48,12 +48,12 @@ export async function harness(
   overrides: Partial<OrchestratorOptions> = {},
   opts: { sessionMode?: "per-step" | "per-run"; turnTimeoutMs?: number; cancelGraceMs?: number } = {},
 ): Promise<TestHarness> {
-  const dir = await mkdtemp(join(tmpdir(), "orca-e2e-"));
-  const promptLog = join(dir, ".orca-test", "prompts.jsonl");
+  const dir = await mkdtemp(join(tmpdir(), "orrery-e2e-"));
+  const promptLog = join(dir, ".orrery-test", "prompts.jsonl");
   const agents = new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" })).addAgent(
     scriptedAgentSpec({
       playbookJson: playbook,
-      stateFile: join(dir, ".orca-test", "state.json"),
+      stateFile: join(dir, ".orrery-test", "state.json"),
       promptLog,
       ...opts,
     }),

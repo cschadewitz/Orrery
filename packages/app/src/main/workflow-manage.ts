@@ -12,7 +12,7 @@
  * from either path on this desktop can retain an intent between that check and the change.
  */
 import { randomUUID } from "node:crypto";
-import type { WorkflowDeleteResult, WorkflowRenameResult } from "@orca/protocol";
+import type { WorkflowDeleteResult, WorkflowRenameResult } from "@orrery/protocol";
 import type { DaemonClient } from "../client/daemon-client.js";
 import { callWorkflowDraft } from "../client/workflow-draft-client.js";
 import type { EditorTarget } from "../configuration-launch-contract.js";

@@ -79,7 +79,7 @@ the options (`attention/standing-rule-review.tsx`): the exact rule in `mono-log`
 surface's words ("allow edit at src/a.ts"), taken from the daemon's preview on the ask
 (`OpenInputView.standing`) and never composed by the app; the agent it is for; and a lifetime
 as a row of toggle buttons (1 hour, 1 day, **7 days** by default, 30 days, Until removed). One
-`caption` line says what the rule will do and that ORCA answers the agent once each time, so
+`caption` line says what the rule will do and that Orrery answers the agent once each time, so
 removing or expiring the rule takes effect on its next ask. **Save rule and allow** /
 **Save rule and deny** sends the answer with the rule and the preview's `ref`, so the daemon
 saves the rule shown or refuses it as stale; **Cancel** closes it. When the preview

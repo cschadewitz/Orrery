@@ -4,12 +4,12 @@
  * Following the AI-native SDLC playbook, each stage ends by committing a
  * durable artifact (intent.md -> spec.md -> plan.md -> code/PR -> test report
  * -> review -> deploy report). The next stage's prompt is rendered from a
- * template *plus* the previous artifacts. ORCA never forwards raw chat
+ * template *plus* the previous artifacts. Orrery never forwards raw chat
  * transcripts between agents; only artifacts cross step boundaries.
  */
 import { z } from "zod";
 
-/** Kinds shipped with ORCA. Plugins may register additional kinds. */
+/** Kinds shipped with Orrery. Plugins may register additional kinds. */
 export const BUILTIN_ARTIFACT_KINDS = [
   "request", // the user's original feature/system request, normalised
   "decomposition", // request broken into work items (front matter: items[])
@@ -80,7 +80,7 @@ export type ArtifactValidation = z.infer<typeof ArtifactValidationSchema>;
 
 /**
  * What a node promises to produce. `path` is a template rendered against the
- * step context, e.g. ".orca/artifacts/{{workItem.slug}}/spec.md".
+ * step context, e.g. ".orrery/artifacts/{{workItem.slug}}/spec.md".
  */
 export const ArtifactSpecSchema = z.object({
   kind: ArtifactKindSchema,
@@ -157,7 +157,7 @@ export type StepReview = z.infer<typeof StepReviewSchema>;
 
 /**
  * A command step (#1180): the agent's own sandbox runs `run` (an argv vector, no shell unless
- * it names one) without a model turn, once ORCA's policy allows it as it would the agent's
+ * it names one) without a model turn, once Orrery's policy allows it as it would the agent's
  * command. The engine records `{ exitCode, stdout, stderr }` as an artifact of `kind` (default
  * `command`), named `name` (default: the node id), with media type `application/json`; a
  * command that exits non-zero fails the step after that. Only drivers that run one take it
@@ -179,7 +179,7 @@ export function stepOutputSchemaProblem(schema: Record<string, unknown>): string
   try {
     z.fromJSONSchema(schema);
   } catch (error) {
-    return `the output schema is not a JSON Schema ORCA can check: ${error instanceof Error ? error.message : String(error)}`;
+    return `the output schema is not a JSON Schema Orrery can check: ${error instanceof Error ? error.message : String(error)}`;
   }
   return undefined;
 }

@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type * as acp from "@agentclientprotocol/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { JudgedDecision, PermissionRule } from "@orca/core";
+import type { JudgedDecision, PermissionRule } from "@orrery/core";
 import {
   openClaudeSdkSession,
   type AgentSession,
@@ -31,7 +31,7 @@ let ws: string;
 let claude: string;
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-judge-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-judge-")));
   ws = join(dir, "ws");
   await mkdir(join(ws, "docs"), { recursive: true });
   await writeFile(join(ws, "docs", "a.md"), "before\n");
@@ -72,8 +72,8 @@ async function open(rules: PermissionRule[], extra: Partial<ClaudeSdkSessionOpti
     preflight: { executable: claude, env: { PATH: process.env.PATH ?? "" } },
     startupTimeoutMs: 10_000,
     exitGraceMs: 2_000,
-    // As the CLI binds them: the target check needs to know ORCA's own files.
-    protectedPaths: { readOnly: [], noAccess: [join(dir, "orca")] },
+    // As the CLI binds them: the target check needs to know Orrery's own files.
+    protectedPaths: { readOnly: [], noAccess: [join(dir, "orrery")] },
     askPermission: async (request, _invocation, judged) => {
       seen.asked.push(request);
       seen.advice.push(judged);
@@ -129,7 +129,7 @@ describe("the judge's advice on Claude's asks (#1146)", () => {
     expect(seen.advice).toEqual([
       expect.objectContaining({ kind: "edit", advisory: true, verdict: "covered", reasonCode: "matches-criterion" }),
     ]);
-    // ORCA's own words and the verified workspace-relative path: never the agent's text.
+    // Orrery's own words and the verified workspace-relative path: never the agent's text.
     expect(judge.mock.calls[0]![0].action).toMatchObject({
       kind: "edit",
       title: "Write docs/a.md",
@@ -213,11 +213,11 @@ describe("the judge's advice on Claude's fetches (#1146, #1147)", () => {
     expect(first.answer).toMatchObject({ hook: "ask", behavior: "deny" });
     expect(seen.asked).toHaveLength(1);
     expect(seen.advice).toEqual([expect.objectContaining({ kind: "network", verdict: "covered", advisory: true })]);
-    // The judge sees the host and protocol ORCA read, never the path, the query or Claude's prompt.
+    // The judge sees the host and protocol Orrery read, never the path, the query or Claude's prompt.
     const shown = network.mock.calls[0]![0];
     expect(shown.action).toMatchObject({ kind: "fetch", network: { host: "docs.example.com", protocol: "https" } });
     expect(JSON.stringify(shown)).not.toMatch(/guide|q=1|summarize/);
-    // Claude would have let it through by itself: ORCA's hook still asks, so a person decides.
+    // Claude would have let it through by itself: Orrery's hook still asks, so a person decides.
     const quiet = await call(session, fetchCall("https://docs.example.com/other", false));
     expect(quiet.answer).toMatchObject({ hook: "ask", behavior: "deny" });
     expect(quiet.ran).not.toBe("ran");

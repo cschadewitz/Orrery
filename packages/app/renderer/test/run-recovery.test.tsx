@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { RecoveryAssessment, RecoveryCheckpoint, RecoveryStep, RunsGetResult } from "@orca/protocol";
+import type { RecoveryAssessment, RecoveryCheckpoint, RecoveryStep, RunsGetResult } from "@orrery/protocol";
 import { StepDetail } from "../src/step/step-detail.js";
 import { filesRestoreCaption, filesRestoredSentence } from "../src/step/run-recovery.js";
 import { AS_OF, HELLO, RUN_DETAILS } from "./fixtures.js";
@@ -84,7 +84,7 @@ function mount(
     connection: {
       state: "live",
       since: AS_OF,
-      orcaVersion: HELLO.orcaVersion,
+      orreryVersion: HELLO.orreryVersion,
       capabilities: HELLO.capabilities,
       methods: [...(HELLO.methods ?? []), ...(options.methods ?? RECOVERY_METHODS)],
     },
@@ -474,7 +474,7 @@ describe("filesRestoredSentence and filesRestoreCaption (#1139)", () => {
         reason: "Claude Code exited",
       }),
     ).toBe(
-      "Claude Code's answer was lost: Claude Code exited. Check the files Claude edited; ORCA will not ask again.",
+      "Claude Code's answer was lost: Claude Code exited. Check the files Claude edited; Orrery will not ask again.",
     );
     expect(filesRestoredSentence({ outcome: "failed", files: files("unconfirmed"), notRestored: 0 })).toBe(
       "Claude Code did not put the files back. They are as Claude left them.",

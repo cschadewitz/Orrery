@@ -1,9 +1,9 @@
 /**
- * Claude Code's command sandbox, configured per agent by ORCA on the Claude Agent SDK route
+ * Claude Code's command sandbox, configured per agent by Orrery on the Claude Agent SDK route
  * (#1136): the agent's write paths and network allowlist reach Claude Code's `sandbox` option
- * beside ORCA's protected paths, write paths that touch those are refused, a sandbox that cannot
+ * beside Orrery's protected paths, write paths that touch those are refused, a sandbox that cannot
  * start here refuses the session, and Claude Code's network asks (`SandboxNetworkAccess`) reach
- * ORCA's policy, where only a person may allow a host. What the real Claude Code does with them
+ * Orrery's policy, where only a person may allow a host. What the real Claude Code does with them
  * is observed in `packages/cli/test/claude-sdk-acceptance-1120.test.ts`.
  */
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
@@ -11,7 +11,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema, silentLogger } from "@orca/core";
+import { AgentSpecSchema, silentLogger } from "@orrery/core";
 import {
   CLAUDE_SANDBOX_NETWORK_ASK,
   CLAUDE_SDK_DENIALS,
@@ -29,9 +29,9 @@ let ws: string;
 let store: string;
 let auth: string;
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sandbox-1136-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sandbox-1136-")));
   ws = join(dir, "ws");
-  store = join(dir, "cfg", ".orca");
+  store = join(dir, "cfg", ".orrery");
   auth = join(dir, "cfg", "auth");
   await mkdir(ws, { recursive: true });
   await mkdir(join(store, "work"), { recursive: true });
@@ -42,7 +42,7 @@ afterEach(async () => {
 });
 
 const guards = () => ({
-  readOnly: [join(dir, "cfg", "orca.config.yaml"), store],
+  readOnly: [join(dir, "cfg", "orrery.config.yaml"), store],
   noAccess: [auth],
   agentAreas: [join(store, "work")],
 });
@@ -76,7 +76,7 @@ describe("the agent's sandbox rules (#1136)", () => {
     expect(parse({ settingSources: [], sandbox: { network: { unknownHosts: "ask" } } }).success).toBe(false);
   });
 
-  it("reach Claude Code's sandbox beside ORCA's protected paths, every command still asked", () => {
+  it("reach Claude Code's sandbox beside Orrery's protected paths, every command still asked", () => {
     const settings = claudeSandboxSettings(
       guards(),
       {
@@ -96,7 +96,7 @@ describe("the agent's sandbox rules (#1136)", () => {
       filesystem: {
         allowWrite: ["/var/cache/build"],
         denyRead: [auth],
-        denyWrite: [join(dir, "cfg", "orca.config.yaml"), store, auth],
+        denyWrite: [join(dir, "cfg", "orrery.config.yaml"), store, auth],
       },
       network: {
         allowedDomains: ["registry.npmjs.org"],
@@ -114,14 +114,14 @@ describe("the agent's sandbox rules (#1136)", () => {
     expect(claudeSdkSettingOptions({ settingSources: [], sandbox: "on" }, guards()).sandbox).toMatchObject({
       network: { strictAllowlist: true },
     });
-    // The ACP route's sandbox: on is unchanged since #1134: no network settings of ORCA's.
+    // The ACP route's sandbox: on is unchanged since #1134: no network settings of Orrery's.
     expect(claudeCodeOptions({ settingSources: [], sandbox: "on" }, guards())?.["settings"]).toEqual({
       sandbox: claudeSandboxSettings(guards()),
     });
     expect(claudeSandboxSettings(guards())).not.toHaveProperty("network");
   });
 
-  it("refuse write paths that are, lie inside or hold ORCA's protected paths, links followed", async () => {
+  it("refuse write paths that are, lie inside or hold Orrery's protected paths, links followed", async () => {
     const check = (writePaths: string[], remote = false) =>
       claudeSandboxWritePathsProblem({ writePaths }, guards(), remote);
     expect(check([join(dir, "elsewhere")])).toBeUndefined();
@@ -174,10 +174,10 @@ describe("whether the sandbox can start here (#1136)", () => {
     expect(claudeSandboxAvailability("linux", undefined)).toMatchObject({ available: false });
   });
 
-  it("is refused on a platform ORCA does not run it on", () => {
+  it("is refused on a platform Orrery does not run it on", () => {
     expect(claudeSandboxAvailability("win32", "")).toEqual({
       available: false,
-      reason: "ORCA does not run Claude Code's sandbox on win32",
+      reason: "Orrery does not run Claude Code's sandbox on win32",
     });
   });
 });

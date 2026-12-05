@@ -6,8 +6,8 @@
  *
  *   agents/<id>.json           how one agent is launched, its model, its versions, its memory switches
  *   configurations/<id>.json   a named workflow plus which agent fills each of its roles
- *   workflows/*.yaml           the workflows configurations name (ORCA loads the one a run uses)
- *   templates/**               their prompt templates (ORCA loads them)
+ *   workflows/*.yaml           the workflows configurations name (Orrery loads the one a run uses)
+ *   templates/**               their prompt templates (Orrery loads them)
  *   tasks/<id>/task.json       an ordered list of requests on one fixture repository, or several
  *
  * A task names its repository as `"fixture": "<dir>"`, or several as `"workspaces": { "<name>":
@@ -38,7 +38,7 @@
  * An agent that is installed from npm lists what to install as `packages`, each pinned to one
  * version. An environment value is a string or `{ "json": ... }`, which is passed as the JSON
  * text of that value: some agents take their whole configuration that way. `permissions` is
- * handed to ORCA as the agent's own (`{ "default": "allow" }` for an agent that is trusted with
+ * handed to Orrery as the agent's own (`{ "default": "allow" }` for an agent that is trusted with
  * the run's throwaway workspace).
  */
 import { createHash } from "node:crypto";
@@ -258,8 +258,8 @@ export function loadDefinitions(dirs = [BENCHMARK_DIR]) {
       add(tasks, "task", name, file, { ...task, dir, digest: digestDirectory(dir) }, problems);
     }
   }
-  // A workflow's file, by the id on its own `id:` line. ORCA parses the file; the harness only has
-  // to hand it the right one, because ORCA refuses a config holding a workflow whose roles the
+  // A workflow's file, by the id on its own `id:` line. Orrery parses the file; the harness only has
+  // to hand it the right one, because Orrery refuses a config holding a workflow whose roles the
   // configuration does not fill.
   const workflows = new Map();
   for (const root of roots) {
@@ -288,7 +288,7 @@ export function loadDefinitions(dirs = [BENCHMARK_DIR]) {
     configurations,
     tasks,
     workflows,
-    /** Globs for ORCA's config: every directory's prompt templates. */
+    /** Globs for Orrery's config: every directory's prompt templates. */
     templateGlobs: roots
       .filter((root) => isDir(join(root, "templates")))
       .map((root) => join(root, "templates", "**", "*.md")),

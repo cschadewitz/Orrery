@@ -2,19 +2,19 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { PassThrough } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
-import { AgentRegistry, LocalHost, openAcpSession, stdioAcpStream } from "@orca/agents";
+import { AgentRegistry, LocalHost, openAcpSession, stdioAcpStream } from "@orrery/agents";
 import {
   AgentSpecSchema,
   consoleLogger,
   parseWorkflow,
   TemplateRegistry,
   WorkflowRegistry,
-  type OrcaEvent,
-} from "@orca/core";
-import { builtinExecutors, completed, Orchestrator, ProgramService } from "@orca/engine";
-import { memoryStores } from "@orca/store";
-import { notificationsFor, ReadModel } from "@orca/daemon";
-import { serveAcpFacade } from "../../src/acp-facade/orca-acp-agent.js";
+  type OrreryEvent,
+} from "@orrery/core";
+import { builtinExecutors, completed, Orchestrator, ProgramService } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
+import { notificationsFor, ReadModel } from "@orrery/daemon";
+import { serveAcpFacade } from "../../src/acp-facade/orrery-acp-agent.js";
 import { canaries } from "./acp-diagnostic-canaries.js";
 const values = Object.values(canaries);
 const contains = (value: unknown) => values.some((marker) => JSON.stringify(value).includes(marker));
@@ -27,7 +27,7 @@ const nextMessage = () => new Promise<void>((resolve) => process.once("message",
 
 async function probe(role: string) {
   const stores = memoryStores();
-  const events: OrcaEvent[] = [];
+  const events: OrreryEvent[] = [];
   const logs: string[] = [];
   const peerUpdates: unknown[] = [];
   stores.events.subscribe((event) => events.push(event));
@@ -243,7 +243,7 @@ process.send?.("ready");
 await nextMessage();
 try {
   const result = await probe(process.argv[2] ?? "client");
-  console.error("ORCA_SYNTH_UNRELATED_DIAGNOSTIC");
+  console.error("ORRERY_SYNTH_UNRELATED_DIAGNOSTIC");
   process.send?.({ result });
   await nextMessage();
 } catch (error) {

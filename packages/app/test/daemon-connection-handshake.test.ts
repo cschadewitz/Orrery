@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { PROTOCOL_VERSION, type HelloResult } from "@orca/protocol";
+import { PROTOCOL_VERSION, type HelloResult } from "@orrery/protocol";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import { LocalDaemonToken } from "../src/client/auth.js";
 import type { SocketHandlers } from "../src/client/subscription.js";
@@ -62,8 +62,8 @@ afterEach(async () => {
 });
 
 it("fences stale same-client replies before workspace identity, protocol or capabilities are published", async () => {
-  shell.directory = await mkdtemp(join(tmpdir(), "orca-connection-handshake-"));
-  vi.stubEnv("ORCA_DAEMON_URL", "http://localhost:9999");
+  shell.directory = await mkdtemp(join(tmpdir(), "orrery-connection-handshake-"));
+  vi.stubEnv("ORRERY_DAEMON_URL", "http://localhost:9999");
   vi.spyOn(LocalDaemonToken.prototype, "read").mockReturnValue(undefined);
   vi.spyOn(LocalDaemonToken.prototype, "refresh").mockReturnValue(false);
   const requests: ((hello: HelloResult) => void)[] = [];
@@ -101,7 +101,7 @@ it("fences stale same-client replies before workspace identity, protocol or capa
   });
   const hello = (boot: string, overrides: Partial<HelloResult> = {}): HelloResult => ({
     protocol: PROTOCOL_VERSION,
-    orcaVersion: boot,
+    orreryVersion: boot,
     capabilities: ["runs.read", "runs.subscribe"],
     methods: ["hello", "runs.list"],
     identity: {
@@ -130,7 +130,7 @@ it("fences stale same-client replies before workspace identity, protocol or capa
   };
   const connection = (): ConnectionSnapshot => {
     const event = { returnValue: undefined as ConnectionSnapshot | undefined };
-    shell.events!.emit("orca:connection.read", event);
+    shell.events!.emit("orrery:connection.read", event);
     return event.returnValue!;
   };
   await import("../src/main/index.js");
@@ -161,15 +161,15 @@ it("fences stale same-client replies before workspace identity, protocol or capa
 
   open(1);
   await vi.waitFor(() => expect(requests).toHaveLength(4));
-  expect(connection().orcaVersion).toBe("2");
+  expect(connection().orreryVersion).toBe("2");
   sockets[1]!.handlers.onClose();
   await vi.waitFor(() => expect(requests).toHaveLength(5));
   requests[4]!(hello("3"));
   await vi.waitFor(() => expect(sockets).toHaveLength(3));
   open(2);
   await vi.waitFor(() => expect(requests).toHaveLength(6));
-  requests[5]!(hello("4", { orcaVersion: "current-post-subscribe" }));
-  await vi.waitFor(() => expect(connection().orcaVersion).toBe("current-post-subscribe"));
+  requests[5]!(hello("4", { orreryVersion: "current-post-subscribe" }));
+  await vi.waitFor(() => expect(connection().orreryVersion).toBe("current-post-subscribe"));
   const currentTarget = workspace.connectionTarget;
   const currentConnection = connection();
   expect(workspace.client).toBe(client);

@@ -34,7 +34,7 @@ export function isLoopbackDaemon(url: string): boolean {
 export function localDaemonTokenFile(workspace: string): string {
   let dir = resolve(workspace);
   for (;;) {
-    for (const name of ["orca.config.yaml", "orca.config.yml", "orca.config.json"]) {
+    for (const name of ["orrery.config.yaml", "orrery.config.yml", "orrery.config.json"]) {
       try {
         if (statSync(join(dir, name)).isFile()) return join(dir, "auth", "local-client.token");
       } catch {
@@ -66,10 +66,10 @@ export class LocalDaemonToken implements DaemonTokenSource {
 
   constructor(options: { url: string; workspace?: string; tokenFile?: string; env?: NodeJS.ProcessEnv }) {
     const env = options.env ?? process.env;
-    this.explicit = env.ORCA_DAEMON_TOKEN;
+    this.explicit = env.ORRERY_DAEMON_TOKEN;
     this.file =
       options.tokenFile ??
-      env.ORCA_DAEMON_TOKEN_FILE ??
+      env.ORRERY_DAEMON_TOKEN_FILE ??
       (options.workspace && isLoopbackDaemon(options.url) ? localDaemonTokenFile(options.workspace) : undefined);
   }
 

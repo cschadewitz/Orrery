@@ -1,9 +1,9 @@
 # What the agents remember on their own (#1390)
 
-The memory benchmark compares ORCA's memory with two baselines: `no-memory`, the floor, and
+The memory benchmark compares Orrery's memory with two baselines: `no-memory`, the floor, and
 `agent-memory`, the agents' own memory as people run them today. Both are only worth
 comparing against if they are what they claim to be, so this page says, for the one version
-of each agent the benchmark pins, what its own memory does when ORCA runs it, what switches
+of each agent the benchmark pins, what its own memory does when Orrery runs it, what switches
 it off, and how that was checked.
 
 | Agent | Version | ACP adapter | Definition |
@@ -11,13 +11,13 @@ it off, and how that was checked.
 | Claude Code | 2.1.330 | `@agentclientprotocol/claude-agent-acp` 0.109.1 | `tools/benchmarks/memory/agents/claude-code.json` |
 | Codex | 0.171.0 | `@agentclientprotocol/codex-acp` 2.9.0 | `tools/benchmarks/memory/agents/codex.json` |
 
-These are the pairs ORCA's own acceptance runs use (`claude-hook-acceptance.yml`,
+These are the pairs Orrery's own acceptance runs use (`claude-hook-acceptance.yml`,
 `codex-hook-acceptance.yml`); a test fails if the benchmark's pins and theirs drift apart.
 Everything below is about these versions and no others.
 
 ## How it was checked
 
-The real binaries are installed from npm (`install-agents.js`) and run by a real `orca serve`
+The real binaries are installed from npm (`install-agents.js`) and run by a real `orrery serve`
 through the benchmark's harness, exactly as a benchmark run does. The model is the benchmark's
 stand-in, answering in each agent's own API, so no account or key is involved and the result
 is the agent's doing and not a model's.
@@ -59,11 +59,11 @@ explained below.
 
 ## Claude Code
 
-**Its own memory works under ORCA.** Auto memory is on as shipped. It lives in the agent's
+**Its own memory works under Orrery.** Auto memory is on as shipped. It lives in the agent's
 home directory, in `.claude/projects/<the repository's path>/memory/`; the system prompt names
 that directory, and its `MEMORY.md` is loaded into the first message of every new session.
-ORCA starts a new session for every step, in the same repository, so a note written during
-one request is in front of the model in the next. With ORCA's `git-worktree` workspace and a
+Orrery starts a new session for every step, in the same repository, so a note written during
+one request is in front of the model in the next. With Orrery's `git-worktree` workspace and a
 worktree per run, the working directory changes with every run and the memory directory does
 not: it stays the one of the main checkout (checked by hand).
 
@@ -88,7 +88,7 @@ shipped. Switched on, it does not write notes during a session. When a session s
 looks, in the background, for earlier sessions that have been idle for at least
 `min_rollout_idle_hours` (6 by default, and never less than 1), asks a model to extract
 memories from each, and then has a second agent consolidate them under `.codex/memories_v2`
-in the agent's home. Sessions that ORCA starts are eligible. But the requests of a benchmark
+in the agent's home. Sessions that Orrery starts are eligible. But the requests of a benchmark
 sequence follow one another within minutes, so no earlier session is ever old enough, and
 nothing is extracted: with the feature on and the idle time configured as 0, Codex made no
 extraction call in the second or third request; after the earlier sessions' timestamps were
@@ -132,14 +132,14 @@ memory cannot cover, which is why the configuration is in the benchmark.
 
 ## What this means for the gate
 
-The gate (#1391, [GATE.md](GATE.md)) compares ORCA's arms with `agent-memory`, per
+The gate (#1391, [GATE.md](GATE.md)) compares Orrery's arms with `agent-memory`, per
 configuration. On Claude Code that is a comparison with a working memory and its instruction
 file. On Codex, as the arm stands, it is a comparison with its instruction file only, because
 Codex's memory has no time to form inside a sequence.
 
 That is the comparison the gate makes, by the owner's decision of 2026-12-01: **Codex runs as
-it ships.** The benchmark does not simulate the idle time. A person who runs Codex through ORCA
-and makes one request after another gets no memory from it, and that is what ORCA's memory has
+it ships.** The benchmark does not simulate the idle time. A person who runs Codex through Orrery
+and makes one request after another gets no memory from it, and that is what Orrery's memory has
 to beat there. Simulating the time was considered: ageing the sessions between requests does
 make the extraction step run, but the consolidation step that follows is a sub-agent on
 another model and was not made to run under a scripted model. If Codex's memory changes (it
@@ -162,7 +162,7 @@ first scheduled run on that version starts a new count.
 ## Moving to another version
 
 Change the agent's `packages` and the `expect` of its versions in its definition, together
-with the pins of ORCA's acceptance workflows (a test holds the two together). The change
+with the pins of Orrery's acceptance workflows (a test holds the two together). The change
 touches the benchmark's files, so `memory-benchmark-agents.yml` runs the probes on the new
 version. If a probe now says something else, the table above, the expectation in
 `memory-benchmark-agents.test.js` and, where it changes how an agent is treated, the gate are

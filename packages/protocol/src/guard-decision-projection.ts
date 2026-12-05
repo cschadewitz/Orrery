@@ -1,6 +1,6 @@
 /** Inactive #706 display/audit projection. No record adapter, policy evaluation, RPC or UI registration. */
 import { z } from "zod";
-import type { CoverageV1, ExecutionReceiptV1, FactV1, JudgeResultV1, PolicyVerdictV1 } from "@orca/core";
+import type { CoverageV1, ExecutionReceiptV1, FactV1, JudgeResultV1, PolicyVerdictV1 } from "@orrery/core";
 
 type ReferenceKind = "coverage" | "rule" | "revision" | "authorizer" | "review" | "receipt" | "observation";
 const safeReference = z.strictObject({ id: z.uuid() });

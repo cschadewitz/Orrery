@@ -5,12 +5,12 @@
  */
 import { createServer, connect, type Server, type Socket } from "node:net";
 import { afterEach, expect, it } from "vitest";
-import { socketUrlFor } from "@orca/protocol";
-import { AgentRegistry } from "@orca/agents";
-import { TemplateRegistry, WorkflowRegistry, silentLogger } from "@orca/core";
-import { Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
-import { ReadModel, startDaemon, type DaemonHandle } from "@orca/daemon";
+import { socketUrlFor } from "@orrery/protocol";
+import { AgentRegistry } from "@orrery/agents";
+import { TemplateRegistry, WorkflowRegistry, silentLogger } from "@orrery/core";
+import { Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
+import { ReadModel, startDaemon, type DaemonHandle } from "@orrery/daemon";
 import { DaemonSubscription, type SubscriptionState } from "../src/client/subscription.js";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -70,7 +70,7 @@ it("a watched daemon whose traffic stops without a close goes to reconnecting wi
     logger: silentLogger,
   });
   const daemon: DaemonHandle = await startDaemon({
-    orcaVersion: "0.1.0-test",
+    orreryVersion: "0.1.0-test",
     capabilities: ["runs.read", "runs.subscribe"],
     auth: { mode: "loopback-unauthenticated" },
     reads: new ReadModel({ orchestrator }),

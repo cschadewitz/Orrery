@@ -4,7 +4,7 @@ import { readFileSync, readlinkSync, type Stats } from "node:fs";
 import { lstat, mkdir, readdir, readFile, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 
 /**
  * The content hash of a file as it is right now, `""` when it is not there - the same
@@ -147,7 +147,7 @@ function sidecarOwner(name: string, text: string): SidecarOwner | undefined {
  * - no process with that pid is running. A pid reused since is running, so the lock stays: that
  *   errs toward refusing.
  *
- * - the workspace is trusted and local, so only cooperating ORCA writers change the lock:
+ * - the workspace is trusted and local, so only cooperating Orrery writers change the lock:
  *   the directory holding the sidecar, the lock directory and its token are all owned by this
  *   process's user and none is writable by group or others (`trustedWorkspace`). Anywhere that
  *   does not hold (a shared or group-writable directory, another user's files, a platform with
@@ -253,7 +253,7 @@ async function withStrictPolicyLock<T>(
       // tried again straight away (#701 follow-up).
       if (recoverDeadOwner && (await removeDeadSidecarLock(lock))) continue;
       if (Date.now() >= deadline)
-        throw new OrcaError(
+        throw new OrreryError(
           "STORE_LOCK_TIMEOUT",
           "the permission sidecar is locked by another writer, or by one that stopped; no takeover",
           { file },
@@ -275,7 +275,7 @@ async function withStrictPolicyLock<T>(
       )
         throw new Error("ownership changed");
     } catch (error) {
-      throw new OrcaError(
+      throw new OrreryError(
         "STORE_LOCK_TIMEOUT",
         "permission sidecar ownership lost; nothing was written",
         { file },
@@ -309,7 +309,7 @@ async function withStrictPolicyLock<T>(
         typeof value === "object" && value !== null && "revision" in value && typeof value.revision === "string"
           ? value.revision
           : undefined;
-      throw new OrcaError(
+      throw new OrreryError(
         "INTERNAL",
         "typed transaction ownership release uncertain; inspect without replay",
         { publication: "uncertain", intendedRevision: revision, ownershipRelease: "uncertain" },

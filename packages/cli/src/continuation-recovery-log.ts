@@ -4,7 +4,7 @@
  * of state instead: the first failure with its code and message, nothing while the same failure
  * repeats, a new line if the reason changes, and one line when a later tick passes again.
  */
-import type { Logger } from "@orca/core";
+import type { Logger } from "@orrery/core";
 
 function reasonOf(error: unknown): { code: string; message: string } {
   const code =

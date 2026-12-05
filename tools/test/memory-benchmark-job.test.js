@@ -24,7 +24,7 @@ import { AGAIN_PROBLEMS, ARTIFACT } from "../benchmarks/memory/qualify.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const memory = join(here, "../benchmarks/memory");
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-job-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-job-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const RUNNER = {
@@ -317,8 +317,8 @@ describe("memory benchmark: the job a file of evidence names", () => {
     const job = file("wrappers-job.json", JOB);
     const run = (script, args) => spawnSync(process.execPath, [join(memory, script), ...args], { encoding: "utf8" });
     for (const [script, accounts] of [
-      ["sandbox/run-inside.js", ["--account", "orca-no-such-account"]],
-      ["sandbox/run-outside.js", ["--agents-account", "orca-no-such-account", "--trusted-account", "0:0"]],
+      ["sandbox/run-inside.js", ["--account", "orrery-no-such-account"]],
+      ["sandbox/run-outside.js", ["--agents-account", "orrery-no-such-account", "--trusted-account", "0:0"]],
     ]) {
       const named = join(scratch, `${script.slice(8, -3)}-named.json`);
       expect(run(script, [...accounts, "--job", job, "--report", named, "--", "true"]).status).toBe(125);

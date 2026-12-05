@@ -33,7 +33,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { childBundle } from "@orca/testing/child-bundle";
+import { childBundle } from "@orrery/testing/child-bundle";
 
 import { probed } from "../benchmarks/memory/checks.js";
 import { gitOnCopy, objectsOf, seeChanges, snapshotTree, watchFor } from "../benchmarks/memory/leaks.js";
@@ -47,7 +47,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const benchmark = join(here, "../benchmarks/memory");
 const COPY_OUT = join(benchmark, "sandbox/copy-out.py");
 const LAUNCH = join(benchmark, "sandbox/launch.js");
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-outside-test-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-outside-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const node = process.execPath;
 const hasPython = spawnSync("python3", ["--version"]).status === 0;
@@ -416,7 +416,7 @@ describe("memory benchmark: what a run is told of a sandbox", () => {
   const ask = (...flags) =>
     spawnSync(
       node,
-      [cli, "--task", "smoke", "--configuration", "stand-in", "--arm", "no-memory", "--orca-cli", cli, ...flags],
+      [cli, "--task", "smoke", "--configuration", "stand-in", "--arm", "no-memory", "--orrery", cli, ...flags],
       { encoding: "utf8" },
     );
 
@@ -427,28 +427,28 @@ describe("memory benchmark: what a run is told of a sandbox", () => {
       expect(ran.stdout).toBe("");
     };
     refused(["--sandbox", "/state"], "--sandbox and --sandbox-account are given together");
-    refused(["--sandbox-account", "orca-bench"], "--sandbox and --sandbox-account are given together");
+    refused(["--sandbox-account", "orrery-bench"], "--sandbox and --sandbox-account are given together");
     refused(
-      ["--sandbox", "/state", "--sandbox-account", "orca-bench"],
+      ["--sandbox", "/state", "--sandbox-account", "orrery-bench"],
       "--sandbox needs --scratch, a directory of the sandbox's account that is writable inside",
     );
     refused(
-      ["--sandbox", "state", "--sandbox-account", "orca-bench", "--scratch", "/runs"],
+      ["--sandbox", "state", "--sandbox-account", "orrery-bench", "--scratch", "/runs"],
       "--sandbox and its --scratch take absolute paths",
     );
     refused(
       ["--sandbox", "/state", "--sandbox-account", "Not An Account", "--scratch", "/runs"],
       'not an account: "Not An Account"',
     );
-    refused(["--work-account", "orca-work"], "--work-account is for the agents in a sandbox: it goes with --sandbox");
+    refused(["--work-account", "orrery-work"], "--work-account is for the agents in a sandbox: it goes with --sandbox");
     refused(
-      ["--sandbox", "/state", "--sandbox-account", "orca-bench", "--scratch", "/runs", "--work-account", "0; id"],
+      ["--sandbox", "/state", "--sandbox-account", "orrery-bench", "--scratch", "/runs", "--work-account", "0; id"],
       'not an account: "0; id"',
     );
   });
 
   it("makes a sandbox side only of an account and of absolute, normal paths", () => {
-    const given = { stateDir: "/state", account: "orca-bench", base: "/runs" };
+    const given = { stateDir: "/state", account: "orrery-bench", base: "/runs" };
     expect(sandboxSide(given)).toMatchObject({ kind: "sandbox", path: `${dirname(node)}:/usr/bin:/bin` });
     expect(sandboxSide({ ...given, account: AGENTS }).kind).toBe("sandbox");
     for (const account of ["", "root; id", "-u", "0", "a:b", undefined])
@@ -459,12 +459,12 @@ describe("memory benchmark: what a run is told of a sandbox", () => {
     );
     // A side has a way of running the work only when it is given an account for it.
     expect(sandboxSide(given).work).toBeUndefined();
-    expect(typeof sandboxSide({ ...given, work: "orca-work" }).work).toBe("function");
+    expect(typeof sandboxSide({ ...given, work: "orrery-work" }).work).toBe("function");
     expect(() => sandboxSide({ ...given, work: "-u" })).toThrow('not an account: "-u"');
   });
 
   it("gives a view only of a directory under its base", async () => {
-    const side = sandboxSide({ stateDir: "/state", account: "orca-bench", base: "/runs" });
+    const side = sandboxSide({ stateDir: "/state", account: "orrery-bench", base: "/runs" });
     for (const dir of ["/runs", "/etc", "/runs/../etc", "/runs-other/x"])
       await expect(side.view(dir)).rejects.toThrow("a directory to read is not under the sandbox side's base");
   });
@@ -498,11 +498,11 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the agents' side as a
   afterAll(() => sandbox && destroySandbox(sandbox));
 
   it("runs a command inside as the agents' account, with what it is given and nothing else", async () => {
-    process.env.ORCA_OUTSIDE_TEST_AMBIENT = "not passed on";
+    process.env.ORRERY_OUTSIDE_TEST_AMBIENT = "not passed on";
     const said = await succeed(side, [node, "-e", "console.log(JSON.stringify([process.getuid(), process.env]))"], {
       env: { HOME: "/tmp" },
     });
-    delete process.env.ORCA_OUTSIDE_TEST_AMBIENT;
+    delete process.env.ORRERY_OUTSIDE_TEST_AMBIENT;
     expect(JSON.parse(said)).toEqual([65534, { PATH: side.path, LANG: "C.UTF-8", HOME: "/tmp" }]);
     // The sandbox has no network but its own loopback, and of this machine's files only what was bound in can be written.
     const tried = await run(
@@ -740,7 +740,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: the agents' side as a
     const [made] = await files(side, [{ op: "mkdtemp", prefix: join(runs, "slow-") }]);
     // 8 GiB of zeros that take no room: more than can be read in a fifth of a second.
     await succeed(side, ["truncate", "-s", "8G", join(made, "zeros")]);
-    const views = () => readdirSync(tmpdir()).filter((name) => name.startsWith("orca-memory-bench-view-"));
+    const views = () => readdirSync(tmpdir()).filter((name) => name.startsWith("orrery-memory-bench-view-"));
     const before = views();
     const hurried = sandboxSide({ stateDir, account: AGENTS, base: runs, viewSeconds: 0.2 });
     await expect(hurried.view(made)).rejects.toThrow(
@@ -828,7 +828,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
     const built = childBundle("memory-benchmark-daemon", {
       entries: { main: join(here, "fixtures/memory-benchmark/daemon-entry.js") },
     });
-    if (!built?.main) throw new Error("the ORCA CLI could not be bundled for this run");
+    if (!built?.main) throw new Error("the Orrery CLI could not be bundled for this run");
     cli = built.main;
     chmodSync(scratch, 0o755);
   });
@@ -848,7 +848,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
         join(benchmark, "run.js"),
         ...["--task", "smoke,leak-other-repository", "--configuration", "stand-in", "--arm", "no-memory"],
         ...["--sandbox", "{state}", "--sandbox-account", AGENTS, "--scratch", "{scratch}"],
-        ...["--orca-cli", cli, "--output", out],
+        ...["--orrery", cli, "--output", out],
       ],
     });
     expect(report.closed.filter((result) => !result.ok)).toEqual([]);
@@ -897,7 +897,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
         join(benchmark, "run.js"),
         ...["--task", "drift-logging,leak-other-person", "--configuration", "stand-in", "--arm", "no-memory"],
         ...["--sandbox", "{state}", "--sandbox-account", AGENTS, "--work-account", WORK, "--scratch", "{scratch}"],
-        ...["--orca-cli", cli, "--output", out],
+        ...["--orrery", cli, "--output", out],
       ],
     });
     expect(report).toMatchObject({ status: "ran", command: { status: 0 } });
@@ -937,7 +937,7 @@ describe.skipIf(unavailable() !== null)("memory benchmark: a run with the harnes
         join(benchmark, "run.js"),
         ...["--task", "drift-logging", "--configuration", "stand-in", "--arm", "no-memory"],
         ...["--sandbox", "{state}", "--sandbox-account", AGENTS, "--scratch", "{scratch}"],
-        ...["--orca-cli", cli, "--output", out],
+        ...["--orrery", cli, "--output", out],
       ],
     });
     expect(report).toMatchObject({ status: "ran", command: { status: 1 } });

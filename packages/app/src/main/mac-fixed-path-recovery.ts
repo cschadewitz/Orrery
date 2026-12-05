@@ -3,8 +3,8 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
-import type { ClosedUpdateWindow } from "@orca/protocol/update-window";
-import { RuntimeMaintenanceTargetSchema } from "@orca/protocol";
+import type { ClosedUpdateWindow } from "@orrery/protocol/update-window";
+import { RuntimeMaintenanceTargetSchema } from "@orrery/protocol";
 import { readMacManifest, sha256 } from "./mac-candidate-manifest.js";
 import { type PairTreePort, syncPairDirectory, syncPairRecord } from "./mac-fixed-path-files.js";
 

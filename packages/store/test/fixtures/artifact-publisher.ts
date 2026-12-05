@@ -1,5 +1,5 @@
 /** Real independent publisher for shared content and index concurrency tests. */
-import { sha256, type Artifact } from "@orca/core";
+import { sha256, type Artifact } from "@orrery/core";
 import { FileArtifactStore } from "../../src/artifact-store.js";
 
 const [dir, prefix, encoded] = process.argv.slice(2) as [string, string, string];

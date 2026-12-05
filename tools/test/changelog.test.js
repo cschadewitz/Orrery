@@ -14,7 +14,7 @@ const write = (name, body) => writeFileSync(join(dir, name), body);
 const render = () => renderEntries(readFragments(dir)).join("\n");
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "orca-changelog-"));
+  dir = mkdtempSync(join(tmpdir(), "orrery-changelog-"));
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });

@@ -1,1 +1,1 @@
-- **app:** The Linux `.deb` installs its icon in every standard size, so GNOME shows the ORCA icon instead of a generic gear in the app grid, dock and Alt+Tab.
+- **app:** The Linux `.deb` installs its icon in every standard size, so GNOME shows the Orrery icon instead of a generic gear in the app grid, dock and Alt+Tab.

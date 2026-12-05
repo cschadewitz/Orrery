@@ -224,7 +224,7 @@ export const WorkflowDraftViewSchema = z.object({
   publishBlocked: z.string().optional(),
   /**
    * Protocol 2.38 (#1376): the `custom:<name>` node types the active configuration has an
-   * executor for - a plugin's, and the planning and program nodes ORCA ships - so the palette
+   * executor for - a plugin's, and the planning and program nodes Orrery ships - so the palette
    * and the type menu can offer them. Absent from an older daemon, or before a configuration
    * generation is active; a client then offers the built-in types alone.
    */

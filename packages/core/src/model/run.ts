@@ -114,14 +114,14 @@ export type EffectReviewDecision = z.infer<typeof EffectReviewDecisionSchema>;
 
 /**
  * Where a step's agent turns can be wound back to (#1139): Claude Code's file checkpoint at the
- * step's first turn, named by the user message ORCA sent (`id`) in Claude Code's session
+ * step's first turn, named by the user message Orrery sent (`id`) in Claude Code's session
  * (`session`). Recorded on `agent.turn.started`, before the prompt is sent.
  */
 export const FileCheckpointSchema = z.object({ id: z.string().uuid(), session: z.string().uuid() });
 export type FileCheckpoint = z.infer<typeof FileCheckpointSchema>;
 
 /**
- * A file's content as ORCA saw it beside one of Claude's edits (#1139): `sha256:<hex>` of its
+ * A file's content as Orrery saw it beside one of Claude's edits (#1139): `sha256:<hex>` of its
  * bytes, `absent` (no file), `other` (a link, a directory or another non-regular file) or
  * `unreadable`. Only two equal `sha256:` digests say two contents are the same.
  */
@@ -132,7 +132,7 @@ export type FileDigest = z.infer<typeof FileDigestSchema>;
  * What restoring a step's files found or did, per file (#1139):
  * - before restoring: `ours` (it holds exactly what Claude's last edit of it left), `changed`
  *   (something else changed it since, or the edit's result was never seen), `unobserved` (Claude
- *   Code would put it back, but ORCA saw no edit of it);
+ *   Code would put it back, but Orrery saw no edit of it);
  * - after: `restored` (it holds what it held before the step's first edit of it, or is gone
  *   again if the step created it), `unconfirmed` (it does not, or could not be read).
  */
@@ -154,7 +154,7 @@ export type NotRestoredCall = z.infer<typeof NotRestoredCallSchema>;
  * lost or it failed, and the files could not all be confirmed either way. `failed`: Claude Code
  * refused the rewind, and the files were checked untouched. `withdrawn`: a file changed after
  * the restore was recorded as started and before Claude Code was asked, so it was not asked; a
- * later restore may be tried. `refused` (never recorded: nothing was written): ORCA did not ask,
+ * later restore may be tried. `refused` (never recorded: nothing was written): Orrery did not ask,
  * because a file changed since, the operator did not say the files were theirs alone, or there
  * was nothing to restore.
  */
@@ -181,9 +181,9 @@ export type StepOrigin = z.infer<typeof StepOriginSchema>;
  * admitting principal states it; it is a record of that statement, never authority.
  */
 const CANONICAL = "(?:[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})";
-/** A run id as ORCA makes them: `run_` and a ULID, or `run_` and a UUID (admission reservations). */
+/** A run id as Orrery makes them: `run_` and a ULID, or `run_` and a UUID (admission reservations). */
 export const CANONICAL_RUN_ID = new RegExp(`^run_${CANONICAL}$`);
-/** A step run id as ORCA makes them: `step_` and a ULID or a UUID. */
+/** A step run id as Orrery makes them: `step_` and a ULID or a UUID. */
 export const CANONICAL_STEP_RUN_ID = new RegExp(`^step_${CANONICAL}$`);
 /** A workspace id: the lowercase UUID a store's workspace identity holds. */
 export const CANONICAL_WORKSPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -198,7 +198,7 @@ export type RunOrigin = z.infer<typeof RunOriginSchema>;
 
 /**
  * A dry run (#183): a simulation of one exact definition with deterministic fixtures in place of
- * agent turns, gate answers and every executor that could reach outside ORCA. Recorded on the
+ * agent turns, gate answers and every executor that could reach outside Orrery. Recorded on the
  * `run.created` of the simulated run and of every child it spawns, so each of its events is
  * known to be simulated from the run it belongs to, and nothing reads a dry run as work. A
  * simulated success says the routing does what was meant with these fixtures; it says nothing
@@ -372,12 +372,12 @@ export const StepRunSchema = z.object({
       empty: z.literal(true).optional(),
     })
     .optional(),
-  /** The executor reported this failed attempt did nothing outside ORCA (`step.failed.effect`). */
+  /** The executor reported this failed attempt did nothing outside Orrery (`step.failed.effect`). */
   noEffect: z.literal(true).optional(),
   /** Claude Code's file checkpoint at this attempt's first turn (#1139), when it kept one. */
   fileCheckpoint: FileCheckpointSchema.optional(),
   /**
-   * Restoring this attempt's files (#1139): `started` from the moment ORCA asked Claude Code to
+   * Restoring this attempt's files (#1139): `started` from the moment Orrery asked Claude Code to
    * wind them back until the outcome is recorded. A `started` that never got its outcome stays
    * `started`, and no second restore is made for it.
    */
@@ -490,7 +490,7 @@ export const RunSchema = z.object({
 export type Run = z.infer<typeof RunSchema>;
 
 /**
- * The cheap projection of a run: what a listing needs (`orca runs`), without
+ * The cheap projection of a run: what a listing needs (`orrery runs`), without
  * the steps, artifacts and agent chatter. Rebuilt from a handful of lifecycle
  * events rather than the whole log - see reduceRunSummary.
  */

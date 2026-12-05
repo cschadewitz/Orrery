@@ -1,7 +1,7 @@
 /**
  * End to end over a real ssh (#874): a loopback-only daemon reached through a saved profile,
  * with the app's own ssh streams and a keychain-sealed credential, no manual tunnel and no
- * token file. Runs when `ORCA_SSH_TUNNEL_TEST` names an sshd (see remote-access.test.ts); the
+ * token file. Runs when `ORRERY_SSH_TUNNEL_TEST` names an sshd (see remote-access.test.ts); the
  * ssh-tunnel workflow sets one up on Linux and Windows runners.
  */
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import type { ChildProcess } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { openAuthDirectory, startDaemon, type DaemonHandle } from "@orca/daemon";
-import type { SecretCipher, SshTunnel, TunnelState } from "@orca/protocol/remote-access";
+import { openAuthDirectory, startDaemon, type DaemonHandle } from "@orrery/daemon";
+import type { SecretCipher, SshTunnel, TunnelState } from "@orrery/protocol/remote-access";
 import { createServer, type Server } from "node:net";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import type { DaemonSubscription } from "../src/client/subscription.js";
@@ -20,8 +20,8 @@ import { ConnectionTarget } from "../src/main/connection-target.js";
 import { RemoteProfiles } from "../src/main/remote-profiles.js";
 import { Workspace } from "../src/main/workspace.js";
 
-const live = process.env.ORCA_SSH_TUNNEL_TEST
-  ? (JSON.parse(process.env.ORCA_SSH_TUNNEL_TEST) as { destination: string; sshPort?: number; identity: string })
+const live = process.env.ORRERY_SSH_TUNNEL_TEST
+  ? (JSON.parse(process.env.ORRERY_SSH_TUNNEL_TEST) as { destination: string; sshPort?: number; identity: string })
   : undefined;
 
 const cipher: SecretCipher = {
@@ -37,14 +37,14 @@ describe.skipIf(!live)("profile connection over a real ssh", () => {
   });
 
   it("connects, carries every connection on an authenticated stream, survives their loss, and stops", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "orca-ssh-live-"));
+    const dir = mkdtempSync(join(tmpdir(), "orrery-ssh-live-"));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
     const auth = openAuthDirectory(join(dir, "server-auth"));
     const daemon: DaemonHandle = await startDaemon({
-      orcaVersion: "ssh-live",
+      orreryVersion: "ssh-live",
       capabilities: ["runs.read", "runs.subscribe"],
       source: { subscribe: () => () => {}, eventsRange: async () => [] },
-      // As `orca serve` mounts them: credential-authenticated discovery is the sign-in proof.
+      // As `orrery serve` mounts them: credential-authenticated discovery is the sign-in proof.
       operatorSources: { events: {} as never },
       auth: {
         mode: "token",
@@ -131,7 +131,7 @@ describe.skipIf(!live)("profile connection over a real ssh", () => {
     // The client never dials the tunnel's address: every request is its own ssh stream.
     let dialled = 0;
     tunnel.listener.on("connection", () => (dialled += 1));
-    expect((await workspace.client.hello("ssh-live")).orcaVersion).toBe("ssh-live");
+    expect((await workspace.client.hello("ssh-live")).orreryVersion).toBe("ssh-live");
     await vi.waitFor(() => expect(streams[0]!.state).toBe("live"), { timeout: 20_000 });
 
     // The address is held for the tunnel's whole life: no other process can take it.
@@ -156,7 +156,7 @@ describe.skipIf(!live)("profile connection over a real ssh", () => {
     expect(subscriptionStates).not.toContain("auth-failed");
     expect(workspace.connectionTarget.epoch).toBe(epoch);
     expect(workspace.connectionTarget.url).toBe(target.url);
-    expect((await workspace.client.hello("after-loss")).orcaVersion).toBe("ssh-live");
+    expect((await workspace.client.hello("after-loss")).orreryVersion).toBe("ssh-live");
     expect(dialled).toBe(0);
 
     // Leaving the profile closes its tunnel.
@@ -166,15 +166,15 @@ describe.skipIf(!live)("profile connection over a real ssh", () => {
 
   it("signs in on the first connect with the server's own CLI, renews, re-issues, and revokes on removal (#875)", async () => {
     // No spaces or `~` in server paths: the long form of the temp directory.
-    const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "orca-ssh-signin-"));
+    const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "orrery-ssh-signin-"));
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
     const server = join(dir, "server");
     mkdirSync(server);
-    const config = join(server, "orca.config.yaml");
+    const config = join(server, "orrery.config.yaml");
     writeFileSync(config, "{}\n");
     // The server's managed CLI wrapper: this checkout's CLI under this node.
     const main = resolve(fileURLToPath(import.meta.url), "../../../cli/dist/main.js");
-    const command = process.platform === "win32" ? join(dir, "orca.cmd") : join(dir, "orca");
+    const command = process.platform === "win32" ? join(dir, "orrery.cmd") : join(dir, "orrery");
     writeFileSync(
       command,
       process.platform === "win32"
@@ -184,12 +184,12 @@ describe.skipIf(!live)("profile connection over a real ssh", () => {
     chmodSync(command, 0o755);
     const auth = openAuthDirectory(join(server, "auth"));
     const daemon: DaemonHandle = await startDaemon({
-      orcaVersion: "ssh-live",
+      orreryVersion: "ssh-live",
       // The daemon names its workspace: what a new credential is confirmed against.
       workspaceId: randomUUID(),
       capabilities: ["runs.read", "runs.subscribe"],
       source: { subscribe: () => () => {}, eventsRange: async () => [] },
-      // As `orca serve` mounts them: credential-authenticated discovery is the sign-in proof.
+      // As `orrery serve` mounts them: credential-authenticated discovery is the sign-in proof.
       operatorSources: { events: {} as never },
       auth: {
         mode: "token",
@@ -232,13 +232,13 @@ describe.skipIf(!live)("profile connection over a real ssh", () => {
     // First connect: issued on the server, stored in the slot, accepted by the daemon.
     const lease = await profiles.open(view.id);
     const issued = liveCredentials();
-    expect(issued).toMatchObject([{ label: `orca-app-${view.id}` }]);
+    expect(issued).toMatchObject([{ label: `orrery-app-${view.id}` }]);
     expect(issued[0]!.principal).toMatch(/^desktop-live-desktop-[a-z2-7]{16}$/);
     const client = new DaemonClient(lease.url, lease.transport.fetch, {
       auth: lease.auth,
       requireAuthentication: true,
     });
-    expect((await client.hello("ssh-live")).orcaVersion).toBe("ssh-live");
+    expect((await client.hello("ssh-live")).orreryVersion).toBe("ssh-live");
     const first = lease.auth.read();
 
     // Due while connected: a new credential on the server, and the lease moves to it.
@@ -247,7 +247,7 @@ describe.skipIf(!live)("profile connection over a real ssh", () => {
     // Switched in once the daemon accepted it; the old one is revoked right after.
     await vi.waitFor(() => expect(liveCredentials()).toHaveLength(1), { timeout: 30_000 });
     expect(liveCredentials()[0]!.id).not.toBe(issued[0]!.id);
-    expect((await client.hello("after-renewal")).orcaVersion).toBe("ssh-live");
+    expect((await client.hello("after-renewal")).orreryVersion).toBe("ssh-live");
     // Back to real time: a credential issued from here on is not due, so no renewal keeps
     // running in the background behind the steps below.
     now = Date.now();
@@ -259,7 +259,7 @@ describe.skipIf(!live)("profile connection over a real ssh", () => {
     expect(liveCredentials()).toHaveLength(1);
     await again.release();
 
-    // Removing the profile revokes it: `orca auth list` shows nothing live.
+    // Removing the profile revokes it: `orrery auth list` shows nothing live.
     // The nonsecret record, for a failure to say what was left to revoke and where.
     const before = readFileSync(join(dir, "app", "credentials", `${view.id}.json`), "utf8");
     const outcome = await profiles.remove(view.id);

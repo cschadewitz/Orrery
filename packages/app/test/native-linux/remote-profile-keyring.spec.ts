@@ -1,6 +1,6 @@
 /**
  * #1460 on the installed package: saving a remote profile's credential asks the Linux keyring
- * without blocking ORCA, and refuses as before when the prompt is cancelled.
+ * without blocking Orrery, and refuses as before when the prompt is cancelled.
  *
  * Before the fix the credential slots used Electron's synchronous `safeStorage` calls, so the
  * main process stayed inside the call while the unlock prompt was up and the whole window froze
@@ -12,7 +12,7 @@
  * 2. Locked again, reopen, Cancel: the import is refused with the keychain refusal and no
  *    credential bytes are written.
  *
- * Profiles are saved and imported through the app's own bridge (`window.orca.daemonConnection.profiles`), with
+ * Profiles are saved and imported through the app's own bridge (`window.orrery.daemonConnection.profiles`), with
  * the file picker stubbed to the token file, as the Machines surface does on a click.
  */
 import { test, expect, type ElectronApplication, type Page } from "@playwright/test";
@@ -23,7 +23,7 @@ import { NativeSession } from "./session.js";
 import { launchInstalled, quit, type Launched } from "./app.js";
 import { stubDirectoryChoices } from "./flows.js";
 
-const TOKEN = "orca_native_1460_0123456789abcdef";
+const TOKEN = "orrery_native_1460_0123456789abcdef";
 const STORAGE_REFUSAL = /The system keychain is not available/;
 
 test.describe.configure({ mode: "serial" });
@@ -56,7 +56,9 @@ const vault = () => {
 
 async function saveProfile(page: Page): Promise<string> {
   const saved = await page.evaluate(() =>
-    (window as unknown as { orca: { daemonConnection: { profiles: Profiles } } }).orca.daemonConnection.profiles.save({
+    (
+      window as unknown as { orrery: { daemonConnection: { profiles: Profiles } } }
+    ).orrery.daemonConnection.profiles.save({
       name: "Keyring lab",
       destination: "tester@127.0.0.1",
     }),
@@ -71,8 +73,8 @@ async function startImport(app: ElectronApplication, page: Page, id: string) {
   return page.evaluate(
     (profileId) =>
       (
-        window as unknown as { orca: { daemonConnection: { profiles: Profiles } } }
-      ).orca.daemonConnection.profiles.importCredential(profileId),
+        window as unknown as { orrery: { daemonConnection: { profiles: Profiles } } }
+      ).orrery.daemonConnection.profiles.importCredential(profileId),
     id,
   );
 }
@@ -93,7 +95,7 @@ test.afterEach(async () => {
       contentType: "application/json",
     });
     const shot = await open?.page.screenshot().catch(() => undefined);
-    if (shot) await info.attach("orca-window", { body: shot, contentType: "image/png" });
+    if (shot) await info.attach("orrery-window", { body: shot, contentType: "image/png" });
   }
   if (open) {
     await quit(session, open, "x11").catch(() => open?.app.close());
@@ -105,8 +107,8 @@ test.afterAll(async () => {
   await session?.stop();
 });
 
-test("the prompt held open while a credential is saved: ORCA keeps answering, then Unlock stores it", async () => {
-  // Leave every prompt up for 8 s before unlocking, long enough to look at ORCA meanwhile.
+test("the prompt held open while a credential is saved: Orrery keeps answering, then Unlock stores it", async () => {
+  // Leave every prompt up for 8 s before unlocking, long enough to look at Orrery meanwhile.
   session.answerPrompts("unlock", { holdMs: 8_000 });
   open = await launchInstalled(session, profile);
   const { app, page } = open;
@@ -130,7 +132,9 @@ test("the prompt held open while a credential is saved: ORCA keeps answering, th
   expect(Math.max(...answers)).toBeLessThan(1_000);
   // The window takes input and the main process serves it: the saved profile is listed.
   const listed = await page.evaluate(() =>
-    (window as unknown as { orca: { daemonConnection: { profiles: Profiles } } }).orca.daemonConnection.profiles.list(),
+    (
+      window as unknown as { orrery: { daemonConnection: { profiles: Profiles } } }
+    ).orrery.daemonConnection.profiles.list(),
   );
   expect(listed.map((p) => p.id)).toContain(id);
   await test.info().attach("window-while-prompt-open", { body: await page.screenshot(), contentType: "image/png" });
@@ -156,15 +160,15 @@ test("locked again, Cancel: the import is refused and no credential bytes are wr
   const id = (
     await page.evaluate(() =>
       (
-        window as unknown as { orca: { daemonConnection: { profiles: Profiles } } }
-      ).orca.daemonConnection.profiles.list(),
+        window as unknown as { orrery: { daemonConnection: { profiles: Profiles } } }
+      ).orrery.daemonConnection.profiles.list(),
     )
   )[0]!.id;
   const before = vault();
   const prompts = session.prompts.length;
   const result = await startImport(app, page, id);
   expect(result.ok ? "imported" : result.message).toMatch(STORAGE_REFUSAL);
-  // The watcher logs a prompt once it saw the window go, which can be just after ORCA already
+  // The watcher logs a prompt once it saw the window go, which can be just after Orrery already
   // answered the import, so wait for the entry rather than read it at once.
   await expect.poll(() => session.prompts.length, { timeout: 15_000 }).toBeGreaterThan(prompts);
   expect(session.prompts.at(-1)?.action).toBe("cancel");

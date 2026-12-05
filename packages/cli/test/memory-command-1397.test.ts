@@ -1,12 +1,12 @@
 /**
- * `orca memory` (#1397): every command goes through the running daemon, and an entry stated from
+ * `orrery memory` (#1397): every command goes through the running daemon, and an entry stated from
  * the CLI reaches the next session's brief in scope until it is forgotten.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MEMORY_PROMOTION_DEFAULTS, memorySessionPlace } from "@orca/core";
-import { MemoryService } from "@orca/engine";
-import { memoryStores } from "@orca/store";
-import { ControlModel, memoryPeople, ReadModel, startDaemon } from "@orca/daemon";
+import { MEMORY_PROMOTION_DEFAULTS, memorySessionPlace } from "@orrery/core";
+import { MemoryService } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
+import { ControlModel, memoryPeople, ReadModel, startDaemon } from "@orrery/daemon";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../../daemon/src/auth/index.js";
 import { emptyFixture } from "../../daemon/test/fixture.js";
 import { memoryCommand } from "../src/commands/memory.js";
@@ -15,7 +15,7 @@ import type { CommandContext } from "../src/commands/index.js";
 const WORKSPACE = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 
 const closers: (() => Promise<void> | void)[] = [];
-beforeEach(() => vi.stubEnv("ORCA_INCUBATING", "project-memory"));
+beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "project-memory"));
 afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
@@ -49,7 +49,7 @@ async function daemon() {
   closers.push(() => service.close());
   const handle = await startDaemon({
     capabilities: ["runs.read", "runs.control"],
-    orcaVersion: "test",
+    orreryVersion: "test",
     reads,
     source: orc,
     control: new ControlModel({ orchestrator: orc, reads }),
@@ -57,13 +57,13 @@ async function daemon() {
     auth: { mode: "token", credentials, ownership: new OwnershipStore(), resolver: orchestratorResolver(orc) },
   });
   closers.push(() => handle.close());
-  vi.stubEnv("ORCA_DAEMON_TOKEN", owner.token);
+  vi.stubEnv("ORRERY_DAEMON_TOKEN", owner.token);
   return { url: handle.url, service, stores };
 }
 
-describe("orca memory", () => {
+describe("orrery memory", () => {
   it("says the feature is off with the flag off", async () => {
-    vi.stubEnv("ORCA_INCUBATING", "");
+    vi.stubEnv("ORRERY_INCUBATING", "");
     const { ctx } = context(["list"]);
     await expect(memoryCommand(ctx, "http://127.0.0.1:1")).rejects.toThrow(/project memory is off/);
   });
@@ -105,7 +105,7 @@ describe("orca memory", () => {
     const forget = context(["forget", id], { yes: true });
     expect(await memoryCommand(forget.ctx, url)).toBe(0);
     expect(forget.out[0]).toMatch(new RegExp(`^forgot ${id}; purged`));
-    expect(forget.out).toContain("It may remain where ORCA cannot reach:");
+    expect(forget.out).toContain("It may remain where Orrery cannot reach:");
     expect(await brief()).not.toContain("Run pnpm lint");
   });
 

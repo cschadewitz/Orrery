@@ -23,7 +23,7 @@ let ownedHelperDirectory: string | undefined;
 /** One supervised compiler per suite; crash children borrow this immutable test executable. */
 export function compiledFixtureHelper(): Promise<string> {
   helperPromise ??= (async () => {
-    const directory = await mkdtemp(join(tmpdir(), "orca-recovery-helper-"));
+    const directory = await mkdtemp(join(tmpdir(), "orrery-recovery-helper-"));
     ownedHelperDirectory = directory;
     const helper = join(directory, "linux-native-fixture");
     const source = fileURLToPath(new URL("../../native/diagnostics/linux-fixture.c", import.meta.url));
@@ -92,7 +92,7 @@ export async function moveNoReplace(source: string, destination: string): Promis
 
 /** Persistently reproducible synthetic KEK. It is never an OS-protection claim or execution key. */
 export class SyntheticKeys implements DiagnosticsKeyAdapter {
-  protected readonly key = createHash("sha256").update("ORCA disposable fixture only").digest();
+  protected readonly key = createHash("sha256").update("Orrery disposable fixture only").digest();
   usable = true;
   available(): Promise<boolean> {
     return Promise.resolve(this.usable);

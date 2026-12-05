@@ -1,12 +1,12 @@
 /** Authenticated private-daemon RPC client for the closed operator API. */
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import {
   ProtocolFault,
   PROTOCOL_VERSION,
   OPERATOR_MAX_RESULT_BYTES,
   HOST_RESOURCE_LIMITS,
   ResponseMessageSchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import {
   MCP_OPERATIONS,
   type AuthenticatedOperatorBackend,
@@ -29,7 +29,7 @@ export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
     try {
       this.endpoint = new URL(options.endpoint);
     } catch {
-      throw new OrcaError("CONFIG_INVALID", "Invalid daemon endpoint");
+      throw new OrreryError("CONFIG_INVALID", "Invalid daemon endpoint");
     }
     const u = this.endpoint;
     if (
@@ -40,17 +40,17 @@ export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
       !["http:", "https:"].includes(u.protocol) ||
       (u.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname))
     )
-      throw new OrcaError(
+      throw new OrreryError(
         "CONFIG_INVALID",
         "Daemon URL must use HTTPS or literal loopback HTTP, without credentials, query or fragment",
       );
     if (u.pathname !== "/" && u.pathname !== "/rpc")
-      throw new OrcaError("CONFIG_INVALID", "Daemon URL must address /rpc");
+      throw new OrreryError("CONFIG_INVALID", "Daemon URL must address /rpc");
     u.pathname = "/rpc";
   }
   async call<K extends McpOperation>(operation: K, input: McpInput<K>): Promise<McpOutput<K>> {
     const spec = MCP_OPERATIONS[operation];
-    if (!spec) throw new OrcaError("NOT_SUPPORTED", "Unknown operator operation");
+    if (!spec) throw new OrreryError("NOT_SUPPORTED", "Unknown operator operation");
     let credential: string;
     try {
       credential = await this.options.credential();
@@ -74,7 +74,7 @@ export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 15_000),
       });
     } catch {
-      throw new OrcaError(
+      throw new OrreryError(
         "AGENT_TRANSPORT",
         "Daemon unavailable or response lost; inspect or retry the same admission key",
       );
@@ -89,14 +89,14 @@ export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
     }
     if (!response.ok) {
       await response.body?.cancel();
-      throw new OrcaError("AGENT_TRANSPORT", "Daemon request failed");
+      throw new OrreryError("AGENT_TRANSPORT", "Daemon request failed");
     }
     const parsed = ResponseMessageSchema.safeParse(await readJson(response));
     if (!parsed.success || parsed.data.id !== id)
       throw new ProtocolFault("PROTOCOL_MESSAGE", "Invalid daemon response");
     if (!parsed.data.ok) {
       // Preserve stable code without echoing backend diagnostics, payloads, paths or secrets.
-      throw new ProtocolFault("PROTOCOL_MESSAGE", "ORCA refused the operation", {
+      throw new ProtocolFault("PROTOCOL_MESSAGE", "Orrery refused the operation", {
         backendCode: parsed.data.error.code,
       });
     }
@@ -113,7 +113,7 @@ export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
       "target" in input &&
       result.data.daemonInstanceId !== input.target.instanceId
     )
-      throw new OrcaError("RUN_STATE", "Resource target changed; discover again");
+      throw new OrreryError("RUN_STATE", "Resource target changed; discover again");
     if ("protocol" in result.data && result.data.protocol.major !== PROTOCOL_VERSION.major)
       throw new ProtocolFault("PROTOCOL_VERSION", "Unsupported daemon protocol major version");
     return result.data as McpOutput<K>;

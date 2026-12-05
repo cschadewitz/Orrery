@@ -1,4 +1,4 @@
-# One ORCA machine for the two-machine acceptance test (#885): a clean Ubuntu 24.04 with sshd and
+# One Orrery machine for the two-machine acceptance test (#885): a clean Ubuntu 24.04 with sshd and
 # the headless server bundle (#876) unpacked, and nothing else of the repository. The test
 # (packages/testing/src/two-machines.ts) builds this from the checkout's own bundle and runs
 # one container per machine on a private Docker network, so a parent daemon reaches its
@@ -21,21 +21,21 @@ RUN if ! [ -x /usr/sbin/sshd ]; then \
       && rm -rf /var/lib/apt/lists/*; \
     fi \
  && rm -f /etc/ssh/ssh_host_* \
- && printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' > /etc/ssh/sshd_config.d/orca-test.conf \
- && useradd --create-home --shell /bin/bash orca \
+ && printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' > /etc/ssh/sshd_config.d/orrery-test.conf \
+ && useradd --create-home --shell /bin/bash orrery \
  && mkdir -p /run/sshd
 
 # The bundle exactly as a release ships it, unpacked where an operator would put a release,
-# and the `orca` launcher on PATH for login sessions (enrollment runs `orca auth issue` there).
+# and the `orrery` launcher on PATH for login sessions (enrollment runs `orrery auth issue` there).
 ARG BUNDLE
-COPY ${BUNDLE} /tmp/orca-server.tar.xz
-RUN mkdir -p /opt/orca-server \
- && tar -xJf /tmp/orca-server.tar.xz -C /opt/orca-server --strip-components=1 \
- && rm /tmp/orca-server.tar.xz \
- && printf '#!/bin/sh\nexec /opt/orca-server/runtime/bin/node /opt/orca-server/orca-daemon.mjs "$@"\n' > /usr/local/bin/orca \
- && chmod 0755 /usr/local/bin/orca
+COPY ${BUNDLE} /tmp/orrery-server.tar.xz
+RUN mkdir -p /opt/orrery-server \
+ && tar -xJf /tmp/orrery-server.tar.xz -C /opt/orrery-server --strip-components=1 \
+ && rm /tmp/orrery-server.tar.xz \
+ && printf '#!/bin/sh\nexec /opt/orrery-server/runtime/bin/node /opt/orrery-server/orrery-daemon.mjs "$@"\n' > /usr/local/bin/orrery \
+ && chmod 0755 /usr/local/bin/orrery
 
 # Test-side helper: one JSON-RPC call to this machine's daemon on its own loopback.
-COPY rpc.mjs /opt/orca-test/rpc.mjs
+COPY rpc.mjs /opt/orrery-test/rpc.mjs
 
 CMD ["sleep", "infinity"]

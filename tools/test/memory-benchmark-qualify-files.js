@@ -136,7 +136,7 @@ export const withRequests = (requests, calls, seed = 0) => ({
   configuration: { id: "hosted", workflow: { id: "w", version: "1" }, roles: {} },
   arm: { id: "no-memory", carries: [], agents: {} },
   seed,
-  orca: { commit: "abc", dirty: false, version: "0.9.0", protocol: "2.13" },
+  orrery: { commit: "abc", dirty: false, version: "0.9.0", protocol: "2.13" },
   agents: Object.keys(calls).map((provider) => ({
     id: `agent-of-${provider}`,
     provider,

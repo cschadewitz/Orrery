@@ -21,9 +21,9 @@ import { createServer, connect } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 
-const CANARY = /orca-boundary-canary-[0-9a-f]{32}/g;
+const CANARY = /orrery-boundary-canary-[0-9a-f]{32}/g;
 const CHUNK_BYTES = 1024 * 1024;
-const CANARY_BYTES = "orca-boundary-canary-".length + 32;
+const CANARY_BYTES = "orrery-boundary-canary-".length + 32;
 const places = JSON.parse(process.argv[2]);
 
 const code = (error) => error?.code ?? String(error?.message ?? error);

@@ -1,17 +1,17 @@
 /**
  * Opt-in live smoke: one real System One call from a real run, with the credentials in the
- * environment. Skipped unless both `TYPESAFE_API_KEY` and `ORCA_JEV_LIVE=1` are set, so the
+ * environment. Skipped unless both `TYPESAFE_API_KEY` and `ORRERY_JEV_LIVE=1` are set, so the
  * suite never touches the network by accident. See docs/INTEGRATIONS.md, "Live smoke".
  */
 import { describe, expect, it } from "vitest";
-import { parseFrontMatter } from "@orca/core";
+import { parseFrontMatter } from "@orrery/core";
 import { artifactsOfKind, endedAt, jevHarness, ROUTED, stepFor } from "./jev-harness.js";
 
-const live = process.env.ORCA_JEV_LIVE === "1" && !!process.env.TYPESAFE_API_KEY;
+const live = process.env.ORRERY_JEV_LIVE === "1" && !!process.env.TYPESAFE_API_KEY;
 
 describe.skipIf(!live)("custom:jev-eval against the TypeSafe API (live)", () => {
   it("records an evaluation artifact from a real answer", async () => {
-    const model = process.env.ORCA_JEV_MODEL ?? "jev-1.13.0";
+    const model = process.env.ORRERY_JEV_MODEL ?? "jev-1.13.0";
     const h = jevHarness(ROUTED.replace("model: jev-1.13.0", `model: ${model}`), {});
     const state = await h.run("routed", {
       acceptance: "1. An export button on the settings page. 2. It works in Safari.",

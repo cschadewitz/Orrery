@@ -1,17 +1,17 @@
 /**
  * Tool-call telemetry from native pre-tool hooks (#1000): what a hook saw and answered for
- * one tool call, kept in ORCA's store for diagnosis when an agent opts in.
+ * one tool call, kept in Orrery's store for diagnosis when an agent opts in.
  *
  * Two shapes, deliberately apart:
  *
  * - {@link HookTelemetryLineSchema} is what a hook appends to its session's spool. The hook
  *   runs in the agent's process tree, so the agent can write the same file: every line is
  *   untrusted input. It is parsed strictly, and a line that does not parse is dropped.
- * - {@link ToolCallTelemetrySchema} is what ORCA stores. Everything that says *where* the
+ * - {@link ToolCallTelemetrySchema} is what Orrery stores. Everything that says *where* the
  *   record belongs (run, session, step, agent, sequence, receipt time, expiry) is stamped by
- *   ORCA and never taken from the line. Everything taken from the line is bounded, redacted of
+ *   Orrery and never taken from the line. Everything taken from the line is bounded, redacted of
  *   the session's secret values (#336), and marked `source: "hook-reported"`: it is what the
- *   hook says it saw and decided, not something ORCA observed.
+ *   hook says it saw and decided, not something Orrery observed.
  *
  * Telemetry is diagnostic only. It is never an audit record, never decides anything, and a
  * hook's answer never waits on it.
@@ -58,7 +58,7 @@ export const HookTelemetryLineSchema = z.strictObject({
   kind: text.optional(),
   /** The title the hook matched rules against. */
   title: text.optional(),
-  /** What the call was made with, as the hook saw it. Redacted and cut by ORCA. */
+  /** What the call was made with, as the hook saw it. Redacted and cut by Orrery. */
   input: z.unknown().optional(),
   decision: HookTelemetryDecisionSchema,
   /** Which rule decided, as the hook names it. */
@@ -80,14 +80,14 @@ export const ToolCallTelemetrySchema = z.object({
   id: z.string().min(1),
   runId: z.string().min(1),
   sessionId: z.string().min(1),
-  /** The step the session was serving when ORCA ingested the line. */
+  /** The step the session was serving when Orrery ingested the line. */
   stepRunId: z.string().min(1).optional(),
   agentId: z.string().min(1),
-  /** ORCA's per-session ingestion order. */
+  /** Orrery's per-session ingestion order. */
   seq: z.number().int().nonnegative(),
-  /** Always `hook-reported`: the content is what the hook says, not what ORCA saw. */
+  /** Always `hook-reported`: the content is what the hook says, not what Orrery saw. */
   source: z.literal("hook-reported"),
-  /** When ORCA ingested the line, by ORCA's clock. */
+  /** When Orrery ingested the line, by Orrery's clock. */
   receivedAt: z.string(),
   /** When retention removes the record (`agents[].diagnostics.retainDays` after receipt). */
   expiresAt: z.string(),
@@ -125,7 +125,7 @@ export const AGENT_REPORT_LIMITS = {
 } as const;
 
 /**
- * Text an agent reported that ORCA keeps only as a fingerprint by default (#1145): the SHA-256
+ * Text an agent reported that Orrery keeps only as a fingerprint by default (#1145): the SHA-256
  * of the text after the run's secret values are taken out, and its length. `text` is there only
  * when the agent's `diagnostics.toolOutputs` is `keep`, redacted and cut to its bound.
  */
@@ -149,7 +149,7 @@ export const TelemetryOmittedSchema = z.object({ omitted: ReportOmissionSchema }
 export type TelemetryOmitted = z.infer<typeof TelemetryOmittedSchema>;
 
 /**
- * The most an agent report may hand ORCA before any redaction, serialization or hashing is done
+ * The most an agent report may hand Orrery before any redaction, serialization or hashing is done
  * on it (#1145), checked where the report is made and again where the engine takes it. Past
  * either bound the content is left out whole, unprocessed, and the record says so: the work done
  * on one report is bounded however much the agent reported.
@@ -331,9 +331,9 @@ export const AgentReportTelemetrySchema = z.object({
   sessionId: z.string().min(1),
   stepRunId: z.string().min(1).optional(),
   agentId: z.string().min(1),
-  /** ORCA's per-session order of the agent's reports. */
+  /** Orrery's per-session order of the agent's reports. */
   seq: z.number().int().nonnegative(),
-  /** Always `agent-reported`: the content is what the agent says, not what ORCA saw. */
+  /** Always `agent-reported`: the content is what the agent says, not what Orrery saw. */
   source: z.literal("agent-reported"),
   receivedAt: z.string(),
   expiresAt: z.string(),
@@ -371,7 +371,7 @@ export const AgentDiagnosticsSchema = z.strictObject({
    * is filled in, so a configuration that does not name it parses as it did before.
    */
   toolOutputs: z.enum(["digest", "keep"]).optional(),
-  /** Days a record is kept after ORCA receives it. */
+  /** Days a record is kept after Orrery receives it. */
   retainDays: z.number().int().min(1).max(365).default(30),
 });
 export type AgentDiagnostics = z.infer<typeof AgentDiagnosticsSchema>;

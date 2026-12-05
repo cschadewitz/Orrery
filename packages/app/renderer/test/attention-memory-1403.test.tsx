@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { MemoryEntryViewSchema, type MemoryDigestResult, type MemoryEntryView } from "@orca/protocol";
+import { MemoryEntryViewSchema, type MemoryDigestResult, type MemoryEntryView } from "@orrery/protocol";
 import type { ConnectionSnapshot } from "../../src/bridge.js";
 import { DIGEST_NOTE } from "../src/attention/memory-review.js";
 import { HELLO } from "./fixtures.js";
@@ -59,7 +59,7 @@ const MEMORY = ["memory.digest", "memory.accept", "memory.reject", "memory.undo"
 const connection = (methods: readonly string[]): ConnectionSnapshot => ({
   state: "live",
   since: AT,
-  orcaVersion: HELLO.orcaVersion,
+  orreryVersion: HELLO.orreryVersion,
   capabilities: HELLO.capabilities,
   methods: [...(HELLO.methods ?? []), ...methods],
 });

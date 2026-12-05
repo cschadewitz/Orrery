@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkExpression, evaluateCondition, evaluateExpression } from "@orca/core";
+import { checkExpression, evaluateCondition, evaluateExpression } from "@orrery/core";
 
 const ctx = {
   vars: { buildAttempt: 2, maxBuildAttempts: 3, failures: [] },

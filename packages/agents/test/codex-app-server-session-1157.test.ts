@@ -12,11 +12,11 @@ import { describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
 import {
   AgentSpecSchema,
-  OrcaError as OrcaErrorClass,
+  OrreryError as OrreryErrorClass,
   silentLogger,
   type ElicitationAnswer,
-  type OrcaError,
-} from "@orca/core";
+  type OrreryError,
+} from "@orrery/core";
 import {
   codexItemUpdate,
   codexListedModels,
@@ -46,12 +46,12 @@ import {
   VERIFIED_IMAGE,
   HOOKED_CONFIG_ANSWERS,
   HOOK_COMMAND,
-  ORCA_HOOK_LISTED,
+  ORRERY_HOOK_LISTED,
 } from "./codex-config-fixture.js";
 
 const CWD = process.cwd();
 const INIT = {
-  userAgent: "orca/0.171.0 (test)",
+  userAgent: "orrery/0.171.0 (test)",
   codexHome: "/h/.codex",
   platformFamily: "unix",
   platformOs: "linux",
@@ -276,7 +276,7 @@ describe("account and usage limits (#1164)", () => {
       }),
     );
     const session = await open(s.host, { onRateLimits: (l) => limits.push(l) });
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(error.message).toContain(
       `the usage limit of its login is reached: the 5-hour window is 100% used and resets at ${new Date(1_795_000_000_000).toISOString()}`,
     );
@@ -294,7 +294,7 @@ describe("account and usage limits (#1164)", () => {
     account = { account: null, userId: null, requiresOpenaiAuth: true };
     s.peer.notify("account/updated", { authMode: null, planType: null, reason: null });
     await vi.waitFor(() => expect(accounts).toHaveLength(2));
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("NOT_SUPPORTED");
     expect(error.message).toContain("Codex is no longer signed in. Run `codex login`");
     expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(false);
@@ -383,11 +383,11 @@ describe("account and usage limits (#1164)", () => {
     const session = await open(s.host, { onRateLimits: (l) => limits.push(l) });
     await vi.waitFor(() => expect(limits.map((l) => l?.limitId)).toEqual(["codex", "codex_other"]));
     // one bucket at its limit during the turn names its window
-    const one = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const one = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(one.message).toContain("the 5-hour window is 100% used");
     // the other bucket's update does not overwrite the first: the evidence now names two windows
     both = true;
-    const two = (await session.prompt("again").catch((e: unknown) => e)) as OrcaError;
+    const two = (await session.prompt("again").catch((e: unknown) => e)) as OrreryError;
     expect(two.message).toContain("Codex reported no single window at its limit for this turn");
     expect(two.details).toMatchObject({ reason: "codex-usage-limit", window: null });
     expect(limits.filter((l) => l?.limitId === "codex_other").at(-1)).toMatchObject({ primary: window(100, 60) });
@@ -404,7 +404,7 @@ describe("account and usage limits (#1164)", () => {
     );
     const session = await open(s.host, { onRateLimits: (l) => limits.push(l) });
     await vi.waitFor(() => expect(limits).toHaveLength(1));
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(error.message).toContain("Codex reported no single window at its limit for this turn");
     await session.close();
   });
@@ -572,7 +572,7 @@ describe("account and usage limits (#1164)", () => {
     );
     const session = await open(s.host, { onRateLimits: (l) => limits.push(l) });
     await vi.waitFor(() => expect(readId).toBeDefined());
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(limits).toHaveLength(1);
     expect(error.message).toContain("Codex reported no single window at its limit for this turn");
     await session.close();
@@ -642,7 +642,7 @@ describe("account and usage limits (#1164)", () => {
 describe("Codex's config (#1160)", () => {
   const refused = async (answers: Record<string, Responder>, more: Partial<Parameters<typeof open>[1]> = {}) => {
     const s = scriptedHost({ ...BASE, ...answers });
-    const error = (await open(s.host, more).catch((e: unknown) => e)) as OrcaError;
+    const error = (await open(s.host, more).catch((e: unknown) => e)) as OrreryError;
     expect(s.kill).toHaveBeenCalled();
     return { s, error };
   };
@@ -682,29 +682,29 @@ describe("Codex's config (#1160)", () => {
     expect(s.peer.received.some((m) => m.method === "model/list")).toBe(false);
   });
 
-  it("refuses a thread whose sandbox is not the one ORCA asked for", async () => {
+  it("refuses a thread whose sandbox is not the one Orrery asked for", async () => {
     const { error } = await refused({
       "thread/start": () => THREAD({ sandbox: { type: "readOnly", networkAccess: false } }),
     });
-    expect(error.message).toMatch(/Codex started the thread with sandbox "readOnly", not what ORCA asked for/);
+    expect(error.message).toMatch(/Codex started the thread with sandbox "readOnly", not what Orrery asked for/);
     const full = await refused({ "thread/start": () => THREAD({ sandbox: { type: "dangerFullAccess" } }) });
     expect(full.error.message).toMatch(/sandbox "dangerFullAccess"/);
   });
 
-  it("refuses a thread that could write a path ORCA protects", async () => {
-    const { error } = await refused({}, { protectedPaths: [`${CWD}/.orca`] });
+  it("refuses a thread that could write a path Orrery protects", async () => {
+    const { error } = await refused({}, { protectedPaths: [`${CWD}/.orrery`] });
     expect(error.code).toBe("NOT_SUPPORTED");
-    expect(error.message).toContain(`the thread could write ${CWD}, which overlaps ORCA's protected ${CWD}/.orca`);
+    expect(error.message).toContain(`the thread could write ${CWD}, which overlaps Orrery's protected ${CWD}/.orrery`);
     const s = scriptedHost({
       ...BASE,
       "thread/start": () => THREAD({ sandbox: { ...WRITE_SANDBOX, excludeSlashTmp: true, excludeTmpdirEnvVar: true } }),
     });
-    const session = await open(s.host, { protectedPaths: ["/tmp/orca-sidecar"] });
+    const session = await open(s.host, { protectedPaths: ["/tmp/orrery-sidecar"] });
     await session.close();
   });
 
   it("records what it verified, and logs no config value beyond it", async () => {
-    const SECRET = "sk-orca-1160-sentinel";
+    const SECRET = "sk-orrery-1160-sentinel";
     const records: unknown[] = [];
     const logger = {
       log: (...a: unknown[]) => void records.push(a),
@@ -753,7 +753,7 @@ describe("opening a session", () => {
       "config/read",
       "configRequirements/read",
       "hooks/list",
-      // the thread's MCP servers, ORCA's only (#1163)
+      // the thread's MCP servers, Orrery's only (#1163)
       "mcpServerStatus/list",
       "model/list",
     ]);
@@ -767,7 +767,7 @@ describe("opening a session", () => {
       approvalsReviewer: "user",
       sandbox: "workspace-write",
     });
-    // the launch is the agent's command, ORCA's policy as session flags, then app-server
+    // the launch is the agent's command, Orrery's policy as session flags, then app-server
     expect(s.spawnAgent.mock.calls[0]![0]).toMatchObject({
       command: process.execPath,
       args: [
@@ -794,7 +794,7 @@ describe("opening a session", () => {
 
   const refusedWith = async (answers: Record<string, Responder>, pattern: RegExp, code = "NOT_SUPPORTED") => {
     const s = scriptedHost({ ...BASE, ...answers });
-    const error = (await open(s.host).catch((e: unknown) => e)) as OrcaError;
+    const error = (await open(s.host).catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe(code);
     expect(error.message).toMatch(pattern);
     expect(s.kill).toHaveBeenCalled();
@@ -805,7 +805,7 @@ describe("opening a session", () => {
     for (const reviewer of ["auto_review", "guardian_subagent", undefined])
       await refusedWith(
         { "thread/start": () => THREAD({ approvalsReviewer: reviewer }) },
-        /Codex started the thread with approvals reviewer .*, not what ORCA asked for\. ORCA refuses the session\./,
+        /Codex started the thread with approvals reviewer .*, not what Orrery asked for\. Orrery refuses the session\./,
       );
   });
 
@@ -828,7 +828,7 @@ describe("opening a session", () => {
 
   it("refuses an unpinned Codex before anything else", async () => {
     const s = await refusedWith(
-      { initialize: () => ({ ...INIT, userAgent: "orca/0.170.0" }) },
+      { initialize: () => ({ ...INIT, userAgent: "orrery/0.170.0" }) },
       /only with Codex 0\.171\.0/,
     );
     expect(s.peer.received.map((m) => m.method)).toEqual(["initialize"]);
@@ -841,7 +841,7 @@ describe("opening a session", () => {
       exitFirst: boolean,
       how: { streamError?: Error; ignoreKill?: boolean } = {},
     ) => {
-      // A stream error is raised while ORCA waits on the handshake, once it is listening.
+      // A stream error is raised while Orrery waits on the handshake, once it is listening.
       const s: ReturnType<typeof scriptedHost> = scriptedHost(
         how.streamError ? { initialize: () => (s.stdout.destroy(how.streamError), NO_ANSWER) } : {},
       );
@@ -853,7 +853,7 @@ describe("opening a session", () => {
       if (!how.streamError) s.stdout.end();
       const error = await open(s.host, { exitGraceMs: 20 }).then(
         () => expect.unreachable("the session opened"),
-        (e: unknown) => e as OrcaError,
+        (e: unknown) => e as OrreryError,
       );
       expect(error.code).toBe("AGENT_TRANSPORT");
       // Nothing Codex printed, nor the stream's own error, reaches the public error or a cause.
@@ -869,7 +869,7 @@ describe("opening a session", () => {
         true,
       );
       expect(error.message).toMatch(
-        /exited with code 1 before ORCA's handshake finished: a Codex config sets approval_policy = "untrusted"/,
+        /exited with code 1 before Orrery's handshake finished: a Codex config sets approval_policy = "untrusted"/,
       );
       expect(error.details).toEqual({
         agentId: "codex",
@@ -882,7 +882,7 @@ describe("opening a session", () => {
 
     it("repeats nothing of output it does not recognize", async () => {
       const { error } = await stopped(SECRETISH, true);
-      expect(error.message).toMatch(/exited with code 1 .* ORCA does not recognize its reason/);
+      expect(error.message).toMatch(/exited with code 1 .* Orrery does not recognize its reason/);
       expect(error.details).toEqual({
         agentId: "codex",
         reason: "unrecognized",
@@ -894,16 +894,16 @@ describe("opening a session", () => {
 
     it("does not claim an exit it did not see when only the connection closed", async () => {
       const { error, s } = await stopped(SECRETISH, false);
-      expect(error.message).toMatch(/closed its connection before ORCA's handshake finished, and ORCA stopped it/);
+      expect(error.message).toMatch(/closed its connection before Orrery's handshake finished, and Orrery stopped it/);
       expect(error.details).toEqual({ agentId: "codex", reason: "unrecognized", exited: false, stopped: true });
       expect(s.kill).toHaveBeenCalled();
     });
 
-    it("says ORCA only attempted the stop when it did not see the process exit", async () => {
+    it("says Orrery only attempted the stop when it did not see the process exit", async () => {
       const { error, s } = await stopped(SECRETISH, false, { ignoreKill: true });
       expect(s.kill).toHaveBeenCalledWith("SIGKILL");
-      expect(error.message).toMatch(/ORCA attempted to stop it but did not see it exit/);
-      expect(error.message).not.toMatch(/ORCA stopped it/);
+      expect(error.message).toMatch(/Orrery attempted to stop it but did not see it exit/);
+      expect(error.message).not.toMatch(/Orrery stopped it/);
       expect(error.details).toEqual({ agentId: "codex", reason: "unrecognized", exited: false, stopped: false });
     });
 
@@ -935,15 +935,15 @@ describe("opening a session", () => {
   });
 });
 
-describe("the Codex image ORCA starts (#1162)", () => {
+describe("the Codex image Orrery starts (#1162)", () => {
   const OTHER = "0".repeat(64);
 
   it("refuses a machine with no verified build before anything starts", async () => {
     const t = scriptedHost(BASE);
-    const error = (await open(t.host, { imageTarget: "win32-x64" }).catch((e: unknown) => e)) as OrcaError;
+    const error = (await open(t.host, { imageTarget: "win32-x64" }).catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("NOT_SUPPORTED");
     expect(error.message).toMatch(
-      /ORCA has no verified Codex build for win32-x64\. ORCA does not start this session\./,
+      /Orrery has no verified Codex build for win32-x64\. Orrery does not start this session\./,
     );
     expect(error.details).toMatchObject({ reason: "codex-image-unverified", platform: "win32-x64" });
     expect(t.spawnAgent).not.toHaveBeenCalled();
@@ -953,12 +953,12 @@ describe("the Codex image ORCA starts (#1162)", () => {
     const t = scriptedHost(BASE);
     const imageFile = vi.fn(async () => ({ ...PINNED_IMAGE, sha256: OTHER }));
     const imageDigest = vi.fn(VERIFIED_IMAGE.imageDigest);
-    const error = (await open(t.host, { imageFile, imageDigest }).catch((e: unknown) => e)) as OrcaError;
+    const error = (await open(t.host, { imageFile, imageDigest }).catch((e: unknown) => e)) as OrreryError;
     // The resolved file itself (here the test's node binary) is what is checked.
     expect(imageFile).toHaveBeenCalledWith(realpathSync(process.execPath));
     expect(error.code).toBe("NOT_SUPPORTED");
-    expect(error.message).toMatch(/the Codex at its command is not a build ORCA verified/);
-    expect(error.message).toMatch(/ORCA verified Codex 0\.171\.0 for linux-x64/);
+    expect(error.message).toMatch(/the Codex at its command is not a build Orrery verified/);
+    expect(error.message).toMatch(/Orrery verified Codex 0\.171\.0 for linux-x64/);
     expect(error.details).toMatchObject({ reason: "codex-image-unverified", platform: "linux-x64", sha256: OTHER });
     // Not launched: the host, which reads and delivers the secrets as it starts the process,
     // was never asked to, and there is no process to attest.
@@ -969,18 +969,18 @@ describe("the Codex image ORCA starts (#1162)", () => {
   it("refuses a file it cannot check, without starting it", async () => {
     const t = scriptedHost(BASE);
     const error = (await open(t.host, {
-      imageFile: async () => ({ error: "it changed while ORCA read it" }),
-    }).catch((e: unknown) => e)) as OrcaError;
-    expect(error.message).toMatch(/ORCA could not check the Codex at its command before starting it: it changed/);
+      imageFile: async () => ({ error: "it changed while Orrery read it" }),
+    }).catch((e: unknown) => e)) as OrreryError;
+    expect(error.message).toMatch(/Orrery could not check the Codex at its command before starting it: it changed/);
     expect(t.spawnAgent).not.toHaveBeenCalled();
   });
 
   it("checks the package and Codex's PATH bubblewrap for the verified version, and starts nothing when they fail (#1286)", async () => {
     const t = scriptedHost(BASE);
     const packageCheck = vi.fn(
-      async () => "the package's codex-resources/bwrap is not the file ORCA verified for Codex 0.171.0",
+      async () => "the package's codex-resources/bwrap is not the file Orrery verified for Codex 0.171.0",
     );
-    const error = (await open(t.host, { packageCheck }).catch((e: unknown) => e)) as OrcaError;
+    const error = (await open(t.host, { packageCheck }).catch((e: unknown) => e)) as OrreryError;
     expect(packageCheck).toHaveBeenCalledWith(
       realpathSync(process.execPath),
       "0.171.0",
@@ -989,7 +989,7 @@ describe("the Codex image ORCA starts (#1162)", () => {
     );
     expect(error.code).toBe("NOT_SUPPORTED");
     expect(error.message).toMatch(
-      /the package's codex-resources\/bwrap is not the file ORCA verified for Codex 0\.171\.0\. ORCA verified Codex 0\.171\.0 for linux-x64\. ORCA does not start this session\./,
+      /the package's codex-resources\/bwrap is not the file Orrery verified for Codex 0\.171\.0\. Orrery verified Codex 0\.171\.0 for linux-x64\. Orrery does not start this session\./,
     );
     expect(error.details).toMatchObject({ reason: "codex-image-unverified", check: "codex-package" });
     expect(t.spawnAgent).not.toHaveBeenCalled();
@@ -1006,10 +1006,10 @@ describe("the Codex image ORCA starts (#1162)", () => {
       const error = (await open(t.host, {
         agent: agent({ env: { PATH: { secret: "path" } } }),
         // A file that does not exist: a read would fail with another error.
-        secrets: { path: { host: "local", provider: "file", path: "/nonexistent/orca-1286/path" } },
+        secrets: { path: { host: "local", provider: "file", path: "/nonexistent/orrery-1286/path" } },
         authorizeSecretUse,
         packageCheck,
-      }).catch((e: unknown) => e)) as OrcaError;
+      }).catch((e: unknown) => e)) as OrreryError;
       expect(error.code).toBe("NOT_SUPPORTED");
       expect(error.details).toMatchObject({ reason: "codex-path-secret" });
       expect(error.message).toMatch(/PATH cannot come from a secret/);
@@ -1057,9 +1057,9 @@ describe("the Codex image ORCA starts (#1162)", () => {
       );
       const error = (await open(t.host, { packageCheck, packageCheckTimeoutMs: 20 }).catch(
         (e: unknown) => e,
-      )) as OrcaError;
+      )) as OrreryError;
       expect(error.details).toMatchObject({ reason: "codex-image-unverified", check: "codex-package" });
-      expect(error.message).toMatch(/ORCA's check of the Codex package did not finish within 20 ms/);
+      expect(error.message).toMatch(/Orrery's check of the Codex package did not finish within 20 ms/);
       expect(seen?.aborted).toBe(true);
       finish(undefined);
       await settle();
@@ -1075,11 +1075,11 @@ describe("the Codex image ORCA starts (#1162)", () => {
     async (_, seen) => {
       const t = scriptedHost(BASE);
       const imageDigest = vi.fn(async () => seen);
-      const error = (await open(t.host, { imageDigest }).catch((e: unknown) => e)) as OrcaError;
+      const error = (await open(t.host, { imageDigest }).catch((e: unknown) => e)) as OrreryError;
       expect(t.spawnAgent).toHaveBeenCalledTimes(1);
       expect(imageDigest).toHaveBeenCalledWith(4242);
       expect(error.code).toBe("NOT_SUPPORTED");
-      expect(error.message).toMatch(/the process ORCA started does not run the Codex file ORCA checked/);
+      expect(error.message).toMatch(/the process Orrery started does not run the Codex file Orrery checked/);
       expect(error.details).toMatchObject({ reason: "codex-image-unverified" });
       // Launched, but no protocol message reached it, and it was stopped.
       expect(t.peer.received).toEqual([]);
@@ -1087,12 +1087,14 @@ describe("the Codex image ORCA starts (#1162)", () => {
     },
   );
 
-  it("refuses when the launched image cannot be attested, with ORCA's reason only", async () => {
+  it("refuses when the launched image cannot be attested, with Orrery's reason only", async () => {
     const t = scriptedHost(BASE);
     const error = (await open(t.host, {
-      imageDigest: async () => ({ error: "process 4242 is not running as a child ORCA started" }),
-    }).catch((e: unknown) => e)) as OrcaError;
-    expect(error.message).toMatch(/ORCA could not attest the Codex it started: process 4242 is not running as a child/);
+      imageDigest: async () => ({ error: "process 4242 is not running as a child Orrery started" }),
+    }).catch((e: unknown) => e)) as OrreryError;
+    expect(error.message).toMatch(
+      /Orrery could not attest the Codex it started: process 4242 is not running as a child/,
+    );
     expect(t.peer.received).toEqual([]);
   });
 
@@ -1101,29 +1103,29 @@ describe("the Codex image ORCA starts (#1162)", () => {
     const error = (await open(t.host, {
       imageDigest: async () => {
         t.exit({ code: 1, signal: null });
-        return { error: "process 4242 is not running as a child ORCA started" };
+        return { error: "process 4242 is not running as a child Orrery started" };
       },
-    }).catch((e: unknown) => e)) as OrcaError;
+    }).catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("AGENT_TRANSPORT");
-    expect(error.message).toMatch(/exited with code 1 before ORCA's handshake finished/);
+    expect(error.message).toMatch(/exited with code 1 before Orrery's handshake finished/);
     expect(error.details).toMatchObject({ exited: true, exitCode: 1 });
     expect(t.peer.received).toEqual([]);
   });
 
   it("refuses a verified image whose handshake reports another version", async () => {
-    const t = scriptedHost({ ...BASE, initialize: () => ({ ...INIT, userAgent: "orca/0.170.0 (test)" }) });
-    const error = (await open(t.host).catch((e: unknown) => e)) as OrcaError;
+    const t = scriptedHost({ ...BASE, initialize: () => ({ ...INIT, userAgent: "orrery/0.170.0 (test)" }) });
+    const error = (await open(t.host).catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("NOT_SUPPORTED");
     expect(error.message).toMatch(/Codex 0\.170\.0/);
     expect(t.peer.received.map((m) => m.method)).not.toContain("thread/start");
   });
 });
 
-describe("ORCA's hook on this route (#1161)", () => {
+describe("Orrery's hook on this route (#1161)", () => {
   const FLAGS = ["-c", "hooks.PreToolUse=[]", "-c", "hooks.state={}", "-c", 'web_search="disabled"'];
   const HOOKED = { ...BASE, ...HOOKED_CONFIG_ANSWERS };
 
-  it("installs it through the session flags, after ORCA's policy flags, and admits the very process before any thread", async () => {
+  it("installs it through the session flags, after Orrery's policy flags, and admits the very process before any thread", async () => {
     const t = scriptedHost(HOOKED);
     const order: string[] = [];
     const admit = vi.fn(async (pid: number | undefined) => {
@@ -1144,25 +1146,25 @@ describe("ORCA's hook on this route (#1161)", () => {
 
   it("refuses the session, before any thread, when the hook is not admitted", async () => {
     const t = scriptedHost(HOOKED);
-    const refusal = new OrcaErrorClass("NOT_SUPPORTED", "the hook did not block a call it must block");
+    const refusal = new OrreryErrorClass("NOT_SUPPORTED", "the hook did not block a call it must block");
     const error = (await open(t.host, {
       nativeToolHook: { sessionFlags: FLAGS, command: HOOK_COMMAND, admit: async () => Promise.reject(refusal) },
-    }).catch((e: unknown) => e)) as OrcaError;
+    }).catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("NOT_SUPPORTED");
     expect(error.message).toMatch(/did not block/);
     expect(t.peer.received.map((m) => m.method)).not.toContain("thread/start");
     expect(t.kill).toHaveBeenCalled();
   });
 
-  it("refuses the session when Codex does not list ORCA's hook as trusted", async () => {
-    const untrusted = structuredClone(ORCA_HOOK_LISTED);
+  it("refuses the session when Codex does not list Orrery's hook as trusted", async () => {
+    const untrusted = structuredClone(ORRERY_HOOK_LISTED);
     untrusted.data[0]!.hooks[0]!.trustStatus = "untrusted";
     const t = scriptedHost({ ...HOOKED, "hooks/list": () => untrusted });
     const error = (await open(t.host, {
       nativeToolHook: { sessionFlags: FLAGS, command: HOOK_COMMAND, admit: async () => {} },
-    }).catch((e: unknown) => e)) as OrcaError;
+    }).catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("NOT_SUPPORTED");
-    expect(error.message).toMatch(/Codex does not trust ORCA's hook/);
+    expect(error.message).toMatch(/Codex does not trust Orrery's hook/);
     expect(t.peer.received.map((m) => m.method)).not.toContain("thread/start");
   });
 });
@@ -1212,7 +1214,7 @@ describe("a turn", () => {
           });
         done("m1", "looking", "commentary");
         done("m2", '{"ok":true}', "final_answer");
-        done("m3", "from a turn ORCA cancelled", null, "turn_old");
+        done("m3", "from a turn Orrery cancelled", null, "turn_old");
       }),
     );
     const session = await open(s.host);
@@ -1289,7 +1291,7 @@ describe("a turn", () => {
           run: hookRun({ status: "failed", statusMessage: "hook exited 1" }),
         });
         peer.notify("hook/completed", { threadId: "thr_1", turnId, run: hookRun({ eventName: "postToolUse" }) });
-        // One ORCA cannot read is skipped, and the session goes on.
+        // One Orrery cannot read is skipped, and the session goes on.
         peer.notify("hook/completed", { threadId: "thr_1", turnId, run: { status: "completed" } });
         const change = {
           type: "fileChange",
@@ -1701,7 +1703,7 @@ describe("malformed notifications", () => {
       },
     });
     const session = await open(s.host);
-    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrcaError;
+    const error = (await session.prompt("go").catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("AGENT_PROTOCOL");
     expect(error.message).toMatch(why);
     expect(error.message).toContain(`a ${method} notification with`);
@@ -1729,7 +1731,7 @@ describe("malformed notifications", () => {
   });
 });
 
-describe("asks through ORCA's policy (#1159)", () => {
+describe("asks through Orrery's policy (#1159)", () => {
   const COMMAND = (over: Record<string, unknown> = {}) => ({
     kind: "command",
     threadId: "thr_1",
@@ -1817,7 +1819,7 @@ describe("asks through ORCA's policy (#1159)", () => {
     expect(byId("a3")).toEqual({ id: "a3", result: { permissions: {}, scope: "turn" } });
     expect(byId("a4")).toEqual({
       id: "a4",
-      error: { code: -32601, message: "ORCA does not answer attestation/generate yet" },
+      error: { code: -32601, message: "Orrery does not answer attestation/generate yet" },
     });
     expect(byId("a5")).toEqual({ id: "a5", result: { answers: {} } });
     await session.close();
@@ -2038,7 +2040,7 @@ describe("asks through ORCA's policy (#1159)", () => {
     await session.close();
   });
 
-  it("denies an ask that reaches ORCA's own files, whatever the policy says", async () => {
+  it("denies an ask that reaches Orrery's own files, whatever the policy says", async () => {
     const c = asking(() => [
       {
         method: "item/fileChange/requestApproval",
@@ -2047,14 +2049,14 @@ describe("asks through ORCA's policy (#1159)", () => {
           peer.notify("item/started", {
             threadId: "thr_1",
             turnId: "turn_1",
-            item: PATCH_ITEM(`${CWD}/orca.permissions.json`),
+            item: PATCH_ITEM(`${CWD}/orrery.permissions.json`),
           }),
       },
     ]);
     const s = scriptedHost(c.table);
     const session = await open(s.host, {
       agent: withPolicy({ default: "allow" }),
-      policyProtectedPaths: { readOnly: [`${CWD}/orca.permissions.json`], noAccess: [] },
+      policyProtectedPaths: { readOnly: [`${CWD}/orrery.permissions.json`], noAccess: [] },
     });
     await session.prompt("go");
     expect(c.answers).toEqual([{ decision: "decline" }]);
@@ -2163,7 +2165,7 @@ describe("asks through ORCA's policy (#1159)", () => {
     });
 
     // What a covered verdict grants (Cal on #1643): nothing. These are inert request and response fixtures; they show
-    // ORCA's answer to Codex, not what Codex enforces at execution.
+    // Orrery's answer to Codex, not what Codex enforces at execution.
     it("never answers Codex from the verdict: with nobody to ask a covered access is declined, and no answer carries an amendment", async () => {
       for (const params of [npm(), npm({ command: null, commandActions: null })]) {
         const network = covering();
@@ -2265,8 +2267,8 @@ describe("asks through ORCA's policy (#1159)", () => {
     });
 
     it("asks the person when a typed ask appears while the judge decides", async () => {
-      const dir = mkdtempSync(join(tmpdir(), "orca-1184-"));
-      const sidecar = join(dir, "orca.permissions.json");
+      const dir = mkdtempSync(join(tmpdir(), "orrery-1184-"));
+      const sidecar = join(dir, "orrery.permissions.json");
       writeFileSync(sidecar, JSON.stringify({ version: 4, agents: {} }));
       try {
         const judge = covering();
@@ -2300,12 +2302,12 @@ describe("asks through ORCA's policy (#1159)", () => {
       }
     });
 
-    describe("policy changes during the ask (Cal on #1643): ORCA's answers only, inert fixtures", () => {
+    describe("policy changes during the ask (Cal on #1643): Orrery's answers only, inert fixtures", () => {
       const FETCH_DENY = { match: { kind: "fetch" }, decision: "deny" };
-      /** A sidecar ORCA reads on every ask, and a writer that replaces its rules for the agent. */
+      /** A sidecar Orrery reads on every ask, and a writer that replaces its rules for the agent. */
       const sidecar = (rules: unknown[]) => {
-        const dir = mkdtempSync(join(tmpdir(), "orca-1184-"));
-        const file = join(dir, "orca.permissions.json");
+        const dir = mkdtempSync(join(tmpdir(), "orrery-1184-"));
+        const file = join(dir, "orrery.permissions.json");
         const write = (next: unknown[]) =>
           writeFileSync(file, JSON.stringify({ version: 4, agents: { codex: { rules: next } } }));
         write(rules);
@@ -2438,7 +2440,7 @@ describe("asks through ORCA's policy (#1159)", () => {
     const del = { path: `${CWD}/src/keep/b.ts`, kind: { type: "delete" }, diff: "" };
     const moveOut = {
       path: `${CWD}/src/c.ts`,
-      kind: { type: "update", move_path: `${CWD}/orca.permissions.json` },
+      kind: { type: "update", move_path: `${CWD}/orrery.permissions.json` },
       diff: "",
     };
     const policy = {
@@ -2474,7 +2476,7 @@ describe("asks through ORCA's policy (#1159)", () => {
       const s = scriptedHost(c.table);
       const session = await open(s.host, {
         agent: withPolicy(policy),
-        policyProtectedPaths: { readOnly: [`${CWD}/orca.permissions.json`], noAccess: [] },
+        policyProtectedPaths: { readOnly: [`${CWD}/orrery.permissions.json`], noAccess: [] },
       });
       await session.prompt("go");
       expect(c.answers, JSON.stringify(changes)).toEqual([{ decision: want }]);
@@ -2553,7 +2555,7 @@ describe("asks through ORCA's policy (#1159)", () => {
       s.kill.mockImplementation(() => undefined);
       const error = await open(s.host, { exitGraceMs: 10 }).then(
         () => expect.unreachable("the session opened"),
-        (e: unknown) => e as OrcaError,
+        (e: unknown) => e as OrreryError,
       );
       expect(reads).toBe(2);
       expect(error.details).toMatchObject({ reason: "codex-foreign-environment" });
@@ -2908,7 +2910,7 @@ describe("the host handle's stdio", () => {
   });
 });
 
-describe("MCP servers ORCA configures (#1163)", () => {
+describe("MCP servers Orrery configures (#1163)", () => {
   const SERVERS = [{ name: "m", command: "/usr/bin/mcp-m", args: ["--serve"], env: { M_TOKEN: "lit-value" } }];
   const withServers = (permissions?: Record<string, unknown>) =>
     agent({ mcpServers: SERVERS, ...(permissions ? { permissions } : {}) });
@@ -3036,7 +3038,7 @@ describe("MCP servers ORCA configures (#1163)", () => {
     await session.close();
   });
 
-  it("puts a call its server marks read-only to ORCA's policy as <server>: <tool>, one time each", async () => {
+  it("puts a call its server marks read-only to Orrery's policy as <server>: <tool>, one time each", async () => {
     const asked: acp.RequestPermissionRequest[] = [];
     const askPermission = vi.fn(async (req: acp.RequestPermissionRequest) => (asked.push(req), "accept"));
     // two identical calls, one after the other: each is its own item, and each is asked about
@@ -3061,7 +3063,7 @@ describe("MCP servers ORCA configures (#1163)", () => {
     await session.close();
   });
 
-  it("declines a call ORCA's policy denies without asking anybody, and asks a person even under an allow (an MCP claim, #1021)", async () => {
+  it("declines a call Orrery's policy denies without asking anybody, and asks a person even under an allow (an MCP claim, #1021)", async () => {
     const askPermission = vi.fn(async () => "accept");
     const denied = calling([ASK()]);
     const d = scriptedHost(denied.table);
@@ -3079,7 +3081,7 @@ describe("MCP servers ORCA configures (#1163)", () => {
     const a = scriptedHost(allowed.table);
     const allow = await open(a.host, { agent: withServers({ default: "allow" }), askPermission });
     await allow.prompt("go");
-    // The tool Codex names is a claim ORCA cannot verify: no allow decides it, a person does.
+    // The tool Codex names is a claim Orrery cannot verify: no allow decides it, a person does.
     expect(allowed.answers).toEqual([ACCEPT]);
     expect(askPermission).toHaveBeenCalledTimes(1);
     await allow.close();
@@ -3179,7 +3181,7 @@ describe("MCP servers ORCA configures (#1163)", () => {
     await session.close();
   });
 
-  it("refuses the session when the thread runs an MCP server ORCA did not configure", async () => {
+  it("refuses the session when the thread runs an MCP server Orrery did not configure", async () => {
     const s = scriptedHost({
       ...BASE,
       "mcpServerStatus/list": () => ({ data: [{ name: "m" }, { name: "plugin_srv" }], nextCursor: null }),
@@ -3203,7 +3205,7 @@ describe("MCP servers ORCA configures (#1163)", () => {
     });
   });
 
-  it("breaks the session when Codex reports starting a server ORCA did not configure", async () => {
+  it("breaks the session when Codex reports starting a server Orrery did not configure", async () => {
     const s = scriptedHost(BASE);
     const session = await open(s.host, { agent: withServers() });
     s.peer.notify("mcpServer/startupStatus/updated", {
@@ -3361,7 +3363,7 @@ describe("whether a cancel ended the turn's commands (#1299)", () => {
       },
     );
     // the person expected it to stop: nothing continues on this session, though it has ended
-    const refused = (await session.prompt("again").catch((e: unknown) => e)) as OrcaError;
+    const refused = (await session.prompt("again").catch((e: unknown) => e)) as OrreryError;
     expect(refused.code).toBe("RUN_STATE");
     expect(refused.details).toMatchObject({ reason: "codex-cancel-not-carried-out" });
     expect(s.peer.received.filter((m) => m.method === "turn/start")).toHaveLength(1);
@@ -3535,7 +3537,7 @@ describe("whether a cancel ended the turn's commands (#1299)", () => {
       completed: [],
       stillOpen: ["c1"],
     });
-    const refused = (await session.prompt("again").catch((e: unknown) => e)) as OrcaError;
+    const refused = (await session.prompt("again").catch((e: unknown) => e)) as OrreryError;
     expect(refused.code).toBe("RUN_STATE");
     expect(refused.details).toMatchObject({ reason: "codex-cancel-unconfirmed" });
     expect(s.peer.received.filter((m) => m.method === "turn/start")).toHaveLength(1);
@@ -3698,7 +3700,7 @@ describe("Codex subagent threads (#1183)", () => {
     expect(askPermission).toHaveBeenCalledTimes(1);
     expect(asked[0]!.toolCall.title).toBe("/root/worker: /bin/bash -lc 'touch child.txt'");
     expect(JSON.stringify(asked[0]!.toolCall.content)).toContain("Asked by Codex subagent /root/worker");
-    expect(asked[0]!.toolCall._meta).toEqual({ orca: { subagent: { threadId: SUB, path: "/root/worker" } } });
+    expect(asked[0]!.toolCall._meta).toEqual({ orrery: { subagent: { threadId: SUB, path: "/root/worker" } } });
     const raw = updates.map((u) => u.raw as { sessionUpdate: string; toolCallId?: string; title?: string });
     expect(raw).toContainEqual(
       expect.objectContaining({
@@ -3905,7 +3907,7 @@ describe("Codex subagent threads (#1183)", () => {
     const s = scriptedHost({ ...withSubagent(async (peer) => started(peer), false) });
     const session = await open(s.host, { agent: withPolicyDefault("allow") });
     await session.prompt("go");
-    // Codex starts a subagent turn for no running step; ORCA stops it, and Codex never says it ended.
+    // Codex starts a subagent turn for no running step; Orrery stops it, and Codex never says it ended.
     subTurn(s.peer, "started");
     await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/interrupt")).toBe(true));
     await expect(session.prompt("again")).rejects.toMatchObject({ details: { reason: "codex-cancel-unconfirmed" } });
@@ -4008,7 +4010,7 @@ describe("Codex's own code review (#1176)", () => {
             });
             await during(peer, turnId);
             // Another turn's write-up is not this review's.
-            done("exitedReviewMode", "from a turn ORCA cancelled", "turn_old");
+            done("exitedReviewMode", "from a turn Orrery cancelled", "turn_old");
             done("exitedReviewMode", findings);
             peer.notify("turn/completed", {
               threadId: "thr_1",
@@ -4159,7 +4161,7 @@ describe("command steps (#1180)", () => {
     return table;
   };
 
-  it("runs an allowed command with command/exec in the sandbox ORCA checked, and returns its output", async () => {
+  it("runs an allowed command with command/exec in the sandbox Orrery checked, and returns its output", async () => {
     const s = scriptedHost(executing({ exitCode: 0, stdout: "ok\n", stderr: "" }));
     const decisions: unknown[] = [];
     const session = await open(s.host, { agent: policy, onPermission: (d) => decisions.push(d) });
@@ -4177,7 +4179,7 @@ describe("command steps (#1180)", () => {
       outputBytesCap: 1024 * 1024,
       timeoutMs: 5000,
     });
-    expect(sent["processId"]).toMatch(/^orca-/);
+    expect(sent["processId"]).toMatch(/^orrery-/);
     expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(false);
     expect(decisions).toEqual([expect.objectContaining({ title: "make test", decision: "allow" })]);
     await session.close();
@@ -4417,7 +4419,7 @@ describe("live controls and diagnostics (#1181)", () => {
     return { table, finish };
   };
 
-  it("reports the model, efforts, ORCA's MCP servers and the hooks, and offers the model and effort switches and guidance", async () => {
+  it("reports the model, efforts, Orrery's MCP servers and the hooks, and offers the model and effort switches and guidance", async () => {
     const s = scriptedHost({ ...BASE, "mcpServerStatus/list": () => STATUS([ROW("m", "connected")]) });
     const session = await open(s.host, { agent: agent({ mcpServers: SERVERS }) });
     const live = session.liveControls!;
@@ -4520,8 +4522,8 @@ describe("live controls and diagnostics (#1181)", () => {
     const live = session.liveControls!;
     const sent = s.peer.received.length;
     const refused = async (control: unknown, pattern: RegExp) => {
-      const error = (await live.apply(control as never).catch((e: unknown) => e)) as OrcaError;
-      expect(error).toBeInstanceOf(OrcaErrorClass);
+      const error = (await live.apply(control as never).catch((e: unknown) => e)) as OrreryError;
+      expect(error).toBeInstanceOf(OrreryErrorClass);
       expect(error.message).toMatch(pattern);
       expect(error.message).not.toMatch(/secret|nope|ultra-x|approval|on-failure|danger/);
     };
@@ -4572,7 +4574,9 @@ describe("live controls and diagnostics (#1181)", () => {
   });
 
   it("cleans what Codex lists: hooks by event and source, model labels cut, rows with bad ids left out", () => {
-    expect(codexLiveHooks(ORCA_HOOK_LISTED)).toEqual([{ event: "preToolUse", source: "sessionFlags", enabled: true }]);
+    expect(codexLiveHooks(ORRERY_HOOK_LISTED)).toEqual([
+      { event: "preToolUse", source: "sessionFlags", enabled: true },
+    ]);
     expect(codexLiveHooks({ data: [{ hooks: [{ eventName: "x y", source: "s", enabled: true }, "junk"] }] })).toEqual(
       [],
     );
@@ -4609,7 +4613,7 @@ describe("live controls and diagnostics (#1181)", () => {
     const closing = session.close();
     // Codex answers the list only after the session began to close.
     s.peer.say({ id: waiting[0]!.id, result: MODELS });
-    await expect(switched).rejects.toBeInstanceOf(OrcaErrorClass);
+    await expect(switched).rejects.toBeInstanceOf(OrreryErrorClass);
     await closing;
     expect(session.configOptions.find((o) => o.id === "model")?.currentValue).toBe("gpt-5.5");
   });
@@ -5140,7 +5144,7 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
     await session.close();
   });
 
-  it("declines, unasked, a URL, another server's form, a form outside a turn, or one ORCA cannot show", async () => {
+  it("declines, unasked, a URL, another server's form, a form outside a turn, or one Orrery cannot show", async () => {
     const askElicitation = vi.fn(async () => ({ action: "accept" as const, content: { colour: "blue" } }));
     const c = sending([
       // a form while no call of the server runs
@@ -5161,7 +5165,7 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
     await session.close();
   });
 
-  it("answers no MCP form without a person, whatever ORCA's policy allows", async () => {
+  it("answers no MCP form without a person, whatever Orrery's policy allows", async () => {
     const askPermission = vi.fn(async () => "accept");
     const c = sending([callStarted, form()]);
     const s = scriptedHost(c.table);
@@ -5374,7 +5378,7 @@ describe("Codex's questions and MCP servers' forms (#1170)", () => {
       expect(askElicitation).toHaveBeenCalledTimes(1);
       const about = (askElicitation.mock.calls[0] as unknown as [unknown, unknown, { judged?: unknown }])[2];
       expect(about.judged).toMatchObject({ kind: "elicitation", advisory: true, verdict: "covered" });
-      // Inert evidence check: ORCA's own fact and the server's text, labelled as such.
+      // Inert evidence check: Orrery's own fact and the server's text, labelled as such.
       const sent = elicitation.mock.calls[0]![0] as unknown as { action: { advice: { evidence: string } } };
       expect(JSON.parse(sent.action.advice.evidence)).toEqual({
         configuredServer: "m",
@@ -5671,7 +5675,7 @@ describe("forking a thread and rewinding it (#1175)", () => {
   it("refuses a fork before anything starts: shared or unverified workspace, unknown roots, resume, no authority", async () => {
     const s = scriptedHost(threads().table);
     const denied = vi.fn(async () => {
-      throw new OrcaErrorClass("NOT_SUPPORTED", "the step has no grant for the source's secret");
+      throw new OrreryErrorClass("NOT_SUPPORTED", "the step has no grant for the source's secret");
     });
     for (const [more, forkRefusal] of [
       [{ fork: { ...SOURCE, sourceCwd: CWD } }, "shared-workspace"],
@@ -5704,7 +5708,7 @@ describe("forking a thread and rewinding it (#1175)", () => {
       const s = scriptedHost(t.table);
       let calls = 0;
       const authorize = vi.fn(async () => {
-        if (++calls === refuseAt) throw new OrcaErrorClass("NOT_SUPPORTED", "grant revoked");
+        if (++calls === refuseAt) throw new OrreryErrorClass("NOT_SUPPORTED", "grant revoked");
       });
       const seen: unknown[] = [];
       await expect(

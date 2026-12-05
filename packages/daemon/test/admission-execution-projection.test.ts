@@ -4,14 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
-import { parseOrcaConfig, silentLogger } from "@orca/core";
-import { publishAdmissionExecutionPolicy, readAdmissionExecutionStatus } from "@orca/engine";
+import { parseOrreryConfig, silentLogger } from "@orrery/core";
+import { publishAdmissionExecutionPolicy, readAdmissionExecutionStatus } from "@orrery/engine";
 import {
   PROTOCOL_VERSION,
   RunsGetResultSchema,
   type AdmissionExecutionView,
   type ResponseMessage,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { bootstrap } from "../../cli/src/bootstrap.js";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
 import { ReadModel } from "../src/read-model.js";
@@ -22,7 +22,7 @@ afterEach(async () => {
   for (const action of cleanup.splice(0).reverse()) await action();
 });
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-admission-projection-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-admission-projection-"));
   cleanup.push(() => rm(dir, { recursive: true, force: true }));
   await writeFile(
     join(dir, "tiny.yaml"),
@@ -30,7 +30,7 @@ async function fixture() {
   );
   const app = await bootstrap({
     configDir: dir,
-    config: parseOrcaConfig({ workflows: ["*.yaml"], templates: [] }),
+    config: parseOrreryConfig({ workflows: ["*.yaml"], templates: [] }),
     logger: silentLogger,
   });
   const stores = app.orchestrator.stores;
@@ -80,7 +80,7 @@ async function fixture() {
     return { state: "uncertain", reason: "evidence-unavailable" };
   });
   const daemon = await startDaemon({
-    orcaVersion: "test",
+    orreryVersion: "test",
     capabilities: ["runs.read", "runs.subscribe"],
     reads: new ReadModel({ orchestrator: app.orchestrator }),
     source: app.orchestrator,
@@ -97,7 +97,7 @@ async function fixture() {
       })
     ).json() as Promise<ResponseMessage>;
   const socket = async () => {
-    const ws = new WebSocket(daemon.socketUrl!, ["orca.v1", `orca.bearer.${alice.token}`]);
+    const ws = new WebSocket(daemon.socketUrl!, ["orrery.v1", `orrery.bearer.${alice.token}`]);
     await new Promise<void>((resolve, reject) => {
       ws.addEventListener("open", () => resolve(), { once: true });
       ws.addEventListener("error", () => reject(new Error("socket failed")), { once: true });

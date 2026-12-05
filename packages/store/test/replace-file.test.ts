@@ -67,7 +67,7 @@ describe("replaceFile (#1284)", () => {
   });
 
   it("replaces the target with the real file system", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-replace-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-replace-"));
     dirs.push(dir);
     await writeFile(join(dir, "a.json"), "old");
     await writeFile(join(dir, "a.tmp"), "new");

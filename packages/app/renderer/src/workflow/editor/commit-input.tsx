@@ -77,7 +77,7 @@ export function CommitInput({
     }
     onCommit(text);
   };
-  const className = `orca-input ${textClass(mono ? "mono-body" : "body")}${multiline ? " orca-wfedit__textarea" : ""}`;
+  const className = `orrery-input ${textClass(mono ? "mono-body" : "body")}${multiline ? " orrery-wfedit__textarea" : ""}`;
   if (multiline)
     return (
       <textarea

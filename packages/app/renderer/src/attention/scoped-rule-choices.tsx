@@ -238,7 +238,7 @@ export function ScopedRuleChoices({
             </>
           )}
           {phase !== "settled" && phase !== "saved" && (
-            <div className="orca-card__options">
+            <div className="orrery-card__options">
               {phase === "confirm" ? (
                 <>
                   <span ref={back}>

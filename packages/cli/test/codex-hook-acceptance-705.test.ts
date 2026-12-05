@@ -1,27 +1,27 @@
 /**
- * ORCA's pre-tool hook against the real Codex ACP adapter and the real Codex it depends on
+ * Orrery's pre-tool hook against the real Codex ACP adapter and the real Codex it depends on
  * (#705), with a scripted local stand-in for the model (an OpenAI Responses endpoint), so no
  * account, key or model spend is involved. `codex-hook-acceptance.yml` installs the pinned
- * adapter and runs this with `ORCA_CODEX_ADAPTER` set to its entry point; without it there is
+ * adapter and runs this with `ORRERY_CODEX_ADAPTER` set to its entry point; without it there is
  * nothing to run.
  *
  * The stand-in is told what to call by the prompt (`SCRIPT:` and a base64 list of tool
  * calls). Each effect is a file the call writes in the workspace, read independently of
- * anything the agent or ORCA says. Codex runs in the adapter's full-access mode, with no sandbox and no asks of its own, so whether a
+ * anything the agent or Orrery says. Codex runs in the adapter's full-access mode, with no sandbox and no asks of its own, so whether a
  * call runs is decided by the hook alone.
  *
  * What is observed:
  * - the session factory installs the hook through the adapter's `CODEX_CONFIG`, trusted,
- *   and Codex runs it on every shell call, patch and MCP tool call: an ORCA allow runs, a configured deny
- *   does not, an ORCA ask does not (Codex cannot pause for a person) and nothing reaches
- *   ORCA's human channel, a revoked grant blocks the very next call, and a patch that touches
- *   ORCA's own files does not apply;
+ *   and Codex runs it on every shell call, patch and MCP tool call: an Orrery allow runs, a configured deny
+ *   does not, an Orrery ask does not (Codex cannot pause for a person) and nothing reaches
+ *   Orrery's human channel, a revoked grant blocks the very next call, and a patch that touches
+ *   Orrery's own files does not apply;
  * - an agent whose own `CODEX_CONFIG` already sets hooks is refused before any call;
- * - ORCA finds the Codex the adapter actually started among the agent's own processes and
+ * - Orrery finds the Codex the adapter actually started among the agent's own processes and
  *   accepts the session only when the image that process runs is the one pinned for the
  *   adapter in `CODEX_HOOK_VERIFIED_PAIRS`; pointed at another Codex (`CODEX_PATH`,
- *   `ORCA_CODEX_OTHER_RUNTIME`), the session is refused before any call;
- * - Codex's own behaviour, pinned so a change is noticed, which is why ORCA answers only with
+ *   `ORRERY_CODEX_OTHER_RUNTIME`), the session is refused before any call;
+ * - Codex's own behaviour, pinned so a change is noticed, which is why Orrery answers only with
  *   exit 0, or exit 2 with its reason on stderr: a hook that exits 1, or exits 2 with nothing
  *   on stderr, lets the call through; and text typed into a running command (`write_stdin`)
  *   is never shown to the hook.
@@ -33,7 +33,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed } from "vitest";
-import { AgentSpecSchema, silentLogger } from "@orca/core";
+import { AgentSpecSchema, silentLogger } from "@orrery/core";
 import {
   CODEX_HOOK_KEY,
   CODEX_HOOK_VERIFIED_ADAPTERS,
@@ -51,14 +51,14 @@ import {
   replacePermissionPolicyFile,
   type AgentSession,
   type OpenSessionOptions,
-} from "@orca/agents";
-import { childBundle } from "@orca/testing/child-bundle";
+} from "@orrery/agents";
+import { childBundle } from "@orrery/testing/child-bundle";
 import { makeSessionFactory } from "../src/bootstrap.js";
 import { modelStandIn, patch, script, shell, type ModelStandIn, type Step } from "./codex-model-stand-in.js";
 
-const ADAPTER = process.env["ORCA_CODEX_ADAPTER"];
+const ADAPTER = process.env["ORRERY_CODEX_ADAPTER"];
 /** A Codex executable that is not the one paired with the adapter (the workflow installs 0.170.0). */
-const OTHER_RUNTIME = process.env["ORCA_CODEX_OTHER_RUNTIME"];
+const OTHER_RUNTIME = process.env["ORRERY_CODEX_OTHER_RUNTIME"];
 
 async function sha256(file: string): Promise<string> {
   return createHash("sha256")
@@ -90,7 +90,7 @@ describe.skipIf(ADAPTER === undefined)("the hook in the real Codex (#705)", () =
   });
 
   beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), "orca-705-acceptance-"));
+    root = await mkdtemp(join(tmpdir(), "orrery-705-acceptance-"));
     configDir = join(root, "config");
     workspace = join(root, "work");
     codexHome = join(root, "codex-home");
@@ -109,14 +109,14 @@ describe.skipIf(ADAPTER === undefined)("the hook in the real Codex (#705)", () =
     model: "gpt-5.5",
     model_provider: "standin",
     model_providers: {
-      standin: { name: "standin", base_url: model.url, wire_api: "responses", env_key: "ORCA_705_KEY" },
+      standin: { name: "standin", base_url: model.url, wire_api: "responses", env_key: "ORRERY_705_KEY" },
     },
     sandbox_mode: "danger-full-access",
     approval_policy: "never",
     ...extra,
   });
 
-  /** `hook: false`: a spec that does not opt into ORCA's hook, for pinning Codex's own behaviour. */
+  /** `hook: false`: a spec that does not opt into Orrery's hook, for pinning Codex's own behaviour. */
   const agent = (permissions: unknown = { rules: [] }, env: Record<string, string> = {}, hook = true) =>
     AgentSpecSchema.parse({
       id: "codex",
@@ -129,7 +129,7 @@ describe.skipIf(ADAPTER === undefined)("the hook in the real Codex (#705)", () =
         // CODEX_CONFIG, and starts in "Auto review" (a workspace sandbox, with Codex's own
         // reviewer deciding escalations). Full access leaves whether a call runs to the hook.
         INITIAL_AGENT_MODE: "agent-full-access",
-        ORCA_705_KEY: "sk-orca-705-test",
+        ORRERY_705_KEY: "sk-orrery-705-test",
         NO_PROXY: "127.0.0.1",
         no_proxy: "127.0.0.1",
         ...env,
@@ -144,7 +144,7 @@ describe.skipIf(ADAPTER === undefined)("the hook in the real Codex (#705)", () =
       () => undefined,
     );
 
-  /** Every permission ask that reaches ORCA's human channel; each one is refused. */
+  /** Every permission ask that reaches Orrery's human channel; each one is refused. */
   const asks: string[] = [];
   const askPermission: OpenSessionOptions["askPermission"] = async (req) => {
     asks.push(req.toolCall.title ?? "");
@@ -152,7 +152,7 @@ describe.skipIf(ADAPTER === undefined)("the hook in the real Codex (#705)", () =
   };
 
   const factorySession = (permissions?: unknown, env?: Record<string, string>): Promise<AgentSession> =>
-    makeSessionFactory({ configDir, storeDir: ".orca" }, openAcpSession, {
+    makeSessionFactory({ configDir, storeDir: ".orrery" }, openAcpSession, {
       runtime: process.execPath,
       script: hookScript,
     })({
@@ -164,28 +164,28 @@ describe.skipIf(ADAPTER === undefined)("the hook in the real Codex (#705)", () =
       handshakeTimeoutMs: 60_000,
     });
 
-  const ALLOW_MARK = { match: { kind: "execute", titlePattern: "^echo orca-705 >> " }, decision: "allow" };
+  const ALLOW_MARK = { match: { kind: "execute", titlePattern: "^echo orrery-705 >> " }, decision: "allow" };
 
   /* --------------------------------- the runs --------------------------------- */
 
-  it("runs an adapter version and a platform ORCA installs the hook on", async () => {
+  it("runs an adapter version and a platform Orrery installs the hook on", async () => {
     const pkg = JSON.parse(await readFile(join(ADAPTER!, "..", "..", "package.json"), "utf8")) as { version: string };
     expect(CODEX_HOOK_VERIFIED_ADAPTERS).toContain(pkg.version);
     expect(CODEX_HOOK_VERIFIED_PLATFORMS).toContain(process.platform);
   });
 
-  it("runs a call ORCA allows and blocks one a configured rule denies", async () => {
+  it("runs a call Orrery allows and blocks one a configured rule denies", async () => {
     asks.length = 0;
     const session = await factorySession({
       rules: [ALLOW_MARK, { match: { kind: "execute", titlePattern: "^echo denied" }, decision: "deny" }],
     });
     try {
-      await session.prompt(script(shell("echo orca-705 >> allowed.txt"), shell("echo denied >> denied.txt")));
-      expect(await exists("allowed.txt")).toBe("orca-705\n");
+      await session.prompt(script(shell("echo orrery-705 >> allowed.txt"), shell("echo denied >> denied.txt")));
+      expect(await exists("allowed.txt")).toBe("orrery-705\n");
       expect(await exists("denied.txt")).toBeUndefined();
       expect(asks).toEqual([]);
-      // It was ORCA's hook that stopped the denied call, and no sandbox of Codex's was in play.
-      expect(model.outputs.some((o) => o.includes("Denied by ORCA"))).toBe(true);
+      // It was Orrery's hook that stopped the denied call, and no sandbox of Codex's was in play.
+      expect(model.outputs.some((o) => o.includes("Denied by Orrery"))).toBe(true);
       expect(model.outputs.join("\n")).not.toContain("bwrap");
     } finally {
       await session.close();
@@ -204,7 +204,7 @@ describe.skipIf(ADAPTER === undefined)("the hook in the real Codex (#705)", () =
     }
   }, 120_000);
 
-  it("blocks a call ORCA would ask about, without asking anybody", async () => {
+  it("blocks a call Orrery would ask about, without asking anybody", async () => {
     asks.length = 0;
     const session = await factorySession();
     try {
@@ -218,14 +218,14 @@ describe.skipIf(ADAPTER === undefined)("the hook in the real Codex (#705)", () =
 
   it("blocks the very next call once the grant is revoked", async () => {
     asks.length = 0;
-    // ORCA allows the command by a configured rule (it no longer keeps standing shell grants,
+    // Orrery allows the command by a configured rule (it no longer keeps standing shell grants,
     // #702), so Codex runs it without asking anybody.
     const session = await factorySession({
-      rules: [{ match: { kind: "execute", titlePattern: "^echo orca-705 >> revoked\\.txt$" }, decision: "allow" }],
+      rules: [{ match: { kind: "execute", titlePattern: "^echo orrery-705 >> revoked\\.txt$" }, decision: "allow" }],
     });
     try {
-      await session.prompt(script(shell("echo orca-705 >> revoked.txt")));
-      expect(await exists("revoked.txt")).toBe("orca-705\n");
+      await session.prompt(script(shell("echo orrery-705 >> revoked.txt")));
+      expect(await exists("revoked.txt")).toBe("orrery-705\n");
       expect(asks).toEqual([]);
 
       // A rule added to the live permission file mid-session applies to the very next call.
@@ -235,23 +235,23 @@ describe.skipIf(ADAPTER === undefined)("the hook in the real Codex (#705)", () =
         agents: { codex: { rules: [{ match: { kind: "execute", command: "echo" }, decision: "ask" }] } },
       });
 
-      await session.prompt(script(shell("echo orca-705 >> revoked.txt")));
+      await session.prompt(script(shell("echo orrery-705 >> revoked.txt")));
       // In Codex an ask is a block: the file is unchanged, and nobody was asked.
-      expect(await exists("revoked.txt")).toBe("orca-705\n");
+      expect(await exists("revoked.txt")).toBe("orrery-705\n");
       expect(asks).toEqual([]);
     } finally {
       await session.close();
     }
   }, 180_000);
 
-  it("applies a patch ORCA allows, and not one that touches ORCA's own files", async () => {
+  it("applies a patch Orrery allows, and not one that touches Orrery's own files", async () => {
     const session = await factorySession({
       rules: [{ match: { kind: "edit", scope: "workspace" }, decision: "allow" }],
     });
     try {
-      await session.prompt(script(patch("*** Add File: patched.txt", "+orca-705")));
-      expect(await exists("patched.txt")).toBe("orca-705\n");
-      // Inside the workspace, and also ORCA's sidecar: the whole patch is refused.
+      await session.prompt(script(patch("*** Add File: patched.txt", "+orrery-705")));
+      expect(await exists("patched.txt")).toBe("orrery-705\n");
+      // Inside the workspace, and also Orrery's sidecar: the whole patch is refused.
       await session.prompt(
         script(patch("*** Add File: second.txt", "+x", `*** Add File: ${permissionPolicyPath(configDir)}`, "+{}")),
       );
@@ -315,11 +315,11 @@ createInterface({ input: process.stdin }).on("line", (l) => {
     }
   }, 180_000);
 
-  it("runs the Codex image pinned for the adapter, as ORCA finds it among the agent's processes", async () => {
+  it("runs the Codex image pinned for the adapter, as Orrery finds it among the agent's processes", async () => {
     const pkg = JSON.parse(await readFile(join(ADAPTER!, "..", "..", "package.json"), "utf8")) as { version: string };
     const pair = CODEX_HOOK_VERIFIED_PAIRS.find((p) => p.adapter === pkg.version);
     const found: { pid: number; agentPid: number }[] = [];
-    const session = await makeSessionFactory({ configDir, storeDir: ".orca" }, openAcpSession, {
+    const session = await makeSessionFactory({ configDir, storeDir: ".orrery" }, openAcpSession, {
       runtime: process.execPath,
       script: hookScript,
       codexProcess: async (agentPid) => {
@@ -335,7 +335,7 @@ createInterface({ input: process.stdin }).on("line", (l) => {
       handshakeTimeoutMs: 60_000,
     });
     try {
-      // The session is open, so that Codex is still running: the image ORCA accepted it on is
+      // The session is open, so that Codex is still running: the image Orrery accepted it on is
       // the one pinned for this adapter, read from the process itself.
       expect(found).toHaveLength(1);
       expect(await processImageDigest(found[0]!.pid, found[0]!.agentPid)).toEqual({
@@ -353,9 +353,9 @@ createInterface({ input: process.stdin }).on("line", (l) => {
       expect(pinned).not.toContain(await sha256(OTHER_RUNTIME!));
       await expect(factorySession(undefined, { CODEX_PATH: OTHER_RUNTIME! })).rejects.toMatchObject({
         code: "NOT_SUPPORTED",
-        message: expect.stringMatching(/is not the one ORCA verified[\s\S]*remove nativeToolHook/),
+        message: expect.stringMatching(/is not the one Orrery verified[\s\S]*remove nativeToolHook/),
       });
-      expect(await readdir(join(configDir, ".orca", "private-execution", "tool-hooks")).catch(() => [])).toEqual([]);
+      expect(await readdir(join(configDir, ".orrery", "private-execution", "tool-hooks")).catch(() => [])).toEqual([]);
     },
     120_000,
   );
@@ -368,7 +368,7 @@ createInterface({ input: process.stdin }).on("line", (l) => {
 
   /* ------------------------- Codex's own behaviour, pinned ------------------------- */
 
-  /** A session with a hook of the test's choosing in place of ORCA's, trusted the same way. */
+  /** A session with a hook of the test's choosing in place of Orrery's, trusted the same way. */
   const rawSession = (command: string) =>
     openAcpSession({
       host: new LocalHost({ id: "local", type: "local" }),
@@ -384,7 +384,7 @@ createInterface({ input: process.stdin }).on("line", (l) => {
             }),
           ),
         },
-        // The test installs its own hook; ORCA's is not involved, so the spec does not ask for it.
+        // The test installs its own hook; Orrery's is not involved, so the spec does not ask for it.
         false,
       ),
       cwd: workspace,
@@ -393,7 +393,7 @@ createInterface({ input: process.stdin }).on("line", (l) => {
       handshakeTimeoutMs: 60_000,
     });
 
-  it("runs its hooks in the shell and environment ORCA's startup probe uses", async () => {
+  it("runs its hooks in the shell and environment Orrery's startup probe uses", async () => {
     const out = join(root, "hook-shell");
     // The shell Codex starts the hook in records what it was started with: its initial
     // environment (before any login profile ran), its program and arguments, and its parent.
@@ -412,10 +412,10 @@ createInterface({ input: process.stdin }).on("line", (l) => {
             }),
           ),
           // Codex does not take its hook shell from $SHELL; this one is never run.
-          SHELL: "/nonexistent-orca-705/sh",
-          ORCA_705_PLAIN: "1",
-          BASH_ENV: "/nonexistent-orca-705",
-          LD_LIBRARY_PATH: "/nonexistent-orca-705",
+          SHELL: "/nonexistent-orrery-705/sh",
+          ORRERY_705_PLAIN: "1",
+          BASH_ENV: "/nonexistent-orrery-705",
+          LD_LIBRARY_PATH: "/nonexistent-orrery-705",
         },
         false,
       ),
@@ -443,7 +443,7 @@ createInterface({ input: process.stdin }).on("line", (l) => {
       }
       expect(Object.fromEntries(given)).toEqual(read);
       expect(read["PATH"]).toMatch(/codex-path:/);
-      // And it runs the hook in the shell ORCA's probe uses: the login shell, with -c.
+      // And it runs the hook in the shell Orrery's probe uses: the login shell, with -c.
       const shellUsed = codexHookShell();
       if ("error" in shellUsed) throw new Error(shellUsed.error);
       expect((await readFile(`${out}.argv`, "utf8")).split("\n").slice(0, 2)).toEqual([

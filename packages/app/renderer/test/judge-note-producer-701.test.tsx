@@ -4,7 +4,7 @@
  * (`changed-since`), `askJudgeNote` makes the ask's `context.judge` from it exactly as the engine does, and the
  * permission card shows it without repeating the stale "your rule covers this" or naming the rule.
  *
- * The app imports only `@orca/protocol` and `@orca/design` (ADR 0008). This test reaches the agents' and core's
+ * The app imports only `@orrery/protocol` and `@orrery/design` (ADR 0008). This test reaches the agents' and core's
  * sources by path on purpose, as a contract check across the wire, the way other renderer tests reach protocol sources: nothing
  * under `renderer/src` does.
  */
@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { JudgeAskNoteSchema } from "@orca/protocol";
+import { JudgeAskNoteSchema } from "@orrery/protocol";
 import { askJudgeNote, judgedLane, judgedMcpLane } from "../../../agents/src/judged-lane.js";
 import {
   explainPermission,
@@ -33,7 +33,7 @@ let ws: string;
 let ctx: PermissionEvalContext;
 let h: Harness | undefined;
 beforeEach(async () => {
-  ws = await realpath(await mkdtemp(join(tmpdir(), "orca-judge-note-")));
+  ws = await realpath(await mkdtemp(join(tmpdir(), "orrery-judge-note-")));
   await mkdir(join(ws, "src"));
   await writeFile(join(ws, "src", "a.ts"), "export {};\n");
   ctx = { workspaceCwd: ws, protectedPaths: { readOnly: [], noAccess: [] } };

@@ -1,11 +1,11 @@
 /**
- * Session config options: the SDK's shapes converted into ORCA's own
- * (`SessionConfigOption` in @orca/core), so the engine never depends on the
+ * Session config options: the SDK's shapes converted into Orrery's own
+ * (`SessionConfigOption` in @orrery/core), so the engine never depends on the
  * ACP SDK. Legacy `modes` become one select with `category: "mode"`; when an
  * agent sends both, `configOptions` wins, as the ACP spec requires.
  */
 import type * as acp from "@agentclientprotocol/sdk";
-import type { SessionConfigOption, SessionConfigSelectOption } from "@orca/core";
+import type { SessionConfigOption, SessionConfigSelectOption } from "@orrery/core";
 
 const selectOption = (o: acp.SessionConfigSelectOption): SessionConfigSelectOption => ({
   value: o.value,

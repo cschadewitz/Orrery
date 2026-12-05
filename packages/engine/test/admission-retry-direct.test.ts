@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
-import { LocalHost } from "@orca/agents";
+import { LocalHost } from "@orrery/agents";
 import { GitWorktreeProvider } from "../src/workspace/git-worktree.js";
-import { OrcaError } from "@orca/core";
-import { FileExecutionStore } from "@orca/store";
+import { OrreryError } from "@orrery/core";
+import { FileExecutionStore } from "@orrery/store";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import { RegisteredRetryClaims } from "../src/admission-retry.js";
 import { DirectAdmissionService, type DirectCapturedLaunch } from "../src/direct-admission.js";
@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 async function fixture(failAt?: "inputs" | "created" | "ownership" | "publication", isolated = false) {
   const f = submissionFixture();
-  const dir = await mkdtemp(join(tmpdir(), "orca-direct-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-direct-"));
   dirs.push(dir);
   if (isolated) {
     execFileSync("git", ["init", "-q", "-b", "main"], {
@@ -41,8 +41,8 @@ async function fixture(failAt?: "inputs" | "created" | "ownership" | "publicatio
     });
   }
   const faults = {
-    conflict: () => new OrcaError("RUN_STATE", "conflict"),
-    limit: () => new OrcaError("RUN_STATE", "limit"),
+    conflict: () => new OrreryError("RUN_STATE", "conflict"),
+    limit: () => new OrreryError("RUN_STATE", "limit"),
   };
   const store = new FileRetryClaimStore({ storeDir: dir, execution: new FileExecutionStore(dir), faults });
   const claims = new RegisteredRetryClaims(store, faults);
@@ -136,7 +136,7 @@ it("isolated duplicate admissions retain one workspace and never repeat executio
   const [runId] = await f.orc.listRuns();
   const workspace = (await f.orc.getState(runId!)).run.workspace;
   expect(workspace.cwd).toBe(join(f.dir, "trees", runId!));
-  expect(workspace.branch).toBe(`orca/roots/${runId}`);
+  expect(workspace.branch).toBe(`orrery/roots/${runId}`);
   const duplicate = await Promise.all(
     [1, 2].map(() => f.service.admitRun(command, { idempotencyKey: "owned-root" }, f.authority)),
   );
@@ -157,7 +157,7 @@ it("keeps exact owned receipt and private-input guard after provisioning but bef
   const first = await f.service.admitRun({ workflowId: "program" }, { idempotencyKey: "failed-root" }, f.authority);
   if (first.state !== "resolved" || first.result.state !== "recoverable-failure") throw new Error("expected failure");
   const runId = first.result.runId!;
-  const receiptPath = join(f.dir, ".git", "orca-root-workspaces", `${runId}.json`);
+  const receiptPath = join(f.dir, ".git", "orca-root-workspaces", `${runId}.json`); // rename-keep: persisted name kept on purpose
   const receipt = await readFile(receiptPath, "utf8");
   expect(JSON.parse(receipt)).toMatchObject({ runId, repo: f.dir, path: join(f.dir, "trees", runId) });
   expect(await f.stores.execution.getInputs(runId)).toBeDefined();
@@ -266,7 +266,7 @@ async function refFixture() {
   );
   git(f.dir, "push", "-q", "origin", `${moved}:refs/heads/moved-source`);
   const moveTo = (commit: string) => git(upstream, "update-ref", "refs/heads/feature", commit);
-  const receipts = () => readdir(join(f.dir, ".git", "orca-root-workspaces")).catch(() => [] as string[]);
+  const receipts = () => readdir(join(f.dir, ".git", "orca-root-workspaces")).catch(() => [] as string[]); // rename-keep: persisted name kept on purpose
   return { ...f, upstream, original, moved, moveTo, receipts };
 }
 
@@ -475,9 +475,9 @@ it("reports a refusal it could not record as the reconcilable failure, and decid
   const put = execution.putInputs.bind(execution);
   let failNext = false;
   vi.spyOn(execution, "putInputs").mockImplementation(async (inputs) => {
-    if (failNext || inputs.workflowId !== "orca:refused-admission") return put(inputs);
+    if (failNext || inputs.workflowId !== "orca:refused-admission") return put(inputs); // rename-keep: persisted name kept on purpose
     failNext = true;
-    throw new OrcaError("RUN_STATE", "protected execution record or key could not be written safely");
+    throw new OrreryError("RUN_STATE", "protected execution record or key could not be written safely");
   });
   const admitted = await f.service.admitRun(
     { workflowId: "program", gitRef: "refs/heads/feature" },

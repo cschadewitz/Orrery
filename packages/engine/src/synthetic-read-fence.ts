@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
-  OrcaError,
+  OrreryError,
   strictDecisionBinding,
   type MutationActor,
   type ActionEvidenceV1,
@@ -20,7 +20,7 @@ import {
   type PolicyEvaluationV1,
   type PolicyPortV1,
   type PolicyVerdictV1,
-} from "@orca/core";
+} from "@orrery/core";
 import { memoryCaptureQualifier } from "./disposable-memory-read.js";
 import { fileCaptureQualifier } from "./disposable-file-read.js";
 import { ownedFileCaptureQualifier } from "./owned-file-read-service.js";
@@ -61,10 +61,10 @@ export interface SyntheticReadOwner {
 /** Only the reviewed fixture codec is admitted. No arbitrary tool registration surface. */
 export interface SyntheticReadExecutor<Parameters, Capture> {
   readonly codecVersion:
-    | "orca-synthetic-acp-read-v1"
-    | "orca-disposable-memory-read-v1"
-    | "orca-disposable-file-read-v1"
-    | "orca-owned-file-read-v1";
+    | "orrery-synthetic-acp-read-v1"
+    | "orrery-disposable-memory-read-v1"
+    | "orrery-disposable-file-read-v1"
+    | "orrery-owned-file-read-v1";
   capture(parameters: Parameters): Capture;
   encode(capture: Capture): string;
   /** Must start the injected read synchronously; the returned promise settles outside ownership. */
@@ -126,8 +126,8 @@ interface Entry<Capture> {
 // second action for the same verified invocation on that lifetime. This is not recovery storage.
 const registrations = new WeakMap<AbortSignal, Set<string>>();
 
-function refused(): OrcaError {
-  return new OrcaError("RUN_STATE", "synthetic read fence requires a new evaluation/invocation");
+function refused(): OrreryError {
+  return new OrreryError("RUN_STATE", "synthetic read fence requires a new evaluation/invocation");
 }
 
 /** This data vocabulary contains only plain snapshots. Never retain caller-owned nested objects. */
@@ -210,10 +210,10 @@ export class SyntheticReadFence<Parameters, Capture> implements EnforcementPortV
 
   capture(parameters: Parameters): ActionEvidenceV1 {
     if (
-      (this.executor.codecVersion !== "orca-synthetic-acp-read-v1" &&
-        !(this.executor.codecVersion === "orca-disposable-memory-read-v1" && this.memoryQualification) &&
-        !(this.executor.codecVersion === "orca-disposable-file-read-v1" && this.fileQualification) &&
-        !(this.executor.codecVersion === "orca-owned-file-read-v1" && this.ownedFileQualification)) ||
+      (this.executor.codecVersion !== "orrery-synthetic-acp-read-v1" &&
+        !(this.executor.codecVersion === "orrery-disposable-memory-read-v1" && this.memoryQualification) &&
+        !(this.executor.codecVersion === "orrery-disposable-file-read-v1" && this.fileQualification) &&
+        !(this.executor.codecVersion === "orrery-owned-file-read-v1" && this.ownedFileQualification)) ||
       this.policy.version !== 1
     )
       throw refused();
@@ -270,7 +270,7 @@ export class SyntheticReadFence<Parameters, Capture> implements EnforcementPortV
       authority: snapshot.authority,
       coverage: snapshot.coverage,
       operation: qualification?.operation ?? "fs.readTextFile",
-      profileRef: qualification?.profileRef ?? "orca-synthetic-read-fixture-v1",
+      profileRef: qualification?.profileRef ?? "orrery-synthetic-read-fixture-v1",
       original: representation,
       dispatch: representation,
       transformations: [],

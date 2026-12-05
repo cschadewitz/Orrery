@@ -4,7 +4,7 @@
   "identity": {
     "schemaVersion": 1,
     "releaseVersion": "0.0.0-fixture.1",
-    "bundleId": "com.schadewitz.orca",
+    "bundleId": "com.schadewitz.orrery",
     "platform": "darwin",
     "arch": "arm64",
     "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
@@ -14,8 +14,8 @@
     "bundleShortVersion": "0.0.0",
     "bundleVersion": "0007.02",
     "daemon": {
-      "path": "daemon/orca-daemon.mjs",
-      "sha256": "1792c5d6fc2cb0cc3916bb08284ce5796cea6c94f2411ea2e759046fe566502c",
+      "path": "daemon/orrery-daemon.mjs",
+      "sha256": "982cad689cf85444c5bdc997d46a13b1e440ebd800ac51728f7a672f012b8d27",
       "version": "0.0.0-fixture.1"
     },
     "protocol": {
@@ -32,17 +32,17 @@
       "macos": "0.0.0"
     }
   },
-  "identitySha256": "b4392df84a3a6f269130b0855c3a3bce9e3b0a3189e92a6e36d2189a75e21304",
+  "identitySha256": "ebca9038c0082ba6314bf2d3be32392168cded84f42f9bed83acfc7aca88bad6",
   "artifacts": [
     {
       "format": "dmg",
-      "path": "ORCA-0.0.0-fixture.1-mac-arm64.dmg",
+      "path": "Orrery-0.0.0-fixture.1-mac-arm64.dmg",
       "sha256": "88e8c7fc1afc7666911b1b9ba21756b268dcee07f381ec18ae4807c1beb36b9b",
       "bytes": 64
     },
     {
       "format": "zip",
-      "path": "ORCA-0.0.0-fixture.1-mac-arm64.zip",
+      "path": "Orrery-0.0.0-fixture.1-mac-arm64.zip",
       "sha256": "c785398ac4bc97742a0bdcdd52b717c72b79264900148bd13f925fe3a189cc7e",
       "bytes": 64
     }

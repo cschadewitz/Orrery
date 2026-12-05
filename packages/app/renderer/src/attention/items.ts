@@ -12,7 +12,7 @@
  *   a person, but they are not something a person is being *asked*, so they are under the
  *   fold and out of the count.
  */
-import { elicitationOf, type LiveDecisionTarget, type OpenInputView, type RunSummaryView } from "@orca/protocol";
+import { elicitationOf, type LiveDecisionTarget, type OpenInputView, type RunSummaryView } from "@orrery/protocol";
 import type { AlertItem } from "../../../src/bridge.js";
 
 /** Tier 1 or tier 2. The kinds are the engine's; the tiers are the design's. */

@@ -7,8 +7,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { systemClock, type ActionEvidenceV1, type MutationActor, type StrictPermissionRule } from "@orca/core";
-import { fileStores, lapsed, type LeaseStore } from "@orca/store";
+import { systemClock, type ActionEvidenceV1, type MutationActor, type StrictPermissionRule } from "@orrery/core";
+import { fileStores, lapsed, type LeaseStore } from "@orrery/store";
 import {
   createStrictPermissionSource,
   createStrictPolicyPort,
@@ -17,8 +17,8 @@ import {
   type ScopedPermissionCapturePort,
   type ScopedCaptureFacts,
   type ManagedTypedStoreBinding,
-} from "@orca/agents";
-import { askHumanInput, LiveHumanInput, type HumanInputQuery } from "@orca/engine";
+} from "@orrery/agents";
+import { askHumanInput, LiveHumanInput, type HumanInputQuery } from "@orrery/engine";
 import { CredentialStore } from "../../../daemon/src/auth/credentials.js";
 import { Authorizer, OwnershipStore, authInvalid, bindPrincipal } from "../../../daemon/src/auth/index.js";
 import { scopedPermissionMethods } from "../../../daemon/src/scoped-permission-bridge.js";
@@ -39,7 +39,7 @@ import { createManagedTypedWorkspace, resolveManagedRootBinding } from "../../sr
 const complete = <T>(value: T) => ({ state: "complete" as const, value });
 const same = (a: unknown, b: unknown) => assert.ok(isDeepStrictEqual(a, b), "controlled original changed");
 const runId = "controlled";
-const profileRef = "orca-owned-file-read-v1";
+const profileRef = "orrery-owned-file-read-v1";
 const factsOf = (action: Pick<ActionEvidenceV1, "authority">): ScopedCaptureFacts => ({
   policyRevision: action.authority.currentPolicyRevision,
   authorityRevision: action.authority.authorityRevision,
@@ -133,11 +133,11 @@ export async function runControlledOwnedReadTest(
     assert.equal(bootstrap.assertCurrent(), undefined);
   }
   const config = join(base, "workspace"),
-    storeDir = join(config, ".orca");
+    storeDir = join(config, ".orrery");
   const roots = resolveManagedRootBinding(
     [
       { role: "config", path: config },
-      { role: "sidecar", path: join(config, "orca.permissions.json") },
+      { role: "sidecar", path: join(config, "orrery.permissions.json") },
       { role: "store", path: storeDir },
     ],
     join(base, "control"),
@@ -220,7 +220,7 @@ export async function runControlledOwnedReadTest(
         grantMode: string;
         reviewedAt: number;
         action: ActionEvidenceV1;
-        command: import("@orca/agents").CreateScopedRule;
+        command: import("@orrery/agents").CreateScopedRule;
         binding: ReturnType<typeof bindingIdentity>;
         actor: MutationActor;
         reviewer: { actor: MutationActor; credential: ReturnType<typeof currentCredential> };
@@ -335,7 +335,8 @@ export async function runControlledOwnedReadTest(
     async reviewStandingGrant(capture, candidate, scope) {
       assert.ok(scope, "Save review requires its owned scope");
       scope.signal.throwIfAborted();
-      if (standingReviewerFault === "hanging") return new Promise<import("@orca/agents").StandingGrantReview>(() => {});
+      if (standingReviewerFault === "hanging")
+        return new Promise<import("@orrery/agents").StandingGrantReview>(() => {});
       assert.notEqual(standingReviewerFault, "refusing", "Standing reviewer unavailable");
       return scope.withOwnedWork(async () => {
         const action = producer.port.snapshot(capture).action;
@@ -559,7 +560,7 @@ export async function runControlledOwnedReadTest(
       // Final synchronous protected-fact checks follow all asynchronous policy work.
       assert.equal(
         createHash("sha256")
-          .update(fs.readFileSync(join(config, "orca.permissions.json")))
+          .update(fs.readFileSync(join(config, "orrery.permissions.json")))
           .digest("hex"),
         action.authority.currentPolicyRevision,
       );
@@ -609,7 +610,7 @@ export async function runControlledOwnedReadTest(
           await observed.verifyUnchanged();
           check();
           observed.assertUnchanged!();
-          const { strictRuleProjectionDigest } = await import("@orca/agents");
+          const { strictRuleProjectionDigest } = await import("@orrery/agents");
           return {
             state: "qualified",
             rules: [bootstrapRule],
@@ -903,7 +904,7 @@ export async function runControlledOwnedReadTest(
         dispatch(
           JSON.stringify({ kind: "request", id: 1, method, params }),
           methods,
-          bindPrincipal({ orcaVersion: "controlled-test", capabilities: [] }, authenticated.principal, {
+          bindPrincipal({ orreryVersion: "controlled-test", capabilities: [] }, authenticated.principal, {
             transport: "http",
           }),
         );

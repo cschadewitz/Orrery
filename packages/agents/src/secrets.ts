@@ -20,16 +20,16 @@ import {
   pinnedEnvNames,
   sharesPinnedSource,
   literalEnv,
-  OrcaError,
+  OrreryError,
   redactSecretValues,
   secretSource,
   type AgentSpec,
   type Logger,
   type SecretSource,
   type SecretsConfig,
-} from "@orca/core";
+} from "@orrery/core";
 import { createHash } from "node:crypto";
-import type { HostSpec } from "@orca/core";
+import type { HostSpec } from "@orrery/core";
 import type { AgentHost, SecretDelivery, SpawnAgentOptions } from "./host.js";
 
 /** Why a secret could not be read. Never the value, never the provider's own error text. */
@@ -92,7 +92,7 @@ export function secretSourceBinding(source: SecretSource): string {
 
 /**
  * The server-verified use check (#336): resolves when whoever this session is for may use
- * every one of `uses` now, and throws (an `OrcaError`, which the session passes on) when not.
+ * every one of `uses` now, and throws (an `OrreryError`, which the session passes on) when not.
  * It is asked at every open, immediately before the host reads anything, so a revoked grant
  * stops the next session. A session given none delivers no secret at all.
  */
@@ -112,7 +112,7 @@ export async function checkSecretUse(
     throw secretUnavailable(
       first,
       "unauthorized",
-      "this caller has no server-verified authority to use secret references, and ORCA does not deliver one without it",
+      "this caller has no server-verified authority to use secret references, and Orrery does not deliver one without it",
       hostId,
     );
   }
@@ -122,13 +122,13 @@ export async function checkSecretUse(
       plan.deliveries.map((d) => ({ secret: d.id, provider: d.source.provider, hostId, hostBinding, agentId })),
     );
   } catch (error) {
-    if (error instanceof OrcaError) throw error;
+    if (error instanceof OrreryError) throw error;
     throw secretUnavailable(plan.deliveries[0]!.id, "unauthorized", "the use check failed", hostId);
   }
 }
 
-export function secretUnavailable(secret: string, reason: SecretFailure, detail: string, hostId: string): OrcaError {
-  return new OrcaError("CONFIG_INVALID", `secret '${secret}' is unavailable: ${detail}`, {
+export function secretUnavailable(secret: string, reason: SecretFailure, detail: string, hostId: string): OrreryError {
+  return new OrreryError("CONFIG_INVALID", `secret '${secret}' is unavailable: ${detail}`, {
     secret,
     reason,
     hostId,
@@ -152,7 +152,7 @@ export function secretText(bytes: Uint8Array): string | undefined {
 }
 
 /** For hosts: a value that is not UTF-8 text, in words that never include it. */
-export function sourceNotText(id: string, source: SecretSource, hostId: string): OrcaError {
+export function sourceNotText(id: string, source: SecretSource, hostId: string): OrreryError {
   return secretUnavailable(
     id,
     "unsupported",
@@ -162,7 +162,7 @@ export function sourceNotText(id: string, source: SecretSource, hostId: string):
 }
 
 /** For hosts: the error for a source that is not there, in words that never include a value. */
-export function sourceMissing(id: string, source: SecretSource, hostId: string): OrcaError {
+export function sourceMissing(id: string, source: SecretSource, hostId: string): OrreryError {
   return secretUnavailable(
     id,
     "missing",
@@ -214,7 +214,7 @@ export function planSessionSecrets(
       throw secretUnavailable(
         id,
         "unsupported",
-        "it, or a secret read from the same source, is pinned to a destination that only ORCA's own connection to it may use",
+        "it, or a secret read from the same source, is pinned to a destination that only Orrery's own connection to it may use",
         host.id,
       );
     if (!host.deliversSecrets)
@@ -257,11 +257,11 @@ export function planSessionSecrets(
 
 /**
  * How an agent is given the secrets its own `env` refers to (#704). The host always reads
- * every secret the plan names, since ORCA needs the values of those its MCP servers use and
+ * every secret the plan names, since Orrery needs the values of those its MCP servers use and
  * redacts all of them; the strategy decides what of that reaches the agent process.
  *
- * ORCA has one strategy today, `ENV_SECRET_DELIVERY`: each value is put in the agent's
- * environment, which is how every agent ORCA runs reads its keys. A key store or broker that
+ * Orrery has one strategy today, `ENV_SECRET_DELIVERY`: each value is put in the agent's
+ * environment, which is how every agent Orrery runs reads its keys. A key store or broker that
  * gives the agent a handle, and hands the value over only once the session is admitted, is a
  * second strategy behind this same interface; nothing else in a session depends on which one
  * is in use.
@@ -323,7 +323,7 @@ export function redactingLogger(logger: Logger, values: () => readonly string[])
 }
 
 /**
- * Redact secret values from a thrown error in place - message, stack, an `OrcaError`'s details
+ * Redact secret values from a thrown error in place - message, stack, an `OrreryError`'s details
  * (stderr tails among them) and its cause chain - so it can be returned or written as it is.
  */
 export function redactError<E>(error: E, values: readonly string[], seen = new Set<unknown>()): E {
@@ -332,7 +332,7 @@ export function redactError<E>(error: E, values: readonly string[], seen = new S
   const r = <T>(v: T) => redactSecretValues(v, values);
   error.message = r(error.message);
   if (error.stack) error.stack = r(error.stack);
-  if (error instanceof OrcaError && error.details)
+  if (error instanceof OrreryError && error.details)
     Object.defineProperty(error, "details", { value: r(error.details), writable: true, configurable: true });
   if (error.cause !== undefined)
     error.cause = error.cause instanceof Error ? redactError(error.cause, values, seen) : r(error.cause);

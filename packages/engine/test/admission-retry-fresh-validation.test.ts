@@ -2,8 +2,8 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OrcaError } from "@orca/core";
-import { FileExecutionStore, fileStores } from "@orca/store";
+import { OrreryError } from "@orrery/core";
+import { FileExecutionStore, fileStores } from "@orrery/store";
 import type { RetryContext, RetryOperation } from "../../core/src/model/admission-retry.js";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import { RegisteredRetryClaims, canonicalJson } from "../src/admission-retry.js";
@@ -19,14 +19,14 @@ afterEach(async () => {
 });
 
 const faults = {
-  conflict: () => new OrcaError("RETRY_CONFLICT", "Conflict"),
-  limit: () => new OrcaError("RETRY_LIMIT", "Limit"),
+  conflict: () => new OrreryError("RETRY_CONFLICT", "Conflict"),
+  limit: () => new OrreryError("RETRY_LIMIT", "Limit"),
 };
 const authority = { principalId: "alice", workspaceId: "workspace", authorize: async (_command: unknown) => {} };
 type Command = { value: string; payload: { note: string } };
 const command = (value = "original"): Command => ({ value, payload: { note: "original note" } });
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-retry-fresh-engine-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-retry-fresh-engine-"));
   directories.push(dir);
   const execution = new FileExecutionStore(dir);
   const store = new FileRetryClaimStore({ storeDir: dir, execution, faults, lockTimeoutMs: 2_000 });
@@ -55,7 +55,7 @@ describe("registered fresh retry validation", () => {
   it("rejects fresh invalid input without consuming its key, then accepts corrected input", async () => {
     const { claims, store, dir } = await fixture();
     const validate = vi.fn(async (value: Command) => {
-      if (value.value === "invalid") throw new OrcaError("WORKFLOW_INPUT_INVALID", "Invalid fresh input");
+      if (value.value === "invalid") throw new OrreryError("WORKFLOW_INPUT_INVALID", "Invalid fresh input");
     });
     const { op, prepare, recover } = operation(validate);
     const registered = claims.register(op);
@@ -80,7 +80,7 @@ describe("registered fresh retry validation", () => {
     const registered = claims.register(op);
     const first = await claims.execute(registered, command(), { idempotencyKey: "same-key" }, authority);
     validate.mockImplementation(async () => {
-      throw new OrcaError("RUN_STATE", "Boundary has moved");
+      throw new OrreryError("RUN_STATE", "Boundary has moved");
     });
     expect(await claims.execute(registered, command(), { idempotencyKey: "same-key" }, authority)).toEqual({
       ...first,
@@ -142,7 +142,7 @@ describe("registered fresh retry validation", () => {
     const { claims, store } = await fixture();
     let revoked = false;
     const authorize = vi.fn(async (_value: unknown) => {
-      if (revoked) throw new OrcaError("RUN_STATE", "Authority revoked");
+      if (revoked) throw new OrreryError("RUN_STATE", "Authority revoked");
     });
     const validate = vi.fn(async (_value: Command) => {
       revoked = true;
@@ -214,7 +214,7 @@ describe("registered fresh retry validation", () => {
       {
         ...authority,
         authorize: async () => {
-          if (revoked) throw new OrcaError("RUN_STATE", "Authority revoked while waiting");
+          if (revoked) throw new OrreryError("RUN_STATE", "Authority revoked while waiting");
         },
       },
     );
@@ -232,7 +232,7 @@ describe("registered fresh retry validation", () => {
 
 type AdmissionKind = "direct" | "request";
 async function admissionFixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-admission-fresh-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-admission-fresh-"));
   directories.push(dir);
   const f = submissionFixture(fileStores(dir), new FileAdmissionStore(dir), {
     strictInputs: true,
@@ -345,7 +345,7 @@ describe.each(["direct", "request"] as const)("fresh %s admission", (kind) => {
     const f = await admissionFixture();
     let revoked = false;
     const authorize = async () => {
-      if (revoked) throw new OrcaError("RUN_STATE", "Authority revoked");
+      if (revoked) throw new OrreryError("RUN_STATE", "Authority revoked");
     };
     vi.mocked(f.authority.authorize).mockImplementation(authorize);
     f.directAuthority.authorize.mockImplementation(authorize);
@@ -464,7 +464,7 @@ describe.each(["direct", "request"] as const)("fresh %s admission", (kind) => {
       expect(contender.operationId).toBe(first.operationId);
       const record = await f.store.read(first.operationId);
       if (revoked) {
-        const refusal = new OrcaError("RUN_STATE", "Authority revoked after contention");
+        const refusal = new OrreryError("RUN_STATE", "Authority revoked after contention");
         vi.mocked(f.authority.authorize).mockRejectedValueOnce(refusal);
         f.directAuthority.authorize.mockRejectedValueOnce(refusal);
         await expect(other.submit(kind)).rejects.toBe(refusal);
@@ -485,7 +485,7 @@ describe.each(["direct", "request"] as const)("fresh %s admission", (kind) => {
     const f = await admissionFixture();
     f.capture
       .mockImplementationOnce(f.generations.captureLaunch)
-      .mockRejectedValueOnce(new OrcaError("CONFIG_STALE", "generation moved after claim publication"));
+      .mockRejectedValueOnce(new OrreryError("CONFIG_STALE", "generation moved after claim publication"));
     await expect(f.submit(kind)).rejects.toMatchObject({ code: "CONFIG_STALE" });
     const [operationId] = await f.store.batch();
     expect(operationId).toBeDefined();

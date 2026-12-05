@@ -28,8 +28,8 @@
  *   (#171). Each of those is in the palette as well.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
-import type { ConnectionState } from "@orca/design";
-import type { DecisionView, ItemClassification, PlanItemView, RiskView } from "@orca/protocol";
+import type { ConnectionState } from "@orrery/design";
+import type { DecisionView, ItemClassification, PlanItemView, RiskView } from "@orrery/protocol";
 import { useKeyboard } from "../keyboard-context.js";
 import { PaneSplitter } from "../chrome/pane-splitter.js";
 import { StateView, Text, textClass, type Crumb, type HeaderMode } from "../ui/index.js";
@@ -95,9 +95,9 @@ export interface PlanSurfaceProps {
   connection: ConnectionState;
   /** What the daemon says it can do. Absent `plan.read` means it serves no plan. */
   capabilities: readonly string[];
-  /** `orca://item/<slug-or-id>` — select that item and open its explanation. */
+  /** `orrery://item/<slug-or-id>` — select that item and open its explanation. */
   open?: string | undefined;
-  /** `orca://plan?mode=<mode>&focus=<id>` — land on a mode, with that item or node selected. */
+  /** `orrery://plan?mode=<mode>&focus=<id>` — land on a mode, with that item or node selected. */
   focus?: { mode?: string | undefined; id?: string | undefined } | undefined;
   onHeader?: (header: PlanHeader) => void;
   /**
@@ -261,7 +261,7 @@ function PlanBody({
     setSelectedId(itemId);
   }, []);
 
-  /* A link that arrived. `orca://item/<slug-or-id>` selects the item and opens the
+  /* A link that arrived. `orrery://item/<slug-or-id>` selects the item and opens the
      explanation, which is the information architecture's promise for that URL — so it
      lands once the table has the row. When the plan does not have it, the chrome says which
      id the link was holding (`onMissing`), and only once the answer is certain: the whole
@@ -301,7 +301,7 @@ function PlanBody({
     setExplainFor(match.id);
   }, [open, held, complete, reportMissing]);
 
-  /* `orca://plan?mode=deps&focus=<id>`: the mode, and the item (id or slug) or the node it
+  /* `orrery://plan?mode=deps&focus=<id>`: the mode, and the item (id or slug) or the node it
      names. Once per link, for the same reason as above. */
   const focusKey = focus === undefined ? undefined : `${focus.mode ?? ""}|${focus.id ?? ""}`;
   const focused = useRef<string | undefined>(undefined);
@@ -345,13 +345,13 @@ function PlanBody({
     let live = true;
     setLines(undefined);
     setExplainError(undefined);
-    void window.orca.plan.explain({ planId, workItemId: explainFor }).then((result) => {
+    void window.orrery.plan.explain({ planId, workItemId: explainFor }).then((result) => {
       if (!live) return;
       /* A daemon that cannot explain an item says so as a protocol error, and the popover
          says the code rather than inventing a reason the scheduler never gave (rule 12) —
          but it says it *as an error*, not as a line. The lines are the scheduler's own
          account and each one is a row a person can copy; a failure folded in among them
-         would be a sentence ORCA never wrote, carried off on the clipboard as though it
+         would be a sentence Orrery never wrote, carried off on the clipboard as though it
          had. So the two are held apart here and drawn apart in `Explanation`. */
       if (result.ok) setLines(result.result.lines);
       else setExplainError(`${result.error.code}: ${result.error.message}`);
@@ -403,9 +403,9 @@ function PlanBody({
   const actions = useMemo(
     () =>
       plan === undefined ? null : (
-        // The plan's key, in mono: it is what `orca plan --plan <key>` takes, so it is
-        // ORCA's own name for this object rather than prose about it (rule 8).
-        <span className={`orca-id ${textClass("mono-id")}`}>{plan.key}</span>
+        // The plan's key, in mono: it is what `orrery plan --plan <key>` takes, so it is
+        // Orrery's own name for this object rather than prose about it (rule 8).
+        <span className={`orrery-id ${textClass("mono-id")}`}>{plan.key}</span>
       ),
     [plan],
   );
@@ -511,7 +511,7 @@ function PlanBody({
       <StateView
         kind="empty"
         title="No plan in this store"
-        body="Decompose a request with orca plan, and what is coming appears here."
+        body="Decompose a request with orrery plan, and what is coming appears here."
       />
     );
   }
@@ -530,19 +530,19 @@ function PlanBody({
   }
 
   return (
-    <div className="orca-plan">
+    <div className="orrery-plan">
       {/* Last-known data, said out loud: the values stay and drop to `opacity-stale`, the
           banner says not to trust their freshness. */}
       {!live && (
-        <div className={`orca-banner ${textClass("caption")} orca-banner--stale`} role="status">
+        <div className={`orrery-banner ${textClass("caption")} orrery-banner--stale`} role="status">
           <Text style="caption">Not connected — this is the last the daemon said about this plan.</Text>
         </div>
       )}
 
       {/* Disconnected: the values stay and go quiet at `opacity-stale`, the labels do not
-          (docs/design/40-connection-states.md). `.orca-stale-value` is the component
+          (docs/design/40-connection-states.md). `.orrery-stale-value` is the component
           layer's class for exactly that, so no second opacity is stated here. */}
-      <div className={live ? "orca-plan__body" : "orca-plan__body orca-stale-value"}>
+      <div className={live ? "orrery-plan__body" : "orrery-plan__body orrery-stale-value"}>
         <PlanSidebar
           plan={plan}
           filters={filters}
@@ -559,12 +559,12 @@ function PlanBody({
             is the one rail whose right width is not the design's to know. */}
         <PaneSplitter boundary="plan-rail" label="Resize the requests rail" />
 
-        <div className="orca-plan__pane">
+        <div className="orrery-plan__pane">
           {mode === "schedule" ? (
             <>
-              <div className="orca-plan__bar">
+              <div className="orrery-plan__bar">
                 <input
-                  className={`orca-input ${textClass("mono-body")} orca-plan__text`}
+                  className={`orrery-input ${textClass("mono-body")} orrery-plan__text`}
                   type="search"
                   value={filters.text}
                   aria-label="Filter work items"
@@ -572,7 +572,7 @@ function PlanBody({
                   onChange={(event) => setFilters((current) => ({ ...current, text: event.target.value }))}
                 />
                 {/* "Load more" is here rather than as a last row in the table, for the two
-                    reasons the journal's "Load earlier" is: `.orca-list__scroller` is an
+                    reasons the journal's "Load earlier" is: `.orrery-list__scroller` is an
                     overflow container and a control inside one is clipped by it, and a row
                     that is not a work item would be a row of a different height in a list
                     whose whole arithmetic is `--row-h` (rule 9). The page is appended in
@@ -580,14 +580,14 @@ function PlanBody({
                 {hasMore && (
                   <button
                     type="button"
-                    className={`orca-btn ${textClass("caption")} orca-btn--ghost orca-btn--sm`}
+                    className={`orrery-btn ${textClass("caption")} orrery-btn--ghost orrery-btn--sm`}
                     onClick={feed.loadMore}
                     disabled={loadingMore}
                   >
                     {loadingMore ? "Loading more items" : "Load more items"}
                   </button>
                 )}
-                <Text style="caption" className="orca-plan__count">
+                <Text style="caption" className="orrery-plan__count">
                   {countLabel(visible.length, total)}
                 </Text>
               </div>
@@ -710,7 +710,7 @@ function ScheduleBody(props: ScheduleBodyProps): JSX.Element {
       <StateView
         kind="empty"
         title="No work items yet"
-        body="Decompose a request with orca plan, and the schedule appears here."
+        body="Decompose a request with orrery plan, and the schedule appears here."
       />
     );
   }

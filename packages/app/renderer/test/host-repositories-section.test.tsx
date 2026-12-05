@@ -23,7 +23,7 @@ vi.mock("../src/config/configuration-studio-context.js", () => ({ useConfigurati
 
 const { HostRepositoriesSection, workspacePlan } = await import("../src/config/host-repositories-section.js");
 
-const checkout = "/home/a/.local/share/orca-server/checkouts/app";
+const checkout = "/home/a/.local/share/orrery-server/checkouts/app";
 const app: HostRepositoryView = {
   name: "app",
   checkout,
@@ -56,7 +56,7 @@ function connect(repositories: HostRepositoryView[], profile?: typeof lab) {
         replies.push((value) => resolve({ ok: true, value })),
       ),
   );
-  vi.stubGlobal("orca", {
+  vi.stubGlobal("orrery", {
     daemonConnection: {
       read: () => snapshot,
       subscribe: (listener: (target: DaemonTargetSnapshot) => void) => {

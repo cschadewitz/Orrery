@@ -15,7 +15,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), "orca-intent-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-intent-"));
   dirs.push(dir);
   const path = join(dir, "intent.enc");
   const key = randomBytes(32);

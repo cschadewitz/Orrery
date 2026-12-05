@@ -7,7 +7,7 @@
  * - **It is a grid of cards grouped by host, not a list of rows.** A run list is long and
  *   homogeneous, which is what `VirtualList` is for; the agents are a handful of configured
  *   processes and each one has four or five things to say, so the shape is the design
- *   system's `.orca-agent` card. Grouping is by `hostId` because "which machine is not
+ *   system's `.orrery-agent` card. Grouping is by `hostId` because "which machine is not
  *   answering" is the question a person brings to this screen, and a host that has stopped
  *   answering takes its whole group down together.
  * - **Nothing polls.** The list is read once and every later change arrives as an
@@ -40,7 +40,7 @@
  *   the daemon will refuse says so on the control instead (`releaseRefusal`).
  *
  * And one thing the issue asked for that cannot be built: **an auto-approval count.** Nothing
- * in ORCA counts how often a permission rule fired — `decidePermission` runs per tool call
+ * in Orrery counts how often a permission rule fired — `decidePermission` runs per tool call
  * and keeps no total, on the wire or off it — so there is no number to put beside a policy
  * (RULES.md rule 12).
  */
@@ -56,8 +56,8 @@ import {
   type FocusEvent as ReactFocusEvent,
   type JSX,
 } from "react";
-import { CHROME_GLYPHS, type ConnectionState } from "@orca/design";
-import { AGENTS_PING_METHOD, CLAIMS_RELEASE_METHOD, type ClaimView } from "@orca/protocol";
+import { CHROME_GLYPHS, type ConnectionState } from "@orrery/design";
+import { AGENTS_PING_METHOD, CLAIMS_RELEASE_METHOD, type ClaimView } from "@orrery/protocol";
 import { useMethodPresent, useWritability } from "../chrome/use-connection.js";
 import { useKeyboard } from "../keyboard-context.js";
 import { scopeProps } from "../keyboard-map.js";
@@ -100,21 +100,21 @@ export interface AgentsSurfaceProps {
   /** Whether the daemon is answering. A screen nobody is updating says so rather than lying. */
   connection: ConnectionState;
   /**
-   * Open an `orca://` URL — the chrome's route table (#165). The policy panel uses it to
+   * Open an `orrery://` URL — the chrome's route table (#165). The policy panel uses it to
    * send a person to Configuration, where an edit to a *configured* rule is reviewed and saved.
    */
   onOpen?: (url: string) => void;
-  /** The agent whose permissions a link named (`orca://agent/<id>/permissions`, #1365). */
+  /** The agent whose permissions a link named (`orrery://agent/<id>/permissions`, #1365). */
   openPermissions?: string;
   /** A new object per delivered link, so the same link opens the panel again after it was closed. */
   openRequest?: object;
   /**
-   * `orca://connect` (#1371): open "Connect an agent". A new value each navigation, so the
+   * `orrery://connect` (#1371): open "Connect an agent". A new value each navigation, so the
    * palette command opens it again after it was closed.
    */
   connect?: object;
   /**
-   * `orca://agent/<id>` (#1369): the card to scroll to, focus and select. The route object,
+   * `orrery://agent/<id>` (#1369): the card to scroll to, focus and select. The route object,
    * a new one per navigation, so the same link followed twice lands twice.
    */
   focus?: { agentId: string } | undefined;
@@ -152,7 +152,7 @@ function AgentsView({
   const live = connection === "live";
   const canRelease = useMethodPresent(CLAIMS_RELEASE_METHOD);
   const pingPresent = useMethodPresent(AGENTS_PING_METHOD);
-  const canTest = pingPresent && window.orca.agents.ping !== undefined;
+  const canTest = pingPresent && window.orrery.agents.ping !== undefined;
   const writability = useWritability();
   /* Not `writability` itself: a live daemon with no run control still answers a ping. */
   const testBlocked = live ? undefined : writability.can ? "the daemon is not answering" : writability.reason;
@@ -193,24 +193,24 @@ function AgentsView({
   return (
     /* The scope the two keyless commands register in: they are actions on an object on this
        screen, and `card` is the scope the palette ranks first when focus is on one. */
-    <div className="orca-agents" {...scopeProps("card")}>
+    <div className="orrery-agents" {...scopeProps("card")}>
       {/* Last-known data, said out loud: the values stay, the banner says not to trust their
           freshness (docs/design/40-connection-states.md). */}
       {!live && state.phase === "ready" && (
-        <div className={`orca-banner ${textClass("caption")} orca-banner--stale`} role="status">
+        <div className={`orrery-banner ${textClass("caption")} orrery-banner--stale`} role="status">
           <Text style="caption">Not connected — this is the last the daemon said about these agents.</Text>
         </div>
       )}
 
-      <div className="orca-agents__summary">
+      <div className="orrery-agents__summary">
         {state.phase === "ready" && <Text style="caption">{countLabel(state.agents.length, groups.length)}</Text>}
-        <span className="orca-spacer" />
+        <span className="orrery-spacer" />
         <Button size="sm" tone="primary" onClick={openConnect} disabled={connecting}>
           Connect an agent
         </Button>
       </div>
 
-      <div className={panelOpen ? "orca-agents__split orca-agents__split--panel" : "orca-agents__split"}>
+      <div className={panelOpen ? "orrery-agents__split orrery-agents__split--panel" : "orrery-agents__split"}>
         <Body
           state={state}
           groups={groups}
@@ -313,7 +313,7 @@ function Body({
   }
 
   return (
-    <div className="orca-agents__body">
+    <div className="orrery-agents__body">
       {groups.map((group) => (
         <HostSection
           key={group.hostId}
@@ -350,25 +350,25 @@ function HostSection({
   const count = counted(group.agents.length, "agent");
 
   return (
-    <section className="orca-agents__host" aria-label={`Host ${group.hostId || "unknown"}`}>
-      <div className="orca-agents__host-head">
+    <section className="orrery-agents__host" aria-label={`Host ${group.hostId || "unknown"}`}>
+      <div className="orrery-agents__host-head">
         {/* A host id is an id, so it is mono (rule 8) — one type class per element, which is
             why this is an `h2` with `mono-strong` rather than a `Text style="heading"`. An
             agent whose host has left the config has no id at all, and the heading says so
             rather than leaving the group nameless (rule 12). */}
-        <h2 className={`orca-agents__host-id ${textClass("mono-strong")}`}>
+        <h2 className={`orrery-agents__host-id ${textClass("mono-strong")}`}>
           {group.hostId === "" ? "No configured host" : group.hostId}
         </h2>
         {transport !== undefined && (
-          <Text style="caption" className="orca-agents__transport">
+          <Text style="caption" className="orrery-agents__transport">
             {transport}
           </Text>
         )}
-        <Text style="caption" className="orca-agents__host-count">
+        <Text style="caption" className="orrery-agents__host-count">
           {count}
         </Text>
       </div>
-      <div className="orca-agents__grid">
+      <div className="orrery-agents__grid">
         {group.agents.map((agent) => (
           <AgentCard
             key={agent.id}
@@ -492,12 +492,12 @@ function Claims({ claims, asOf, live, feed, canRelease }: ClaimsProps): JSX.Elem
     /* Focusable from script and never a `Tab` stop: it is where focus goes when the last row
        leaves, so a person lands on the heading of the list they were in and on the line saying
        it is now empty. */
-    <section ref={section} className="orca-agents__claims" aria-label="Claimed work" tabIndex={-1}>
-      <div className="orca-agents__host-head">
+    <section ref={section} className="orrery-agents__claims" aria-label="Claimed work" tabIndex={-1}>
+      <div className="orrery-agents__host-head">
         <Text style="heading" as="h2">
           Claimed work
         </Text>
-        <Text style="caption" className="orca-agents__host-count">
+        <Text style="caption" className="orrery-agents__host-count">
           {/* Read once with the list and not moved by a push: a claim changes when a run
               takes or releases one, which is not a change in agent health. */}
           as of <Time at={new Date(asOf)} show={live ? "both" : "absolute"} />
@@ -510,17 +510,17 @@ function Claims({ claims, asOf, live, feed, canRelease }: ClaimsProps): JSX.Elem
            half is the useful half. It names its work item, so it reads without the row. */
         <Text
           style="caption"
-          className={`orca-agents__claims-note${orphaned.failed ? " orca-agents__claims-note--failed" : ""}`}
+          className={`orrery-agents__claims-note${orphaned.failed ? " orrery-agents__claims-note--failed" : ""}`}
         >
           {orphaned.message}
         </Text>
       )}
       {claims.length === 0 ? (
-        <Text style="caption" className="orca-agents__none">
+        <Text style="caption" className="orrery-agents__none">
           Nothing is claimed right now.
         </Text>
       ) : (
-        <ul ref={list} className="orca-agents__claim-list">
+        <ul ref={list} className="orrery-agents__claim-list">
           {claims.map((claim) => (
             <ClaimRow
               key={claimKey(claim)}
@@ -690,11 +690,11 @@ function ClaimRow({
   };
 
   const className = [
-    "orca-agents__claim",
+    "orrery-agents__claim",
     /* The two-line variant only where there is a second line to draw — the consequence while
        the row asks, or a release's result after it — never a row that grew (rule 9). */
-    asking || note !== undefined ? "orca-agents__claim--note" : "",
-    asking ? "orca-agents__claim--armed" : "",
+    asking || note !== undefined ? "orrery-agents__claim--note" : "",
+    asking ? "orrery-agents__claim--armed" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -704,7 +704,7 @@ function ClaimRow({
       {/* The work item by the name a person knows it by, then its token — never a raw id
           column first: three items minted in one millisecond printed as three identical
           26-character heads. An item with no title is its token alone. */}
-      <span className={`orca-agents__claim-title ${textClass("label")}`} title={claim.workItem?.title}>
+      <span className={`orrery-agents__claim-title ${textClass("label")}`} title={claim.workItem?.title}>
         <ObjectId
           id={id}
           kind="workItem"
@@ -718,7 +718,7 @@ function ClaimRow({
       <StatusChip status={claim.owner.status} aligned />
       {/* The run holding it, the same way: its name, then its token — runs of one workflow
           share a name, and the token is what tells them apart. */}
-      <span className={`orca-agents__claim-run ${textClass("label")}`}>
+      <span className={`orrery-agents__claim-run ${textClass("label")}`}>
         <ObjectId
           id={claim.owner.runId}
           kind="run"
@@ -733,23 +733,23 @@ function ClaimRow({
              Keep hears what is being asked and what it would do. */
           <span
             role="group"
-            className="orca-agents__claim-ask"
+            className="orrery-agents__claim-ask"
             aria-label={`Release ${subject.text}?`}
             aria-describedby={consequenceId}
           >
-            <Button size="sm" className="orca-agents__claim-keep" data-release-keep="" onClick={() => disarm(true)}>
+            <Button size="sm" className="orrery-agents__claim-keep" data-release-keep="" onClick={() => disarm(true)}>
               Keep
             </Button>
             <Button
               size="sm"
               tone="danger"
-              className="orca-agents__claim-confirm"
+              className="orrery-agents__claim-confirm"
               aria-label={`Confirm release of ${subject.text}`}
               aria-describedby={consequenceId}
               onClick={confirm}
             >
               {/* Decorative: the words say it, and colour is not the only channel. */}
-              <span className="orca-agents__claim-glyph" aria-hidden="true">
+              <span className="orrery-agents__claim-glyph" aria-hidden="true">
                 {CHROME_GLYPHS.danger}
               </span>
               Confirm release
@@ -758,7 +758,7 @@ function ClaimRow({
         ) : (
           <Button
             size="sm"
-            className="orca-agents__claim-release"
+            className="orrery-agents__claim-release"
             data-release-trigger=""
             /* Named by the work, not the id: ten rows of "Release" are ten identical
                controls, and the title is what a person knows the work by. */
@@ -773,7 +773,7 @@ function ClaimRow({
       {asking ? (
         <span
           id={consequenceId}
-          className={`orca-agents__claim-note orca-agents__claim-consequence ${textClass("caption")}`}
+          className={`orrery-agents__claim-note orrery-agents__claim-consequence ${textClass("caption")}`}
           title={phraseText(consequence)}
         >
           {consequence.map((phrase, at) =>
@@ -785,7 +785,7 @@ function ClaimRow({
            said it into the app's one announcer. */
         note !== undefined && (
           <span
-            className={`orca-agents__claim-note ${textClass("caption")}${note.failed ? " orca-agents__claim-note--failed" : ""}`}
+            className={`orrery-agents__claim-note ${textClass("caption")}${note.failed ? " orrery-agents__claim-note--failed" : ""}`}
           >
             {note.message}
           </span>

@@ -8,7 +8,7 @@ import { DEFAULT_PREFERENCES, mergePreferences, PreferencesSchema } from "../src
 describe("preferences", () => {
   let dir: string;
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "orca-prefs-"));
+    dir = mkdtempSync(join(tmpdir(), "orrery-prefs-"));
   });
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });

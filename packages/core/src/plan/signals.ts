@@ -38,9 +38,11 @@ export function slugify(text: string): string {
     text
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
+      // `[^a-z0-9]+` left no run of dashes longer than one, so trimming one dash is enough
+      // and keeps every regex here linear.
+      .replace(/^-|-$/g, "")
       .slice(0, SLUG_MAX_LENGTH)
-      .replace(/-+$/, "") || "item"
+      .replace(/-$/, "") || "item"
   );
 }
 

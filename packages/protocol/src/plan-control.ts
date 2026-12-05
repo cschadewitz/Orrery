@@ -10,7 +10,7 @@
  * They are not, however, guarded by a run lease, because a plan is not a run. What serialises
  * them is `PlanService`'s own per-plan lock, and the journal records who did each one:
  * `PlanOrigin { kind: "human", actor }`, with the daemon as the actor. A plan write from here
- * is therefore exactly `orca plan waive|decide|risk` with a different actor string.
+ * is therefore exactly `orrery plan waive|decide|risk` with a different actor string.
  *
  * **A decided decision is reopened explicitly, never overwritten** (#104). `decisions.decide`
  * on a decision already decided *differently* re-decides it and says so in the journal;
@@ -20,7 +20,7 @@
  */
 import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
-import { RiskStatusSchema } from "@orca/core/schemas";
+import { RiskStatusSchema } from "@orrery/core/schemas";
 import { DecisionViewSchema, DependencyViewSchema, RiskViewSchema } from "./plan.js";
 
 export const DEPENDENCIES_WAIVE_METHOD = "dependencies.waive";
@@ -33,7 +33,7 @@ export const RISKS_UPDATE_METHOD = "risks.update";
 /**
  * Waive a dependency: a person saying "this no longer has to hold". It is the one dependency
  * status a human sets - `satisfied` and `failed` are the scheduler's to decide from the plan
- * - and it is irreversible from here on the same grounds `orca plan waive` is: the way back
+ * - and it is irreversible from here on the same grounds `orrery plan waive` is: the way back
  * is to add the dependency again, which the journal then shows as two acts and not one.
  */
 export const DependenciesWaiveParamsSchema = z.object({

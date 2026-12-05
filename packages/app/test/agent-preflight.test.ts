@@ -17,7 +17,7 @@ afterEach(async () => {
   for (const path of roots.splice(0)) await rm(path, { recursive: true, force: true });
 });
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "orca-preflight-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-preflight-"));
   roots.push(root);
   const bin = join(root, "Tools α with spaces");
   await mkdir(bin);
@@ -259,7 +259,7 @@ it("for driver codex-app-server, compares the executable's bytes with the pinned
   // without the driver, a command named codex gets no pin check
   expect((await inspectLocalTool({ id: "codex", command, env: {} })).evidence.codexPin).toBeUndefined();
 });
-it("bounds the Codex pin check, and skips it where ORCA pinned no build", async () => {
+it("bounds the Codex pin check, and skips it where Orrery pinned no build", async () => {
   const { createHash } = await import("node:crypto");
   const f = await fixture();
   const command = join(f.bin, "codex");

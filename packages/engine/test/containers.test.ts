@@ -1,7 +1,7 @@
 /** Loops, parallel branches, sub-workflows, set/decision nodes, cancellation and resume - no agents involved. */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost } from "@orca/agents";
-import { FakeClock, parseWorkflow, TemplateRegistry, WorkflowRegistry, type OrcaError } from "@orca/core";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
+import { FakeClock, parseWorkflow, TemplateRegistry, WorkflowRegistry, type OrreryError } from "@orrery/core";
 import {
   LocalWorkspaceProvider,
   Orchestrator,
@@ -12,8 +12,8 @@ import {
   completed,
   type HumanInputPort,
   type OrchestratorOptions,
-} from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 /** How often each custom node ran, across every orchestrator created by `make`. Reset per `make`. */
 const calls = { record: 0, hang: 0 };
@@ -556,7 +556,7 @@ edges: [{ from: s, to: loop }, { from: loop, to: e }]
     expect(gate.nodeId).toBe("gate");
     expect(gate.status).toBe("cancelled");
     expect(state.humanInputs[query!.id]?.answer).toBeUndefined();
-    // The parked question is dropped, not left dangling for a later `orca answer`.
+    // The parked question is dropped, not left dangling for a later `orrery answer`.
     expect(await orchestrator.pendingInputs()).toEqual([]);
     await expect(orchestrator.answer(query!.id, "approve")).rejects.toThrow(/no pending human input/);
     const types = (await orchestrator.events(runId)).map((e) => e.type);
@@ -715,7 +715,7 @@ async function reviewInterruptedChild(
   const before = await second.orchestrator.events(runId);
   const refusal = await second.orchestrator.run(runId).then(
     () => undefined,
-    (e: unknown) => e as OrcaError,
+    (e: unknown) => e as OrreryError,
   );
   expect(refusal).toMatchObject({ code: "EFFECT_REVIEW_REQUIRED", details: { runId: childRunId } });
   expect(await second.orchestrator.events(runId)).toHaveLength(before.length);

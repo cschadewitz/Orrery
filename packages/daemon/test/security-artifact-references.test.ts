@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
 import { afterEach, describe, expect, it } from "vitest";
-import { fileStores } from "@orca/store";
-import { type PlanEventInput } from "@orca/core";
-import { CredentialStore, OwnershipStore, orchestratorResolver, startDaemon } from "@orca/daemon";
+import { fileStores } from "@orrery/store";
+import { type PlanEventInput } from "@orrery/core";
+import { CredentialStore, OwnershipStore, orchestratorResolver, startDaemon } from "@orrery/daemon";
 import {
   EventAppendedParamsSchema,
   JournalListResultSchema,
@@ -14,7 +14,7 @@ import {
   RunsGetResultSchema,
   type RunsEventsResult,
   type RunsGetResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { harness, recordGateArtifact, type Harness } from "./security-harness.js";
 import { planFixture } from "./plan-fixture.js";
 
@@ -117,7 +117,7 @@ describe("artifact-reference projections", () => {
   it.each(["owned", "all"] as const)(
     "withholds IDs with %s run scope over HTTP/WS/live/replay without changing durable history",
     async (runs) => {
-      const dir = await mkdtemp(join(tmpdir(), "orca-artifact-references-"));
+      const dir = await mkdtemp(join(tmpdir(), "orrery-artifact-references-"));
       closers.push(() => rm(dir, { recursive: true, force: true }));
       const h = await harness({}, fileStores(dir));
       closers.push(() => h.close());
@@ -224,7 +224,7 @@ describe("plan journal artifact-reference projections", () => {
     });
     const owner = await credentials.issue({ principal: "owner", preset: "owner" });
     const daemon = await startDaemon({
-      orcaVersion: "artifact-test",
+      orreryVersion: "artifact-test",
       capabilities: ["plan.read"],
       reads: fixture.reads,
       source: fixture.orchestrator,

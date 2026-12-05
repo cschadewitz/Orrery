@@ -9,12 +9,12 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { RemoteDaemonSpecSchema, type OrcaConfig, type RemoteDaemonSpec } from "@orca/core";
+import { RemoteDaemonSpecSchema, type OrreryConfig, type RemoteDaemonSpec } from "@orrery/core";
 import {
   RemotesBindingResultSchema,
   RemotesEnrollParamsSchema,
   RemotesTailnetBindingResultSchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { remotesModel, type RemotesSource } from "../src/index.js";
 import { methodsFor } from "../src/methods.js";
 
@@ -27,18 +27,18 @@ const KEY = `SHA256:${"A".repeat(43)}`;
 const token = (id: string) => `orca1.${id}.${"s".repeat(43)}`;
 
 function source(remotes: RemoteDaemonSpec[], onCredentialCheck?: RemotesSource["onCredentialCheck"]) {
-  const dir = mkdtempSync(join(tmpdir(), "orca-remotes-binding-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-remotes-binding-"));
   dirs.push(dir);
   const config = {
     remotes,
-    agents: [{ id: "b", type: "orca-daemon", profile: "build-box", workflow: "build" }],
-  } as unknown as Pick<OrcaConfig, "remotes" | "agents">;
+    agents: [{ id: "b", type: "orrery-daemon", profile: "build-box", workflow: "build" }],
+  } as unknown as Pick<OrreryConfig, "remotes" | "agents">;
   let principals = 0;
   let tunnels = 0;
   const s: RemotesSource = {
     configDir: dir,
     config: () => config,
-    receiptsDir: join(dir, ".orca", "delegations"),
+    receiptsDir: join(dir, ".orrery", "delegations"),
     principal: async () => {
       principals++;
       return "delegate-test";
@@ -82,7 +82,7 @@ describe("remotes.binding (#1229)", () => {
     const seen = new Set([at()]);
     for (const over of [
       { destination: "ci@other.example" },
-      { serverCommand: "/opt/orca/bin/orca-cli" },
+      { serverCommand: "/opt/orrery/bin/orrery" },
       { credentialFile: "auth/elsewhere.token" },
     ]) {
       config.remotes[0] = spec(over);
@@ -221,12 +221,12 @@ describe("a remote bound to a tailnet node (#1229, 2.21)", () => {
   const boundSpec = () => spec({ tailnet: { node: "nBuild1", name: "build.example" } });
   let saved: string | undefined;
   beforeEach(() => {
-    saved = process.env.ORCA_EXPERIMENTAL;
-    process.env.ORCA_EXPERIMENTAL = "tailnet-hosts";
+    saved = process.env.ORRERY_EXPERIMENTAL;
+    process.env.ORRERY_EXPERIMENTAL = "tailnet-hosts";
   });
   afterEach(() => {
-    if (saved === undefined) delete process.env.ORCA_EXPERIMENTAL;
-    else process.env.ORCA_EXPERIMENTAL = saved;
+    if (saved === undefined) delete process.env.ORRERY_EXPERIMENTAL;
+    else process.env.ORRERY_EXPERIMENTAL = saved;
   });
 
   it("is reviewed only through remotes.tailnetBinding, which names its node", () => {
@@ -263,7 +263,7 @@ describe("a remote bound to a tailnet node (#1229, 2.21)", () => {
     const { model } = source([spec()]);
     const ctx = { remotes: model } as unknown as Parameters<typeof methodsFor>[0];
     expect(Object.keys(methodsFor(ctx))).toContain("remotes.tailnetBinding");
-    delete process.env.ORCA_EXPERIMENTAL;
+    delete process.env.ORRERY_EXPERIMENTAL;
     expect(Object.keys(methodsFor(ctx))).not.toContain("remotes.tailnetBinding");
     expect(Object.keys(methodsFor(ctx))).toContain("remotes.binding");
   });

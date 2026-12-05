@@ -3,7 +3,7 @@ import {
   ConfigApplyResultSchema,
   OperatorPreflightResultSchema,
   WorkflowsValidateInputsResultSchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { DaemonClient } from "../src/client/daemon-client.js";
 
 describe("configuration and coherent launch client bindings", () => {

@@ -5,9 +5,9 @@ import { existsSync, constants } from "node:fs";
 import { access, mkdir, stat } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { join, resolve } from "node:path";
-import { OrcaError, type OrcaConfig, type SubmissionAuthority } from "@orca/core";
-import type { Orchestrator } from "@orca/engine";
-import { workspaceIdentity } from "@orca/store";
+import { OrreryError, type OrreryConfig, type SubmissionAuthority } from "@orrery/core";
+import type { Orchestrator } from "@orrery/engine";
+import { workspaceIdentity } from "@orrery/store";
 import {
   Authorizer,
   CredentialStore,
@@ -19,10 +19,10 @@ import {
   submissionAuthority,
   directAdmissionAuthority,
   orchestratorResolver,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 export async function localSubmissionAuthority(
   app: {
-    config: OrcaConfig;
+    config: OrreryConfig;
     configDir: string;
     orchestrator: Orchestrator;
   },
@@ -41,7 +41,7 @@ export async function localSubmissionAuthority(
     const token = readLocalToken(tokenFile);
     const authenticated = token ? credentials.authenticate(token) : undefined;
     if (!authenticated?.ok || !authenticated.principal.credentialId)
-      throw new OrcaError("RUN_STATE", "a current local client credential is required");
+      throw new OrreryError("RUN_STATE", "a current local client credential is required");
     const principal = authenticated.principal;
     const credentialId = principal.credentialId!;
     const factory = mode === "request" ? submissionAuthority : directAdmissionAuthority;
@@ -51,7 +51,7 @@ export async function localSubmissionAuthority(
       authorizer: new Authorizer({ resolver: orchestratorResolver(app.orchestrator), ownership }),
       principal: async () => {
         const current = credentials.current(credentialId);
-        if (!current.ok) throw new OrcaError("RUN_STATE", "local client authority is unavailable");
+        if (!current.ok) throw new OrreryError("RUN_STATE", "local client authority is unavailable");
         return current.principal;
       },
     });
@@ -59,7 +59,7 @@ export async function localSubmissionAuthority(
       ...authority,
       authorize: (command) =>
         authority.authorize(
-          command as import("@orca/core").SubmissionCommand & import("@orca/core").DirectAdmissionCommand,
+          command as import("@orrery/core").SubmissionCommand & import("@orrery/core").DirectAdmissionCommand,
         ),
     };
     bindLocalAdmissionExecution(app.orchestrator, mode, local);
@@ -75,12 +75,12 @@ export async function localSubmissionAuthority(
       existsSync(tokenFile) ||
       existsSync(credentialsFile)
     )
-      throw new OrcaError("RUN_STATE", "local process authority changed; restart the command");
+      throw new OrreryError("RUN_STATE", "local process authority changed; restart the command");
     for (const dir of [app.configDir, storeDir]) {
       await access(dir, constants.R_OK | constants.W_OK | constants.X_OK);
       const owner = await stat(dir);
       if (process.platform !== "win32" && owner.uid !== localUser.uid)
-        throw new OrcaError("RUN_STATE", "local submission requires the workspace owner");
+        throw new OrreryError("RUN_STATE", "local submission requires the workspace owner");
     }
   };
   await verify();
@@ -96,11 +96,11 @@ export async function localSubmissionAuthority(
     onRunAdmitted: async (runId) => {
       await verify();
       const existing = ownership.owner(runId);
-      if (existing && existing !== principalId) throw new OrcaError("RUN_STATE", "run ownership changed");
+      if (existing && existing !== principalId) throw new OrreryError("RUN_STATE", "run ownership changed");
       ownership.record(runId, principalId);
       await ownership.flush(runId);
       if (ownership.owner(runId) !== principalId)
-        throw new OrcaError("STORE_WRITE", "Request ownership could not be persisted");
+        throw new OrreryError("STORE_WRITE", "Request ownership could not be persisted");
     },
   };
   bindLocalAdmissionExecution(app.orchestrator, mode, local);
@@ -117,14 +117,14 @@ export function authorityForNewLocalIntent(
   return async () => {
     const current = await localSubmissionAuthority(app);
     if (current.workspaceId !== initial.workspaceId || current.actor.principalId !== initial.actor.principalId)
-      throw new OrcaError("RUN_STATE", "local submission principal changed; restart the client");
+      throw new OrreryError("RUN_STATE", "local submission principal changed; restart the client");
     return current;
   };
 }
 
 export async function localDirectAdmissionAuthority(
   app: Parameters<typeof localSubmissionAuthority>[0],
-): Promise<import("@orca/core").DirectAdmissionAuthority> {
+): Promise<import("@orrery/core").DirectAdmissionAuthority> {
   const authority = await localSubmissionAuthority(app, "direct");
   return { ...authority, authorize: (command) => authority.authorize({ title: "", body: "", ...command }) };
 }

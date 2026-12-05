@@ -1,13 +1,13 @@
 # SQLite metadata backend (#339)
 
 `sqliteStores(dir)` (`packages/store/src/sqlite/`) is a durable store backend that
-keeps ORCA's metadata in one SQLite database, `<dir>/metadata.sqlite`, and keeps
+keeps Orrery's metadata in one SQLite database, `<dir>/metadata.sqlite`, and keeps
 everything large or encrypted where it already is. It implements the #338 store
 contracts and passes the same conformance suite as the memory and file backends
 (`packages/store/test/conformance/`), with the capability matrix in
 `docs/contracts/store-contracts-v1.md`.
 
-It is **not the default**. A workspace runs on it only after `orca store sqlite
+It is **not the default**. A workspace runs on it only after `orrery store sqlite
 convert` has converted its store into a SQLite store of its own (see [Choosing
 SQLite for a workspace](#choosing-sqlite-for-a-workspace)); every other store stays on
 files.
@@ -73,7 +73,7 @@ files.
     log back, and the next write starts the log over and cuts the file back to
     `walLimitBytes`.
 
-  The daemon's own reads never overlap a commit. `orca store sqlite backup` does hold one
+  The daemon's own reads never overlap a commit. `orrery store sqlite backup` does hold one
   snapshot for as long as its `VACUUM INTO` runs, so a long backup during heavy writes grows
   the log for that long, by an amount that depends on the backup's length and the write rate;
   no workload measures that case yet, and the synthetic figures above are not a disk budget
@@ -97,8 +97,8 @@ files.
   applied at open in one transaction. A database from a newer build is refused
   with `STORE_FORMAT` (`reason: "NEWER"`) before anything can change the file
   (journal mode included), never opened and half-understood.
-- **Identity:** every ORCA metadata database carries `PRAGMA application_id`
-  `0x4f524341` ("ORCA"). The opener refuses any other non-empty SQLite file
+- **Identity:** every Orrery metadata database carries `PRAGMA application_id`
+  `0x4f524341` ("Orrery"). The opener refuses any other non-empty SQLite file
   (`FOREIGN`); restore and verify also require exactly the tables, indexes, views and triggers of the
   database's schema version as the migrations define them, nothing missing and nothing extra
   (`SCHEMA_MISMATCH`), so a healthy but unrelated database is never published as
@@ -191,19 +191,19 @@ A store records which metadata backend it runs on in its format marker
 - **Files** (every store until it is converted): the marker carries the file format,
   `operator-journals-v4`.
 - **SQLite**: the marker carries `operator-journals-v4-sqlite`, a store format of its
-  own. ORCA opens such a store on SQLite only.
+  own. Orrery opens such a store on SQLite only.
 
 That keeps one populated workspace from ever being opened by both backends, by
-any ORCA:
+any Orrery:
 
-- ORCA 0.7.1 and later read the marker before opening a store, so one that does not
+- Orrery 0.7.1 and later read the marker before opening a store, so one that does not
   know the SQLite format refuses the store as newer than it can open (naming the
   backup below).
-- **ORCA 0.7.0 and earlier never read the marker**, so a SQLite store keeps them out
+- **Orrery 0.7.0 and earlier never read the marker**, so a SQLite store keeps them out
   with the [legacy fence](#the-legacy-fence) below: every path they open first holds a
   marker instead of what they expect, and they refuse the store before writing
   anything. A converted store has the fence before anything has ever opened it.
-- This ORCA's file backend refuses a store recorded for SQLite, and its SQLite backend
+- This Orrery's file backend refuses a store recorded for SQLite, and its SQLite backend
   refuses a store recorded for files (`STORE_FORMAT`, `reason: "OTHER_BACKEND"`). Only
   maintenance that builds or checks a database beside the files (`import`, `backup`,
   `verify`, the benchmark) opens one there, and says so.
@@ -215,13 +215,13 @@ any ORCA:
   the database an id (`store_binding`) and records it in the marker (`sqliteId`).
   Before anything opens the database for the workspace, a read-only check that
   changes nothing refuses a missing database (`METADATA_MISSING`; it is never created
-  empty in its place), a file that is not an ORCA database or is bound to no store or
+  empty in its place), a file that is not an Orrery database or is bound to no store or
   to another one (`METADATA_MISMATCH`), and a newer schema (`NEWER`). Put it back with
-  `orca store sqlite restore` from a backup of that database, or restore the whole
+  `orrery store sqlite restore` from a backup of that database, or restore the whole
   store from the format backup the marker names.
 
 **Who has the store open.** The format lock covers opening a store, not the time a
-writer keeps it open: an idle daemon holds a file store without it. So every ORCA
+writer keeps it open: an idle daemon holds a file store without it. So every Orrery
 writer from this one on (the daemon and CLI commands, `import`, `restore`)
 registers in `<store>/.store-writers/` while it has the store open
 (`packages/store/src/store-writers.ts`). A switch first announces itself in
@@ -230,7 +230,7 @@ while any belongs to a live process, or to a process on another host it cannot
 check, and a writer that starts while the announcement stands is refused
 (`SWITCHING`). Each side writes before it reads the other's, so one of them always
 sees the other. Registrations and announcements of processes that are gone are
-ignored. ORCA versions from before the registry do not register; the legacy fence
+ignored. Orrery versions from before the registry do not register; the legacy fence
 below turns them away when they start, but cannot stop one that is already running.
 
 ### The legacy fence
@@ -239,12 +239,12 @@ below turns them away when they start, but cannot stop one that is already runni
 store without reading its marker, so the switch puts a marker at every path they
 open before they write:
 
-| Path | Becomes | What a released ORCA does |
+| Path | Becomes | What a released Orrery does |
 |---|---|---|
-| `private-execution/.execution-key`, `private-workflows/.execution-key` | a marker file (not a 32-byte key); the key is hard-linked to `.execution-key.sqlite`, where this ORCA reads it | v0.7.0 reads these keys while it starts and refuses every command (`RUN_STATE`), the daemon included |
+| `private-execution/.execution-key`, `private-workflows/.execution-key` | a marker file (not a 32-byte key); the key is hard-linked to `.execution-key.sqlite`, where this Orrery reads it | v0.7.0 reads these keys while it starts and refuses every command (`RUN_STATE`), the daemon included |
 | `requests.json`, `work-items.json`, `plans.json`, `dependencies.json`, `risks.json`, `decisions.json` | a marker file that is not a JSON array | v0.6.0's reads fail, and its writes (read, change, write under a lock) fail before writing |
 | `runs/`, `plans/` | a marker file | creating or reading a log fails (`EEXIST`, `ENOTDIR`) |
-| `workflows/` (snapshots pinned before 0.7) | a marker file; the directory moves to `workflows.sqlite/`, where this ORCA reads it | the same |
+| `workflows/` (snapshots pinned before 0.7) | a marker file; the directory moves to `workflows.sqlite/`, where this Orrery reads it | the same |
 | `artifacts/index.jsonl` | a marker directory; the blobs beside it stay | reading it fails (`EISDIR`) |
 
 The keys and collection files are each replaced by a single rename, so they are never
@@ -253,7 +253,7 @@ instant nothing stands at their path.
 
 `tools/legacy-fence/run.js` (CI: `legacy-fence.yml`, Linux) builds v0.7.0 and v0.6.0
 from their tags, makes workspaces with v0.7.0's own demo, starts a released daemon of
-each version on one, converts it with the current CLI (`orca store sqlite convert`;
+each version on one, converts it with the current CLI (`orrery store sqlite convert`;
 the file store must not change by a byte), and runs every released command that opens
 the store (`runs`, `status`,
 `events`, `plan ...`, `claims ...`, `leases ...`, `admissions`, `answer`, `resume`,
@@ -272,24 +272,24 @@ registered in memory.
 
 The daemons that were already running must keep answering from the file store
 (`runs.list`, `plans.list`) and change nothing in the new one; a v0.7.0 write to the
-file store afterwards must be reported by `orca store format`; and the in-place
-`orca store sqlite switch` must still refuse and change nothing.
+file store afterwards must be reported by `orrery store format`; and the in-place
+`orrery store sqlite switch` must still refuse and change nothing.
 
-**What the fence does not do.** It turns away a released ORCA that starts, or opens a
+**What the fence does not do.** It turns away a released Orrery that starts, or opens a
 fenced path, after the fence is in place. It does not stop one that is already
 running: an idle v0.7.0 daemon, or a command between two writes, holds what it read
 and may write it back, over a marker. Released versions leave nothing in the store
 while idle that could be checked for. That is why a store is converted into a new one
 rather than switched in place.
 
-### Converting a workspace: `orca store sqlite convert`
+### Converting a workspace: `orrery store sqlite convert`
 
 `packages/store/src/store-convert.ts`. The one way from files to SQLite. It converts
 the workspace's file store into a SQLite store of its own beside it, `<store>-sqlite`
-(`.orca` becomes `.orca-sqlite`), names that store in the workspace's config, and
+(`.orrery` becomes `.orrery-sqlite`), names that store in the workspace's config, and
 leaves the file store exactly as it was. Under the file store's format lock:
 
-1. Converts only a store in this ORCA's current file format (an older one is carried
+1. Converts only a store in this Orrery's current file format (an older one is carried
    forward first, an unmarked one opened once first); a store already on SQLite is
    left as it is. **Refuses on Windows** (`UNDURABLE`) for as long as store format
    changes are refused there (#947), and the desktop app's own workspaces
@@ -297,8 +297,8 @@ leaves the file store exactly as it was. Under the file store's format lock:
    Needs exactly one existing config in the workspace (`CONFIG_INVALID`, before anything
    is copied): a config is never created, since a new one would be in use before it
    could be checked against the other names a config may have, and could not be taken
-   back; with two, which one an ORCA opens depends on how it was started.
-2. Announces itself and checks that no registered writer of this ORCA is alive
+   back; with two, which one an Orrery opens depends on how it was started.
+2. Announces itself and checks that no registered writer of this Orrery is alive
    (`BUSY`), and that no run is active.
 3. Copies the store whole into staging beside it (`<store>-sqlite.staging-<id>/store`,
    with a record of the store and the process that made it), checks every copied
@@ -308,7 +308,7 @@ leaves the file store exactly as it was. Under the file store's format lock:
    records the file store and the signature of its files (`convertedFrom`).
 5. Checks the file store once more and renames the copy to `<store>-sqlite`, then
    flushes the new store and its parent directory. From then on that store is never
-   removed by ORCA: another config could already name it.
+   removed by Orrery: another config could already name it.
 6. Checks that it is a complete conversion of the file store as the file store is now,
    under its own format lock: its marker names this store and the signature; no switch
    of it is half done; the legacy fence is complete; its database is the one it is
@@ -322,7 +322,7 @@ leaves the file store exactly as it was. Under the file store's format lock:
    conversion began, is still the only config beside it, and still names the file
    store; otherwise `CONFIG_STALE`, and nothing is written. `storeDir` names the new
    store (relative if it was relative; YAML is edited in place, so comments stay). The
-   config's rename is the commit: every ORCA started afterwards, released ones
+   config's rename is the commit: every Orrery started afterwards, released ones
    included, opens the new store.
 
 A refusal before step 5 publishes nothing and removes its own staging. Staging an
@@ -333,14 +333,14 @@ write lost) is finished by the next one through steps 6 and 7, or refused and le
 the operator to move out of the way. Anything else already at `<store>-sqlite` is
 refused.
 
-**A released ORCA that was already running** keeps the file store it opened, and
+**A released Orrery that was already running** keeps the file store it opened, and
 nothing it does reaches the new store. What it writes there afterwards is not in the
-new store: `orca store format` on the new store compares the file store with the
+new store: `orrery store format` on the new store compares the file store with the
 signature the conversion recorded and says `CHANGED since` when it differs. Stop
-every older ORCA before converting to avoid that; the conversion cannot check for
+every older Orrery before converting to avoid that; the conversion cannot check for
 them.
 
-**To go back**, stop every ORCA using either store, keep both stores, and point
+**To go back**, stop every Orrery using either store, keep both stores, and point
 `storeDir` at the file store again: the conversion never changed it. That selects the
 file store as it is; work recorded only in the SQLite store after the conversion does
 not follow it back, and the two histories are never merged. Keep the SQLite store if
@@ -349,20 +349,20 @@ that work matters.
 ### The desktop app's own workspaces
 
 `packages/cli/src/desktop-sqlite-switch.ts`. The app's workspaces cannot be converted
-into a new store: the app always uses `.orca`, and its ownership claim pins the exact
+into a new store: the app always uses `.orrery`, and its ownership claim pins the exact
 config. They are switched in place instead, under the workspace's kernel-lifetime
 writer fence, which only one writer holds at a time.
 
-**Supported boundary.** An app workspace is supported only with ORCA 0.7.0 and later,
+**Supported boundary.** An app workspace is supported only with Orrery 0.7.0 and later,
 the versions that know app workspaces: their writable startup (the app's daemon and
 the CLI alike) enters the first-run writer fence, with a launch the app granted,
 before it opens the store (checked against released v0.7.0 and v0.7.1). Within that
-boundary, a daemon holding the fence knows no other ORCA writes the store. An ORCA
+boundary, a daemon holding the fence knows no other Orrery writes the store. An Orrery
 from before 0.7 pointed at an app workspace by hand is outside it: the legacy fence
 turns one away if it starts after the switch, but one already running is not seen.
 
 The app asks for the switch on one daemon launch (`storeSwitch: "sqlite"` in
-`daemon-process.ts`, which sets `ORCA_STORE_SWITCH=sqlite` for that child only; never
+`daemon-process.ts`, which sets `ORRERY_STORE_SWITCH=sqlite` for that child only; never
 inherited, never on a closed update launch). The daemon, after its format check and
 before it registers as a writer or opens the store, runs the switch below with its
 writer hold as the `fence`. The fence is checked before anything changes, before the
@@ -371,7 +371,7 @@ marker was written and flushed).
 
 - A refusal while the launch still holds the fence is an outcome, not a failure: the
   store stays on files, and the daemon starts on files, logs why and reports it
-  (`OrcaApp.storeSwitch`).
+  (`OrreryApp.storeSwitch`).
 - A lost fence (`FENCE_LOST`), or a refusal after which the launch no longer holds
   it, undoes the switch and then **aborts the launch** before it opens the store: it
   is no longer the workspace's writer.
@@ -389,40 +389,40 @@ daemon's admission closed and drained (refused while a run is active), the exact
 daemon stopped and its exit observed, its first-run reservation settled. Then a
 request is written (`<userData>/store-switch/request.json`) naming the workspace, the
 identity (device, inode, owner) of its directory and of its store directory, and the
-first-run claim of the daemon just stopped, and ORCA restarts. The next owned launch
+first-run claim of the daemon just stopped, and Orrery restarts. The next owned launch
 spends the request by asking for it, whatever it names, and acts on it only when the
 switch is enabled in this build, the workspace and both directories are the same ones
 by identity (a workspace replaced at the same path is refused), and the launch's own
 reservation directly follows the stopped claim. Its daemon is then started with
-`ORCA_STORE_SWITCH=sqlite:<claim>`, and switches only if its fence, once entered,
+`ORRERY_STORE_SWITCH=sqlite:<claim>`, and switches only if its fence, once entered,
 also follows that claim; otherwise it refuses (`SWITCH_REFUSED`) and starts on files.
 An update recovery's launch never asks. A refusal before the stop reopens
 admission on the running daemon; after it, nothing restarts the old daemon, and
-reopening ORCA starts the workspace on files.
+reopening Orrery starts the workspace on files.
 
 **Switching back** goes the same way. A daemon on SQLite reports `filesSwitch:
 "available"` in `hello.store` on the same terms (an app workspace, its fence held, not
 Windows; a daemon from before the switch back sends nothing, which means unavailable),
 and the section then offers "Switch back to files". The request records `to: "files"`
 (a request without it is to SQLite), the daemon is started with
-`ORCA_STORE_SWITCH=files:<claim>`, and it runs `switchStoreToFiles` (below) only while
+`ORRERY_STORE_SWITCH=files:<claim>`, and it runs `switchStoreToFiles` (below) only while
 its store is on SQLite, under the same claim and fence checks; a lost fence aborts the
 launch, a refusal starts it on SQLite. `lastSwitch.to` says which way the last ask went.
 
 **Not offered yet.** Released-binary and native signed/installed acceptance of the
 switch and of its rollback is a separate gate. Until it passes, the app offers the
-switch only when started with `ORCA_SQLITE_SWITCH=1`, which only that acceptance sets.
+switch only when started with `ORRERY_SQLITE_SWITCH=1`, which only that acceptance sets.
 
 ### The switch in place
 
-**`orca store sqlite switch`** always refuses (`SWITCH_REFUSED`) and changes nothing,
-because it cannot make sure no released ORCA is still running against the store
+**`orrery store sqlite switch`** always refuses (`SWITCH_REFUSED`) and changes nothing,
+because it cannot make sure no released Orrery is still running against the store
 (above); it points to `convert`. The switch itself, `switchStoreToSqlite` in the store
 package, is what a conversion runs on its fresh copy (with `copyOf`: no backup, the
 source recorded), and what the desktop app's daemon runs under its writer fence (with
 `fence`). Under the store's format lock it:
 
-1. Switches only a store in this ORCA's current file format. An older store is
+1. Switches only a store in this Orrery's current file format. An older store is
    carried forward first; an unmarked one is opened once first. A store already on
    SQLite is left as it is.
 2. **Refuses on Windows** (`UNDURABLE`), changing nothing, for as long as store format
@@ -432,8 +432,8 @@ source recorded), and what the desktop app's daemon runs under its writer fence 
    announcement stands until the marker is written.
 4. Takes a verified whole-store backup into `format-backups/`, exactly as
    `carry-forward` does: refused while a run is active or while anything writes, and
-   read back under this ORCA before it counts.
-5. Imports (`orca store sqlite import`, below) and verifies (`orca store sqlite
+   read back under this Orrery before it counts.
+5. Imports (`orrery store sqlite import`, below) and verifies (`orrery store sqlite
    verify`); a problem leaves the store on files. Then binds the database to the
    store with a new id.
 6. Checks that no file of the store changed since the backup and that still no
@@ -442,7 +442,7 @@ source recorded), and what the desktop app's daemon runs under its writer fence 
 7. Records the switch in a journal (`<store>/.sqlite-switch/journal.json`, durable),
    then puts the legacy fence in place, setting each original aside in
    `.sqlite-switch/aside/`. It compares the originals with the snapshot from step 4
-   once more: a released ORCA that wrote while the fence went in is caught here, and
+   once more: a released Orrery that wrote while the fence went in is caught here, and
    the switch is refused with every original put back.
 8. Only then writes the SQLite format into the marker, naming the backup and the
    database's id. That rename is the commit, and it is flushed before the journal and
@@ -456,8 +456,8 @@ settles the store from the marker that is actually there. So does any failure th
 leaves the marker unreadable.
 
 **Interrupted.** If the switch is killed after step 7 began, the journal stays. Until
-the next start of this ORCA, released ORCA versions are already fenced out from the
-first marker on, and this ORCA's read-only opens refuse the store (`INTERRUPTED`).
+the next start of this Orrery, released Orrery versions are already fenced out from the
+first marker on, and this Orrery's read-only opens refuse the store (`INTERRUPTED`).
 The next write-mode start (any command, the daemon, or `switch` again) settles it
 under the format lock: with the marker still on files, every original goes back and
 every marker goes, durably, leaving the store exactly as before the switch; with the
@@ -479,12 +479,12 @@ the switch. Like the switch, it changes a workspace only under its exclusive wri
 store's format lock (an interrupted switch either way is first finished or undone by
 its journal) it:
 
-1. Switches back only a store on SQLite; one already on this ORCA's file format is
+1. Switches back only a store on SQLite; one already on this Orrery's file format is
    left as it is (`current`). **Refuses on Windows** (`UNDURABLE`), as the switch does.
 2. Announces itself and refuses while any registered writer is alive (`BUSY`).
 3. Runs `verify`, which must find nothing wrong, then reads everything the database
    holds in one snapshot of a read-only connection bound to this store, parsing every
-   row with its schema. A row or a collection this ORCA cannot read refuses the switch
+   row with its schema. A row or a collection this Orrery cannot read refuses the switch
    back (`UNREADABLE`) instead of being left behind.
 4. Takes a verified whole-store backup into `format-backups/`, exactly as the switch
    does, with the database in the copy verified and read again.
@@ -495,7 +495,7 @@ its journal) it:
 6. Records a journal (`to: "files"`), then replaces every marker of the legacy fence
    with what was written out, the keys last (`.execution-key.sqlite` renamed back over
    its marker, `workflows.sqlite` back to `workflows`), and checks once more that
-   nothing else changed. Only then writes this ORCA's file format into the marker,
+   nothing else changed. Only then writes this Orrery's file format into the marker,
    naming the new backup. That rename is the commit. Then the database is removed (the
    backup holds it) and the journal dropped.
 
@@ -519,8 +519,8 @@ refused (`INTERRUPTED`) with the database and the journal kept, and the message 
 switch's backup. A database that is already gone is not in question, so that switch back
 still finishes. A switch back that is refused before its marker after finding the store changed
 rolls itself back only on the same proof; otherwise it leaves the database and the journal
-for the next start to judge. While a journal is pending, `orca store sqlite restore` and `import` refuse
-(`SWITCH_PENDING`) under the format lock. Start ORCA on the store first, so that the
+for the next start to judge. While a journal is pending, `orrery store sqlite restore` and `import` refuse
+(`SWITCH_PENDING`) under the format lock. Start Orrery on the store first, so that the
 switch is finished or undone.
 `sqlite-switch-back.test.ts` covers the round trip (files, SQLite with new work,
 files, SQLite, files), a lost fence at each check, a failure at each restore step,
@@ -533,12 +533,12 @@ never touch the file-backed metadata they read from.
 
 | Command | What it does |
 |---|---|
-| `orca store sqlite import` | Mirrors the file store's metadata into `<store>/metadata.sqlite`. **Run it with every ORCA using the store stopped**, as for `carry-forward`: the source is read twice and the reads must agree, or the import is refused (`SOURCE_CHANGED`). Then one transaction checks both sides before writing anything: runs, plan journals and artifact records are history, so what the database holds must be exactly a prefix of the source, record for record (same id with different content is a conflict), and nothing may exist only in the database (refused as `STORE_FORMAT` `IMPORT_CONFLICT`). Collections are current state the file store owns until the switch, so they are mirrored. Only then and applies everything: collections replaced, runs and journals extended, the artifact index upserted (blobs are already in place). The commit is the single publish point, so a refused or interrupted import leaves the database as it was, and a rerun is safe. Ids, sequence numbers and timestamps are copied, never reassigned. |
-| `orca store sqlite backup <file>` | Refuses a store with no database (never an empty "backup"). `VACUUM INTO` from a read-only connection (never migrating what it copies) into a staging file while the database stays in use, switch it to rollback-journal mode so it is one sealed standalone file, sync and integrity-check it, then hard-link it to `<file>`, which is never replaced. Blobs, encrypted records, claims and leases are files and are backed up as files. |
-| `orca store sqlite restore <file>` | Accepts only a sealed backup (refuses a WAL-mode file or one with a `-wal`/`-journal` beside it). Copies it into a staging file in the store, syncs it, checks the **staged** bytes (integrity, ORCA application id, a known schema version with exactly its tables, indexes, views and triggers, still standalone, and, in a store on SQLite, bound to that store: a backup of another store, or of a database bound to none, is refused as `METADATA_MISMATCH` before anything is published), then publishes with a hard link under a restore lock: if a database (or `-wal`) appeared meanwhile the link fails and nothing is replaced. A crash leaves no database or the whole backup. |
-| `orca store sqlite verify` | Read-only: a read-only connection (no migration; a schema this build does not verify is refused), one read snapshot, blobs only read. Checks integrity, per-run and per-plan sequence gaps, every stored event, journal entry and artifact record, and every artifact row's blob (present, matching its hash). Blobs no row references (an interrupted `put`) are listed, not deleted. Exit 1 on any problem. The only files that can appear are SQLite's own WAL coordination files (an empty `-wal` and the `-shm`), which SQLite creates when a reader opens a WAL database nobody else has open; the next writer's clean close removes them. |
+| `orrery store sqlite import` | Mirrors the file store's metadata into `<store>/metadata.sqlite`. **Run it with every Orrery using the store stopped**, as for `carry-forward`: the source is read twice and the reads must agree, or the import is refused (`SOURCE_CHANGED`). Then one transaction checks both sides before writing anything: runs, plan journals and artifact records are history, so what the database holds must be exactly a prefix of the source, record for record (same id with different content is a conflict), and nothing may exist only in the database (refused as `STORE_FORMAT` `IMPORT_CONFLICT`). Collections are current state the file store owns until the switch, so they are mirrored. Only then and applies everything: collections replaced, runs and journals extended, the artifact index upserted (blobs are already in place). The commit is the single publish point, so a refused or interrupted import leaves the database as it was, and a rerun is safe. Ids, sequence numbers and timestamps are copied, never reassigned. |
+| `orrery store sqlite backup <file>` | Refuses a store with no database (never an empty "backup"). `VACUUM INTO` from a read-only connection (never migrating what it copies) into a staging file while the database stays in use, switch it to rollback-journal mode so it is one sealed standalone file, sync and integrity-check it, then hard-link it to `<file>`, which is never replaced. Blobs, encrypted records, claims and leases are files and are backed up as files. |
+| `orrery store sqlite restore <file>` | Accepts only a sealed backup (refuses a WAL-mode file or one with a `-wal`/`-journal` beside it). Copies it into a staging file in the store, syncs it, checks the **staged** bytes (integrity, Orrery application id, a known schema version with exactly its tables, indexes, views and triggers, still standalone, and, in a store on SQLite, bound to that store: a backup of another store, or of a database bound to none, is refused as `METADATA_MISMATCH` before anything is published), then publishes with a hard link under a restore lock: if a database (or `-wal`) appeared meanwhile the link fails and nothing is replaced. A crash leaves no database or the whole backup. |
+| `orrery store sqlite verify` | Read-only: a read-only connection (no migration; a schema this build does not verify is refused), one read snapshot, blobs only read. Checks integrity, per-run and per-plan sequence gaps, every stored event, journal entry and artifact record, and every artifact row's blob (present, matching its hash). Blobs no row references (an interrupted `put`) are listed, not deleted. Exit 1 on any problem. The only files that can appear are SQLite's own WAL coordination files (an empty `-wal` and the `-shm`), which SQLite creates when a reader opens a WAL database nobody else has open; the next writer's clean close removes them. |
 
-Until a store is switched, the database is inert: nothing reads it, and older ORCA
+Until a store is switched, the database is inert: nothing reads it, and older Orrery
 versions ignore the file.
 
 **Crash behaviour.** `sqlite-recovery.test.ts` kills a writer with `SIGKILL` at
@@ -556,6 +556,6 @@ leaves only an unreferenced blob.
 - Converting from the desktop app, which holds its workspaces' write fence; on
   Windows once store format changes are allowed there (#947); a release check on
   macOS (the conversion runs there; the check runs on Linux).
-- Bringing writes a released ORCA made to the file store after a conversion into the
+- Bringing writes a released Orrery made to the file store after a conversion into the
   new store; they are reported, not merged.
 - Native signed/installed acceptance of both directions, which gates offering them.

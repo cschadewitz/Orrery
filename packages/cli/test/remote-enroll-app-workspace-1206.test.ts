@@ -2,13 +2,13 @@
  * #1206: a workspace the desktop app set up in first-run can enroll a delegation remote, and
  * delegate from it.
  *
- * The parent is a real `orca serve` over a workspace that carries the app's first-run claim, as
- * the desktop app launches its bundled daemon: the launch capability in `ORCA_FIRST_RUN_LAUNCH`,
+ * The parent is a real `orrery serve` over a workspace that carries the app's first-run claim, as
+ * the desktop app launches its bundled daemon: the launch capability in `ORRERY_FIRST_RUN_LAUNCH`,
  * the claim bound to it, the config's bytes and this boot. Its first-run fence refuses
- * `orca remote enroll` from the CLI, as before. The daemon itself, which holds the fence,
+ * `orrery remote enroll` from the CLI, as before. The daemon itself, which holds the fence,
  * enrolls through `remotes.enroll`, and a delegated step then runs exactly once on the worker
  * and reports back. The worker is reached over a throwaway loopback sshd, as a remote machine
- * would be (skipped without `/usr/sbin/sshd` unless `ORCA_REQUIRE_SSHD=1`).
+ * would be (skipped without `/usr/sbin/sshd` unless `ORRERY_REQUIRE_SSHD=1`).
  *
  * Needs `pnpm run build` (it runs the compiled CLI); CI builds before it tests.
  */
@@ -19,18 +19,18 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { fenceBoot, fenceDirectory, fenceHash, fenceWrite } from "@orca/protocol/first-run-fence";
-import { RemotesListResultSchema, type RemotesListResult } from "@orca/protocol";
-import { RemoteDaemonSpecSchema } from "@orca/core";
-import { remotesModel } from "@orca/daemon";
+import { fenceBoot, fenceDirectory, fenceHash, fenceWrite } from "@orrery/protocol/first-run-fence";
+import { RemotesListResultSchema, type RemotesListResult } from "@orrery/protocol";
+import { RemoteDaemonSpecSchema } from "@orrery/core";
+import { remotesModel } from "@orrery/daemon";
 import {
   CLI_ENTRY,
   loopbackSshd,
   startTestDaemon,
   type LoopbackSshd,
   type TestDaemon,
-} from "@orca/testing/two-daemons";
-import { repoRoot } from "@orca/testing/child-bundle";
+} from "@orrery/testing/two-daemons";
+import { repoRoot } from "@orrery/testing/child-bundle";
 
 const SCRIPTED = join(repoRoot, "packages", "testing", "dist", "scripted-agent", "main.js");
 const dirs: string[] = [];
@@ -45,10 +45,10 @@ afterAll(async () => {
  * whose claim binds the launch capability, the config's bytes, the workspace and this boot.
  */
 function firstRunClaim(dir: string, launch: string): void {
-  const journal = join(dir, ".orca-first-run-ownership");
+  const journal = join(dir, ".orrery-first-run-ownership");
   mkdirSync(journal, { mode: 0o700 });
   const workspace = fenceDirectory(dir);
-  fenceWrite(join(dir, ".orca-first-run-ownership.json"), {
+  fenceWrite(join(dir, ".orrery-first-run-ownership.json"), {
     version: 1,
     workspace,
     journal: fenceDirectory(journal),
@@ -59,7 +59,7 @@ function firstRunClaim(dir: string, launch: string): void {
     version: 2,
     reservationId: randomUUID(),
     workspace,
-    configHash: fenceHash(readFileSync(join(dir, "orca.config.yaml"), "utf8")),
+    configHash: fenceHash(readFileSync(join(dir, "orrery.config.yaml"), "utf8")),
     previous: null,
     launchHash: fenceHash(launch),
     fence: "kernel-lifetime-v1",
@@ -87,7 +87,7 @@ edges:
 `;
 
 async function worker(): Promise<TestDaemon> {
-  const wf = await mkdtemp(join(tmpdir(), "orca-1206-worker-wf-"));
+  const wf = await mkdtemp(join(tmpdir(), "orrery-1206-worker-wf-"));
   dirs.push(wf);
   writeFileSync(join(wf, "build.yaml"), WORK("build"));
   writeFileSync(join(wf, "build-saved.yaml"), WORK("build-saved"));
@@ -96,7 +96,7 @@ async function worker(): Promise<TestDaemon> {
     id: "scripted",
     command: process.execPath,
     args: [SCRIPTED],
-    env: { ORCA_PLAYBOOK_JSON: JSON.stringify(playbook) },
+    env: { ORRERY_PLAYBOOK_JSON: JSON.stringify(playbook) },
     permissions: { default: "allow" },
   };
   return startTestDaemon({
@@ -146,8 +146,8 @@ describe("enrolling a remote for a workspace the desktop app set up (#1206)", ()
 
   beforeAll(async () => {
     // The fixture key runs what the client asked for, as a login shell would: the worker's
-    // ORCA CLI, which issues the parent's credential during enrollment.
-    const bin = await mkdtemp(join(tmpdir(), "orca-1206-bin-"));
+    // Orrery CLI, which issues the parent's credential during enrollment.
+    const bin = await mkdtemp(join(tmpdir(), "orrery-1206-bin-"));
     dirs.push(bin);
     const shell = join(bin, "shell");
     writeFileSync(
@@ -155,11 +155,11 @@ describe("enrolling a remote for a workspace the desktop app set up (#1206)", ()
       '#!/bin/sh\n[ -n "$SSH_ORIGINAL_COMMAND" ] || exit 0\nexec /bin/sh -c "$SSH_ORIGINAL_COMMAND"\n',
       { mode: 0o755 },
     );
-    writeFileSync(join(bin, "orca"), `#!/bin/sh\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`, { mode: 0o755 });
+    writeFileSync(join(bin, "orrery"), `#!/bin/sh\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`, { mode: 0o755 });
     sshd = await loopbackSshd({ forcedCommand: shell });
     if (!sshd) return;
     remote = await worker();
-    const parentWorkflows = await mkdtemp(join(tmpdir(), "orca-1206-parent-wf-"));
+    const parentWorkflows = await mkdtemp(join(tmpdir(), "orrery-1206-parent-wf-"));
     dirs.push(parentWorkflows);
     for (const [id, agent] of [
       ["delegate", "builder"],
@@ -204,19 +204,19 @@ edges:
             id: "build-box",
             name: "Build box",
             ...route,
-            serverCommand: join(bin, "orca"),
-            serverConfig: join(remote.dir, "orca.config.yaml"),
+            serverCommand: join(bin, "orrery"),
+            serverConfig: join(remote.dir, "orrery.config.yaml"),
           },
           // Enrollment takes a credential the worker issued and the person pasted.
           { id: "saved-box", name: "Saved box", ...route },
         ],
         agents: [
-          { id: "builder", type: "orca-daemon", profile: "build-box", workflow: "build" },
-          { id: "saved-builder", type: "orca-daemon", profile: "saved-box", workflow: "build-saved" },
+          { id: "builder", type: "orrery-daemon", profile: "build-box", workflow: "build" },
+          { id: "saved-builder", type: "orrery-daemon", profile: "saved-box", workflow: "build-saved" },
         ],
       }),
       prepare: (dir) => firstRunClaim(dir, launch),
-      env: { ORCA_FIRST_RUN_LAUNCH: launch },
+      env: { ORRERY_FIRST_RUN_LAUNCH: launch },
     });
   }, 120_000);
 
@@ -237,10 +237,10 @@ edges:
           .sort()
       : [];
 
-  it("is a first-run workspace whose fence still refuses `orca remote enroll` from the CLI", (ctx) => {
+  it("is a first-run workspace whose fence still refuses `orrery remote enroll` from the CLI", (ctx) => {
     if (!sshd) return ctx.skip();
     // The daemon holds the writer fence: its attempt has a writer record.
-    expect(existsSync(join(parent.dir, ".orca-first-run-ownership", "000001", "writer.json"))).toBe(true);
+    expect(existsSync(join(parent.dir, ".orrery-first-run-ownership", "000001", "writer.json"))).toBe(true);
     const out = spawnSync(
       process.execPath,
       [CLI_ENTRY, "remote", "enroll", "build-box", "--host-key", sshd.hostKeyFingerprint],
@@ -459,7 +459,7 @@ edges:
     // The same model the daemon serves, in this process, against the same workspace and lock. Its
     // second fence check falls after it decided to use the stored credential and before
     // enrollment takes the lock: exactly where a replacement can finish first.
-    const config = JSON.parse(readFileSync(join(parent.dir, "orca.config.yaml"), "utf8")) as {
+    const config = JSON.parse(readFileSync(join(parent.dir, "orrery.config.yaml"), "utf8")) as {
       remotes: unknown[];
       agents: unknown[];
     };
@@ -470,7 +470,7 @@ edges:
         remotes: config.remotes.map((r) => RemoteDaemonSpecSchema.parse(r)),
         agents: config.agents as never,
       }),
-      receiptsDir: join(parent.dir, ".orca", "delegations"),
+      receiptsDir: join(parent.dir, ".orrery", "delegations"),
       principal: async () => "unused",
       admitted: () => {
         if (++checks === 2) replacedMeanwhile();

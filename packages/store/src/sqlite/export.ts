@@ -23,14 +23,14 @@ import {
   ArtifactSchema,
   DecisionSchema,
   DependencySchema,
-  OrcaError,
-  OrcaEventSchema,
+  OrreryError,
+  OrreryEventSchema,
   PlanEventSchema,
   PlanSchema,
   RequestSchema,
   RiskSchema,
   WorkItemSchema,
-} from "@orca/core";
+} from "@orrery/core";
 import type { ZodType } from "zod";
 import { createDurable, syncDirectory } from "../durable-file.js";
 import { checkBoundSqliteMetadata, sqlite } from "./database.js";
@@ -59,7 +59,7 @@ export interface SqliteMetadataExport {
 }
 
 const refused = (message: string, details: Record<string, unknown> = {}) =>
-  new OrcaError("STORE_FORMAT", message, { reason: "EXPORT_REFUSED", ...details });
+  new OrreryError("STORE_FORMAT", message, { reason: "EXPORT_REFUSED", ...details });
 
 /** A key the file backend can name a log after: no path separators, nothing hidden. */
 const LOG_KEY = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,199}$/;
@@ -89,7 +89,7 @@ export function readSqliteMetadataExport(storeDir: string, storeId: string | und
       for (const { collection } of all<{ collection: string }>("SELECT DISTINCT collection FROM documents"))
         if (!known.has(collection))
           throw refused(
-            `The database holds a collection this ORCA does not know (${collection}), so the store stays on SQLite.`,
+            `The database holds a collection this Orrery does not know (${collection}), so the store stays on SQLite.`,
             { collection },
           );
       const parsed = (schema: ZodType, body: string, what: Record<string, unknown>) => {
@@ -116,7 +116,7 @@ export function readSqliteMetadataExport(storeDir: string, storeId: string | und
         bodies: all<{ seq: number; body: string }>(
           "SELECT seq, body FROM events WHERE run_id = ? ORDER BY seq",
           id,
-        ).map((row) => parsed(OrcaEventSchema, row.body, { runId: id, seq: Number(row.seq) })),
+        ).map((row) => parsed(OrreryEventSchema, row.body, { runId: id, seq: Number(row.seq) })),
       }));
       const plans = all<{ plan_id: string }>("SELECT plan_id FROM plan_journals ORDER BY rowid").map(
         ({ plan_id: id }) => ({
@@ -188,7 +188,7 @@ function expected(exported: SqliteMetadataExport): SourceSnapshot {
       const schema = COLLECTIONS.find((c) => c.name === name)!.schema;
       return [name, bodies.map((body) => schema.parse(JSON.parse(body)))];
     }),
-    runs: exported.runs.map(({ id, bodies }) => [id, bodies.map((body) => OrcaEventSchema.parse(JSON.parse(body)))]),
+    runs: exported.runs.map(({ id, bodies }) => [id, bodies.map((body) => OrreryEventSchema.parse(JSON.parse(body)))]),
     plans: exported.plans.map(({ id, bodies }) => [id, bodies.map((body) => PlanEventSchema.parse(JSON.parse(body)))]),
     artifacts: exported.artifacts.map((body) => ArtifactSchema.parse(JSON.parse(body))),
   };
@@ -218,7 +218,7 @@ export async function checkFileMetadata(stagedDir: string, exported: SqliteMetad
   const got = normalized(read);
   for (const part of ["collections", "runs", "plans", "artifacts"] as const)
     if (!isDeepStrictEqual(got[part], want[part]))
-      throw new OrcaError(
+      throw new OrreryError(
         "STORE_FORMAT",
         `The files written from the database do not read back as what it holds (${part}), so the store stays on SQLite.`,
         { reason: "EXPORT_MISMATCH", part },
@@ -228,7 +228,7 @@ export async function checkFileMetadata(stagedDir: string, exported: SqliteMetad
   const allowed = new Set(["runs", "plans", "artifacts", ...COLLECTIONS.map((c) => c.file)]);
   const extra = top.filter((name) => !allowed.has(name));
   if (extra.length)
-    throw new OrcaError("STORE_FORMAT", `Unexpected files were written from the database (${extra.join(", ")}).`, {
+    throw new OrreryError("STORE_FORMAT", `Unexpected files were written from the database (${extra.join(", ")}).`, {
       reason: "EXPORT_MISMATCH",
       part: "files",
     });

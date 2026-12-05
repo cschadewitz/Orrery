@@ -1,6 +1,6 @@
 /**
  * The workflow projection: a `WorkflowDefinition` from the registry in, the display shapes
- * of `@orca/protocol` out. Pure functions over the definition - no store, no clock - so the
+ * of `@orrery/protocol` out. Pure functions over the definition - no store, no clock - so the
  * fold from ten node types to one display record is testable on its own and is the same fold
  * for a top-level workflow and for a graph written inline inside one.
  *
@@ -25,14 +25,14 @@ import {
   type NodeDef,
   type WorkflowDefinition,
   type WorkflowGraph,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   INLINE_WORKFLOW_SEPARATOR,
   type WorkflowEdgeView,
   type WorkflowNodeView,
   type WorkflowSummaryView,
   type WorkflowView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 /** The base fields every node has; they are lifted onto the view, so they are not `fields`. */
 const BASE_NODE_KEYS = new Set(["type", "name", "description", "meta", "maxAttempts"]);

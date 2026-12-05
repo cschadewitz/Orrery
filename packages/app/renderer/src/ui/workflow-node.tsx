@@ -1,10 +1,10 @@
 /**
- * `WorkflowNode` — one box on the workflow canvas, over `.orca-node` and its nine type
+ * `WorkflowNode` — one box on the workflow canvas, over `.orrery-node` and its nine type
  * modifiers (`packages/design/css/components.css`).
  *
  * It is here in `ui/` rather than in `workflow/` because it is a primitive over a class the
  * design system already owns, and because the editor (#181) draws the same box with four
- * more states (added, changed, removed, invalid) — `.orca-node--added` and friends are
+ * more states (added, changed, removed, invalid) — `.orrery-node--added` and friends are
  * already in the component layer waiting for it. A node that lived inside the viewer's
  * directory would be a node the editor had to reach across for or re-derive.
  *
@@ -15,7 +15,7 @@
  *   alone (RULES.md rule 4): an icon set nobody has seen before carries nothing on its own.
  *   The icons are inline SVG on the 16px grid rather than a font, because they are shapes
  *   rather than characters and there is no bundled face that has them.
- * - **The name is mono** (rule 8) — a node name is a string ORCA produced, and the whole
+ * - **The name is mono** (rule 8) — a node name is a string Orrery produced, and the whole
  *   canvas reads as machine text with the overlay's prose beside it.
  * - **It is an `option`, not a `button`.** Selection on the canvas is
  *   `aria-activedescendant` over one tab stop, like every list in this app, so a node is a
@@ -28,7 +28,7 @@
  *   inspector.
  */
 import type { JSX } from "react";
-import { STATUS_PRESENTATION, type RunStatus } from "@orca/design";
+import { STATUS_PRESENTATION, type RunStatus } from "@orrery/design";
 import { StatusChip } from "./status-chip.js";
 import { textClass } from "./text.js";
 
@@ -102,20 +102,20 @@ export interface WorkflowNodeProps {
 
 /** Which overlay state a status draws as. Four modifiers, eight statuses, no ninth state. */
 function overlayModifier(status: RunStatus, current: boolean): string {
-  if (current) return "orca-node--current";
+  if (current) return "orrery-node--current";
   switch (status) {
     case "running":
-      return "orca-node--current";
+      return "orrery-node--current";
     case "waiting":
     case "blocked":
     case "held":
-      return "orca-node--waiting";
+      return "orrery-node--waiting";
     case "failed":
     case "cancelled":
-      return "orca-node--failed";
+      return "orrery-node--failed";
     case "succeeded":
     case "stale":
-      return "orca-node--ran";
+      return "orrery-node--ran";
   }
 }
 
@@ -167,13 +167,13 @@ export function WorkflowNode({
   flag,
   onOpen,
 }: WorkflowNodeProps): JSX.Element {
-  const classes = ["orca-node"];
-  if (type) classes.push(`orca-node--${type}`);
+  const classes = ["orrery-node"];
+  if (type) classes.push(`orrery-node--${type}`);
   if (runState) classes.push(overlayModifier(runState.status, runState.current === true));
-  if (untaken) classes.push("orca-node--untaken");
-  if (draft) classes.push(`orca-node--${draft}`);
-  if (invalid) classes.push("orca-node--invalid");
-  if (selected) classes.push("orca-node--selected");
+  if (untaken) classes.push("orrery-node--untaken");
+  if (draft) classes.push(`orrery-node--${draft}`);
+  if (invalid) classes.push("orrery-node--invalid");
+  if (selected) classes.push("orrery-node--selected");
   const facts = metaFacts(runState, collapsed);
 
   return (
@@ -194,18 +194,18 @@ export function WorkflowNode({
       onClick={onOpen ? () => onOpen(id) : undefined}
     >
       {flag !== undefined && (
-        <span className={`orca-node__flag ${textClass("eyebrow")}`} aria-hidden="true">
+        <span className={`orrery-node__flag ${textClass("eyebrow")}`} aria-hidden="true">
           {flag}
         </span>
       )}
-      <span className={`orca-node__kind ${textClass("eyebrow")}`}>
+      <span className={`orrery-node__kind ${textClass("eyebrow")}`}>
         <WorkflowNodeIcon type={type} />
-        <span className="orca-node__kind-label" title={typeLabel}>
+        <span className="orrery-node__kind-label" title={typeLabel}>
           {typeLabel}
         </span>
       </span>
       {/* Two lines at most, cut at the end; the whole name is in the title. */}
-      <span className={`orca-node__name ${textClass("mono-strong")}`} title={name}>
+      <span className={`orrery-node__name ${textClass("mono-strong")}`} title={name}>
         {name}
       </span>
       {/* One meta line: the status word beside its glyph, the attempt when there was more
@@ -214,14 +214,14 @@ export function WorkflowNode({
           It is one line and the last fact gives way first, so the title says all of it. */}
       {(runState || facts.length > 0) && (
         <span
-          className={`orca-node__meta ${textClass("caption")}`}
+          className={`orrery-node__meta ${textClass("caption")}`}
           title={[...(runState ? [STATUS_PRESENTATION[runState.status].word] : []), ...facts].join(" · ")}
         >
           {/* `StatusChip`, not a glyph of this component's own: the glyph and the word come
               from `STATUS_PRESENTATION` in one place and nothing re-declares them. */}
           {runState && <StatusChip status={runState.status} />}
           {facts.map((fact) => (
-            <span key={fact} className="orca-node__fact">
+            <span key={fact} className="orrery-node__fact">
               {fact}
             </span>
           ))}
@@ -307,7 +307,7 @@ export function WorkflowNodeIcon({ type }: { type: WorkflowNodeType | undefined 
 
   return (
     <svg
-      className="orca-node__icon"
+      className="orrery-node__icon"
       viewBox="0 0 16 16"
       aria-hidden="true"
       focusable="false"

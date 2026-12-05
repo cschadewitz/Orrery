@@ -7,9 +7,9 @@
  *
  *   node tools/deploy/server-bundle-smoke.mjs DIR
  *
- * DIR is the bundle's top-level directory (orca-server-X.Y.Z-PLATFORM/). Only the bundle's own
- * runtime (`node` in its orca-server.json) runs ORCA; the Node running this script only drives
- * it. The same checks as orca-release.py's validate_stage on Linux, for a platform that has no
+ * DIR is the bundle's top-level directory (orrery-server-X.Y.Z-PLATFORM/). Only the bundle's own
+ * runtime (`node` in its orrery-server.json) runs Orrery; the Node running this script only drives
+ * it. The same checks as orrery-release.py's validate_stage on Linux, for a platform that has no
  * Python setup adapter yet. Exits 0 when every check passes, 1 otherwise.
  *
  * Every failure is thrown, never exited on, so the temporary daemon is always stopped and the
@@ -71,14 +71,14 @@ export async function smokeBundle(
     say = (line) => process.stdout.write(`${line}\n`),
   } = {},
 ) {
-  const inside = JSON.parse(readFileSync(join(dir, "orca-server.json"), "utf8"));
+  const inside = JSON.parse(readFileSync(join(dir, "orrery-server.json"), "utf8"));
   const contract = JSON.parse(readFileSync(join(dir, "release-compatibility.json"), "utf8"));
   const node = join(dir, inside.node);
   const entry = join(dir, inside.entry);
-  // Nothing from the runner's ORCA environment reaches the bundle.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("ORCA_")));
+  // Nothing from the runner's Orrery environment reaches the bundle.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("ORRERY_")));
 
-  const orca = (args, options = {}) => {
+  const orrery = (args, options = {}) => {
     const result = spawnSync(node, [entry, ...args], { encoding: "utf8", env, timeout: 120_000, ...options });
     if (result.status !== 0)
       throw new Refused(
@@ -87,33 +87,33 @@ export async function smokeBundle(
     return result.stdout.trim();
   };
 
-  const version = orca(["--version"]);
+  const version = orrery(["--version"]);
   if (version !== inside.version) throw new Refused(`the CLI says ${version}, the bundle is ${inside.version}`);
   say(`version ${version} from ${inside.node}`);
 
-  const scratch = mkdtempSync(join(tmp, "orca-bundle-smoke-"));
+  const scratch = mkdtempSync(join(tmp, "orrery-bundle-smoke-"));
   try {
-    orca(["demo", "--dir", join(scratch, "demo")], { env: { ...env, ORCA_RELEASE: dir } });
+    orrery(["demo", "--dir", join(scratch, "demo")], { env: { ...env, ORRERY_RELEASE: dir } });
     say("demo passed");
 
     // Each check in its own directory: the daemon below must not find this configuration upwards.
     mkdirSync(join(scratch, "validate"));
-    const config = join(scratch, "validate", "orca.config.yaml");
+    const config = join(scratch, "validate", "orrery.config.yaml");
     writeFileSync(
       config,
       [
         "version: 1",
-        "storeDir: .orca",
+        "storeDir: .orrery",
         "hosts:",
         "  - id: local",
         "    type: local",
         "agents: []",
-        "workflows: ['${ORCA_RELEASE}/workflows/**/*.yaml']",
-        "templates: ['${ORCA_RELEASE}/templates/**/*.md']",
+        "workflows: ['${ORRERY_RELEASE}/workflows/**/*.yaml']",
+        "templates: ['${ORRERY_RELEASE}/templates/**/*.md']",
         "",
       ].join("\n"),
     );
-    orca(["--config", config, "validate"], { cwd: join(scratch, "validate"), env: { ...env, ORCA_RELEASE: dir } });
+    orrery(["--config", config, "validate"], { cwd: join(scratch, "validate"), env: { ...env, ORRERY_RELEASE: dir } });
     say("validate passed");
 
     const port = await freePort();
@@ -157,8 +157,8 @@ export async function smokeBundle(
       if (hello.processId !== child.pid)
         throw new Refused(`hello is from process ${hello.processId}, not ${child.pid}`);
       const protocol = JSON.stringify(hello.protocol);
-      if (hello.orcaVersion !== inside.version || protocol !== JSON.stringify(contract.protocol))
-        throw new Refused(`hello says ${hello.orcaVersion} protocol ${protocol}`);
+      if (hello.orreryVersion !== inside.version || protocol !== JSON.stringify(contract.protocol))
+        throw new Refused(`hello says ${hello.orreryVersion} protocol ${protocol}`);
       const missing = contract.capabilities.filter((name) => !(hello.capabilities ?? []).includes(name));
       if (missing.length) throw new Refused(`the daemon is missing ${missing.join(", ")}`);
       if (!(hello.methods ?? []).includes("maintenance")) throw new Refused("the daemon has no admission barrier");
@@ -210,7 +210,7 @@ async function waitForHello({ port, workspace, contract, helloMs, requestMs, gon
           kind: "request",
           id: 1,
           method: "hello",
-          params: { client: "orca-release", protocol: contract.protocol },
+          params: { client: "orrery-release", protocol: contract.protocol },
         }),
         signal: AbortSignal.timeout(Math.max(1, Math.min(requestMs, deadline - Date.now()))),
       });

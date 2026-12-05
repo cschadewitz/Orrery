@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 export async function withSyntheticProfile<T>(run: (profile: string) => Promise<T>): Promise<T> {
-  const profile = await realpath(await mkdtemp(join(tmpdir(), "orca-recovery-synthetic-")));
+  const profile = await realpath(await mkdtemp(join(tmpdir(), "orrery-recovery-synthetic-")));
   try {
     return await run(profile);
   } finally {

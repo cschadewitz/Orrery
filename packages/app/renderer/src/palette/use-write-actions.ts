@@ -14,7 +14,7 @@
  *   palette row is a control like any other. The answer is `methodPresent(connection,
  *   row.method)` — the *method* the row calls, never the capability above it.
  * - **Can it take the write right now?** If not the row stays, disabled, with
- *   `useWritability()`'s sentence beside it in `.orca-palette__why` — the same sentence
+ *   `useWritability()`'s sentence beside it in `.orrery-palette__why` — the same sentence
  *   `Button`'s `disabledReason` carries, so a reconnecting socket says the same thing
  *   wherever a person meets it.
  *

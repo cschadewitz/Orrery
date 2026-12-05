@@ -1,8 +1,8 @@
 // A child process that writes to a SQLite metadata store until it is killed; see
 // sqlite-recovery.test.ts. After each write is acknowledged it prints one line, so the parent
 // knows exactly which writes the store promised before the kill.
-import { asVersionedDocumentStore, sqliteStores } from "@orca/store";
-import { sha256 } from "@orca/core";
+import { asVersionedDocumentStore, sqliteStores } from "@orrery/store";
+import { sha256 } from "@orrery/core";
 
 const [dir, tag] = process.argv.slice(2) as [string, string];
 const stores = sqliteStores(dir);

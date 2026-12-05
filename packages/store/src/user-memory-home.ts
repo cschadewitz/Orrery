@@ -33,21 +33,21 @@ import { lstat, mkdir, readdir, readFile, rmdir, writeFile } from "node:fs/promi
 import { z } from "zod";
 import {
   MemoryEventSchema,
-  OrcaError,
+  OrreryError,
   reduceMemory,
   type Clock,
   type Logger,
   type MemoryEvent,
   type MemoryEventInput,
   type MemoryState,
-} from "@orca/core";
+} from "@orrery/core";
 import { withFileLock } from "./file-lock.js";
 import { createDurable, replaceFile, syncDirectory } from "./durable-file.js";
 import { JsonlMemoryJournal, MEMORY_JOURNAL_DIR, type MemoryAppendOptions } from "./memory-store.js";
 import type { MemoryUsageLog } from "./memory-usage.js";
 
 /** The directory name under the state directory. */
-export const USER_MEMORY_HOME = "orca-user-memory";
+export const USER_MEMORY_HOME = "orrery-user-memory";
 
 /** Taken around initialization and every open. */
 const LOCK = ".home.lock";
@@ -65,7 +65,7 @@ export interface UserMemoryHomeEnvironment {
 /**
  * Where this OS account's user-memory home is: `$XDG_STATE_HOME` (or `~/.local/state`) on
  * Linux and other POSIX systems, `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on
- * Windows, then `orca-user-memory`. `undefined` when the base is not an absolute path: there is
+ * Windows, then `orrery-user-memory`. `undefined` when the base is not an absolute path: there is
  * then no home, and user memory placed everywhere is not kept.
  */
 export function userMemoryHomeDir(environment: UserMemoryHomeEnvironment = {}): string | undefined {
@@ -114,12 +114,13 @@ export async function openUserMemoryHome(
   owner: string,
   options: { clock?: Clock; logger?: Logger } = {},
 ): Promise<UserMemoryHome> {
-  if (!isAbsolute(dir)) throw new OrcaError("MEMORY_INVALID", `the user-memory home must be an absolute path`, { dir });
+  if (!isAbsolute(dir))
+    throw new OrreryError("MEMORY_INVALID", `the user-memory home must be an absolute path`, { dir });
   if (!owner || owner.includes("\n"))
-    throw new OrcaError("MEMORY_INVALID", "a user-memory home belongs to one principal", { dir });
+    throw new OrreryError("MEMORY_INVALID", "a user-memory home belongs to one principal", { dir });
   await mkdir(dir, { recursive: true, mode: 0o700 });
   if (!(await ownerOnly(dir, true)))
-    throw new OrcaError(
+    throw new OrreryError(
       "MEMORY_INVALID",
       `the user-memory home ${dir} must be a directory this user owns that no one else can open`,
       { dir },
@@ -127,7 +128,7 @@ export async function openUserMemoryHome(
   const id = await withFileLock(join(dir, LOCK), () => initialize(dir, owner));
   const journal = new JsonlMemoryJournal(dir, options.clock, options.logger);
   const refuse = (message: string): never => {
-    throw new OrcaError("MEMORY_INVALID", `user-memory home: ${message}`, { dir });
+    throw new OrreryError("MEMORY_INVALID", `user-memory home: ${message}`, { dir });
   };
   return {
     dir,
@@ -139,7 +140,7 @@ export async function openUserMemoryHome(
       try {
         event = structuredClone(input);
       } catch (error) {
-        throw new OrcaError("MEMORY_INVALID", "a memory event is plain data", { dir }, { cause: error });
+        throw new OrreryError("MEMORY_INVALID", "a memory event is plain data", { dir }, { cause: error });
       }
       if (event.type === "memory.added") {
         const { entry } = event.payload;
@@ -154,7 +155,7 @@ export async function openUserMemoryHome(
     purge: (entryId) => journal.purge(id, entryId),
     usage: journal.usage,
     async backup(file) {
-      if (!isAbsolute(file)) throw new OrcaError("MEMORY_INVALID", "a home backup is written to an absolute path");
+      if (!isAbsolute(file)) throw new OrreryError("MEMORY_INVALID", "a home backup is written to an absolute path");
       const events = await journal.snapshot(id);
       const backup: UserMemoryHomeBackup = { format: BACKUP_FORMAT, version: 1, id, owner, events };
       await createDurable(file, JSON.stringify(backup) + "\n");
@@ -163,7 +164,7 @@ export async function openUserMemoryHome(
   };
 }
 
-const BACKUP_FORMAT = "orca-user-memory-home";
+const BACKUP_FORMAT = "orrery-user-memory-home";
 
 const UserMemoryHomeBackupSchema = z.strictObject({
   format: z.literal(BACKUP_FORMAT),
@@ -201,18 +202,19 @@ export async function restoreUserMemoryHome(
   owner: string,
   options: { clock?: Clock; logger?: Logger } = {},
 ): Promise<UserMemoryHome> {
-  if (!isAbsolute(dir)) throw new OrcaError("MEMORY_INVALID", `the user-memory home must be an absolute path`, { dir });
+  if (!isAbsolute(dir))
+    throw new OrreryError("MEMORY_INVALID", `the user-memory home must be an absolute path`, { dir });
   let backup: UserMemoryHomeBackup;
   try {
     backup = UserMemoryHomeBackupSchema.parse(JSON.parse(await readFile(file, "utf8")));
   } catch (error) {
-    throw new OrcaError("MEMORY_INVALID", `${file} is not a user-memory home backup`, { file }, { cause: error });
+    throw new OrreryError("MEMORY_INVALID", `${file} is not a user-memory home backup`, { file }, { cause: error });
   }
   if (backup.owner !== owner)
-    throw new OrcaError("MEMORY_INVALID", `the backup ${file} is of another principal's home`, { file });
+    throw new OrreryError("MEMORY_INVALID", `the backup ${file} is of another principal's home`, { file });
   backup.events.forEach((event, seq) => {
     if (event.seq !== seq)
-      throw new OrcaError("MEMORY_INVALID", `the backup ${file} has a journal out of sequence`, { file, seq });
+      throw new OrreryError("MEMORY_INVALID", `the backup ${file} has a journal out of sequence`, { file, seq });
   });
   reduceMemory(backup.events); // throws MEMORY_INVALID for a journal that does not replay
   // Replay is a check of any journal; a home also keeps only its owner's entries placed
@@ -227,14 +229,14 @@ export async function restoreUserMemoryHome(
     if (!entry) continue;
     const placedEverywhere = event.type !== "memory.added" || event.payload.entry.place.kind === "everywhere";
     if (entry.owner.kind !== "user" || entry.owner.principal !== owner || !placedEverywhere)
-      throw new OrcaError(
+      throw new OrreryError(
         "MEMORY_INVALID",
         `the backup ${file} holds an entry a user-memory home does not keep: ${entry.id}`,
         { file, entryId: entry.id, seq: event.seq },
       );
   }
   if ((await present(dir)) && (await readdir(dir)).length > 0)
-    throw new OrcaError("MEMORY_INVALID", `${dir} is not empty; a restore never merges into a home`, { dir });
+    throw new OrreryError("MEMORY_INVALID", `${dir} is not empty; a restore never merges into a home`, { dir });
 
   const parent = dirname(dir);
   await mkdir(parent, { recursive: true });
@@ -283,7 +285,7 @@ async function initialize(dir: string, owner: string): Promise<string> {
   const [bound, id] = await Promise.all([readFile(ownerFile, "utf8"), readFile(idFile, "utf8")]);
   if (!bound.endsWith("\n") || bound.length < 2 || !UUID.test(id.trim())) throw damaged(dir);
   if (bound.slice(0, -1) !== owner)
-    throw new OrcaError("MEMORY_INVALID", `the user-memory home ${dir} belongs to another principal`, { dir });
+    throw new OrreryError("MEMORY_INVALID", `the user-memory home ${dir} belongs to another principal`, { dir });
   return id.trim();
 }
 
@@ -324,8 +326,8 @@ async function publish(path: string, text: string): Promise<void> {
 }
 
 const damaged = (dir: string) =>
-  new OrcaError(
+  new OrreryError(
     "MEMORY_INVALID",
-    `the user-memory home ${dir} is damaged or was not fully initialized; restore a complete backup of it, or repair it explicitly with every ORCA stopped`,
+    `the user-memory home ${dir} is damaged or was not fully initialized; restore a complete backup of it, or repair it explicitly with every Orrery stopped`,
     { dir, reason: "damaged" },
   );

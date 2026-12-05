@@ -4,7 +4,7 @@ import { link, mkdir, open, readdir, readFile, rename, rmdir, stat, unlink, writ
 import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 
 export interface FileLockOptions {
   /** Retained for compatibility; a live or unknown owner is never broken by age. */
@@ -26,7 +26,7 @@ export interface FileLockOptions {
   recovery?: "host" | "provable";
 }
 
-/** The lock options every writer of `orca.config.yaml` passes: provable owner recovery only. */
+/** The lock options every writer of `orrery.config.yaml` passes: provable owner recovery only. */
 export const CONFIG_FILE_LOCK: FileLockOptions = Object.freeze({ recovery: "provable" });
 
 let domainCache: string | null | undefined;
@@ -161,7 +161,7 @@ export async function withFileLock<T>(
     }
     if (await removeDeadOwner(path, options)) continue;
     if (Date.now() >= deadline)
-      throw new OrcaError("STORE_LOCK_TIMEOUT", `lock ${path} still held after ${timeoutMs}ms`, { path, timeoutMs });
+      throw new OrreryError("STORE_LOCK_TIMEOUT", `lock ${path} still held after ${timeoutMs}ms`, { path, timeoutMs });
     await sleep(backoff + Math.random() * backoff);
     backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
   }
@@ -170,7 +170,7 @@ export async function withFileLock<T>(
       await stat(join(path, token));
     } catch (error) {
       if (codeOf(error) !== "ENOENT" && codeOf(error) !== "ENOTDIR") throw error;
-      throw new OrcaError("STORE_LOCK_LOST", `lock ${path} is no longer held by this writer`, { path });
+      throw new OrreryError("STORE_LOCK_LOST", `lock ${path} is no longer held by this writer`, { path });
     }
   };
   try {

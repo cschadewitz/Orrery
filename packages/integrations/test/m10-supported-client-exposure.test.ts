@@ -3,9 +3,9 @@ import { randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { afterEach, describe, expect, it } from "vitest";
-import { CredentialStore, OwnershipStore, ReadModel, orchestratorResolver, startDaemon } from "@orca/daemon";
-import { fileStores } from "@orca/store";
-import { OperatorDiscoverySchema } from "@orca/protocol";
+import { CredentialStore, OwnershipStore, ReadModel, orchestratorResolver, startDaemon } from "@orrery/daemon";
+import { fileStores } from "@orrery/store";
+import { OperatorDiscoverySchema } from "@orrery/protocol";
 import { submissionFixture } from "../../engine/test/request-submission-fixture.js";
 import { DaemonOperatorBackend } from "../src/mcp/backend.js";
 import { createOperatorServer } from "../src/mcp/server.js";
@@ -35,7 +35,7 @@ describe.each(transports)("#327/#328 production exposure via %s", (transport) =>
       scope: { runs: "owned", workflows: ["gate"] },
     });
     const peer = await f.connect(transport, issued.token);
-    const discovery = OperatorDiscoverySchema.parse(await tool(peer.client, "discover_orca", {}));
+    const discovery = OperatorDiscoverySchema.parse(await tool(peer.client, "discover_orrery", {}));
     expect(discovery.scope.permissions).toHaveLength(6);
     expect(discovery.operations).not.toContain("operator.submitRequest");
     expect(discovery.operations).not.toContain("operator.config");
@@ -66,7 +66,7 @@ describe.each(transports)("#327/#328 production exposure via %s", (transport) =>
       const exposed = (await client.listTools()).tools.map((entry) => entry.name);
       const visible: readonly string[] = row.visible;
       expect(gated.filter((name) => exposed.includes(name))).toEqual(row.visible);
-      const found = OperatorDiscoverySchema.parse(await tool(client, "discover_orca", {}));
+      const found = OperatorDiscoverySchema.parse(await tool(client, "discover_orrery", {}));
       expect(found.operations.includes("operator.submitRequest")).toBe(visible.includes("submit_request"));
       expect(found.operations.includes("operator.config")).toBe(visible.includes("get_configuration_status"));
       expect(found.collections.includes("requests")).toBe(visible.includes("list_requests"));
@@ -88,7 +88,7 @@ it("permissions alone cannot fabricate Request/config/choice tools when their pr
   const reads = new ReadModel({ orchestrator: f.orc });
   const daemon = await startDaemon({
     workspaceId: randomUUID(),
-    orcaVersion: "synthetic-unmounted",
+    orreryVersion: "synthetic-unmounted",
     capabilities: [],
     reads,
     operatorSources: { events: f.stores.events },

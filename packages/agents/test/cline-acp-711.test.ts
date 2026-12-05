@@ -1,8 +1,8 @@
 /**
- * Cline CLI ACP: ORCA's provider guard, offline (#711).
+ * Cline CLI ACP: Orrery's provider guard, offline (#711).
  *
- * ORCA's real `openAcpSession`, wrapped by the real `withProviderGuards`, is driven against
- * `ScriptedClinePeer`, an in-memory Cline-shaped agent. These pin ORCA's half: what a launch
+ * Orrery's real `openAcpSession`, wrapped by the real `withProviderGuards`, is driven against
+ * `ScriptedClinePeer`, an in-memory Cline-shaped agent. These pin Orrery's half: what a launch
  * must look like, what a permission ask is rewritten to before the policy reads it, and what the
  * session refuses. The installed Cline is exercised by `cline-acp-711.acceptance.test.ts`.
  */
@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, type AgentSpec } from "@orca/core";
+import { AgentSpecSchema, type AgentSpec } from "@orrery/core";
 import {
   CLINE_CLI_VERIFIED_IMAGES,
   CLINE_CLI_VERIFIED_VERSIONS,
@@ -30,7 +30,7 @@ import {
   providerGuards,
   withProviderGuards,
   type AgentSession,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   CLINE_INITIALIZE_RESULT,
   CLINE_VERSION,
@@ -53,7 +53,7 @@ let configDir: string;
 let bin: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "orca-cline-711-"));
+  root = await mkdtemp(join(tmpdir(), "orrery-cline-711-"));
   workspace = join(root, "work");
   home = join(root, "home");
   configDir = join(root, "cline-config");
@@ -118,11 +118,11 @@ describe("launch profile", () => {
   });
 
   it.each([
-    [{ args: ["--acp", "--config", "/c", "--yolo"] }, "args: --yolo approves tools without asking ORCA"],
-    [{ args: ["--acp", "--config", "/c", "-y"] }, "args: -y approves tools without asking ORCA"],
+    [{ args: ["--acp", "--config", "/c", "--yolo"] }, "args: --yolo approves tools without asking Orrery"],
+    [{ args: ["--acp", "--config", "/c", "-y"] }, "args: -y approves tools without asking Orrery"],
     [
       { args: ["--acp", "--config", "/c", "--auto-approve", "true"] },
-      "args: --auto-approve approves tools without asking ORCA",
+      "args: --auto-approve approves tools without asking Orrery",
     ],
     [{ args: ["--acp", "--config", "/c", "--hooks-dir", "/h"] }, "args: --hooks-dir is not supported"],
     [{ args: ["--acp", "--config", "/c", "--data-dir", "/d"] }, "args: --data-dir is not supported"],
@@ -169,10 +169,10 @@ describe("launch profile", () => {
       env: { CLINE_SESSION_BACKEND_MODE: "local", CLINE_NO_AUTO_UPDATE: "1", CLINE_DATA_DIR: "/elsewhere" },
     });
     expect(clineProfileProblems(configured, {}, "local")).toEqual([
-      "env: CLINE_DATA_DIR is not supported; it moves Cline's state, settings or servers outside what ORCA checked",
+      "env: CLINE_DATA_DIR is not supported; it moves Cline's state, settings or servers outside what Orrery checked",
     ]);
     expect(clineProfileProblems(spec(), { CLINE_MCP_SETTINGS_PATH: "/x.json" }, "local")).toEqual([
-      "env: CLINE_MCP_SETTINGS_PATH is not supported (inherited from the daemon's environment or the session); it moves Cline's state, settings or servers outside what ORCA checked",
+      "env: CLINE_MCP_SETTINGS_PATH is not supported (inherited from the daemon's environment or the session); it moves Cline's state, settings or servers outside what Orrery checked",
     ]);
     // Provider and model choices are fine.
     expect(clineProfileProblems(spec(), { CLINE_PROVIDER: "openai-compatible", CLINE_MODEL: "m" }, "local")).toEqual(
@@ -183,7 +183,7 @@ describe("launch profile", () => {
   it("takes the API key only as a secret reference", () => {
     const base = { CLINE_SESSION_BACKEND_MODE: "local", CLINE_NO_AUTO_UPDATE: "1" };
     expect(clineProfileProblems(spec({ env: { ...base, CLINE_API_KEY: "sk-literal" } }), {}, "local")).toEqual([
-      "env: CLINE_API_KEY is written into ORCA's config; refer to it as a secret instead",
+      "env: CLINE_API_KEY is written into Orrery's config; refer to it as a secret instead",
     ]);
     expect(
       clineProfileProblems(spec({ env: { ...base, CLINE_API_KEY: { secret: "cline-key" } } }), {}, "local"),
@@ -207,7 +207,7 @@ describe("code Cline would run without asking", () => {
     await mkdir(join(workspace, dir), { recursive: true });
     await writeFile(join(workspace, dir, "PreToolUse"), "#!/bin/sh\n");
     expect(clineFileProblems(configDir, workspace, home)).toEqual([
-      `files: ${join(workspace, dir)} holds Cline ${what}, which run without asking ORCA`,
+      `files: ${join(workspace, dir)} holds Cline ${what}, which run without asking Orrery`,
     ]);
   });
 
@@ -245,7 +245,7 @@ describe("code Cline would run without asking", () => {
 });
 
 describe("Cline's config directory, deny by default", () => {
-  it("accepts its state under data and the settings ORCA checks", async () => {
+  it("accepts its state under data and the settings Orrery checks", async () => {
     const settings = join(configDir, "data", "settings");
     await mkdir(join(configDir, "data", "sessions"), { recursive: true });
     await mkdir(settings, { recursive: true });
@@ -259,7 +259,7 @@ describe("Cline's config directory, deny by default", () => {
     async (entry) => {
       await mkdir(join(configDir, entry), { recursive: true });
       expect(clineFileProblems(configDir, workspace, home)).toEqual([
-        `files: ${join(configDir, entry)} is not something ORCA lets Cline load; remove it`,
+        `files: ${join(configDir, entry)} is not something Orrery lets Cline load; remove it`,
       ]);
     },
   );
@@ -270,7 +270,7 @@ describe("Cline's config directory, deny by default", () => {
     await writeFile(join(settings, "connectors.json"), "{}");
     await writeFile(join(settings, "global-settings.json"), JSON.stringify({ toolAutoApprove: true }));
     expect(clineFileProblems(configDir, workspace, home)).toEqual([
-      `files: ${join(settings, "connectors.json")} is a Cline setting ORCA does not check; remove it`,
+      `files: ${join(settings, "connectors.json")} is a Cline setting Orrery does not check; remove it`,
       `files: ${join(settings, "global-settings.json")} turns toolAutoApprove on; turn it off`,
     ]);
   });
@@ -362,14 +362,14 @@ describe("the executable", () => {
     const fake = join(root, "cline");
     await writeFile(fake, "not cline");
     expect(await clineImageProblems(fake, "linux-x64")).toEqual([
-      expect.stringContaining("is not a Cline CLI build ORCA has verified"),
+      expect.stringContaining("is not a Cline CLI build Orrery has verified"),
     ]);
     const pinned = CLINE_CLI_VERIFIED_IMAGES[CLINE_VERSION]!["linux-x64"]!;
     const bin2 = join(root, "cline2");
     await writeFile(bin2, "pretend");
     expect(await clineImageProblems(bin2, "linux-x64", async () => pinned)).toEqual([]);
     expect(await clineImageProblems(bin2, "plan9-mips", async () => pinned)).toEqual([
-      "platform: ORCA has verified no Cline CLI build for plan9-mips",
+      "platform: Orrery has verified no Cline CLI build for plan9-mips",
     ]);
     expect((await clineImageProblems(join(root, "absent"), "linux-x64"))[0]).toContain("cannot be read");
     expect(clinePlatform("win32", "x64")).toBe("windows-x64");
@@ -481,7 +481,7 @@ describe("what an ask says", () => {
   });
 });
 
-describe("the session, through ORCA's policy", () => {
+describe("the session, through Orrery's policy", () => {
   function onPrompt(peer: ScriptedClinePeer, run: (p: ScriptedClinePeer) => Promise<unknown>) {
     const answers: ReturnType<typeof outcome>[] = [];
     peer.handle("session/prompt", (m, p) => {
@@ -575,7 +575,7 @@ describe("the session, through ORCA's policy", () => {
       const fake = scriptedClineHost(peer);
       const opened = withProviderGuards(openAcpSession, [clineGuard(() => home, pinnedImage)]);
       await expect(opened({ host: fake.host, agent: spec(), cwd: workspace, exitGraceMs: 50 })).rejects.toThrow(
-        /ORCA opens only Cline CLI 3\.0\.75/,
+        /Orrery opens only Cline CLI 3\.0\.75/,
       );
       expect(peer.sent("session/new")).toHaveLength(0);
     }
@@ -699,7 +699,7 @@ describe("the environment Cline is started with", () => {
       image: pinnedImage,
     });
     await expect(guarded.spawnAgent(spec(), { cwd: workspace, env: { HOME: otherHome } })).rejects.toThrow(
-      /HOME is .* at start, not the .* ORCA checked/,
+      /HOME is .* at start, not the .* Orrery checked/,
     );
     await expect(guarded.spawnAgent(spec(), { cwd: workspace, env: { CLINE_DIR: "/x" } })).rejects.toThrow(
       /CLINE_DIR is not supported/,

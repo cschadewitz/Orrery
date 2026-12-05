@@ -1,22 +1,22 @@
 /**
  * The Codex app-server driver on an SSH host (#1166) against the real pinned `codex app-server`
- * (ORCA_CODEX_BIN) and the shared model stand-in, over a real SSH connection: a throwaway
+ * (ORRERY_CODEX_BIN) and the shared model stand-in, over a real SSH connection: a throwaway
  * loopback sshd, the real `ssh` client and the default `bash -lc` remote shell. Both ends are on
- * this machine, so the "host" checks the real Codex package against ORCA's own pins, and a
- * process the remote side started can be checked gone. Skipped without ORCA_CODEX_BIN, or without
- * `/usr/sbin/sshd` unless ORCA_REQUIRE_SSHD=1 (the acceptance workflow sets both).
+ * this machine, so the "host" checks the real Codex package against Orrery's own pins, and a
+ * process the remote side started can be checked gone. Skipped without ORRERY_CODEX_BIN, or without
+ * `/usr/sbin/sshd` unless ORRERY_REQUIRE_SSHD=1 (the acceptance workflow sets both).
  */
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AgentSpecSchema, HostSpecSchema, silentLogger } from "@orca/core";
-import { CODEX_SSH_LAUNCH_VARIABLE, SshHost, openCodexAppServerSession } from "@orca/agents";
-import { loopbackSshd, type LoopbackSshd } from "@orca/testing/two-daemons";
+import { AgentSpecSchema, HostSpecSchema, silentLogger } from "@orrery/core";
+import { CODEX_SSH_LAUNCH_VARIABLE, SshHost, openCodexAppServerSession } from "@orrery/agents";
+import { loopbackSshd, type LoopbackSshd } from "@orrery/testing/two-daemons";
 import { modelStandIn, script, type ModelStandIn } from "./codex-model-stand-in.js";
 
-const CODEX = process.env.ORCA_CODEX_BIN;
+const CODEX = process.env.ORRERY_CODEX_BIN;
 
 /** Every process on this machine that carries a Codex launch marker. */
 function marked(): number[] {
@@ -44,7 +44,7 @@ describe.skipIf(!CODEX || process.platform !== "linux")("the driver on an SSH ho
     sshd = await loopbackSshd({ commands: true });
     model = await modelStandIn();
     // Under $HOME, as a user's workspace would be: a workspace-write sandbox may always write /tmp.
-    root = await realpath(await mkdtemp(join(homedir(), ".orca-1166-")));
+    root = await realpath(await mkdtemp(join(homedir(), ".orrery-1166-")));
     workspace = join(root, "work");
     codexHome = join(root, "codex-home");
     await mkdir(workspace);
@@ -58,7 +58,7 @@ describe.skipIf(!CODEX || process.platform !== "linux")("the driver on an SSH ho
         `name = "standin"`,
         `base_url = "${model.url}"`,
         `wire_api = "responses"`,
-        `env_key = "ORCA_1166_KEY"`,
+        `env_key = "ORRERY_1166_KEY"`,
       ].join("\n") + "\n",
     );
     if (sshd)
@@ -80,7 +80,7 @@ describe.skipIf(!CODEX || process.platform !== "linux")("the driver on an SSH ho
   });
 
   it("runs a scripted turn there on the person's own Codex login, and leaves nothing running", async () => {
-    // Without sshd there is nothing to run; the workflow requires it (ORCA_REQUIRE_SSHD=1).
+    // Without sshd there is nothing to run; the workflow requires it (ORRERY_REQUIRE_SSHD=1).
     if (!sshd) return;
     const session = await openCodexAppServerSession({
       host,
@@ -90,16 +90,16 @@ describe.skipIf(!CODEX || process.platform !== "linux")("the driver on an SSH ho
         driver: "codex-app-server",
         env: {
           CODEX_HOME: codexHome,
-          ORCA_1166_KEY: "sk-orca-1166-test",
+          ORRERY_1166_KEY: "sk-orrery-1166-test",
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },
       }),
       cwd: workspace,
       thread: { approvalPolicy: "on-request", sandbox: "workspace-write" },
-      // As the factory gives them: this "host" shares ORCA's view of its files, so the roots
-      // there are checked against them as on ORCA's own machine.
-      protectedPaths: [join(root, "orca-config")],
+      // As the factory gives them: this "host" shares Orrery's view of its files, so the roots
+      // there are checked against them as on Orrery's own machine.
+      protectedPaths: [join(root, "orrery-config")],
       logger: silentLogger,
     });
     try {

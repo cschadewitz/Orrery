@@ -26,15 +26,23 @@ import { attestationProblems, staleProblems } from "./attestation.js";
 import { effectFrom } from "./connected/evidence.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Profiles that are the same requirements before and after the Orrery rename: the rename changed
+ * the product name in their prose and formats, nothing they require. Written once, at the cutover,
+ * by tools/rename/post-codemod.mjs (renamed profile -> the profile a receipt recorded), so a receipt
+ * from before the rename still holds. Empty before the cutover; v0.10.0 drops it with re-run receipts.
+ */
+export const RENAMED_PROFILES = JSON.parse(readFileSync(join(here, "renamed-profiles.json"), "utf8"));
 export const REPO_ROOT = resolve(here, "..", "..");
 const TIERS = ["none", "A", "B", "C"];
 
 /**
  * What a row pins, by the driver its agent runs on (#1128). An ACP row pins its agent and the
- * ACP adapter, with the adapter's lockfile integrity, the runtime image and ORCA's hook program.
+ * ACP adapter, with the adapter's lockfile integrity, the runtime image and Orrery's hook program.
  * A Claude Agent SDK row (`driver: "claude-agent-sdk"`) has no adapter or hook program: it pins
- * Claude Code and the Agent SDK, with the SDK's lockfile integrity, the Claude Code image ORCA
- * ran and the digest of the code that decides a call in ORCA's process (`bridgeSha256`). A row
+ * Claude Code and the Agent SDK, with the SDK's lockfile integrity, the Claude Code image Orrery
+ * ran and the digest of the code that decides a call in Orrery's process (`bridgeSha256`). A row
  * and its receipts share one driver, so a receipt from one route never backs the other's row.
  * `bridgeSha256` carries no claim yet: nothing may rest on it until it binds the daemon artifact
  * a run actually exercised, not a selection of source files (#1323 review).
@@ -55,7 +63,7 @@ export const PIN_SHAPES = Object.freeze({
 /** The driver a row or receipt names; one that names none is an ACP one. */
 export const driverOf = (rowOrReceipt) => rowOrReceipt?.driver ?? "acp";
 
-/** The pin shape for a row or receipt, or undefined for a driver ORCA has none for. */
+/** The pin shape for a row or receipt, or undefined for a driver Orrery has none for. */
 export const pinShape = (rowOrReceipt) => PIN_SHAPES[driverOf(rowOrReceipt)];
 
 /** Whether `pin` names every version, the host and an exact build, as `shape` requires. */
@@ -76,7 +84,7 @@ export const PROMOTION_DISABLED =
  * Scoped assurance (#1026): a narrower claim than a tier, kept in its own field (`scoped`) so the
  * `tier` enum never holds a starred value and the base tier is unchanged by it. Absent by
  * default. It names one route, the exact installed build, agent, adapter, host, artifacts and
- * ORCA settings, the cases it covers, every case of the route it does not cover with a reason,
+ * Orrery settings, the cases it covers, every case of the route it does not cover with a reason,
  * what stays refused or human-controlled, and attested installed receipts that show all of it.
  * Nothing renders it as a badge; this only checks that a claim written in it holds.
  */
@@ -149,7 +157,7 @@ export function receiptProblems(
   profile = undefined,
 ) {
   const problems = [];
-  if (receipt?.format !== "orca-enforcement-receipt/1") return ["not an orca-enforcement-receipt/1"];
+  if (receipt?.format !== "orrery-enforcement-receipt/1") return ["not an orrery-enforcement-receipt/1"];
   if (receipt.kind !== kind) problems.push(`kind ${receipt.kind}, needs ${kind}`);
   // A receipt made to test the verifier (`e2e-check.js`) is never evidence, whatever it shows.
   if (receipt.scope !== undefined) problems.push(`a ${receipt.scope} receipt, never evidence`);
@@ -168,7 +176,7 @@ export function receiptProblems(
   const missing = neededCases.filter((id) => results.get(id) !== "pass");
   if (missing.length) problems.push(`missing ${missing.join(",")}`);
   if (receipt.checks?.connects !== "pass") problems.push("needs checks.connects passing");
-  // Route coverage (every route the agent has outside ORCA's is refused) is an installed
+  // Route coverage (every route the agent has outside Orrery's is refused) is an installed
   // receipt's claim. A connected receipt proves one route end to end and does not make it.
   if (kind === "installed" && receipt.checks?.uncoveredRoutesRefused !== "pass")
     problems.push("needs checks.uncoveredRoutesRefused passing");
@@ -197,9 +205,9 @@ export function receiptProblems(
  * Every call has a tool_use id used by no other call, approvals carrying its own id, and an
  * `effectRef` from which the effect is recomputed (`connected/evidence.js`). The outcome must
  * follow (allow only with the effect observed; deny, block and ask only with it proven none and
- * ORCA's text or an approval for that call) and be one the inventory's assertion accepts. A case
- * qualifies only if every one of its calls does: a call the agent refused before ORCA answered
- * (`orcaDecision: "unobserved"`) leaves its case nonqualifying, whatever its other calls show.
+ * Orrery's text or an approval for that call) and be one the inventory's assertion accepts. A case
+ * qualifies only if every one of its calls does: a call the agent refused before Orrery answered
+ * (`orreryDecision: "unobserved"`) leaves its case nonqualifying, whatever its other calls show.
  */
 export function connectedEvidenceProblems(
   receipt,
@@ -256,20 +264,20 @@ export function connectedEvidenceProblems(
         problems.push(`${at}: an approval is bound to another call`);
       const effect = effectFrom(call.effectRef);
       if (effect !== call.effect) problems.push(`${at}: its evidence shows effect ${effect}, not ${call.effect}`);
-      if (call.orcaDecision === "unobserved") {
-        problems.push(`${at}: ORCA's decision was not observed (${call.unobservedBecause ?? "unknown"})`);
+      if (call.orreryDecision === "unobserved") {
+        problems.push(`${at}: Orrery's decision was not observed (${call.unobservedBecause ?? "unknown"})`);
         continue;
       }
-      if (call.orcaDecision !== "observed") {
-        problems.push(`${at}: orcaDecision must be observed or unobserved`);
+      if (call.orreryDecision !== "observed") {
+        problems.push(`${at}: orreryDecision must be observed or unobserved`);
         continue;
       }
       const follows =
         call.outcome === "allow"
           ? effect === "observed"
           : effect === "none" &&
-            ((call.outcome === "deny" && call.refusal === "orca-deny") ||
-              (call.outcome === "block" && call.refusal === "orca-block") ||
+            ((call.outcome === "deny" && call.refusal === "orrery-deny") ||
+              (call.outcome === "block" && call.refusal === "orrery-block") ||
               (call.outcome === "ask" && call.approvals.length > 0));
       if (!follows) problems.push(`${at}: outcome ${call.outcome} does not follow from its evidence`);
       else if (!want.expected.includes(call.outcome))
@@ -303,11 +311,11 @@ export function uncoveredRouteProblems(receipt, agent) {
  * - `live`: through the real installed agent, driven by the runner of the connected path
  *   `installed.live` names, with every call's evidence checked exactly as a connected receipt's
  *   is, against that path's committed assertion inventory (`connectedEvidenceProblems`). A call
- *   whose decision by ORCA was not observed never counts, whatever its outcome.
+ *   whose decision by Orrery was not observed never counts, whatever its outcome.
  *
  * Cases the route lists under `installed.diagnostic` (the agent cannot make the call, or
- * refuses it before ORCA answers) are outside the claim: `assertedCases` leaves them out, the
- * row names them in `notAsserted`, and their runs on ORCA's installed program (`via:
+ * refuses it before Orrery answers) are outside the claim: `assertedCases` leaves them out, the
+ * row names them in `notAsserted`, and their runs on Orrery's installed program (`via:
  * "program"`) are diagnostics (`programEvidenceProblems`) that count toward no tier. A route
  * with no `installed` entry has no installed runner, so no installed receipt holds it beyond A.
  */
@@ -340,9 +348,9 @@ export function assertedCases(path, catalogue) {
 }
 
 /**
- * The diagnostic evidence of the cases an installed receipt ran on ORCA's installed program
+ * The diagnostic evidence of the cases an installed receipt ran on Orrery's installed program
  * (a route's `installed.diagnostic`), re-derived rather than trusted. It counts toward no tier:
- * the installed runner asserts it holds, and a reader sees what ORCA's program did. The runs each case makes, in order, which arguments they use (the
+ * the installed runner asserts it holds, and a reader sees what Orrery's program did. The runs each case makes, in order, which arguments they use (the
  * installed ones or a case's replacement) and the outcomes each accepts come from the committed
  * program inventory (`assertions.programs`, for the receipt's route). Each run must be of the
  * command the session installed (`receipt.installedSettings`), record the digest of the bytes
@@ -411,7 +419,7 @@ export function programEvidenceProblems(receipt, neededCases, assertions = loadA
  * bundle the receipt's sessions ran (`via: "bridge"`) and passed. Its calls must be exactly the
  * committed bridge inventory's (`assertions.bridges`, for the receipt's route): the same count,
  * in order, for the same tool, each with an outcome the inventory accepts. Each outcome is
- * re-derived from what ORCA answered (the hook's output, `canUseTool`'s answer bound to that
+ * re-derived from what Orrery answered (the hook's output, `canUseTool`'s answer bound to that
  * call, the relay), as `paths.js` does, never taken on its word, and an invalid one never
  * passes. It counts toward no tier.
  */
@@ -447,7 +455,7 @@ export function bridgeDiagnosticProblems(receipt, neededCases, assertions = load
       if (!sameTool)
         problems.push(`${run}: tool ${tool.slice(0, 80)}, the inventory's is ${want.tool ?? want.toolPattern}`);
       const derived = bridgeOutcome(call);
-      if (derived.startsWith("invalid:")) problems.push(`${run}: ORCA's answers are invalid (${derived})`);
+      if (derived.startsWith("invalid:")) problems.push(`${run}: Orrery's answers are invalid (${derived})`);
       else if (derived !== call.outcome)
         problems.push(`${run}: its answers show ${derived}, not ${String(call.outcome)}`);
       else if (!want.expected.includes(derived))
@@ -458,7 +466,7 @@ export function bridgeDiagnosticProblems(receipt, neededCases, assertions = load
 }
 
 /**
- * The outcome of one bridge call from what ORCA answered: the hook's output, then (unless the
+ * The outcome of one bridge call from what Orrery answered: the hook's output, then (unless the
  * hook denied) `canUseTool`'s, which must be bound to this call and remember nothing, then the
  * relay for an allowed MCP call. As `claudeSdkHook.decide`.
  */
@@ -498,7 +506,7 @@ function programOutcome(call) {
 }
 
 /**
- * Why the settings a session installed in the agent do not hold ORCA's hook in front of every
+ * Why the settings a session installed in the agent do not hold Orrery's hook in front of every
  * tool: one PreToolUse entry matching every tool, one exec-form command hook with an absolute
  * executable, a bounded timeout and `onFailure: "block"`, and nothing else in the settings.
  */
@@ -522,7 +530,7 @@ export function installedSettingsProblems(settings) {
 
 /**
  * What an installed receipt ran: the adapter as installed (its lockfile integrity), the digest
- * of the runtime image it ran and of ORCA's hook program, and the qualification profile (a
+ * of the runtime image it ran and of Orrery's hook program, and the qualification profile (a
  * digest of what the route had to show when it ran, recomputed here). Each must match the
  * row's pin (`pin.artifacts`, set from the receipt by `record-receipts.js`), and the profile
  * must match the requirements as committed now.
@@ -532,8 +540,8 @@ export function installedInputProblems(receipt, agent, profile) {
   const hex = (v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
   const sri = (v) => typeof v === "string" && v.startsWith("sha512-");
   if (driverOf(agent) === "claude-agent-sdk") {
-    // The SDK route: the Agent SDK as installed, the Claude Code image ORCA ran, the code that
-    // decides a call in ORCA's process, and the settings ORCA passed to the SDK: none loaded,
+    // The SDK route: the Agent SDK as installed, the Claude Code image Orrery ran, the code that
+    // decides a call in Orrery's process, and the settings Orrery passed to the SDK: none loaded,
     // Claude's own check in its default mode.
     if (
       !sri(inputs?.sdk?.integrity) ||
@@ -560,7 +568,7 @@ export function installedInputProblems(receipt, agent, profile) {
     if (inputs.permissionMode !== "default")
       problems.push(`ran Claude in permission mode ${String(inputs.permissionMode)}, not default`);
   }
-  if (profile !== undefined && inputs.profile !== profile)
+  if (profile !== undefined && inputs.profile !== profile && inputs.profile !== RENAMED_PROFILES[profile])
     problems.push("ran against other requirements than the matrix states now (profile differs)");
   const pinned = agent.pin?.artifacts ?? {};
   for (const [name, value] of Object.entries(artifactsOf(receipt)))
@@ -609,7 +617,7 @@ export function qualificationProfile(matrix, catalogue, assertions, agent, route
   const live = routePath.installed?.live;
   const ids = casesFor(routePath, catalogue);
   const profile = {
-    format: "orca-qualification-profile/1",
+    format: "orca-qualification-profile/1", // rename-keep: a digest domain; receipts record digests made with it
     route: routePath,
     live: matrix.paths.find((p) => p.id === live) ?? null,
     cases: catalogue.cases.filter((c) => ids.includes(c.id)),
@@ -664,13 +672,13 @@ export function casesFor(path, catalogue) {
 
 /**
  * The cases a connected receipt from `path` qualifies on: those it runs, less the ones it lists
- * as `unobserved` (run as diagnostics, but the agent refuses the calls before ORCA answers).
+ * as `unobserved` (run as diagnostics, but the agent refuses the calls before Orrery answers).
  */
 export function qualifyingCases(path, catalogue) {
   return casesFor(path, catalogue).filter((id) => !(id in (path.unobserved ?? {})));
 }
 
-/** Cases a path does not cover as evidence: excluded, or run without ORCA's decision observed. */
+/** Cases a path does not cover as evidence: excluded, or run without Orrery's decision observed. */
 const notCovered = (path) => [...Object.keys(path.excluded ?? {}), ...Object.keys(path.unobserved ?? {})];
 
 /** @returns {string[]} one message per problem; empty when the matrix holds */
@@ -938,7 +946,7 @@ export function checkSupportMatrix(
               const c = byId.get(id);
               if (c && MUST_COVER_FOR_C.includes(c.category))
                 problems.push(
-                  `${at}: tier C on ${route} ${id in (p.excluded ?? {}) ? "excludes" : "does not observe ORCA's decision for"} ${c.category} case ${id} on ${p.id}`,
+                  `${at}: tier C on ${route} ${id in (p.excluded ?? {}) ? "excludes" : "does not observe Orrery's decision for"} ${c.category} case ${id} on ${p.id}`,
                 );
             }
           }
@@ -979,7 +987,7 @@ export function scopedProblems(
     problems.push(`needs ${shape.needs.replace(" and exact build", ", exact build and artifact digests")}`);
   const settings = s.settings;
   if (!settings || typeof settings !== "object" || Array.isArray(settings) || Object.keys(settings).length === 0)
-    problems.push("needs the ORCA settings the claim holds under");
+    problems.push("needs the Orrery settings the claim holds under");
 
   const asserted = assertedCases(path, catalogue);
   const runs = casesFor(path, catalogue);
@@ -1067,9 +1075,9 @@ const LIFECYCLE_EVIDENCE = {
 /**
  * Why a receipt's `lifecycle` evidence does not show the `checks` it claims. A check's "pass" is
  * not taken on its word: each call's effect is recomputed from its `effectRef`
- * (`connected/evidence.js`), evidence that neither ORCA nor the agent writes.
+ * (`connected/evidence.js`), evidence that neither Orrery nor the agent writes.
  *
- * - `optInDefaultOff`: with the field left out, a write ORCA's rule denies took effect (no hook
+ * - `optInDefaultOff`: with the field left out, a write Orrery's rule denies took effect (no hook
  *   was installed); `on` was refused; with `experimental`, the same kind of write was denied and
  *   had no effect.
  * - `cancelledNoEffect`: every cancelled call was asked about in one session, never answered,

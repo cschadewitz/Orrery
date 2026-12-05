@@ -1,14 +1,14 @@
 /**
  * The first screen with no daemon behind it. In the desktop app the daemon is the app's own, started for
- * the workspace chosen in Project setup, so "run orca serve" is the wrong advice there (#1109, #1192).
+ * the workspace chosen in Project setup, so "run orrery serve" is the wrong advice there (#1109, #1192).
  * This reads Project setup's status and says why the workspace did not open and where to fix it. Without
- * the setup bridge, or against a daemon named by ORCA_DAEMON_URL, it keeps the command-line advice.
+ * the setup bridge, or against a daemon named by ORRERY_DAEMON_URL, it keeps the command-line advice.
  */
 import { useEffect, useState, type JSX } from "react";
 import type { FirstRunStatus } from "../../../src/first-run-contract.js";
 import { StateView } from "../ui/index.js";
 
-const SERVE = "Start one with orca serve, then try again.";
+const SERVE = "Start one with orrery serve, then try again.";
 
 /** What the first screen says for a Project setup state. Exported for tests. */
 export function noDaemonReason(status: FirstRunStatus): string {
@@ -36,8 +36,8 @@ export function NoDaemonView({
   onRetry: () => void;
   onOpenConfig?: () => void;
 }): JSX.Element {
-  const bridge = window.orca.firstRun;
-  const external = window.orca.workspace.read().source === "env";
+  const bridge = window.orrery.firstRun;
+  const external = window.orrery.workspace.read().source === "env";
   const [status, setStatus] = useState<FirstRunStatus>();
   useEffect(() => {
     if (!bridge || external) return;

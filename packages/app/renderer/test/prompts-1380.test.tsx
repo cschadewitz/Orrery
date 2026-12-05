@@ -20,7 +20,7 @@ afterEach(() => {
 describe("the prompts route", () => {
   it("names the tab, and a template whose id holds a slash, and round-trips", () => {
     expect(resolveRoute(promptsUrl())).toEqual({ kind: "prompts", surface: "workflows" });
-    expect(promptsUrl("sdlc/review")).toBe("orca://prompts/sdlc/review");
+    expect(promptsUrl("sdlc/review")).toBe("orrery://prompts/sdlc/review");
     expect(resolveRoute(promptsUrl("sdlc/review"))).toEqual({
       kind: "prompts",
       surface: "workflows",

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { parseWorkflow, toMermaid, validateWorkflow, type WorkflowDefinition } from "@orca/core";
+import { parseWorkflow, toMermaid, validateWorkflow, type WorkflowDefinition } from "@orrery/core";
 
 const root = new URL("../../../", import.meta.url);
 

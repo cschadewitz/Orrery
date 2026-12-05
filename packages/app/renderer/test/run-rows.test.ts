@@ -8,7 +8,7 @@
  * millisecond.
  */
 import { describe, expect, it } from "vitest";
-import { DISPLAY_STATUSES, type RunChangedParams, type RunSummaryView } from "@orca/protocol";
+import { DISPLAY_STATUSES, type RunChangedParams, type RunSummaryView } from "@orrery/protocol";
 import { applyRunChanged, isTerminal, matchesText, mergeRun, orderRuns } from "../src/runs/run-rows.js";
 
 const run = (over: Partial<RunSummaryView> = {}): RunSummaryView => ({

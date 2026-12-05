@@ -4,10 +4,17 @@
  * and the node's retry budget is what turns a failure followed by a success into `degraded`.
  */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost, type AgentSession } from "@orca/agents";
-import { AgentSpecSchema, FakeClock, OrcaError, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, sessionCancelledBeforeOpen, type SessionFactory } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry, LocalHost, type AgentSession } from "@orrery/agents";
+import {
+  AgentSpecSchema,
+  FakeClock,
+  OrreryError,
+  parseWorkflow,
+  TemplateRegistry,
+  WorkflowRegistry,
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, sessionCancelledBeforeOpen, type SessionFactory } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const HANDSHAKE_MS = 250;
 
@@ -20,7 +27,7 @@ function fakeSessions(clock: FakeClock, failures: number) {
   const factory: SessionFactory = async (o) => {
     clock.advance(HANDSHAKE_MS);
     if (opened++ < failures)
-      throw new OrcaError("AGENT_TRANSPORT", `initialize timed out after 30000ms`, { stderr: "" });
+      throw new OrreryError("AGENT_TRANSPORT", `initialize timed out after 30000ms`, { stderr: "" });
     const session: AgentSession = {
       id: `sess_${opened}`,
       agentId: o.agent.id,
@@ -157,7 +164,7 @@ describe("a run cancelled before its agent was opened (#701)", () => {
     // The same code without the marker is a real failed open, and counts.
     const loud = make({ failures: 0 });
     loud.orchestrator.sessionFactory = async () => {
-      throw new OrcaError("CANCELLED", "cancelled mid-handshake");
+      throw new OrreryError("CANCELLED", "cancelled mid-handshake");
     };
     await loud.orchestrator.startAndRun({ workflowId: "health" });
     expect(loud.agents.health.get("fake")).toMatchObject({ state: "down", consecutiveFailures: 1 });

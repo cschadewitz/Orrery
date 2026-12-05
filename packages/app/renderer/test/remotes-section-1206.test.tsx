@@ -11,7 +11,7 @@ import {
   type RemotesEnrollParams,
   type RemotesListResult,
   type RemoteView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { RemotesSection } from "../src/config/remotes-section.js";
 import { AS_OF, HELLO } from "./fixtures.js";
 import { harness, installBridge } from "./harness.js";
@@ -42,7 +42,7 @@ function show(methods: readonly string[], answer: RemotesListResult, enrolled?: 
     connection: {
       state: "live",
       since: AS_OF,
-      orcaVersion: HELLO.orcaVersion,
+      orreryVersion: HELLO.orreryVersion,
       capabilities: HELLO.capabilities,
       methods: [...methods],
     },

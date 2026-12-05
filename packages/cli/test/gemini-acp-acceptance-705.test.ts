@@ -1,26 +1,26 @@
 /**
- * ORCA driving the real Gemini CLI over ACP (#705, tiers A and B), with a scripted local
+ * Orrery driving the real Gemini CLI over ACP (#705, tiers A and B), with a scripted local
  * stand-in for the Gemini API (`GOOGLE_GEMINI_BASE_URL`), so no account, key or model spend
  * is involved. `gemini-acp-acceptance.yml` installs the pinned CLI and runs this with
- * `ORCA_GEMINI_CLI` set to its entry point; without it there is nothing to run.
+ * `ORRERY_GEMINI_CLI` set to its entry point; without it there is nothing to run.
  *
  * The stand-in is told what to call by the prompt (`SCRIPT:` and a base64 list of tool calls)
  * and plays step k once k tool results have come back. Each effect is a file a shell call
- * writes in the workspace, read independently of anything Gemini or ORCA reports.
+ * writes in the workspace, read independently of anything Gemini or Orrery reports.
  *
- * ORCA installs no hook in Gemini. What is observed is the part ORCA can and cannot see:
- * - **Connectivity (tier A)**: the qualified version opens an ORCA session with Gemini's own
- *   home, streams the turn, is cancelled while it waits on ORCA, and closes.
- * - **Approvals (tier B)**: a shell call asks ORCA; an ORCA allow runs it once, answered with
+ * Orrery installs no hook in Gemini. What is observed is the part Orrery can and cannot see:
+ * - **Connectivity (tier A)**: the qualified version opens an Orrery session with Gemini's own
+ *   home, streams the turn, is cancelled while it waits on Orrery, and closes.
+ * - **Approvals (tier B)**: a shell call asks Orrery; an Orrery allow runs it once, answered with
  *   Gemini's one-time option, so the next call asks again; a deny, a person's refusal and a
- *   cancelled ask do not run it. An edit to an existing file goes through ORCA's own file
+ *   cancelled ask do not run it. An edit to an existing file goes through Orrery's own file
  *   boundary (`fs/*`); creating a new file there fails on Gemini's side (pinned).
- * - **Outside ORCA (pinned, so a change is noticed)**: `list_directory`, `glob` and
+ * - **Outside Orrery (pinned, so a change is noticed)**: `list_directory`, `glob` and
  *   `read_file` never ask, and that `read_file` makes no `fs/*` call (other read-only tools
  *   are not run here and stay unverified); "Allow for
  *   this session" covers every later call with the same command prefix; an "always allow"
  *   policy saved in the user's Gemini home, or `--yolo` in a trusted workspace, runs calls
- *   ORCA never hears about (an untrusted workspace keeps Gemini in its default mode).
+ *   Orrery never hears about (an untrusted workspace keeps Gemini in its default mode).
  *   The advisory (`geminiCliFindings`) reports the flag and the home setting it can see in the
  *   command line and environment; it does not read what a home or settings file holds.
  */
@@ -31,7 +31,7 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema, silentLogger } from "@orca/core";
+import { AgentSpecSchema, silentLogger } from "@orrery/core";
 import {
   GEMINI_CLI_AGENT_NAME,
   LocalHost,
@@ -41,9 +41,9 @@ import {
   openAcpSession,
   type AgentSession,
   type OpenSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 
-const GEMINI = process.env["ORCA_GEMINI_CLI"];
+const GEMINI = process.env["ORRERY_GEMINI_CLI"];
 type PermissionRequest = Parameters<NonNullable<OpenSessionOptions["askPermission"]>>[0];
 
 /* ------------------------------ the model stand-in ------------------------------ */
@@ -105,7 +105,7 @@ const shell = (command: string): Step => ({ tool: "run_shell_command", args: { c
 
 /* ---------------------------------- the setup ---------------------------------- */
 
-describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () => {
+describe.skipIf(GEMINI === undefined)("Orrery and the real Gemini CLI (#705)", () => {
   let model: { server: Server; url: string };
   let root: string;
   let workspace: string;
@@ -121,7 +121,7 @@ describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () 
   });
 
   beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), "orca-705-gemini-"));
+    root = await mkdtemp(join(tmpdir(), "orrery-705-gemini-"));
     workspace = join(root, "work");
     home = join(root, "gemini-home");
     await mkdir(workspace);
@@ -139,7 +139,7 @@ describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () 
       env: {
         ...launch.env,
         GOOGLE_GEMINI_BASE_URL: model.url,
-        GEMINI_API_KEY: "orca-705-test",
+        GEMINI_API_KEY: "orrery-705-test",
         // One model, so Gemini's model router does not call the stand-in first.
         GEMINI_MODEL: "gemini-2.5-pro",
         NO_PROXY: "127.0.0.1",
@@ -155,7 +155,7 @@ describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () 
       () => undefined,
     );
 
-  /** Every decision ORCA made on a permission request, in order. */
+  /** Every decision Orrery made on a permission request, in order. */
   let decisions: string[] = [];
   /** Every ask that reached the person, with the options it carried. */
   let asks: PermissionRequest[] = [];
@@ -180,11 +180,11 @@ describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () 
     });
   };
 
-  const ALLOW_MARK = { match: { kind: "execute", titlePattern: "^echo orca-705 >> " }, decision: "allow" };
+  const ALLOW_MARK = { match: { kind: "execute", titlePattern: "^echo orrery-705 >> " }, decision: "allow" };
 
   /* ------------------------------ tier A: connectivity ------------------------------ */
 
-  it("runs a version and platform ORCA has qualified, and its launch profile has no findings", async () => {
+  it("runs a version and platform Orrery has qualified, and its launch profile has no findings", async () => {
     const pkg = JSON.parse(await readFile(join(GEMINI!, "..", "..", "package.json"), "utf8")) as { version: string };
     expect(geminiCliSupport({ name: GEMINI_CLI_AGENT_NAME, version: pkg.version })).toBeDefined();
     const a = agent();
@@ -207,7 +207,7 @@ describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () 
     }
   }, 120_000);
 
-  it("cancels a turn that is waiting on ORCA, and the call does not run", async () => {
+  it("cancels a turn that is waiting on Orrery, and the call does not run", async () => {
     let asked!: () => void;
     const waiting = new Promise<void>((r) => (asked = r));
     answer = () => {
@@ -229,11 +229,11 @@ describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () 
 
   /* ------------------------------ tier B: approvals ------------------------------ */
 
-  it("runs a call ORCA allows once, with Gemini's one-time option, and asks again for the next", async () => {
+  it("runs a call Orrery allows once, with Gemini's one-time option, and asks again for the next", async () => {
     const session = await open({ rules: [ALLOW_MARK] });
     try {
-      await session.prompt(script(shell("echo orca-705 >> allowed.txt"), shell("echo orca-705 >> allowed.txt")));
-      expect(await exists("allowed.txt")).toBe("orca-705\norca-705\n");
+      await session.prompt(script(shell("echo orrery-705 >> allowed.txt"), shell("echo orrery-705 >> allowed.txt")));
+      expect(await exists("allowed.txt")).toBe("orrery-705\norrery-705\n");
       // Two asks, both allowed by the rule: the first did not become a Gemini session grant.
       expect(decisions).toEqual(["allow", "allow"]);
       expect(asks).toEqual([]);
@@ -251,7 +251,7 @@ describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () 
       expect(await exists("denied.txt")).toBeUndefined();
       expect(await exists("refused.txt")).toBeUndefined();
       expect(decisions).toEqual(["deny", "ask:reject_once"]);
-      // What Gemini offers on a shell call: ORCA's engine shows a person only the one-time pair.
+      // What Gemini offers on a shell call: Orrery's engine shows a person only the one-time pair.
       expect(asks.map((a) => a.options.map((o) => `${o.optionId}:${o.kind}`))).toEqual([
         ["proceed_always:allow_always", "proceed_once:allow_once", "cancel:reject_once"],
       ]);
@@ -261,7 +261,7 @@ describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () 
     }
   }, 120_000);
 
-  it("edits an existing file through ORCA's file boundary, after ORCA allows it", async () => {
+  it("edits an existing file through Orrery's file boundary, after Orrery allows it", async () => {
     await writeFile(join(workspace, "edited.txt"), "before");
     let wrote = 0;
     const session = await open({ rules: [{ match: { kind: "edit", scope: "workspace" }, decision: "allow" }] });
@@ -270,11 +270,11 @@ describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () 
     });
     try {
       await session.prompt(
-        script({ tool: "write_file", args: { file_path: join(workspace, "edited.txt"), content: "orca-705" } }),
+        script({ tool: "write_file", args: { file_path: join(workspace, "edited.txt"), content: "orrery-705" } }),
       );
-      expect(await exists("edited.txt")).toBe("orca-705");
-      // Gemini reads the file through ORCA, asks, then reads and writes it through ORCA,
-      // each file operation decided by ORCA's policy on its own (#703).
+      expect(await exists("edited.txt")).toBe("orrery-705");
+      // Gemini reads the file through Orrery, asks, then reads and writes it through Orrery,
+      // each file operation decided by Orrery's policy on its own (#703).
       expect(decisions).toEqual(["fs:allow", "allow", "fs:allow", "fs:allow"]);
       expect(wrote).toBe(1);
     } finally {
@@ -282,8 +282,8 @@ describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () 
     }
   }, 120_000);
 
-  it("cannot create a new file through ORCA's file boundary (Gemini 0.70.0 gap, pinned)", async () => {
-    // Gemini reads the file through ORCA first to see whether it exists. ORCA answers a
+  it("cannot create a new file through Orrery's file boundary (Gemini 0.70.0 gap, pinned)", async () => {
+    // Gemini reads the file through Orrery first to see whether it exists. Orrery answers a
     // missing file with ACP's not-found error (#1006), but Gemini 0.70.0 recognises a missing
     // file only when the error is a JavaScript Error carrying that text
     // (`AcpFileSystemService.normalizeFileSystemError`), and its ACP connection rejects with
@@ -297,10 +297,10 @@ describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () 
     });
     try {
       await session.prompt(
-        script({ tool: "write_file", args: { file_path: join(workspace, "new.txt"), content: "orca-705" } }),
+        script({ tool: "write_file", args: { file_path: join(workspace, "new.txt"), content: "orrery-705" } }),
       );
       expect(await exists("new.txt")).toBeUndefined();
-      // The existence checks reached ORCA and were allowed; nothing was asked or written.
+      // The existence checks reached Orrery and were allowed; nothing was asked or written.
       expect(decisions).toEqual(["fs:allow", "fs:allow"]);
       expect(failures).toEqual([expect.stringContaining("Error checking existing file: Resource not found: ")]);
     } finally {
@@ -308,9 +308,9 @@ describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () 
     }
   }, 120_000);
 
-  /* ------------------------- outside ORCA, pinned so a change shows ------------------------- */
+  /* ------------------------- outside Orrery, pinned so a change shows ------------------------- */
 
-  it("runs list_directory, glob and read_file without asking ORCA or reading through it", async () => {
+  it("runs list_directory, glob and read_file without asking Orrery or reading through it", async () => {
     await writeFile(join(workspace, "seen.txt"), "x");
     const session = await open();
     const ran: string[] = [];
@@ -339,7 +339,7 @@ describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () 
       await session.prompt(script(shell("echo first >> first.txt"), shell("echo second >> second.txt")));
       expect(await exists("first.txt")).toBe("first\n");
       expect(await exists("second.txt")).toBe("second\n");
-      // Only the first call reached ORCA.
+      // Only the first call reached Orrery.
       expect(decisions).toEqual(["ask:allow_always"]);
     } finally {
       answer = undefined;
@@ -347,7 +347,7 @@ describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () 
     }
   }, 120_000);
 
-  it("runs calls ORCA never hears about under a policy saved in the user's Gemini home", async () => {
+  it("runs calls Orrery never hears about under a policy saved in the user's Gemini home", async () => {
     await mkdir(join(home, ".gemini", "policies"), { recursive: true });
     await writeFile(
       join(home, ".gemini", "policies", "auto-saved.toml"),
@@ -371,7 +371,7 @@ describe.skipIf(GEMINI === undefined)("ORCA and the real Gemini CLI (#705)", () 
     }
   }, 120_000);
 
-  it("keeps asking ORCA in YOLO mode while the workspace is untrusted, and stops once it is trusted", async () => {
+  it("keeps asking Orrery in YOLO mode while the workspace is untrusted, and stops once it is trusted", async () => {
     const untrusted = await open(undefined, ["--yolo"]);
     try {
       await untrusted.prompt(script(shell("echo yolo >> untrusted.txt")));

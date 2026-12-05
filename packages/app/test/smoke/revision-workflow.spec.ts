@@ -19,8 +19,8 @@ import {
   RevisionResultSchema,
   RunsGetResultSchema,
   type RevisionResult,
-} from "@orca/protocol";
-import type { OrcaBridge } from "../../src/bridge.js";
+} from "@orrery/protocol";
+import type { OrreryBridge } from "../../src/bridge.js";
 import { profileDirectoryEvidence, type AdmissionDaemon } from "./admission-daemon.js";
 import { installRevisionSmokeObservation, type RevisionSmokeMain } from "./revision-smoke-observation.js";
 import {
@@ -76,11 +76,11 @@ async function closeApp(app: ElectronApplication, graceful = false): Promise<voi
 async function launch(daemon: AdmissionDaemon, profile: string) {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !["ELECTRON_RUN_AS_NODE", "ORCA_RENDERER_URL", "ORCA_DAEMON_TOKEN"].includes(key))
+    if (value !== undefined && !["ELECTRON_RUN_AS_NODE", "ORRERY_RENDERER_URL", "ORRERY_DAEMON_TOKEN"].includes(key))
       env[key] = value;
   }
-  env.ORCA_DAEMON_URL = daemon.url;
-  env.ORCA_DAEMON_TOKEN_FILE = daemon.tokenFile;
+  env.ORRERY_DAEMON_URL = daemon.url;
+  env.ORRERY_DAEMON_TOKEN_FILE = daemon.tokenFile;
   const app = await electron
     .launch({ args: [`--user-data-dir=${profile}`, appDir], env, timeout: phaseTimeout })
     .catch(() => {
@@ -92,7 +92,7 @@ async function launch(daemon: AdmissionDaemon, profile: string) {
     await page.waitForLoadState("domcontentloaded");
     // Read-only readiness. Every tested mutation below starts with a real user control.
     await page.waitForFunction(() => {
-      const bridge = (window as unknown as { orca: OrcaBridge }).orca;
+      const bridge = (window as unknown as { orrery: OrreryBridge }).orrery;
       return bridge?.connection.read().state === "live" && bridge.daemonConnection?.read().identity !== undefined;
     });
     const status = await bounded(
@@ -145,7 +145,7 @@ async function observation(app: ElectronApplication) {
         activeRevisionReads,
         pendingReadsWaiting,
         delayedReadCount,
-      } = (globalThis as unknown as RevisionSmokeMain).orcaRevisionSmoke;
+      } = (globalThis as unknown as RevisionSmokeMain).orreryRevisionSmoke;
       return {
         methods,
         receipts,
@@ -171,7 +171,7 @@ async function configureProbe(
 ) {
   await bounded(
     app.evaluate((_electron, settings) => {
-      const probe = (globalThis as unknown as RevisionSmokeMain).orcaRevisionSmoke;
+      const probe = (globalThis as unknown as RevisionSmokeMain).orreryRevisionSmoke;
       if (settings.holdNextReplacement !== undefined) probe.holdNextReplacement = settings.holdNextReplacement;
       if (settings.holdRevisionReads !== undefined) {
         probe.holdRevisionReads = settings.holdRevisionReads;
@@ -200,7 +200,7 @@ async function palette(page: Page, query: string, choice: string) {
   await expect(dialog).toBeHidden();
 }
 async function resumeThroughUi(page: Page, runId: string) {
-  await palette(page, `orca://run/${runId}`, "Open link");
+  await palette(page, `orrery://run/${runId}`, "Open link");
   const tree = page.getByRole("tree");
   await expect(tree).toBeVisible();
   await tree.focus();
@@ -209,7 +209,7 @@ async function resumeThroughUi(page: Page, runId: string) {
 
 // No trace, screenshots, video, profiles or prompt logs are uploaded by this project.
 test("revision controls survive restart and conflict, then deliver the reviewed correction exactly once", async () => {
-  const profile = await realpath(await mkdtemp(join(tmpdir(), "orca-native-revision-")));
+  const profile = await realpath(await mkdtemp(join(tmpdir(), "orrery-native-revision-")));
   const evidence: Record<string, unknown> = {
     fixture: "compiled authenticated CLI; one counter-free ACP agent; two sequential runs",
   };

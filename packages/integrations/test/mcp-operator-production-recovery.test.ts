@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { OperatorMutationContracts, OPERATOR_MAX_RESULT_BYTES } from "@orca/protocol";
+import { OperatorMutationContracts, OPERATOR_MAX_RESULT_BYTES } from "@orrery/protocol";
 import { journalCrashBarrier } from "./journal-crash-barrier.js";
 import {
   ProductionFixture,

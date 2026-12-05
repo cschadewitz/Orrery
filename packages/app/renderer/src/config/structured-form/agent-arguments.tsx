@@ -70,7 +70,7 @@ export function AgentArguments({ form }: { form: StructuredFormProps }): JSX.Ele
     );
   };
   return (
-    <div className="orca-config__section" role="group" aria-label={label}>
+    <div className="orrery-config__section" role="group" aria-label={label}>
       <Text style="label-strong">{label}</Text>
       <Text style="caption">{argumentCount(value)}</Text>
       {errors.map((error) => (
@@ -89,7 +89,7 @@ export function AgentArguments({ form }: { form: StructuredFormProps }): JSX.Ele
                     <input
                       {...control}
                       {...inputProps}
-                      className={`orca-input ${textClass("mono-body")}`}
+                      className={`orrery-input ${textClass("mono-body")}`}
                       value={argument}
                       onChange={(event) => run([{ kind: "set", path: itemPath, value: event.target.value }])}
                     />
@@ -108,7 +108,7 @@ export function AgentArguments({ form }: { form: StructuredFormProps }): JSX.Ele
               <input
                 {...control}
                 {...inputProps}
-                className={`orca-input ${textClass("mono-body")}`}
+                className={`orrery-input ${textClass("mono-body")}`}
                 value={adding}
                 onChange={(event) => setAdding(event.target.value)}
               />
@@ -136,7 +136,7 @@ export function AgentArguments({ form }: { form: StructuredFormProps }): JSX.Ele
                   <textarea
                     {...control}
                     {...inputProps}
-                    className={`orca-input ${textClass("mono-body")}`}
+                    className={`orrery-input ${textClass("mono-body")}`}
                     rows={3}
                     value={replacing}
                     onChange={(event) => setReplacing(event.target.value)}

@@ -5,8 +5,8 @@
  * what the body cache does when a read *fails* - it fails the step and is not cached (issue #270).
  */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost } from "@orca/agents";
-import { FakeClock, parseWorkflow, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orca/core";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
+import { FakeClock, parseWorkflow, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
 import {
   LocalWorkspaceProvider,
   Orchestrator,
@@ -14,8 +14,8 @@ import {
   builtinExecutors,
   completed,
   type ResolvedArtifact,
-} from "@orca/engine";
-import { memoryStores, type Stores } from "@orca/store";
+} from "@orrery/engine";
+import { memoryStores, type Stores } from "@orrery/store";
 
 interface Counts {
   read: number;

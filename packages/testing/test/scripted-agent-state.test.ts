@@ -3,16 +3,16 @@ import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderDeliverablesBlock } from "@orca/core";
-import { LocalHost, openAcpSession, type AgentSession, type OpenSessionOptions } from "@orca/agents";
-import { scriptedAgentSpec, type PlaybookInput } from "@orca/testing";
+import { renderDeliverablesBlock } from "@orrery/core";
+import { LocalHost, openAcpSession, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
+import { scriptedAgentSpec, type PlaybookInput } from "@orrery/testing";
 
 let root: string;
 let stateFile: string;
 const sessions: AgentSession[] = [];
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "orca-scripted-state-"));
+  root = await mkdtemp(join(tmpdir(), "orrery-scripted-state-"));
   stateFile = join(root, "absent-parent", "state.json");
 });
 afterEach(async () => {

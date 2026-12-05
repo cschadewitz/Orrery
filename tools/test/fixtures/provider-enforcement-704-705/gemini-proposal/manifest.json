@@ -1,5 +1,5 @@
 {
-  "format": "orca.gemini-authorization-proposal/1",
+  "format": "orrery.gemini-authorization-proposal/1",
   "issue": 705,
   "status": "offline-proposal-not-submitted",
   "repository": "google-gemini/gemini-cli",
@@ -153,7 +153,7 @@
     {
       "id": "proposal",
       "path": "tools/test/fixtures/provider-enforcement-704-705/gemini-proposal/proposed-upstream.diff",
-      "role": "ORCA-authored proposed diff against the pinned revision; not submitted upstream",
+      "role": "Orrery-authored proposed diff against the pinned revision; not submitted upstream",
       "targets": [
         "packages/core/src/tools/tools.ts",
         "packages/core/src/tools/shell.ts",

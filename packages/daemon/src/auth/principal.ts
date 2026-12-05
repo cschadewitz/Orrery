@@ -12,7 +12,7 @@
  *   artifacts the call may see or touch: a scope per principal.
  */
 import { z } from "zod";
-import { featureEnabled } from "@orca/core";
+import { featureEnabled } from "@orrery/core";
 
 /**
  * The operation grants. Each daemon method needs exactly one of these (operations.ts has the
@@ -207,20 +207,20 @@ export function grantCovers(
  * What a principal's runs may send to a plain-rule review judge (#701): the owner's approval that
  * the evidence of an action may be disclosed to one destination, through one provider
  * configuration, in one wire format. Each entry is exactly the disclosure query a prepared judge
- * asks for (`plainRuleDisclosureQuery` in `@orca/agents`), so a changed destination, provider,
+ * asks for (`plainRuleDisclosureQuery` in `@orrery/agents`), so a changed destination, provider,
  * model, prompt or wire format is not covered until it is granted again. There is no wildcard.
  */
-/** The request schemas a disclosure grant may name: `PLAIN_RULE_REQUEST_SCHEMAS` in `@orca/agents`. */
+/** The request schemas a disclosure grant may name: `PLAIN_RULE_REQUEST_SCHEMAS` in `@orrery/agents`. */
 export const JUDGE_DISCLOSURE_REQUEST_SCHEMAS = [
-  "orca-plain-rule-request/v1",
-  "orca-plain-rule-request/edit/v1",
-  "orca-plain-rule-request/mcp/v1",
-  "orca-plain-rule-request/command/v1",
-  "orca-plain-rule-request/network/v1",
-  "orca-plain-rule-request/outside-path/v1",
-  "orca-plain-rule-request/plan/v1",
-  "orca-plain-rule-request/elicitation/v1",
-  "orca-plain-rule-request/prompt/v1",
+  "orca-plain-rule-request/v1", // rename-keep: judge wire format named in issued disclosure grants and hashed into the provider version
+  "orca-plain-rule-request/edit/v1", // rename-keep: judge wire format named in issued disclosure grants and hashed into the provider version
+  "orca-plain-rule-request/mcp/v1", // rename-keep: judge wire format named in issued disclosure grants and hashed into the provider version
+  "orca-plain-rule-request/command/v1", // rename-keep: judge wire format named in issued disclosure grants and hashed into the provider version
+  "orca-plain-rule-request/network/v1", // rename-keep: judge wire format named in issued disclosure grants and hashed into the provider version
+  "orca-plain-rule-request/outside-path/v1", // rename-keep: judge wire format named in issued disclosure grants and hashed into the provider version
+  "orca-plain-rule-request/plan/v1", // rename-keep: judge wire format named in issued disclosure grants and hashed into the provider version
+  "orca-plain-rule-request/elicitation/v1", // rename-keep: judge wire format named in issued disclosure grants and hashed into the provider version
+  "orca-plain-rule-request/prompt/v1", // rename-keep: judge wire format named in issued disclosure grants and hashed into the provider version
 ] as const;
 
 export const DisclosureGrantSchema = z.array(
@@ -310,7 +310,7 @@ export function grantsEvery(grant: CapabilityGrant | undefined, kind: "mcpServer
 /**
  * Whether `grant` covers one use. A server: that id, defined that way, on that host and
  * endpoint, and only when its command was checked on that host to be a trusted executable
- * (`TRUSTED_EXECUTABLE_POLICY` in `@orca/agents`: an absolute, canonical, administrator-owned
+ * (`TRUSTED_EXECUTABLE_POLICY` in `@orrery/agents`: an absolute, canonical, administrator-owned
  * path), so the definition pinned names the program itself rather than whatever a `PATH`
  * search, a working directory, a symbolic link or a writable directory turns up. A skill:
  * that id with exactly that content digest.

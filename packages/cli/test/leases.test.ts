@@ -1,9 +1,9 @@
-/** `orca leases`: who is interpreting which run, and freeing a run whose interpreter is gone. */
+/** `orrery leases`: who is interpreting which run, and freeing a run whose interpreter is gone. */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { FileLeaseStore } from "@orca/store";
+import { FileLeaseStore } from "@orrery/store";
 import { commands, type CommandContext } from "../src/commands/index.js";
 
 const dirs: string[] = [];
@@ -29,11 +29,11 @@ function ctx(
   };
 }
 
-describe("orca leases", () => {
+describe("orrery leases", () => {
   it("lists live and lapsed leases and only breaks a live one with --force", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-leases-cli-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-leases-cli-"));
     dirs.push(dir);
-    await writeFile(join(dir, "orca.config.yaml"), "version: 1\nworkflows: [gated.yaml]\ntemplates: []\n", "utf8");
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: [gated.yaml]\ntemplates: []\n", "utf8");
     await writeFile(
       join(dir, "gated.yaml"),
       `
@@ -50,8 +50,8 @@ edges:
 `,
       "utf8",
     );
-    // The same files `bootstrap` opens (storeDir defaults to `.orca`).
-    const leases = new FileLeaseStore(join(dir, ".orca"));
+    // The same files `bootstrap` opens (storeDir defaults to `.orrery`).
+    const leases = new FileLeaseStore(join(dir, ".orrery"));
 
     const empty = ctx(dir, []);
     expect(await commands.leases!.run(empty)).toBe(0);

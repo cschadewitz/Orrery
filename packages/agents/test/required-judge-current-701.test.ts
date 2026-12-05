@@ -12,7 +12,7 @@ import {
   type StrictPermissionRule,
   type StrictPermissionState,
   type StrictRuleDelegation,
-} from "@orca/core";
+} from "@orrery/core";
 import { createStrictPolicyPort, type StrictPolicyOptions } from "../src/index.js";
 import {
   actionFixture,

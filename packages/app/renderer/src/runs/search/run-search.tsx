@@ -1,7 +1,7 @@
 /**
  * The Runs surface's search (#340 over #255): event text and artifact contents, asked of the
  * daemon's `search` and shown as places. Every hit opens through the route table by its
- * canonical `orca://` URL (a step for an event that belongs to one, else the run; an artifact
+ * canonical `orrery://` URL (a step for an event that belongs to one, else the run; an artifact
  * by run, name and version), so a hit and a link are the same thing.
  *
  * - **The daemon searches, the renderer never scans.** A query waits `SEARCH_DELAY_MS` after
@@ -22,10 +22,10 @@
  *   with a line saying more may exist, rather than implying it found everything.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
-import type { ConnectionState } from "@orca/design";
+import type { ConnectionState } from "@orrery/design";
 import { useAuthority, useConnection, useSubscriptionGeneration } from "../../chrome/use-connection.js";
 import { useWorkspace } from "../../chrome/use-workspace.js";
-import { SEARCH_MIN_QUERY, type ProtocolError, type SearchHit, type SearchResult } from "@orca/protocol";
+import { SEARCH_MIN_QUERY, type ProtocolError, type SearchHit, type SearchResult } from "@orrery/protocol";
 import { Button, ObjectId, StateView, Text, textClass } from "../../ui/index.js";
 import { artifactUrl, runUrl, stepUrl } from "../../route-table.js";
 
@@ -52,7 +52,7 @@ export interface RunSearchProps {
   /** The selected run's name, for the scope control. */
   selectedRunName?: string | undefined;
   connection: ConnectionState;
-  /** Open a hit's `orca://` URL. */
+  /** Open a hit's `orrery://` URL. */
   onOpen: (url: string) => void;
 }
 
@@ -97,7 +97,7 @@ export function RunSearch({ selectedRunId, selectedRunName, connection, onOpen }
     }
     settle({ phase: "searching" });
     const timer = setTimeout(() => {
-      void window.orca.search
+      void window.orrery.search
         .query({ query: needle, limit: SEARCH_LIMIT, ...(runId === undefined ? {} : { runId }) })
         .then((answer) => {
           // Superseded: a newer query, another run, another connection, or the view went.
@@ -114,20 +114,20 @@ export function RunSearch({ selectedRunId, selectedRunName, connection, onOpen }
   const state: SearchState = held.scope === scope ? held.state : { phase: "idle" };
 
   return (
-    <section className="orca-run-search" aria-label="Search run contents">
-      <div className="orca-run-search__bar">
+    <section className="orrery-run-search" aria-label="Search run contents">
+      <div className="orrery-run-search__bar">
         <input
           type="search"
-          className={`orca-input ${textClass("body")} orca-run-search__field`}
+          className={`orrery-input ${textClass("body")} orrery-run-search__field`}
           aria-label="Search run contents"
           placeholder={runId === undefined ? "Event text or artifact contents" : "Text in the selected run"}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <div className="orca-runs__views" role="group" aria-label="Search scope">
+        <div className="orrery-runs__views" role="group" aria-label="Search scope">
           <button
             type="button"
-            className={`orca-btn ${textClass("caption")} orca-btn--ghost orca-btn--sm`}
+            className={`orrery-btn ${textClass("caption")} orrery-btn--ghost orrery-btn--sm`}
             aria-pressed={!within}
             onClick={() => setWithin(false)}
           >
@@ -140,7 +140,7 @@ export function RunSearch({ selectedRunId, selectedRunName, connection, onOpen }
           ) : (
             <button
               type="button"
-              className={`orca-btn ${textClass("caption")} orca-btn--ghost orca-btn--sm`}
+              className={`orrery-btn ${textClass("caption")} orrery-btn--ghost orrery-btn--sm`}
               aria-pressed={within}
               title={selectedRunName}
               onClick={() => setWithin(true)}
@@ -203,14 +203,14 @@ function SearchBody({
       />
     );
   return (
-    <ul className="orca-run-search__hits" aria-label="Search results">
+    <ul className="orrery-run-search__hits" aria-label="Search results">
       {hits.map((hit) => (
         <li key={hit.kind === "artifact" ? `${hit.runId}:a:${hit.artifactId}` : `${hit.runId}:e:${hit.seq}`}>
-          <button type="button" className="orca-run-search__hit" onClick={() => onOpen(hitUrl(hit))}>
-            <Text style="body" className="orca-run-search__excerpt">
+          <button type="button" className="orrery-run-search__hit" onClick={() => onOpen(hitUrl(hit))}>
+            <Text style="body" className="orrery-run-search__excerpt">
               {hit.excerpt}
             </Text>
-            <Text style="caption" className="orca-run-search__where">
+            <Text style="caption" className="orrery-run-search__where">
               {hit.kind === "artifact"
                 ? `${hit.name} v${hit.version}`
                 : hit.step
@@ -223,7 +223,7 @@ function SearchBody({
       ))}
       {truncated && (
         <li>
-          <Text style="caption" as="p" className="orca-run-search__more" role="status">
+          <Text style="caption" as="p" className="orrery-run-search__more" role="status">
             {truncated === "limit"
               ? `More matches may exist: showing the first ${hits.length}. Type more of the text to narrow it.`
               : "More matches may exist: the daemon stopped looking to answer quickly. Type more of the text to narrow it."}

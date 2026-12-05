@@ -7,7 +7,7 @@
  * A SIGKILL runs no catch or finally and releases no lease, so the store holds exactly what a
  * crash there leaves behind.
  */
-import { fileStores } from "@orca/store";
+import { fileStores } from "@orrery/store";
 import { crashRuntime } from "./crash-resume-fixture.js";
 
 const [dir, runId, effectsFile, mode] = process.argv.slice(2) as [string, string, string, string];

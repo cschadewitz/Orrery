@@ -1,7 +1,7 @@
 /**
  * Live controls and diagnostics of a Claude Agent SDK session (#1144): switch the model (in a
- * running turn too), the permission mode (never one ORCA does not offer), stop a background
- * task, reconnect or turn off one of ORCA's MCP servers, and read what Claude Code reports, all
+ * running turn too), the permission mode (never one Orrery does not offer), stop a background
+ * task, reconnect or turn off one of Orrery's MCP servers, and read what Claude Code reports, all
  * with none of the CLI's text.
  *
  * `claude` here is a stand-in (fixtures/claude-sdk-stand-in.mjs), so no account and no model.
@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { OrcaError, silentLogger } from "@orca/core";
+import { OrreryError, silentLogger } from "@orrery/core";
 import {
   LiveTaskSet,
   LocalHost,
@@ -32,7 +32,7 @@ let dir: string;
 let claude: string;
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-live-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-live-")));
   claude = join(dir, "claude");
   await writeFile(claude, `#!/bin/sh\nexec "${process.execPath}" "${STAND_IN}" "$@"\n`);
   await chmod(claude, 0o755);
@@ -57,7 +57,7 @@ async function open(env: Record<string, string> = {}, extra: Partial<ClaudeSdkSe
   return session;
 }
 
-/** A session given one MCP server by ORCA; the stand-in never calls it, so it never starts. */
+/** A session given one MCP server by Orrery; the stand-in never calls it, so it never starts. */
 const withServer = (): Partial<ClaudeSdkSessionOptions> => ({
   host: new LocalHost({ id: "local", type: "local" }),
   mcpServers: [{ name: "tools", command: process.execPath, args: ["-e", ""], env: {} }],
@@ -79,16 +79,16 @@ async function said(session: AgentSession, prompt: string): Promise<Record<strin
   return JSON.parse(text) as Record<string, unknown>;
 }
 
-async function refusal(work: Promise<unknown>): Promise<OrcaError> {
+async function refusal(work: Promise<unknown>): Promise<OrreryError> {
   const error = await work.then(
     () => undefined,
     (e: unknown) => e,
   );
-  expect(error).toBeInstanceOf(OrcaError);
+  expect(error).toBeInstanceOf(OrreryError);
   expect(
-    JSON.stringify({ message: (error as OrcaError).message, details: (error as OrcaError).details }),
+    JSON.stringify({ message: (error as OrreryError).message, details: (error as OrreryError).details }),
   ).not.toContain(SENTINEL);
-  return error as OrcaError;
+  return error as OrreryError;
 }
 
 describe.runIf(process.platform !== "win32")("Claude Agent SDK live controls (#1144)", () => {
@@ -113,7 +113,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK live controls (#1
         { name: "Messages", tokens: 400, kind: "used" },
       ],
     });
-    // Only ORCA's server, and none of its error text.
+    // Only Orrery's server, and none of its error text.
     expect(d.mcpServers).toEqual([{ name: "tools", status: "connected", tools: 2 }]);
     expect(d.tasks).toEqual([{ taskId: "task-1", type: "local_bash", description: "npm test" }]);
     expect(d.unavailable).toEqual([]);
@@ -121,7 +121,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK live controls (#1
     expect(JSON.stringify(d)).not.toContain("/secret/");
   });
 
-  it("offers no MCP controls to a session without ORCA's servers", async () => {
+  it("offers no MCP controls to a session without Orrery's servers", async () => {
     const live = controls(await open());
     expect(live.kinds).toEqual(["model", "permission-mode", "stop-task"]);
     expect((await live.diagnostics()).mcpServers).toEqual([]);
@@ -150,7 +150,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK live controls (#1
     expect((await live.diagnostics()).model).toBe("default");
   });
 
-  it("sets plan and default, and never a mode ORCA does not offer", async () => {
+  it("sets plan and default, and never a mode Orrery does not offer", async () => {
     const session = await open();
     const live = controls(session);
     expect((await live.apply({ kind: "permission-mode", mode: "plan" })).record).toBe(
@@ -162,7 +162,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK live controls (#1
     expect((await said(session, "live")).mode).toBe("plan");
   });
 
-  it("goes on only once Claude Code confirms default after answering a mode ORCA does not offer", async () => {
+  it("goes on only once Claude Code confirms default after answering a mode Orrery does not offer", async () => {
     const session = await open({ STAND_IN_MODE_ANSWER: "bypassPermissions", STAND_IN_MODE_RECOVERY: "confirm" });
     const live = controls(session);
     expect((await refusal(live.apply({ kind: "permission-mode", mode: "plan" }))).code).toBe("AGENT_PROTOCOL");
@@ -225,7 +225,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK live controls (#1
     expect((await live.diagnostics()).tasks).toEqual([]);
   });
 
-  it("reconnects and turns off only ORCA's own MCP servers", async () => {
+  it("reconnects and turns off only Orrery's own MCP servers", async () => {
     const session = await open({}, withServer());
     const live = controls(session);
     await refusal(live.apply({ kind: "mcp-enabled", server: "foreign", enabled: false }));
@@ -272,7 +272,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK live controls (#1
       expect((await refusal(session.prompt("hello there"))).code).toBe("AGENT_TRANSPORT");
     });
 
-  it("puts the step's mode back when Claude Code names another mode ORCA offers (#1144 review)", async () => {
+  it("puts the step's mode back when Claude Code names another mode Orrery offers (#1144 review)", async () => {
     const session = await open({ STAND_IN_MODE_ANSWER: "plan", STAND_IN_MODE_RECOVERY: "confirm" });
     const live = controls(session);
     const checkpoint = live.checkpoint!();
@@ -298,7 +298,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK live controls (#1
   });
 
   it("refuses a model switch while Claude Code's retry offer is put to a person (#1135)", async () => {
-    let refused: OrcaError | undefined;
+    let refused: OrreryError | undefined;
     const session: AgentSession = await open(
       {},
       {

@@ -1,5 +1,5 @@
 # Project memory consolidation (#1402; incubating flag `project-memory`, opt-in with
-# `memory.consolidate.enabled`). ORCA starts it after a request ends, and at daemon start for
+# `memory.consolidate.enabled`). Orrery starts it after a request ends, and at daemon start for
 # requests that ended while it was down; nobody starts it by hand (its nodes refuse a run a
 # client or another run started). It reads the request's record, asks one agent what is worth
 # remembering, and checks every answer against that record before anything is written. Only
@@ -9,7 +9,7 @@ name: Consolidate a request into project memory
 version: "1"
 description: Read an ended request's record and propose notes for project memory, each checked against the events it cites.
 inputs:
-  consolidation: "Set by ORCA, never by hand: the request to consolidate."
+  consolidation: "Set by Orrery, never by hand: the request to consolidate."
 start: start
 nodes:
   start: { type: start }
@@ -26,7 +26,7 @@ nodes:
     completion: { maxAttempts: 1 }
     produces:
       - kind: memory-candidates
-        path: ".orca/program/memory/{{ vars.memoryRecord.requestId }}/candidates.md"
+        path: ".orrery/program/memory/{{ vars.memoryRecord.requestId }}/candidates.md"
         validate: { requiredFields: [candidates] }
 
   apply:

@@ -22,7 +22,7 @@
  * Two hosts, and deliberately one of each transport: grouping by host is the surface's
  * shape, and a fixture with one host would let a broken grouping pass.
  */
-import type { AgentView, AgentsListResult } from "@orca/protocol";
+import type { AgentView, AgentsListResult } from "@orrery/protocol";
 import { AS_OF, CLAIMS, START } from "./fixtures.js";
 
 /** Second `n` of the same fixture clock `fixtures.ts` runs on. */

@@ -16,7 +16,7 @@
  * that calls them over `/rpc` is told why rather than getting "unknown method".
  *
  * `ws` is the dependency. Node has a WebSocket *client* (`globalThis.WebSocket`, which is
- * what `@orca/app` uses) but no server, and `ws` is the one everything else in the ecosystem
+ * what `@orrery/app` uses) but no server, and `ws` is the one everything else in the ecosystem
  * has settled on. It is a leaf with no dependencies of its own, and only the daemon has it -
  * the app side stays on the platform.
  *
@@ -31,7 +31,7 @@
  */
 import { STATUS_CODES, type IncomingMessage, type Server } from "node:http";
 import type { Duplex } from "node:stream";
-import { describeError } from "@orca/core";
+import { describeError } from "@orrery/core";
 import {
   SOCKET_PATH,
   SUBSCRIBE_METHOD,
@@ -44,7 +44,7 @@ import {
   type NotificationMessage,
   type RequestId,
   type ResponseMessage,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { MethodContext, MethodTable } from "./methods.js";
 import { dispatch, refusalOf } from "./server.js";
@@ -52,7 +52,7 @@ import { resourceResponseForPublication } from "./operator-host-resources.js";
 import { Subscription, type SubscriptionSource } from "./subscriptions.js";
 import { bindPrincipal, type Authorizer } from "./auth/guard.js";
 import type { Principal } from "./auth/principal.js";
-import { SOCKET_PROTOCOL, type Admission, type TransportGate } from "./auth/transport.js";
+import { LEGACY_SOCKET_PROTOCOL, SOCKET_PROTOCOL, type Admission, type TransportGate } from "./auth/transport.js";
 
 /** Close code for a connection whose credential stopped being valid. Application range, after HTTP 401. */
 export const CLOSE_AUTH_INVALID = 4401;
@@ -81,9 +81,15 @@ let nextSubscriptionId = 0;
 export function attachSocket(server: Server, opts: SocketOptions): () => Promise<void> {
   const wss = new WebSocketServer({
     noServer: true,
-    // Select `orca.v1` when it is offered, and never anything else: in particular never the
-    // `orca.bearer.*` protocol, which would echo the token back in a response header.
-    handleProtocols: (protocols) => (protocols.has(SOCKET_PROTOCOL) ? SOCKET_PROTOCOL : false),
+    // Select `orrery.v1` when it is offered (or, until 0.10, its name from before the rename), and
+    // never anything else: in particular never the `orrery.bearer.*` protocol, which would echo the
+    // token back in a response header.
+    handleProtocols: (protocols) =>
+      protocols.has(SOCKET_PROTOCOL)
+        ? SOCKET_PROTOCOL
+        : protocols.has(LEGACY_SOCKET_PROTOCOL)
+          ? LEGACY_SOCKET_PROTOCOL
+          : false,
   });
 
   const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {

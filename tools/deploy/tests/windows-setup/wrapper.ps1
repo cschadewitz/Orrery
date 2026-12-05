@@ -1,4 +1,4 @@
-# Runs tools/deploy/orca-server-setup.ps1 as the client does (its own Windows PowerShell), with
+# Runs tools/deploy/orrery-server-setup.ps1 as the client does (its own Windows PowerShell), with
 # one of its functions replaced for a test (#1238). The bundle a pull request builds is not signed
 # by the release workflow, so `trust` accepts its signature; everything else runs as shipped.
 #
@@ -28,30 +28,30 @@ $options = @{}
 foreach ($key in $PSBoundParameters.Keys) { if ($key -ne "Mode" -and $key -ne "Feed") { $options[$key] = $PSBoundParameters[$key] } }
 $mode = $Mode
 $script:feed = $Feed
-. (Join-Path $PSScriptRoot "..\..\orca-server-setup.ps1")
+. (Join-Path $PSScriptRoot "..\..\orrery-server-setup.ps1")
 if ($mode -ne "real") {
-  function Test-OrcaSignature { param($s, $manifest, $signature, $trustedRoot) }
+  function Test-OrrerySignature { param($s, $manifest, $signature, $trustedRoot) }
 }
 if ($mode -eq "fail-health") {
-  function Test-OrcaHealth { param($s) throw "the test says the daemon is unhealthy" }
+  function Test-OrreryHealth { param($s) throw "the test says the daemon is unhealthy" }
 }
 if ($mode -eq "exit-at-task") {
-  function Install-OrcaTask { param($s) [Environment]::Exit(9) }
+  function Install-OrreryTask { param($s) [Environment]::Exit(9) }
 }
 if ($mode -like "drive-*") {
   $script:driveKind = $mode.Substring(6)
-  function Get-OrcaDriveType { param($drive) $script:driveKind }
+  function Get-OrreryDriveType { param($drive) $script:driveKind }
 }
 if ($mode -eq "no-boot") {
-  function Register-OrcaTask {
+  function Register-OrreryTask {
     param($s, [bool]$atStartup)
     if ($atStartup) { throw "Access is denied (the test refuses a boot task)." }
-    $null = Register-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -InputObject (New-OrcaTaskDefinition $s $false) -Force
+    $null = Register-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName -InputObject (New-OrreryTaskDefinition $s $false) -Force
   }
-  function Start-OrcaTask { param($s) Send-Step "start" "ok" "not started by the test" }
+  function Start-OrreryTask { param($s) Send-Step "start" "ok" "not started by the test" }
 }
 if ($script:feed) {
-  function Invoke-OrcaDownload {
+  function Invoke-OrreryDownload {
     param([string]$url, [string]$target, [long]$limit, [int]$seconds, [string]$accept)
     if (-not $url.StartsWith("https://")) { throw "Downloads must use HTTPS: $url" }
     $name = if ($url -like "https://api.github.com/repos/*/releases/tags/*") { "release.json" } else { $url.Split("/")[-1] }
@@ -62,5 +62,5 @@ if ($script:feed) {
     Copy-Item -LiteralPath $source -Destination $target
   }
 }
-$code = @(Invoke-OrcaServerSetup $options)[-1]
+$code = @(Invoke-OrreryServerSetup $options)[-1]
 exit ([int]$code)

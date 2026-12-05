@@ -1,5 +1,5 @@
 /**
- * "Connect an agent" (#1371): one preset per agent product ORCA documents, and "another command".
+ * "Connect an agent" (#1371): one preset per agent product Orrery documents, and "another command".
  *
  * A preset is the documented launch profile and nothing more: the command, the arguments, the
  * environment variable names, the install and sign-in commands a person runs themselves, and the
@@ -62,10 +62,10 @@ export interface AgentDeviceSignIn {
   /** Only a link on one of these is offered (as for a managed server's sign-in, #1236). */
   origins: readonly string[];
   /**
-   * The SHA-256 of the builds ORCA verified, by `<platform>-<arch>`. Main runs only a copy of
-   * the executable that hashes to the one for this platform, so an agent ORCA has not pinned is
+   * The SHA-256 of the builds Orrery verified, by `<platform>-<arch>`. Main runs only a copy of
+   * the executable that hashes to the one for this platform, so an agent Orrery has not pinned is
    * signed in by the person, never from the app (Copilot CLI's pin, the same as
-   * `COPILOT_CLI_VERIFIED_BUILDS` in @orca/agents; Codex's, the image in
+   * `COPILOT_CLI_VERIFIED_BUILDS` in @orrery/agents; Codex's, the image in
    * `CODEX_HOOK_VERIFIED_PAIRS`; each held to it by a test).
    */
   verifiedSha256: Readonly<Record<string, string>>;
@@ -86,7 +86,7 @@ export interface AgentPreset {
   docs: string;
   /** The command written when the person changes nothing. Empty: they must give an absolute path. */
   command: string;
-  /** The command must be an absolute path (a pinned build ORCA hashes before every start). */
+  /** The command must be an absolute path (a pinned build Orrery hashes before every start). */
   absoluteCommand: boolean;
   commandHelp: string;
   /** What the person runs to install it. Absent: the docs' setup steps, which are not one command. */
@@ -131,7 +131,7 @@ const SECRET_HELP =
   "The id of a secret under secrets: in the configuration, never the key itself. Leave empty to use the agent's own sign-in.";
 
 /**
- * OpenCode's isolated profile, `docs/preparation/opencode-acp-710/orca.opencode.example.yaml`.
+ * OpenCode's isolated profile, `docs/preparation/opencode-acp-710/orca.opencode.example.yaml` (rename-keep: docs/preparation keeps its names).
  * `OPENCODE_PERMISSION` must equal `opencode.isolated.json`'s `permission`, which the fixture
  * test in `packages/agents` holds to.
  */
@@ -175,10 +175,10 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
       {
         key: "CODEX_HOME",
         label: "Codex home",
-        help: "A directory only ORCA's Codex uses, private to you, where Codex keeps its sign-in. Leave empty to use your own ~/.codex. To sign in from the app, give a new empty folder.",
+        help: "A directory only Orrery's Codex uses, private to you, where Codex keeps its sign-in. Leave empty to use your own ~/.codex. To sign in from the app, give a new empty folder.",
         kind: "path",
         required: false,
-        placeholder: "/home/you/.local/share/orca-agents/codex-home",
+        placeholder: "/home/you/.local/share/orrery-agents/codex-home",
       },
       {
         key: "CODEX_PATH",
@@ -230,10 +230,10 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
       {
         key: "GEMINI_CLI_HOME",
         label: "Gemini home",
-        help: "A directory only ORCA's Gemini uses, so nothing saved in your own ~/.gemini applies.",
+        help: "A directory only Orrery's Gemini uses, so nothing saved in your own ~/.gemini applies.",
         kind: "path",
         required: true,
-        placeholder: "/home/you/.local/share/orca-agents/gemini-home",
+        placeholder: "/home/you/.local/share/orrery-agents/gemini-home",
       },
       { key: "GEMINI_API_KEY", label: "API key secret", help: SECRET_HELP, kind: "secret", required: false },
     ],
@@ -259,18 +259,18 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     docs: "docs/agents/copilot-cli.md",
     command: "",
     absoluteCommand: true,
-    commandHelp: "The absolute path to the pinned 1.0.114 executable. ORCA checks its SHA-256 before every session.",
+    commandHelp: "The absolute path to the pinned 1.0.114 executable. Orrery checks its SHA-256 before every session.",
     install:
-      'PREFIX="$HOME/.local/share/orca-agents/copilot-cli/1.0.114" && mkdir -p "$PREFIX" && cd "$PREFIX" && npm init -y >/dev/null && npm install --ignore-scripts @github/copilot-linux-x64@1.0.114',
+      'PREFIX="$HOME/.local/share/orrery-agents/copilot-cli/1.0.114" && mkdir -p "$PREFIX" && cd "$PREFIX" && npm init -y >/dev/null && npm install --ignore-scripts @github/copilot-linux-x64@1.0.114',
     installNote: "On macOS arm64 install @github/copilot-darwin-arm64@1.0.114. Other platforms are refused.",
     fields: [
       {
         key: "COPILOT_HOME",
         label: "Copilot profile",
-        help: "A directory only ORCA's Copilot uses, writable by you alone.",
+        help: "A directory only Orrery's Copilot uses, writable by you alone.",
         kind: "path",
         required: true,
-        placeholder: "/home/you/.local/share/orca-agents/copilot-cli/profile",
+        placeholder: "/home/you/.local/share/orrery-agents/copilot-cli/profile",
       },
     ],
     signIn: (command, values) =>
@@ -301,17 +301,18 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     docs: "docs/agents/cline.md",
     command: "",
     absoluteCommand: true,
-    commandHelp: "The absolute path to the pinned 3.0.75 platform binary. ORCA checks its SHA-256 before every start.",
-    install: "npm install --prefix /opt/orca-providers/cline/3.0.75 --ignore-scripts @cline/cli-linux-x64@3.0.75",
+    commandHelp:
+      "The absolute path to the pinned 3.0.75 platform binary. Orrery checks its SHA-256 before every start.",
+    install: "npm install --prefix /opt/orrery-providers/cline/3.0.75 --ignore-scripts @cline/cli-linux-x64@3.0.75",
     installNote: "Or @cline/cli-darwin-arm64, @cline/cli-windows-x64 for your platform.",
     fields: [
       {
         key: "config",
         label: "Cline config directory",
-        help: "A directory only ORCA's Cline uses, outside the workspace. Cline keeps its sign-in there.",
+        help: "A directory only Orrery's Cline uses, outside the workspace. Cline keeps its sign-in there.",
         kind: "path",
         required: true,
-        placeholder: "/opt/orca-providers/cline/profile",
+        placeholder: "/opt/orrery-providers/cline/profile",
       },
     ],
     signIn: (command, values) =>
@@ -326,7 +327,7 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
   {
     kind: "opencode",
     label: "OpenCode",
-    summary: "OpenCode 1.19.4 (opencode acp) in an isolated profile ORCA inspects.",
+    summary: "OpenCode 1.19.4 (opencode acp) in an isolated profile Orrery inspects.",
     agentId: "opencode",
     name: "OpenCode 1.19.4",
     docs: "docs/agent-support.md#opencode-1194",
@@ -340,7 +341,7 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
         help: "The isolated profile from the setup steps: its home, XDG directories and opencode.isolated.json live under it.",
         kind: "path",
         required: true,
-        placeholder: "/home/you/.local/share/orca-agents/opencode",
+        placeholder: "/home/you/.local/share/orrery-agents/opencode",
       },
     ],
     signIn: (command, values) => {
@@ -354,7 +355,7 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     },
     roles: ["builder"],
     caution:
-      "The profile is prepared by hand first, following the setup steps: ORCA refuses a launch whose profile it cannot vouch for. Linux x64 and macOS arm64 only.",
+      "The profile is prepared by hand first, following the setup steps: Orrery refuses a launch whose profile it cannot vouch for. Linux x64 and macOS arm64 only.",
     launch: (command, values) => {
       const root = values.profileRoot ?? "";
       return {
@@ -401,10 +402,10 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
       {
         key: "PI_CODING_AGENT_DIR",
         label: "pi agent directory",
-        help: "A directory only ORCA's pi uses, so your own ~/.pi/agent does not apply.",
+        help: "A directory only Orrery's pi uses, so your own ~/.pi/agent does not apply.",
         kind: "path",
         required: true,
-        placeholder: "/home/you/.local/share/orca-agents/pi-agent",
+        placeholder: "/home/you/.local/share/orrery-agents/pi-agent",
       },
       {
         key: "PI_ACP_PI_COMMAND",
@@ -419,7 +420,7 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
       `PI_CODING_AGENT_DIR=${word(values, "PI_CODING_AGENT_DIR", "<pi agent directory>")} ${word(values, "PI_ACP_PI_COMMAND", "pi")}`,
     roles: ["builder"],
     caution:
-      "pi runs every tool call without asking ORCA, so ORCA's rules and protected files do not apply. Run it only inside an operating-system sandbox.",
+      "pi runs every tool call without asking Orrery, so Orrery's rules and protected files do not apply. Run it only inside an operating-system sandbox.",
     launch: (command, values) => ({
       command,
       args: [],

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { ResponseMessage } from "@orca/protocol";
+import type { ResponseMessage } from "@orrery/protocol";
 import { readinessRpcResult } from "./mcp-operator-production-fixture.js";
 
 const refused = (code: string, message: string, details?: Record<string, unknown>): ResponseMessage => ({

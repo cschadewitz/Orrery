@@ -70,14 +70,14 @@ import {
   WORKFLOWS_LIST_METHOD,
   WorkflowsGetParamsSchema,
   WorkflowsListParamsSchema,
-} from "@orca/protocol";
-import { hello, startDaemon, type DaemonHandle, type MethodTable } from "@orca/daemon";
+} from "@orrery/protocol";
+import { hello, startDaemon, type DaemonHandle, type MethodTable } from "@orrery/daemon";
 import {
   REMOTES_ENROLL_METHOD,
   REMOTES_LIST_METHOD,
   RemotesEnrollParamsSchema,
   RemotesListParamsSchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 /* The renderer's fixtures, read as data. They are protocol-shaped constants with no DOM in
    them — the plan ones came off a real `PlanModel` run — and `fake-bridge.test.ts` already
    parses each one through its schema, so this file borrows them rather than keeping a
@@ -111,13 +111,13 @@ import {
   RunsRecoverParamsSchema,
   RunsRecoveryParamsSchema,
   RunsReviewEffectParamsSchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 describe("DaemonClient", () => {
   let d: DaemonHandle;
   beforeAll(async () => {
     d = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read"],
       auth: { mode: "loopback-unauthenticated" },
     });
@@ -160,7 +160,7 @@ describe("DaemonClient", () => {
 
   it("puts the socket beside the read endpoint, on the same host and port", () => {
     expect(new DaemonClient("http://10.0.0.2:6722").socketUrl).toBe(`ws://10.0.0.2:6722${SOCKET_PATH}`);
-    expect(new DaemonClient("https://orca.example/").socketUrl).toBe(`wss://orca.example${SOCKET_PATH}`);
+    expect(new DaemonClient("https://orrery.example/").socketUrl).toBe(`wss://orrery.example${SOCKET_PATH}`);
   });
 });
 
@@ -196,7 +196,7 @@ describe("the read methods", () => {
         status: "running" as const,
         createdAt: asOf,
       },
-      workspace: { hostId: "local", cwd: "/work/orca" },
+      workspace: { hostId: "local", cwd: "/work/orrery" },
       vars: {},
       steps: [],
       artifacts: [],
@@ -222,7 +222,7 @@ describe("the read methods", () => {
   let d: DaemonHandle;
   beforeAll(async () => {
     d = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read"],
       auth: { mode: "loopback-unauthenticated" },
       methods: table,
@@ -304,7 +304,7 @@ describe("the artifact methods", () => {
   let d: DaemonHandle;
   beforeAll(async () => {
     d = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read"],
       auth: { mode: "loopback-unauthenticated" },
       methods: table,
@@ -332,7 +332,7 @@ describe("the artifact methods", () => {
 
 /**
  * `agents.list` (#166), in its own daemon because the shape worth asserting is an agent
- * ORCA has *not* reached yet: health is in-process only, so a daemon that has just started
+ * Orrery has *not* reached yet: health is in-process only, so a daemon that has just started
  * knows nothing about any agent, and the client must carry that absence through rather than
  * filling it in. An `unknown` agent with no timestamps is the common case on a cold daemon,
  * not an edge one.
@@ -387,7 +387,7 @@ describe("the agents method", () => {
   let d: DaemonHandle;
   beforeAll(async () => {
     d = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read"],
       auth: { mode: "loopback-unauthenticated" },
       methods: table,
@@ -472,7 +472,7 @@ describe("the agent ping method", () => {
   let d: DaemonHandle;
   beforeAll(async () => {
     d = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read"],
       auth: { mode: "loopback-unauthenticated" },
       methods: table,
@@ -521,7 +521,7 @@ describe("the judge status method", () => {
   let d: DaemonHandle;
   beforeAll(async () => {
     d = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read"],
       auth: { mode: "loopback-unauthenticated" },
       methods: table,
@@ -570,7 +570,7 @@ describe("the remotes methods", () => {
   let d: DaemonHandle;
   beforeAll(async () => {
     d = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read"],
       auth: { mode: "loopback-unauthenticated" },
       methods: table,
@@ -600,7 +600,7 @@ describe("the remotes methods", () => {
  * daemon's default and not the client's, so an answer sent without it arrives as `true` —
  * the app never states it, and a client that filled it in itself would have to be changed
  * the day the default changes. And `permission` comes back verbatim, with `added`,
- * `alreadyPresent` and `refused` intact, because a button that promises "ORCA will not ask
+ * `alreadyPresent` and `refused` intact, because a button that promises "Orrery will not ask
  * again" reads all three before it says so.
  *
  * `runs.start` is absent from the client for the same reason it is absent from the bridge:
@@ -633,7 +633,7 @@ describe("the control methods", () => {
       runId: "run-gate",
       answer: "allow_always",
       permission: {
-        file: "/work/orca/orca.permissions.json",
+        file: "/work/orrery/orrery.permissions.json",
         agentId: "claude",
         rules: [{ match: { kind: "execute" as const, path: "scripts/deploy.sh" }, decision: "allow" as const }],
         added: [{ match: { kind: "execute" as const, path: "scripts/deploy.sh" }, decision: "allow" as const }],
@@ -652,7 +652,7 @@ describe("the control methods", () => {
   let d: DaemonHandle;
   beforeAll(async () => {
     d = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read", "runs.control"],
       auth: { mode: "loopback-unauthenticated" },
       methods: table,
@@ -743,7 +743,7 @@ describe("the recovery methods", () => {
   let d: DaemonHandle;
   beforeAll(async () => {
     d = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read", "runs.control"],
       auth: { mode: "loopback-unauthenticated" },
       methods: table,
@@ -871,7 +871,7 @@ describe("the plan methods", () => {
   let d: DaemonHandle;
   beforeAll(async () => {
     d = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read", "runs.control", "plan.read", "plan.write"],
       auth: { mode: "loopback-unauthenticated" },
       methods: table,
@@ -1006,7 +1006,7 @@ describe("the workflow, config and start methods", () => {
   let d: DaemonHandle;
   beforeAll(async () => {
     d = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read", "runs.control"],
       auth: { mode: "loopback-unauthenticated" },
       methods: table,
@@ -1040,7 +1040,7 @@ describe("the workflow, config and start methods", () => {
     const written = await client.configSet({
       document: "config",
       expectedRevision: config.config.revision,
-      patch: [{ path: "storeDir", value: ".orca-data" }],
+      patch: [{ path: "storeDir", value: ".orrery-data" }],
     });
     expect(written.written).toBe(true);
     expect(written.document.revision).toBe("after-the-write");
@@ -1048,7 +1048,7 @@ describe("the workflow, config and start methods", () => {
     expect(seen[1]!.params).toEqual({
       document: "config",
       expectedRevision: CONFIG_GET.config.revision,
-      patch: [{ path: "storeDir", value: ".orca-data" }],
+      patch: [{ path: "storeDir", value: ".orrery-data" }],
     });
   });
 
@@ -1109,7 +1109,7 @@ describe("the live session methods", () => {
   let d: DaemonHandle;
   beforeAll(async () => {
     d = await startDaemon({
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: ["runs.read", "runs.control"],
       auth: { mode: "loopback-unauthenticated" },
       methods: table,

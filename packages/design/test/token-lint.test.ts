@@ -3,7 +3,7 @@
  * durations or z-values in app code.
  *
  * Two checks, one rule: `checkCss` (run by `pnpm run lint:css`) for stylesheets, and the
- * `orca/design-tokens-only` ESLint rule (run by `pnpm run lint`) for inline `style` objects
+ * `orrery/design-tokens-only` ESLint rule (run by `pnpm run lint`) for inline `style` objects
  * in TSX. They live with the design system's other tests because what they protect is the
  * token layer, not the app.
  *
@@ -18,7 +18,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkCss } from "../../../tools/eslint-config/css-tokens.js";
-import orca from "../../../tools/eslint-config/rules/index.js";
+import orrery from "../../../tools/eslint-config/rules/index.js";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -80,8 +80,8 @@ describe("checkCss", () => {
     assert.deepEqual(css("@media (max-width: 900px) { .a { padding: 8px; } }"), ["padding: 8px"]);
   });
 
-  test("honours the `orca-allow-literal` escape hatch on the following line", () => {
-    assert.deepEqual(css(".a {\n  /* orca-allow-literal: 1px hairline */\n  border-width: 1px;\n}"), []);
+  test("honours the `orrery-allow-literal` escape hatch on the following line", () => {
+    assert.deepEqual(css(".a {\n  /* orrery-allow-literal: 1px hairline */\n  border-width: 1px;\n}"), []);
     assert.deepEqual(css(".a {\n  border-width: 1px;\n}"), ["border-width: 1px"]);
   });
 
@@ -140,16 +140,16 @@ const linter = new Linter();
 const tsx = (code: string) =>
   linter
     .verify(code, {
-      plugins: { orca },
+      plugins: { orrery },
       languageOptions: { ecmaVersion: 2023, sourceType: "module", parserOptions: { ecmaFeatures: { jsx: true } } },
-      rules: { "orca/design-tokens-only": "error" },
+      rules: { "orrery/design-tokens-only": "error" },
     })
     .map((m) => m.message);
 
 /** The first message, or a marker that reads well in a failed assertion. */
 const first = (messages: string[]) => messages[0] ?? "(no violation reported)";
 
-describe("orca/design-tokens-only", () => {
+describe("orrery/design-tokens-only", () => {
   test("rejects a colour literal in a style prop and accepts the token", () => {
     assert.equal(tsx('const a = <div style={{ color: "#a32a24" }} />;').length, 1);
     assert.match(first(tsx('const a = <div style={{ color: "#a32a24" }} />;')), /Literal colour `#a32a24`/);

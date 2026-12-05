@@ -1,7 +1,7 @@
 # Builtin custom-node validation
 
 The six builtin plan/program custom nodes validate their fields through the
-existing `NodeExecutor.validate` hook. `orca validate` and bootstrap report
+existing `NodeExecutor.validate` hook. `orrery validate` and bootstrap report
 malformed explicit values before agent work. Each executor uses the same Zod
 parser at the beginning of `execute`, so direct execution also rejects a bad
 node with a non-retryable `WORKFLOW_INVALID` outcome before reading artifacts,
@@ -13,7 +13,7 @@ consulting the plan, writing stores or launching children.
 | --- | --- |
 | `custom:plan-register` | `artifact`: nonempty string, `decomposition`; `plan`, `planName`: optional string templates |
 | `custom:decision-matrix` | `artifact`: nonempty string, `decisionMatrix` (fallback artifact kind `decision-matrix`); `decision`: optional string template, otherwise the artifact's key |
-| `custom:plan-schedule` | `plan`: optional string template; `artifactPath`: string template, `.orca/plans/{{ vars.plan }}/schedule.md`; `record`: boolean, `true`; `policy`: optional policy overrides |
+| `custom:plan-schedule` | `plan`: optional string template; `artifactPath`: string template, `.orrery/plans/{{ vars.plan }}/schedule.md`; `record`: boolean, `true`; `policy`: optional policy overrides |
 | `custom:plan-dispatch` | `workflow`: optional nonempty string; `concurrency`: optional positive integer; `scope`: `request` (default) or `plan`; `leavesOnly`: boolean, `true`; `failFast`: boolean, `false`; `onWaiting`: `defer` (default) or `wait`; `pollMs`: positive integer, 5000; `waitTimeoutMs`: nonnegative integer, 1800000; `policy`: optional policy overrides |
 | `custom:plan-await` | `phase`: nonempty string, `build`; `pollMs`: positive integer, 2000; `timeoutMs`: positive integer, 1800000 |
 | `custom:materialize-work-items` | `artifact`: nonempty string, `decomposition` |

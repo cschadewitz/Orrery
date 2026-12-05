@@ -148,7 +148,7 @@ describe("the project-memory flag", () => {
   it("is registered as incubating and is off by default", () => {
     expect(featuresAt("incubating").map((flag) => flag.name)).toContain("project-memory");
     expect(featureEnabled("project-memory", { env: {} })).toBe(false);
-    expect(featureEnabled("project-memory", { env: { ORCA_INCUBATING: "all" } })).toBe(true);
+    expect(featureEnabled("project-memory", { env: { ORRERY_INCUBATING: "all" } })).toBe(true);
   });
 
   it("changes nothing in core while it is off: only the barrels import the memory code", () => {

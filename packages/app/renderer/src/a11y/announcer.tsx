@@ -33,7 +33,7 @@ import { EMPTY_ANNOUNCER, foldRun, foldStep, type AnnouncerState } from "./annou
  * asks for by name — the connection indicator, the banners — so "exactly one announcer" is
  * a claim about this element rather than about `aria-live="polite"` in general.
  */
-export const ANNOUNCER_ATTRIBUTE = "data-orca-announcer";
+export const ANNOUNCER_ATTRIBUTE = "data-orrery-announcer";
 
 export function Announcer(): JSX.Element {
   const stream = useNotifications();
@@ -67,11 +67,11 @@ export function Announcer(): JSX.Element {
   return (
     <div
       /* In the accessibility tree and nowhere else. The clip is the component layer's
-         `.orca-visually-hidden` (#262), not three literals in `app.css`: every alternative
+         `.orrery-visually-hidden` (#262), not three literals in `app.css`: every alternative
          way of hiding this — `display: none`, `visibility: hidden`, a zero box — takes the
          region out of the tree in some screen reader, which turns it off rather than
          hiding it, and that argument belongs in one place for everything that needs it. */
-      className="orca-visually-hidden"
+      className="orrery-visually-hidden"
       {...{ [ANNOUNCER_ATTRIBUTE]: "" }}
       role="status"
       aria-live="polite"

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PROTOCOL_VERSION } from "@orca/protocol";
+import { PROTOCOL_VERSION } from "@orrery/protocol";
 import { startBundledDaemon, type DaemonChild } from "../src/main/daemon-process.js";
 import { Workspace, type WorkspaceDeps } from "../src/main/workspace.js";
 import type { DaemonClient } from "../src/client/daemon-client.js";
@@ -14,7 +14,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("spawned daemon credentials", () => {
   it("uses the emitted token file for startup, without inheriting an unrelated remote token", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "orca-start-auth-"));
+    const dir = mkdtempSync(join(tmpdir(), "orrery-start-auth-"));
     try {
       const tokenFile = join(dir, "local-client.token");
       writeFileSync(tokenFile, "fixture-spawned-token");
@@ -38,7 +38,7 @@ describe("spawned daemon credentials", () => {
                   kind: "response",
                   id: 1,
                   ok: true,
-                  result: { protocol: PROTOCOL_VERSION, orcaVersion: "test", capabilities: [] },
+                  result: { protocol: PROTOCOL_VERSION, orreryVersion: "test", capabilities: [] },
                 }
               : {
                   kind: "response",
@@ -52,7 +52,7 @@ describe("spawned daemon credentials", () => {
       const daemon = await startBundledDaemon({
         entry: "/fixture/daemon.mjs",
         cwd: dir,
-        env: { ORCA_DAEMON_TOKEN: "unrelated-remote-token" },
+        env: { ORRERY_DAEMON_TOKEN: "unrelated-remote-token" },
         findPort: async () => 6799,
         sleep: async () => {},
         spawn: () => {

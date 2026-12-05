@@ -27,7 +27,7 @@ it("builds before it tests, since production MCP acceptance launches the emitted
 });
 
 it("requires production MCP acceptance rather than letting it skip", () => {
-  expect(release[position(release, "pnpm test")].env).toEqual({ ORCA_MCP_REQUIRE_PRODUCTION: "1" });
+  expect(release[position(release, "pnpm test")].env).toEqual({ ORRERY_MCP_REQUIRE_PRODUCTION: "1" });
 });
 
 it("runs every static check ci.yml's full path runs", () => {
@@ -233,7 +233,7 @@ it("signs a final's commit right after staging its draft, and only a final", () 
   const sign = workflow("release-publish.yml").jobs.sign;
   expect(sign.needs).toEqual(["check", "publish"]);
   expect(sign.if).toBe(
-    "${{ !inputs.dry_run && !contains(needs.check.outputs.version, '-') && vars.ORCA_RELEASE_AUTO_SIGN == 'true' }}",
+    "${{ !inputs.dry_run && !contains(needs.check.outputs.version, '-') && (vars.ORRERY_RELEASE_AUTO_SIGN || vars.ORCA_RELEASE_AUTO_SIGN) == 'true' }}",
   );
   expect(sign.steps.some((s) => s.uses)).toBe(false);
   expect(sign.steps[0].run).toContain(
@@ -250,7 +250,9 @@ it("attaches only re-verified signed x64 and arm64 installers, through the re-va
   expect(text).not.toMatch(/^\s+workflow_run:/m);
   const handOff = workflow("windows-signed.yml").jobs["hand-off"];
   expect(handOff.needs).toEqual(["resolve", "sign"]);
-  expect(handOff.if).toBe("github.ref == 'refs/heads/main' && vars.ORCA_RELEASE_AUTO_SIGN == 'true'");
+  expect(handOff.if).toBe(
+    "github.ref == 'refs/heads/main' && (vars.ORRERY_RELEASE_AUTO_SIGN || vars.ORCA_RELEASE_AUTO_SIGN) == 'true'",
+  );
   expect(handOff.permissions).toEqual({ actions: "write" });
   // A failed dispatch never fails the signing run, so select and reconcile still accept it.
   expect(handOff["continue-on-error"]).toBe(true);
@@ -290,7 +292,9 @@ it("attaches only re-verified signed x64 and arm64 installers, through the re-va
   expect(accept.steps[0].run).toContain(
     'gh workflow run release-accept-arm64.yml --repo "$GITHUB_REPOSITORY" --ref main -f release_id="$ID"',
   );
-  expect(wf.jobs.reconcile.if).toContain("github.event_name == 'schedule' && vars.ORCA_RELEASE_AUTO_SIGN == 'true'");
+  expect(wf.jobs.reconcile.if).toContain(
+    "github.event_name == 'schedule' && (vars.ORRERY_RELEASE_AUTO_SIGN || vars.ORCA_RELEASE_AUTO_SIGN) == 'true'",
+  );
   const steps = wf.jobs.attach.steps.map((s) => s.name ?? s.uses);
   const verify = steps.indexOf("Verify both installers' signatures, timestamps and publisher");
   const attachStep = steps.findIndex((n) => n?.startsWith("Attach it to the draft by id"));
@@ -311,8 +315,8 @@ it("attaches only re-verified signed x64 and arm64 installers, through the re-va
   expect(script).toContain(
     'if [[ "$facts" != ".github/workflows/windows-signed.yml $REPO $REPO workflow_dispatch main completed success" ]]; then',
   );
-  expect(script).toContain('marker="<!-- orca-signed-run: $run $want -->"');
-  expect(script).toContain('arm_marker="<!-- orca-signed-run-arm64: $run $arm_want -->"');
+  expect(script).toContain('marker="<!-- orrery-signed-run: $run $want -->"');
+  expect(script).toContain('arm_marker="<!-- orrery-signed-run-arm64: $run $arm_want -->"');
   // Only `publish` (Release (publish final)) publishes; attach and reconcile never do.
   const attachPart = script.slice(script.indexOf("\n  attach)"), script.indexOf("\n  publish)"));
   expect(attachPart).not.toMatch(/draft=false|make_latest|"draft": *false/);
@@ -410,15 +414,17 @@ it("signs the server bundle only from main, in a job that runs none of the relea
   // The staging user is a synthetic, named, non-root account added to the image's own account
   // files, never the runner's, and the container checks that its uid resolves to it.
   expect(staging).toContain('docker run --rm "$image" cat /etc/passwd > "$accounts/passwd"');
-  expect(staging).toContain('echo "orca-stage:x:$uid:$gid:ORCA staging:$srv:/usr/sbin/nologin" >> "$accounts/passwd"');
+  expect(staging).toContain(
+    'echo "orrery-stage:x:$uid:$gid:Orrery staging:$srv:/usr/sbin/nologin" >> "$accounts/passwd"',
+  );
   expect(staging).toContain('-v "$accounts/passwd:/etc/passwd:ro" -v "$accounts/group:/etc/group:ro"');
   expect(staging).not.toContain("-v /etc/passwd");
-  expect(staging).toContain('if [ "$name" != orca-stage ] || [ "$(id -u)" = 0 ]; then');
+  expect(staging).toContain('if [ "$name" != orrery-stage ] || [ "$(id -u)" = 0 ]; then');
 });
 
 it("pins the same signer identity in the workflow and the adapter (#876)", () => {
-  const adapter = readFileSync(new URL("../../tools/deploy/orca-release.py", import.meta.url), "utf8");
-  expect(adapter).toContain('BUNDLE_REPOSITORY = "cschadewitz/Project_Orca"');
+  const adapter = readFileSync(new URL("../../tools/deploy/orrery-release.py", import.meta.url), "utf8");
+  expect(adapter).toContain('BUNDLE_REPOSITORY = "cschadewitz/Orrery"');
   expect(adapter).toContain(
     'BUNDLE_SIGNER = f"https://github.com/{BUNDLE_REPOSITORY}/.github/workflows/release-server-bundle.yml@refs/heads/main"',
   );

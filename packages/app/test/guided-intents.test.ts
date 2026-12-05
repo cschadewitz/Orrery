@@ -37,7 +37,7 @@ function journalGate() {
 /** Let every promise that can settle now settle. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 function fixture(mode: "direct" | "request" = "direct", gated = false) {
-  const dir = mkdtempSync(join(tmpdir(), "orca-guided-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-guided-"));
   dirs.push(dir);
   const path = join(dir, "intent.enc"),
     key = randomBytes(32);
@@ -458,7 +458,7 @@ describe("protected guided intent recovery", () => {
       const second = next(f.review);
       await f.controller.submit(second);
       const rows = JSON.parse(decrypted(f, f.path)) as IntentRecord[];
-      // ORCA 0.8 accepts only retained and abandoned rows, and reviews without reviewId or reviewedAt.
+      // Orrery 0.8 accepts only retained and abandoned rows, and reviews without reviewId or reviewedAt.
       expect(rows.map((r) => r.state)).toEqual(["retained"]);
       expect(Object.keys(rows[0]!.guided!.review)).not.toContain("reviewId");
       expect(Object.keys(rows[0]!.guided!.review)).not.toContain("reviewedAt");

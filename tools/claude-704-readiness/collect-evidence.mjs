@@ -1,7 +1,7 @@
 /**
  * #704 installed-readiness evidence collector. Offline: it reads one observation journal
  * (observation-format.json), derives sanitized receipts in the merged
- * `orca.claude-qualification-experiment/1` envelope and returns them. It starts no process, opens no
+ * `orrery.claude-qualification-experiment/1` envelope and returns them. It starts no process, opens no
  * connection and writes no file; the CLI prints to stdout.
  *
  * It never resolves ambiguity and never reports success:
@@ -20,7 +20,7 @@ import { pathToFileURL } from "node:url";
 const root = new URL("../../", import.meta.url);
 const read = (path) => JSON.parse(readFileSync(new URL(path, root), "utf8"));
 
-export const COLLECTION_FORMAT = "orca.claude-installed-collection/1";
+export const COLLECTION_FORMAT = "orrery.claude-installed-collection/1";
 export const OBSERVATION_FORMAT_PATH = "tools/claude-704-readiness/observation-format.json";
 export const RECEIPT_FORMAT_PATH =
   "tools/test/fixtures/provider-enforcement-704-705/claude-qualification/evidence-format.json";
@@ -238,7 +238,7 @@ function derive({ label, run, sources, seals, events }) {
         row(event, "config-mutation", { outcome: event.outcome });
         break;
       case "policy.decision":
-        row(event, "orca-decision", { outcome: event.outcome, ...optional(event), ...bound(event) });
+        row(event, "orrery-decision", { outcome: event.outcome, ...optional(event), ...bound(event) });
         break;
       case "policy.revocation":
         row(event, "revocation", { outcome: "revoked", ...optional(event) });

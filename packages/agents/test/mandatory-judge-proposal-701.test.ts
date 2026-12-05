@@ -5,7 +5,7 @@
  * today's strict policy port for every row, so the comparison starts from real behaviour.
  */
 import { describe, expect, it } from "vitest";
-import type { JudgeResultV1, StrictPermissionRule, StrictPermissionState, StrictRuleDelegation } from "@orca/core";
+import type { JudgeResultV1, StrictPermissionRule, StrictPermissionState, StrictRuleDelegation } from "@orrery/core";
 import { createStrictPolicyPort } from "../src/index.js";
 import {
   actionFixture,

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * `orca://config/agents/<id>` (#1369): the route, and the landing on that agent's entry in the
+ * `orrery://config/agents/<id>` (#1369): the route, and the landing on that agent's entry in the
  * Config form, at its command, once the form has drawn it.
  */
 import { afterEach, describe, expect, it } from "vitest";
@@ -39,15 +39,15 @@ function Surface({ request }: { request: { agentId: string } }): JSX.Element {
 
 afterEach(cleanup);
 
-describe("orca://config/agents/<id>", () => {
+describe("orrery://config/agents/<id>", () => {
   it("resolves to the agent's entry, round-trips, and nothing else under config/agents does", () => {
     expect(resolveRoute(agentSettingsUrl("codex/ci"))).toEqual({
       kind: "agent-settings",
       surface: "config",
       agentId: "codex/ci",
     });
-    expect(resolveRoute("orca://config/agents")).toBeUndefined();
-    expect(resolveRoute("orca://config/agents/a/b")).toBeUndefined();
+    expect(resolveRoute("orrery://config/agents")).toBeUndefined();
+    expect(resolveRoute("orrery://config/agents/a/b")).toBeUndefined();
     expect(describeRoute({ kind: "agent-settings", surface: "config", agentId: "codex" })).toEqual({
       type: "agent settings",
       id: "codex",

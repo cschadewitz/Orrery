@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The agents on a managed server, in its Machines section (#1236): read through the Agents
- * dialog's own `hostAgents`, only with the `tailnet-hosts` flag on, only for a server ORCA set
+ * dialog's own `hostAgents`, only with the `tailnet-hosts` flag on, only for a server Orrery set
  * up, only while it is connected and the surface is open, once per epoch and profile binding.
  * Each agent reads in the Agents card's fields with its state as a word and a glyph; a status
  * that could not be read is `unknown` with the reason, and a reply for another epoch or another
@@ -28,7 +28,7 @@ import {
 } from "../src/machines/host-agent-model.js";
 import { harness, installBridge, type Harness } from "./harness.js";
 
-const ROOT = "/home/a/.local/share/orca-server";
+const ROOT = "/home/a/.local/share/orrery-server";
 const codexEntry = {
   id: "codex",
   name: "Codex",
@@ -77,7 +77,7 @@ const profile = (id: string, over: Partial<RemoteProfileView> = {}): RemoteProfi
   remotePort: 6722,
   hasCredential: true,
   hostKeyPinned: true,
-  serverCommand: `${ROOT}/orca`,
+  serverCommand: `${ROOT}/orrery`,
   ...over,
 });
 const machine = (id: string, over: Partial<FleetMachine> = {}): FleetMachine => ({
@@ -135,7 +135,7 @@ function install({ flag = true }: { flag?: boolean } = {}) {
       watch: vi.fn(async () => ({ ok: true as const, value: null })),
     },
   };
-  (window.orca as { daemonConnection?: DaemonConnectionBridge }).daemonConnection = connection;
+  (window.orrery as { daemonConnection?: DaemonConnectionBridge }).daemonConnection = connection;
 }
 
 beforeEach(() => {
@@ -191,16 +191,16 @@ describe("agents on a managed server, in Machines", () => {
       "not installed, GitHub Copilot CLI (copilot), GitHub Copilot CLI · copilot",
     ]);
     // The word and the glyph, never colour alone.
-    expect(rows[1]!.querySelector(".orca-chip__glyph")?.textContent).toBe("✓");
+    expect(rows[1]!.querySelector(".orrery-chip__glyph")?.textContent).toBe("✓");
     expect(within(rows[1]!).getByText("signed in")).toBeTruthy();
-    expect(rows[2]!.querySelector(".orca-chip__glyph")?.textContent).toBe("⊘");
+    expect(rows[2]!.querySelector(".orrery-chip__glyph")?.textContent).toBe("⊘");
     // The command, verbatim, once installed; none for one that is not.
     expect(within(rows[1]!).getByText(codexEntry.command)).toBeTruthy();
-    expect(rows[2]!.querySelector(".orca-machine__agent-command")).toBeNull();
+    expect(rows[2]!.querySelector(".orrery-machine__agent-command")).toBeNull();
     // Claude Code's sign-in is never read, and the section says so.
-    expect(within(group("Alpha")).getByText(/ORCA does not read Claude Code.s sign-in/)).toBeTruthy();
+    expect(within(group("Alpha")).getByText(/Orrery does not read Claude Code.s sign-in/)).toBeTruthy();
     // Not a run status: no StatusChip.
-    expect(group("Alpha").querySelector(".orca-chip--running, .orca-chip--succeeded")).toBeNull();
+    expect(group("Alpha").querySelector(".orrery-chip--running, .orrery-chip--succeeded")).toBeNull();
   });
 
   it("says unknown, with the reason, when the status could not be read, and says nothing about any agent", async () => {
@@ -232,11 +232,11 @@ describe("agents on a managed server, in Machines", () => {
     expect(screen.queryByText(/Checking its agents/)).toBeNull();
   });
 
-  it("reads only a server ORCA set up: not a profile trusted on first use, not its own command, not the bundled daemon", async () => {
+  it("reads only a server Orrery set up: not a profile trusted on first use, not its own command, not the bundled daemon", async () => {
     profiles = [
       profile("alpha"),
       (({ serverCommand: _none, ...rest }) => rest)(profile("beta")),
-      profile("gamma", { serverCommand: "/usr/local/bin/orca" }),
+      profile("gamma", { serverCommand: "/usr/local/bin/orrery" }),
       profile("delta", { hostKeyPinned: false }),
     ];
     snapshot = {
@@ -445,9 +445,11 @@ describe("host agent words", () => {
     expect(managedServer(profile("a"))).toBe(true);
     expect(managedServer(profile("a", { hostKeyPinned: false }))).toBe(false);
     expect(managedServer(profile("a", { hostKeyMissing: true }))).toBe(false);
-    expect(managedServer(profile("a", { serverCommand: "orca" }))).toBe(false);
-    expect(managedServer(profile("a", { serverCommand: "/home/a/../b/.local/share/orca-server/orca" }))).toBe(false);
-    expect(managedServer(profile("a", { serverCommand: "/home/a/.local/share/orca-server/orca --x" }))).toBe(false);
+    expect(managedServer(profile("a", { serverCommand: "orrery" }))).toBe(false);
+    expect(managedServer(profile("a", { serverCommand: "/home/a/../b/.local/share/orrery-server/orrery" }))).toBe(
+      false,
+    );
+    expect(managedServer(profile("a", { serverCommand: "/home/a/.local/share/orrery-server/orrery --x" }))).toBe(false);
   });
 
   it("binds a report to its epoch and every part of the profile's binding", () => {
@@ -467,7 +469,7 @@ describe("host agent words", () => {
       { sshPort: 2222 },
       { jump: { destination: "j@jump" } },
       { remotePort: 7000 },
-      { serverCommand: "/home/b/.local/share/orca-server/orca" },
+      { serverCommand: "/home/b/.local/share/orrery-server/orrery" },
       { tailnet: { node: "n2", name: "a.ts.net" } },
     ])
       expect(reportBelongs(report, 3, profile("a", over))).toBe(false);

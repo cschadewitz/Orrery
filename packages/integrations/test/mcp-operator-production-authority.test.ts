@@ -11,7 +11,7 @@ import {
   type OperatorMutationName,
   type OperatorMutationParams,
   type OperatorMutationResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import {
   ProductionFixture,
   aliases,
@@ -264,7 +264,7 @@ describe.each(transports)("compiled production authority via %s", (transport) =>
         }),
       ).toMatchObject({ ok: false });
     }
-    const discovery = OperatorDiscoverySchema.parse(await tool(peer.client, "discover_orca", {}));
+    const discovery = OperatorDiscoverySchema.parse(await tool(peer.client, "discover_orrery", {}));
     expect(discovery.operations).not.toContain("operator.replaceRevision");
   });
 

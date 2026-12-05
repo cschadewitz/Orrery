@@ -98,11 +98,11 @@ const JOURNAL_FIELDS = [
   "_UID",
   "_BOOT_ID",
   "_SYSTEMD_USER_UNIT",
-  "ORCA_MAINTENANCE_CATEGORY",
-  "ORCA_MAINTENANCE_STATE",
-  "ORCA_MAINTENANCE_READY",
-  "ORCA_MAINTENANCE_RESOURCE",
-  "ORCA_MAINTENANCE_USED_PERCENT",
+  "ORRERY_MAINTENANCE_CATEGORY",
+  "ORRERY_MAINTENANCE_STATE",
+  "ORRERY_MAINTENANCE_READY",
+  "ORRERY_MAINTENANCE_RESOURCE",
+  "ORRERY_MAINTENANCE_USED_PERCENT",
 ].join(",");
 
 async function unit(
@@ -119,7 +119,7 @@ async function unit(
     !Number.isSafeInteger(uid) ||
     uid <= 0 ||
     !SERVICES.includes(service) ||
-    service === "orca-daemon" ||
+    service === "orrery-daemon" ||
     !/^[0-9a-f]{32}$/.test(bootId) ||
     (source !== "health" && source !== "logs")
   )
@@ -160,7 +160,7 @@ async function unit(
     let stderrSeen = false;
     const stop = (error: unknown) => {
       if (!failure) failure = error instanceof SourceError ? error : new SourceError("source_failed");
-      // Terminate only this read-only query child, never a unit or the ORCA process.
+      // Terminate only this read-only query child, never a unit or the Orrery process.
       child.kill("SIGKILL");
     };
     const abort = () => stop(new SourceError("timeout"));

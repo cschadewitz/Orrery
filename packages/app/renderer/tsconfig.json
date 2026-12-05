@@ -15,18 +15,18 @@
     "jsx": "react-jsx",
     // `vite/client` supplies the `*.css` / `?url` module declarations and import.meta.env.
     // `node` is not here for the renderer's benefit — nothing under `src/` may use it —
-    // but because this program compiles `@orca/core`'s sources transitively (the paths
+    // but because this program compiles `@orrery/core`'s sources transitively (the paths
     // below), and those are Node code. The guard against the renderer actually reaching
     // Node is Electron's `sandbox: true` + `contextIsolation`, not this list.
     "types": ["vite/client", "node"],
     // Matches the aliases in vite.config.ts: the two packages ADR 0008 allows the app to
     // import, resolved to sources, plus core because protocol type-imports its root and
-    // takes its runtime schemas from the node-free `@orca/core/schemas` subpath.
+    // takes its runtime schemas from the node-free `@orrery/core/schemas` subpath.
     "paths": {
-      "@orca/protocol": ["../../protocol/src/index.ts"],
-      "@orca/design": ["../../design/src/index.ts"],
-      "@orca/core": ["../../core/src/index.ts"],
-      "@orca/core/schemas": ["../../core/src/schemas.ts"]
+      "@orrery/protocol": ["../../protocol/src/index.ts"],
+      "@orrery/design": ["../../design/src/index.ts"],
+      "@orrery/core": ["../../core/src/index.ts"],
+      "@orrery/core/schemas": ["../../core/src/schemas.ts"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "test/**/*.ts", "test/**/*.tsx", "../src/bridge.ts"]

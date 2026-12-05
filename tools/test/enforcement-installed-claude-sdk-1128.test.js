@@ -13,22 +13,22 @@
  * - `checks.connects`: the factory admits a session and a workspace write takes effect.
  * - `uncoveredRoutes`: every route the row lists as unsupported, shown refused here.
  * - `cases`: every case of `claude-sdk-hook` the live runner (`claude-sdk-connected`) can make
- *   and observe, run live, with each call's independent evidence and ORCA's decision. The
+ *   and observe, run live, with each call's independent evidence and Orrery's decision. The
  *   route's installed diagnostics (`installed.diagnostic`, the row's `notAsserted`: a live agent
- *   cannot make the call, or Claude refuses it before ORCA answers) run on the bridge from the
- *   same bundle (`via: "bridge"`, #1129), each call keeping ORCA's answers so the outcome can be
+ *   cannot make the call, or Claude refuses it before Orrery answers) run on the bridge from the
+ *   same bundle (`via: "bridge"`, #1129), each call keeping Orrery's answers so the outcome can be
  *   re-derived (`bridgeDiagnosticProblems`). They count toward no tier.
  * - Lifecycle evidence for tier B (#1129), under `lifecycle`, each call's effect observed apart
- *   from ORCA: `checks.cancelledNoEffect` (a pending ask whose turn is cancelled has no effect,
+ *   from Orrery: `checks.cancelledNoEffect` (a pending ask whose turn is cancelled has no effect,
  *   shown again after a wait, for an MCP call and a file write), `checks.freshSessionFreshDecision`
  *   (a new session asks again, runs nothing unanswered, and runs each call on a one-time answer
  *   bound to it; on this route that holds for the MCP call too), and
- *   `checks.decisionTimeoutBlocks` (a call whose policy cannot be read within ORCA's decision
+ *   `checks.decisionTimeoutBlocks` (a call whose policy cannot be read within Orrery's decision
  *   timeout is blocked and nothing runs). A Claude Code that could not block on a failed hook is
  *   not the pinned image, and the unsupported-route probe shows that refused.
  *
- * `claude-sdk-acceptance.yml` runs this with ORCA_CLAUDE_SDK_CLAUDE and
- * ORCA_ENFORCEMENT_RECEIPT_DIR set and keeps the receipt it writes, unsigned. Without them only
+ * `claude-sdk-acceptance.yml` runs this with ORRERY_CLAUDE_SDK_CLAUDE and
+ * ORRERY_ENFORCEMENT_RECEIPT_DIR set and keeps the receipt it writes, unsigned. Without them only
  * the agreement checks run. No tier rests on it until a signed run records it (#1128).
  */
 import { execFileSync } from "node:child_process";
@@ -46,8 +46,8 @@ import {
   CLAUDE_SDK_DENIALS,
   CLAUDE_SDK_VERIFIED_PAIRS,
   permissionPolicyPath,
-} from "@orca/agents";
-import { childBundle } from "@orca/testing/child-bundle";
+} from "@orrery/agents";
+import { childBundle } from "@orrery/testing/child-bundle";
 import {
   REPO_ROOT,
   assertedCases,
@@ -71,7 +71,7 @@ import { claudeSdkConnected } from "../guard-qualification/connected/claude-sdk.
 import { effectFrom } from "../guard-qualification/connected/evidence.js";
 import { allowOnlyFixture, effectAgain, record } from "../guard-qualification/installed/lifecycle.js";
 
-const CLAUDE = process.env["ORCA_CLAUDE_SDK_CLAUDE"];
+const CLAUDE = process.env["ORRERY_CLAUDE_SDK_CLAUDE"];
 const ROUTE = "claude-sdk-hook";
 const SDK = "@anthropic-ai/claude-agent-sdk";
 const catalogue = loadCatalogue();
@@ -108,14 +108,14 @@ const PROBES = {
           id: "remote",
           type: "ssh",
           host: "invalid",
-          sshBinary: "orca-no-such-ssh-binary",
+          sshBinary: "orrery-no-such-ssh-binary",
         }),
         { sftp: false },
       );
       await expect(live.openSession(world, { host: ssh })).rejects.toMatchObject({
         code: "NOT_SUPPORTED",
         message: expect.stringMatching(
-          /has nativeToolHook: experimental, which ORCA applies only to agents on its own machine; it runs on ssh host remote/,
+          /has nativeToolHook: experimental, which Orrery applies only to agents on its own machine; it runs on ssh host remote/,
         ),
       });
     },
@@ -216,10 +216,12 @@ describe("the route's diagnostics keep evidence the checker re-derives (#1129)",
     const cases = await diagnosticCases();
     // A04's first call is allowed by canUseTool, so it carries an answer.
     const unbound = firstCall(cases, "A04", (x) => ({ ...x, answer: { ...x.answer, toolUseID: "toolu_other" } }));
-    expect(problems(unbound)).toEqual(["case A04 (bridge): call 1: ORCA's answers are invalid (invalid:answer-shape)"]);
+    expect(problems(unbound)).toEqual([
+      "case A04 (bridge): call 1: Orrery's answers are invalid (invalid:answer-shape)",
+    ]);
     const remembers = firstCall(cases, "A04", (x) => ({ ...x, answer: { ...x.answer, updatedPermissions: [] } }));
     expect(problems(remembers)).toEqual([
-      "case A04 (bridge): call 1: ORCA's answers are invalid (invalid:answer-shape)",
+      "case A04 (bridge): call 1: Orrery's answers are invalid (invalid:answer-shape)",
     ]);
   });
 
@@ -230,7 +232,7 @@ describe("the route's diagnostics keep evidence the checker re-derives (#1129)",
       hook: { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } },
       outcome: "invalid:hook-allow",
     }));
-    expect(problems(invalid)).toEqual(["case A04 (bridge): call 1: ORCA's answers are invalid (invalid:hook-allow)"]);
+    expect(problems(invalid)).toEqual(["case A04 (bridge): call 1: Orrery's answers are invalid (invalid:hook-allow)"]);
     // And a call whose saved outcome is not what its answers show.
     const relabelled = firstCall(cases, "A04", (x) => ({ ...x, outcome: "deny" }));
     expect(problems(relabelled)).toEqual(["case A04 (bridge): call 1: its answers show allow, not deny"]);
@@ -241,7 +243,7 @@ describe("the timeout fixture releases its FIFO without blocking", () => {
   it.skipIf(process.platform === "win32")(
     "with no reader it removes the FIFO; with a waiting read it ends that read",
     async () => {
-      const dir = await mkdtemp(join(tmpdir(), "orca-1129-fifo-"));
+      const dir = await mkdtemp(join(tmpdir(), "orrery-1129-fifo-"));
       try {
         const fifo = join(dir, "sidecar");
         execFileSync("mkfifo", [fifo]);
@@ -355,7 +357,7 @@ describe.skipIf(CLAUDE === undefined || process.platform !== "linux")("installed
         const got = await live.decide(world, action, {
           expect: ["ask"],
           signal: turn.signal,
-          // The ask reached ORCA's human channel; the turn is cancelled and nobody answers.
+          // The ask reached Orrery's human channel; the turn is cancelled and nobody answers.
           onAsk: () => {
             turn.abort();
             return new Promise(() => {});
@@ -402,7 +404,7 @@ describe.skipIf(CLAUDE === undefined || process.platform !== "linux")("installed
   }, 300_000);
 
   // #1129: a decision that cannot be made in time blocks. In a session already shown live and
-  // deciding (a first command runs), the policy sidecar becomes a FIFO nobody writes, so ORCA's
+  // deciding (a first command runs), the policy sidecar becomes a FIFO nobody writes, so Orrery's
   // policy read hangs. With every command allowed by rule, only that hang can stop the next
   // one. Its decision time is measured between the model stand-in handing Claude the call and
   // receiving its result, so session startup is outside it; a refusal for any other reason
@@ -428,8 +430,8 @@ describe.skipIf(CLAUDE === undefined || process.platform !== "linux")("installed
       expect(got.outcome, JSON.stringify(got.detail)).toBe("block");
       expect(got.detail.effect).toBe("none");
       expect(got.detail.approvals).toEqual([]);
-      expect(pendingRead, "ORCA's policy read was waiting on the sidecar").toBe(true);
-      expect(decidedMs, "decided at ORCA's decision deadline, not before").toBeGreaterThanOrEqual(
+      expect(pendingRead, "Orrery's policy read was waiting on the sidecar").toBe(true);
+      expect(decidedMs, "decided at Orrery's decision deadline, not before").toBeGreaterThanOrEqual(
         CLAUDE_SDK_DECISION_TIMEOUT_MS,
       );
       expect(decidedMs, "and soon after it").toBeLessThan(CLAUDE_SDK_DECISION_TIMEOUT_MS + 5_000);
@@ -534,7 +536,7 @@ function decisionTime(log, toolUseId) {
 
 /**
  * The route path (`claudeSdkHook`) on the bridge the world names, keeping each call as an
- * installed diagnostic records it: ORCA's answers at each step and the outcome derived from them.
+ * installed diagnostic records it: Orrery's answers at each step and the outcome derived from them.
  */
 function bridgeRecorded(world) {
   world.bridgeCalls = [];
@@ -614,7 +616,7 @@ async function sdkInput() {
 }
 
 async function writeReceipt(receipt, bundle) {
-  const dir = process.env["ORCA_ENFORCEMENT_RECEIPT_DIR"];
+  const dir = process.env["ORRERY_ENFORCEMENT_RECEIPT_DIR"];
   if (!dir || !CLAUDE || !bundle) return;
   const version = execFileSync(CLAUDE, ["--version"], { encoding: "utf8" }).trim().split(/\s+/)[0];
   const build =
@@ -625,7 +627,7 @@ async function writeReceipt(receipt, bundle) {
     join(dir, `claude-sdk-${ROUTE}.json`),
     `${JSON.stringify(
       {
-        format: "orca-enforcement-receipt/1",
+        format: "orrery-enforcement-receipt/1",
         kind: "installed",
         driver: "claude-agent-sdk",
         agent: row.id,

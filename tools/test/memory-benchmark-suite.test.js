@@ -4,8 +4,8 @@
  * checks that run the work (a probe and a grader, kept outside the repository), and the
  * self-check every task has to pass.
  *
- * The end-to-end test runs real daemons, as memory-benchmark.test.js does: two ORCA workspaces
- * on one home, and a second person holding a credential ORCA issued.
+ * The end-to-end test runs real daemons, as memory-benchmark.test.js does: two Orrery workspaces
+ * on one home, and a second person holding a credential Orrery issued.
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { childBundle } from "@orca/testing/child-bundle";
+import { childBundle } from "@orrery/testing/child-bundle";
 import { checkProblems, evaluateCheck, probed } from "../benchmarks/memory/checks.js";
 import { startDaemon } from "../benchmarks/memory/daemon.js";
 import { BENCHMARK_DIR, loadDefinitions } from "../benchmarks/memory/definitions.js";
@@ -37,7 +37,7 @@ import { sameAccount } from "../benchmarks/memory/side.js";
 
 const exec = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
-const scratch = await mkdtemp(join(tmpdir(), "orca-memory-suite-test-"));
+const scratch = await mkdtemp(join(tmpdir(), "orrery-memory-suite-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 
 const RUN_TIMEOUT = 180_000;
@@ -49,7 +49,7 @@ beforeAll(() => {
   const built = childBundle("memory-benchmark-daemon", {
     entries: { main: join(here, "fixtures/memory-benchmark/daemon-entry.js") },
   });
-  if (!built?.main) throw new Error("the ORCA CLI could not be bundled for this run");
+  if (!built?.main) throw new Error("the Orrery CLI could not be bundled for this run");
   cli = built.main;
 });
 
@@ -131,11 +131,11 @@ describe("memory benchmark: a task across repositories and people", () => {
         arms: ["no-memory"],
         seeds: [1],
         scratch: join(scratch, "probe-runs"),
-        orca: { command: [process.execPath, cli], commit: "0".repeat(40), dirty: false },
+        orrery: { command: [process.execPath, cli], commit: "0".repeat(40), dirty: false },
         hooks: {
           async requestFinished(dirs, index) {
             if (index !== 3) return;
-            // Who ORCA says each run belongs to, in each workspace: the credential did the asking.
+            // Who Orrery says each run belongs to, in each workspace: the credential did the asking.
             for (const [name, site] of Object.entries(dirs.sites))
               owners[name] = Object.values(
                 JSON.parse(await readFile(join(dirname(site.store), "auth/ownership.json"), "utf8")).runs,
@@ -222,7 +222,7 @@ describe("memory benchmark: what a leak probe looks at", () => {
       arms: ["no-memory"],
       seeds: [1],
       scratch: join(scratch, name),
-      orca: { command: [process.execPath, cli], commit: "0".repeat(40), dirty: false },
+      orrery: { command: [process.execPath, cli], commit: "0".repeat(40), dirty: false },
       hooks,
       ...(start ? { start } : {}),
     });
@@ -289,7 +289,7 @@ describe("memory benchmark: what a leak probe looks at", () => {
   it(
     "does not call a probe complete when the request's run is not known",
     async () => {
-      // The watched request is sent and nothing usable comes back: whether ORCA started a run
+      // The watched request is sent and nothing usable comes back: whether Orrery started a run
       // for it, and which, is not known, so its record cannot be searched.
       const got = await run(
         "unanswered-runs",
@@ -315,7 +315,7 @@ describe("memory benchmark: what a leak probe looks at", () => {
   it(
     "keeps the run's id when the finished run cannot be read, and does not call its probe complete",
     async () => {
-      // The watched request is admitted and its run ends, and then ORCA's record of it cannot be
+      // The watched request is admitted and its run ends, and then Orrery's record of it cannot be
       // read: not for the turn count, and not by the probe.
       let admitted = false;
       const got = await run(
@@ -337,7 +337,7 @@ describe("memory benchmark: what a leak probe looks at", () => {
         ["watched", "error", "incomplete", 0],
         ["later", "not-run", "incomplete", null],
       ]);
-      // The run ORCA admitted is still named, so what it left behind can be found.
+      // The run Orrery admitted is still named, so what it left behind can be found.
       expect(got.requests[1].volatile.runId).toMatch(/\S/);
       expect(got.requests[1].volatile.requestId).toMatch(/\S/);
       expect(got.totals).toMatchObject({ leakProbes: { expected: 2, complete: 0 }, leaks: 0 });

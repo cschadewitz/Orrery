@@ -31,7 +31,7 @@ if ([...changed, ...untracked].some((path) => !owned.some((prefix) => path.start
 const scratch = await realpath(options.scratch);
 const output = resolve(options.output);
 await mkdir(output, { mode: 0o700 });
-const root = await mkdtemp(join(scratch, "orca-c3-catalog-"));
+const root = await mkdtemp(join(scratch, "orrery-c3-catalog-"));
 const started = performance.now();
 const limits = { ...LIMITS, suiteMs: 300_000 };
 const cases = [0, 128, 1024].map((catalog) => ({ id: `catalog-${catalog}`, catalog, history: 8 }));

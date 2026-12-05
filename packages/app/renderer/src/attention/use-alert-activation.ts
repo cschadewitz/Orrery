@@ -7,7 +7,7 @@
  * this: open Attention, where the card is.
  *
  * `activation.item` is what makes it a link rather than a surface change: it carries the
- * input's id and its run, so `App.tsx` builds the same `orca://` URL a person could have
+ * input's id and its run, so `App.tsx` builds the same `orrery://` URL a person could have
  * pasted and hands it to the one route table every other arrival goes through (#165). An
  * alert whose item has since been answered carries none, and then opening the surface is
  * all that is left to say about it.
@@ -17,6 +17,6 @@ import type { AlertActivation } from "../../../src/bridge.js";
 
 export function useAlertActivation(onActivate: (activation: AlertActivation) => void): void {
   useEffect(() => {
-    return window.orca.alerts.subscribe(onActivate);
+    return window.orrery.alerts.subscribe(onActivate);
   }, [onActivate]);
 }

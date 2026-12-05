@@ -60,11 +60,11 @@ export function macStagingPlan(source, ordinaryMac) {
       step("executor", "node", ["tools/packaged-mac/executor-preflight.js"]),
       step("frozen-install", "pnpm", ["install", "--frozen-lockfile", "--no-trust-lockfile"]),
       step("build", "pnpm", ["run", "build"]),
-      step("daemon-bundle", "pnpm", ["--filter", "@orca/app", "run", "build:daemon"]),
+      step("daemon-bundle", "pnpm", ["--filter", "@orrery/app", "run", "build:daemon"]),
       step("authenticated-bundle-probe", "node", ["tools/probe-bundled-daemon.js"]),
       step("unsigned-directory", "pnpm", [
         "--filter",
-        "@orca/app",
+        "@orrery/app",
         "exec",
         "electron-builder",
         "--mac",

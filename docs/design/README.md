@@ -1,6 +1,6 @@
-# ORCA design system
+# Orrery design system
 
-The source of truth for how the ORCA desktop app looks and behaves. Everything here is files:
+The source of truth for how the Orrery desktop app looks and behaves. Everything here is files:
 no account, no network, no URL needed to know what a token is worth.
 
 ## Layout
@@ -8,7 +8,7 @@ no account, no network, no URL needed to know what a token is worth.
 The system is split between the code the app consumes and the prose that explains it:
 
 ```
-packages/design/               the @orca/design workspace package
+packages/design/               the @orrery/design workspace package
   tokens.json                ← EDIT: every colour, type, spacing, radius, shadow, size, motion value
   semantics.json             ← EDIT: the words and glyphs for statuses, schedule classes, connections
   build-tokens.js              the generator
@@ -42,7 +42,7 @@ are committed, marked generated in `.gitattributes`, and skipped by Prettier and
 
 ## Consuming it
 
-Load `@orca/design/css/tokens.css` once at the app root, then `@orca/design/css/components.css`.
+Load `@orrery/design/css/tokens.css` once at the app root, then `@orrery/design/css/components.css`.
 Put the theme on `<html>`:
 
 ```html
@@ -58,7 +58,7 @@ app's own preferences file, and nothing else reads them in JavaScript (`60-imple
 From TypeScript, reference tokens through `v()` and states through the maps:
 
 ```ts
-import { v, STATUS_PRESENTATION, type RunStatus } from '@orca/design';
+import { v, STATUS_PRESENTATION, type RunStatus } from '@orrery/design';
 
 const s: RunStatus = 'failed';
 const { word, glyph, fg, bg } = STATUS_PRESENTATION[s];   // '✕', 'failed', 'var(--status-failed)', …
@@ -79,7 +79,7 @@ resolved — canvas 2D, an image export, a native menu. Everywhere else, use `v(
 
 # The brand book
 
-ORCA is an orchestration runtime you watch. The app's job is to let one person understand,
+Orrery is an orchestration runtime you watch. The app's job is to let one person understand,
 at a glance, what a fleet of coding agents is doing on their behalf — and to make the one
 thing that needs a human answer impossible to miss. Design for comprehension first, polish
 second, and never spend a person's attention on something that does not need it.
@@ -154,10 +154,10 @@ Write in the app the way a careful engineer writes a commit message.
 
 - `body` is the interface default. `label` is the workhorse for rows, tables and controls —
   buttons, menu items, crumbs, segments; `caption` for the second line of a two-line row. A
-  component class carries no type size, so an element takes its `orca-text-*` class as well,
+  component class carries no type size, so an element takes its `orrery-text-*` class as well,
   and nothing in the component layer may beat it: a `<button>`'s font reset is written at zero
   specificity (`:where()`), or every control falls back to the shell's 14px body.
-- **Mono means "ORCA produced this".** Run ids, step and node names, variable and config key
+- **Mono means "Orrery produced this".** Run ids, step and node names, variable and config key
   names, file paths, expressions, tool names, agent output and artifact bodies are set in the
   Machine group. Prose a person wrote — a request summary, a gate question, a decision
   rationale — is set in sans. The distinction is load-bearing: it is how a reader knows
@@ -175,7 +175,7 @@ Write in the app the way a careful engineer writes a commit message.
 - **The status glyphs are bundled too, and they are not Plex.** Plex contains none of
   ◐ ◆ ✕ ⊘ ▣ ⏸ ◷ ● — left to the fallback stack they render in whatever face the OS supplies,
   differently on each platform, at 11px next to the word they qualify. Two subsets of Noto
-  (Symbols 2, and Math for ⊘ and the gate kind's ⊓) carry exactly the glyphs ORCA renders and
+  (Symbols 2, and Math for ⊘ and the gate kind's ⊓) carry exactly the glyphs Orrery renders and
   no Latin at all, so they sit in front of Plex in both stacks without their metrics touching
   text.
   Adding a glyph to `semantics.json` means adding it to `tools/font-build/build-fonts.js` and
@@ -207,8 +207,8 @@ Write in the app the way a careful engineer writes a commit message.
   badge, a pill, a button, a crumb's parts — is one line and as wide as its text, so its
   outline always holds it; one that may outgrow its box is cut at its end inside it, whole in
   its `title`. A bar is one line: its controls and counts keep their width and its
-  lowest-priority sentence gives way (`.orca-truncate`). What wraps is a run of things in a
-  card or a panel (`.orca-chips`, a filter rail), and only between whole items.
+  lowest-priority sentence gives way (`.orrery-truncate`). What wraps is a run of things in a
+  card or a panel (`.orrery-chips`, a filter rail), and only between whole items.
 
 ## Density and rhythm
 
@@ -260,32 +260,42 @@ token's accessible name ("run 7X8PXX").
 
 ## Logo and app icon
 
-The mark is a hollow hexagon cut at the middle of each edge into six corner brackets, with a
-dorsal fin standing on a teal waterline inside it. The hexagon is the work item's `⬡`; the six
-pieces are the six stages an item passes through; the fin is the name. It is drawn on a 64-unit
-grid in four token colours and nothing else: `ink-primary` for the brackets and the fin,
-`accent` for the waterline, `surface-base` for the tile and `border-hairline` for its edge,
-each from the theme the icon is for (`test/brand.test.ts` holds that).
+The mark is two orbits: a filled centre, an inner and an outer ring, a planet in ink on the
+inner ring and a planet in teal on the outer one. It is drawn on a 64-unit grid in four token
+colours and nothing else: `ink-primary` for the rings, the centre and the inner planet,
+`accent` for the outer planet, `surface-base` for the tile and for the halo that parts each
+planet from its ring, and `border-hairline` for the tile's edge, each from the theme the icon
+is for (`test/brand.test.ts` holds that).
 
 ```
 packages/design/brand/
-  orca-mark-light.svg          the mark alone, transparent ground, for a light surface
-  orca-mark-dark.svg           the same for a dark surface
-  orca-icon-light.svg          the app icon: the mark at 96% on a rounded surface-base tile
-  orca-icon-dark.svg           the same tile in the dark theme
-  orca-icon-*-macos.svg        the tile on the macOS icon grid (824 of 1024, transparent margin)
+  orrery-mark-light.svg          the mark alone, transparent ground, for a light surface
+  orrery-mark-dark.svg           the same for a dark surface
+  orrery-icon-light.svg          the app icon: the mark at 92% on a rounded surface-base tile
+  orrery-icon-dark.svg           the same tile in the dark theme
+  orrery-icon-*-macos.svg        the tile on the macOS icon grid (824 of 1024, transparent margin)
+  orrery-icon-*-small*.svg       the small-size drawing for 16 and 24 px, on both grids
 packages/app/build/
   icon.png, icon.ico, icon.icns   what electron-builder packages, rendered from the light SVGs
 ```
 
-- The waterline passes *behind* the brackets: a mask cuts it where a bracket crosses, so the
-  hexagon reads whole and the mark works on any ground without a halo colour.
-- The installers ship the light tile on every platform. The dark files are for documentation,
-  the README and anywhere the ground is known to be dark.
+- A planet sits on its ring inside a `surface-base` halo, so the ring reads as passing behind
+  it. The halo is the ground's colour, so the mark alone belongs on the ground its theme names.
+- The installers ship the light tile on every platform: `icon.png` and `icon.ico` from
+  `orrery-icon-light.svg`, `icon.icns` from `orrery-icon-light-macos.svg`. The dark files are
+  for documentation, the README and anywhere the ground is known to be dark.
 - Do not redraw the mark at small sizes by scaling a screenshot. Re-render the PNG, `.ico`
   (16–256) and `.icns` (16–1024) from the SVG when the SVG changes, and commit both together.
+  Each size is rendered straight from the SVG (resvg, `@resvg/resvg-js`), never scaled down from
+  a bigger bitmap, then packed into the `.ico` and `.icns` with Pillow.
+- Small sizes have their own drawing. At 16px the full mark's rings are under a pixel wide and
+  render grey, and the inner ring runs into the centre. The small drawing keeps one orbit,
+  drawn at 6.5 units (1.5px at 16), the sun and the teal planet, and drops the inner orbit and
+  its planet. `icon.ico` uses it for 16 and 24, `icon.icns` for its 16 and 32 @1x entries
+  (`icp4`, `icp5`, from the macOS-grid version); every other size is the full mark. Pillow
+  writes no `icp4`/`icp5`, so the `.icns` is assembled entry by entry, each a PNG.
 - No wordmark is drawn: where the name sits beside the mark it is set in IBM Plex Sans
-  SemiBold, lowercase or as `ORCA`, at the mark's optical height.
+  SemiBold, as `Orrery`, at the mark's optical height.
 
 ## Building on this
 
@@ -307,18 +317,18 @@ the token; do not inline the number.
 | Virtualisation, following vs held, buffers, time | `30-long-running-content.md` |
 | Live, reconnecting, disconnected, file mode, version mismatch | `40-connection-states.md` |
 | Contrast, status without colour, focus, the keyboard map, live regions | `50-accessibility-and-keyboard.md` |
-| Theming, density, virtualised rows, streaming, and what ORCA cannot supply | `60-implementation.md` |
+| Theming, density, virtualised rows, streaming, and what Orrery cannot supply | `60-implementation.md` |
 | Ids, status columns, names and values, menus, confirming in place, text that does not fit | `60-implementation.md` |
 | The workflow editor: structured edits, drafts, validation, run pinning | `70-workflow-editing.md` |
 | The graph canvases: fixed node boxes, zoom, direction, the minimap | `70-workflow-editing.md`, keys in `50-accessibility-and-keyboard.md` |
 | The two dependency-graph options and the recommendation | `80-dependency-graph-options.md` |
 | Guided launch, first-run setup, diagnostics, prompt templates, updates | `90-setup-launch-and-maintenance.md` |
 | The brief the system was designed from | `claude-design-prompt.md` |
-| How closely the app matched the Claude Design artifact, and the drift still open | [`../reviews/2026-10-10-design-conformance.md`](../reviews/2026-10-10-design-conformance.md) |
+| How closely the app matched the Claude Design artifact, and the drift still open | [`../reviews/2026-10-10-design-conformance.md`](../archive/reviews/2026-10-10-design-conformance.md) |
 
 The rendered version of this system — live component previews, both themes side by side, and
 the seven key screens — lives in a Claude Design System artifact,
-[ORCA](https://claude.ai/artifact/PCEoFKbHgCbYG7AW1XjhWg). It is the review surface, not the
+[Orrery](https://claude.ai/artifact/PCEoFKbHgCbYG7AW1XjhWg). It is the review surface, not the
 source: these files win wherever the two differ. When these files change and you want the
 visual review refreshed, republish it from this folder. Its `project/*.md` sections are these
 files, and its `tokens.json`, `components/bundle.css` and `components/index.d.ts` are

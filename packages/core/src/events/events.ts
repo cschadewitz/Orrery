@@ -1,5 +1,5 @@
 /**
- * The event log is ORCA's source of truth. Every state change in a run is an
+ * The event log is Orrery's source of truth. Every state change in a run is an
  * appended, immutable event; run state is a projection (reduce.ts). This makes
  * runs resumable after a crash, auditable ("which artifact did the reviewer
  * actually see?"), and streamable to UIs or upstream ACP clients.
@@ -172,7 +172,7 @@ export const AgentUpdateSummarySchema = z.object({
 });
 export type AgentUpdateSummary = z.infer<typeof AgentUpdateSummarySchema>;
 
-export const OrcaEventSchema = z.discriminatedUnion("type", [
+export const OrreryEventSchema = z.discriminatedUnion("type", [
   base(
     "run.created",
     z.object({
@@ -242,7 +242,7 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
       stepRunId: z.string(),
       error: ErrorInfoSchema,
       willRetry: z.boolean(),
-      /** The executor stated this attempt did nothing outside ORCA (#357); see `StepRun.noEffect`. */
+      /** The executor stated this attempt did nothing outside Orrery (#357); see `StepRun.noEffect`. */
       effect: z.literal("none").optional(),
     }),
   ),
@@ -250,7 +250,7 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
   base("step.skipped", z.object({ stepRunId: z.string(), reason: z.string() })),
   /**
    * An operator reviewed a step attempt that started, never reported an outcome and may have
-   * acted outside ORCA (#357). Until one is recorded, nothing runs that step again on its own.
+   * acted outside Orrery (#357). Until one is recorded, nothing runs that step again on its own.
    */
   /**
    * Restoring an interrupted step's files to its file checkpoint (#1139), an operator's explicit
@@ -303,7 +303,7 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
        */
       model: z.string().optional(),
       /**
-       * What ORCA did about the agent's own memory (#1399): present only for a session opened
+       * What Orrery did about the agent's own memory (#1399): present only for a session opened
        * with project memory on (incubating flag `project-memory`).
        */
       ownMemory: AgentOwnMemoryRecordSchema.optional(),
@@ -363,7 +363,7 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
   base("agent.update", z.object({ stepRunId: z.string(), sessionId: z.string(), update: AgentUpdateSummarySchema })),
   /**
    * A file Claude's edit tools were about to change (`before`) or had changed (`after`), with its
-   * content's digest as ORCA read it then (#1139). Recorded for a session that keeps file
+   * content's digest as Orrery read it then (#1139). Recorded for a session that keeps file
    * checkpoints, before the edit is let go and before the result reaches Claude, so a restore
    * can tell Claude's last edit of a file from a later change by somebody else.
    */
@@ -380,7 +380,7 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
   ),
   /**
    * A person steered a running agent session (#1144, #1181): a live control on a Claude Agent
-   * SDK or Codex app-server session. `record` is ORCA's own line for what changed; nothing in it is the agent's text.
+   * SDK or Codex app-server session. `record` is Orrery's own line for what changed; nothing in it is the agent's text.
    * `actor` is the verified principal, never a credential.
    */
   base(
@@ -455,7 +455,7 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
     }),
   ),
   /**
-   * ORCA's own file executor authorized one `fs/*` operation (#703), made durable before its
+   * Orrery's own file executor authorized one `fs/*` operation (#703), made durable before its
    * I/O may start. `operationId` pairs it with `agent.fs.completed`; an authorization with no
    * outcome is execution-unknown (`ownedFsExecutions`). The file is named only by a bounded,
    * root-relative `display` reference: the absolute and resolved paths are not recorded.
@@ -667,18 +667,18 @@ export const OrcaEventSchema = z.discriminatedUnion("type", [
   ),
 ]);
 
-export type OrcaEvent = z.infer<typeof OrcaEventSchema>;
-export type OrcaEventType = OrcaEvent["type"];
-export type OrcaEventOf<T extends OrcaEventType> = Extract<OrcaEvent, { type: T }>;
-export type OrcaEventPayload<T extends OrcaEventType> = OrcaEventOf<T>["payload"];
+export type OrreryEvent = z.infer<typeof OrreryEventSchema>;
+export type OrreryEventType = OrreryEvent["type"];
+export type OrreryEventOf<T extends OrreryEventType> = Extract<OrreryEvent, { type: T }>;
+export type OrreryEventPayload<T extends OrreryEventType> = OrreryEventOf<T>["payload"];
 
 /** An event before the store assigns id/seq/at. */
-export type OrcaEventInput = {
-  [T in OrcaEventType]: {
+export type OrreryEventInput = {
+  [T in OrreryEventType]: {
     type: T;
     runId: string;
-    payload: OrcaEventPayload<T>;
+    payload: OrreryEventPayload<T>;
     executionPayloadRef?: string | undefined;
     journal?: EventJournalCorrelation | undefined;
   };
-}[OrcaEventType];
+}[OrreryEventType];

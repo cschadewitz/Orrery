@@ -17,7 +17,7 @@ const backend = createRequire(import.meta.url)(
 assert.equal(backend.abi, 1);
 assert.equal(backend.platform, ["darwin", "win32"].includes(process.platform) ? process.platform : "posix-fixture");
 await assert.rejects(backend.call("rootStat", {}, undefined, "", "", undefined, 0, 0, 0), /unavailable/);
-const directory = await mkdtemp(join(process.argv[2] ?? tmpdir(), "orca-native-node-probe-"));
+const directory = await mkdtemp(join(process.argv[2] ?? tmpdir(), "orrery-native-node-probe-"));
 const root = join(directory, "private");
 const storage = createHandleRelativeStorage(root, backend);
 const second = createHandleRelativeStorage(root, backend);

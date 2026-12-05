@@ -25,7 +25,7 @@ export {
 export { startExecutor, endExecutor, setExecutor, decisionExecutor, gateExecutor, askHuman } from "./basic.js";
 export { loopExecutor, parallelExecutor, subworkflowExecutor, pausedByChildren, FanOut } from "./containers.js";
 
-/** All node types ORCA ships with, including the program-level and planning custom nodes. */
+/** All node types Orrery ships with, including the program-level and planning custom nodes. */
 export function builtinExecutors(): NodeExecutorRegistry {
   return (
     new NodeExecutorRegistry()

@@ -1,7 +1,7 @@
 /** Real ACP transport lifetime controls. A new prompt never resumes an old permission callback. */
 import { afterEach, expect, it, vi } from "vitest";
-import { AgentSpecSchema } from "@orca/core";
-import { LocalHost, openAcpSession, type AgentSession, type PermissionInvocation } from "@orca/agents";
+import { AgentSpecSchema } from "@orrery/core";
+import { LocalHost, openAcpSession, type AgentSession, type PermissionInvocation } from "@orrery/agents";
 
 // Synthetic requests only; this agent has no effect implementation. It remains
 // connected after cooperative cancellation so a genuinely new turn can be tested.

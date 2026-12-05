@@ -121,7 +121,7 @@ export function setMatch<K extends keyof RuleMatch>(
   return [{ kind: "set", path, value }];
 }
 
-/** Set or clear the fallthrough. Clearing it hands the decision back to ORCA's own floor. */
+/** Set or clear the fallthrough. Clearing it hands the decision back to Orrery's own floor. */
 export function setDefault(policy: ConfiguredPolicy, decision: RuleDecision | undefined): EditIntent[] {
   const path: DocumentPath = [...permissionsPath(policy), "default"];
   if (decision === undefined) return policy.default === undefined ? [] : [{ kind: "remove", path }];

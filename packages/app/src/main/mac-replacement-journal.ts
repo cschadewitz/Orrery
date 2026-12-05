@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { join, isAbsolute, resolve } from "node:path";
 import { z } from "zod";
-import { RuntimeMaintenanceTargetSchema } from "@orca/protocol";
+import { RuntimeMaintenanceTargetSchema } from "@orrery/protocol";
 import type { DiagnosticsKeyAdapter, RecoveryNativeAdapter } from "./diagnostics/native-adapter.js";
 import type { RecoveryFileSystem } from "./diagnostics/recovery-files.js";
 import { sameIdentity } from "./diagnostics/native-adapter.js";
@@ -136,7 +136,7 @@ export class MacReplacementJournal {
           try {
             if (key.length !== 32) throw unavailable();
             const decipher = createDecipheriv("aes-256-gcm", key, bytes.subarray(4 + keyLength, 16 + keyLength));
-            decipher.setAAD(Buffer.from(`orca-replacement-v1:${this.root}`));
+            decipher.setAAD(Buffer.from(`orrery-replacement-v1:${this.root}`));
             decipher.setAuthTag(bytes.subarray(16 + keyLength, 32 + keyLength));
             const pending = decipher.update(bytes.subarray(32 + keyLength));
             try {
@@ -176,7 +176,7 @@ export class MacReplacementJournal {
             if (!wrapped.length || wrapped.length > 4096) throw unavailable();
             const nonce = randomBytes(12),
               cipher = createCipheriv("aes-256-gcm", key, nonce);
-            cipher.setAAD(Buffer.from(`orca-replacement-v1:${this.root}`));
+            cipher.setAAD(Buffer.from(`orrery-replacement-v1:${this.root}`));
             const encrypted = Buffer.concat([cipher.update(plain), cipher.final()]);
             const size = Buffer.alloc(4);
             size.writeUInt32BE(wrapped.length);

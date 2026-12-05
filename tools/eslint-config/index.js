@@ -11,12 +11,12 @@ import js from "@eslint/js";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 import prettier from "eslint-config-prettier/flat";
-import orca from "./rules/index.js";
+import orrery from "./rules/index.js";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 
-// The desktop app sees ORCA only through the wire contract (ADR 0008) and renders with the
-// design system. Reaching past `@orca/protocol` into the engine or the stores would tie the
+// The desktop app sees Orrery only through the wire contract (ADR 0008) and renders with the
+// design system. Reaching past `@orrery/protocol` into the engine or the stores would tie the
 // app to internals the daemon is supposed to own, and would break the "attach to a remote
 // daemon" case. It binds to the main/preload side and to the renderer alike — the renderer
 // is the half most likely to be tempted, since it is where the screens are.
@@ -26,8 +26,9 @@ const appImportBoundary = {
     {
       patterns: [
         {
-          group: ["@orca/*", "!@orca/protocol", "!@orca/design"],
-          message: "The app may only import @orca/protocol and @orca/design; everything else goes through the daemon.",
+          group: ["@orrery/*", "!@orrery/protocol", "!@orrery/design"],
+          message:
+            "The app may only import @orrery/protocol and @orrery/design; everything else goes through the daemon.",
         },
       ],
     },
@@ -52,11 +53,11 @@ export default tseslint.config(
     languageOptions: {
       parserOptions: { project: "./tsconfig.json", tsconfigRootDir: repoRoot },
     },
-    plugins: { orca },
+    plugins: { orrery },
     rules: {
       // docs/DEVELOPMENT.md: every file except a pure re-export barrel starts with a
       // comment saying what it is for.
-      "orca/file-header-comment": "error",
+      "orrery/file-header-comment": "error",
 
       // `exactOptionalPropertyTypes` is on and the code uses conditional spreads
       // (`...(x ? { x } : {})`) everywhere. These two read those as redundant.
@@ -147,13 +148,13 @@ export default tseslint.config(
     // Scoped to the app because that is where screens are written; `packages/design` owns
     // the literals by definition, and nothing else renders.
     files: ["packages/app/**/*.{ts,tsx}"],
-    rules: { "orca/design-tokens-only": "error" },
+    rules: { "orrery/design-tokens-only": "error" },
   },
   {
     // Tests poke at internals and fake ports; the strictness that protects src gets in the way.
     files: ["packages/*/test/**/*.ts", "packages/app/renderer/test/**/*.{ts,tsx}"],
     rules: {
-      "orca/file-header-comment": "off",
+      "orrery/file-header-comment": "off",
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-non-null-assertion": "off",
       "@typescript-eslint/require-await": "off",
@@ -180,7 +181,7 @@ export default tseslint.config(
       "vitest.config.ts",
       "vitest.renderer.config.ts",
     ],
-    rules: { "orca/no-flaky-test-waits": "error" },
+    rules: { "orrery/no-flaky-test-waits": "error" },
   },
   prettier,
 );

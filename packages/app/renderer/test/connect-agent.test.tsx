@@ -19,7 +19,7 @@ import type {
   AgentsListResult,
   ConfigApplyResult,
   NotificationMessage,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { BridgeResult, ConnectionSnapshot } from "../../src/bridge.js";
 import type { AgentCommandLookup } from "../../src/agent-presets.js";
 import type { AgentSignInView } from "../../src/daemon-connection.js";
@@ -105,7 +105,7 @@ const teardown: (() => void)[] = [];
 const live: ConnectionSnapshot = {
   state: "live",
   since: AS_OF,
-  orcaVersion: HELLO.orcaVersion,
+  orreryVersion: HELLO.orreryVersion,
   capabilities: HELLO.capabilities,
   methods: [...(HELLO.methods ?? []), "agents.ping"],
 };
@@ -206,7 +206,7 @@ describe("Connect an agent", () => {
     const { detects, restarts } = mount();
     const empty = await screen.findByText("No agents configured");
     fireEvent.click(
-      within(empty.closest<HTMLElement>(".orca-state")!).getByRole("button", { name: "Connect an agent" }),
+      within(empty.closest<HTMLElement>(".orrery-state")!).getByRole("button", { name: "Connect an agent" }),
     );
 
     fireEvent.click(within(panel()).getByRole("radio", { name: /Gemini CLI/ }));
@@ -214,9 +214,9 @@ describe("Connect an agent", () => {
     await within(panel()).findByText("Found at /usr/local/bin/gemini");
     expect(detects).toEqual(["gemini"]);
     fireEvent.change(within(panel()).getByLabelText(/Gemini home/), {
-      target: { value: "/home/me/.local/share/orca-agents/gemini-home" },
+      target: { value: "/home/me/.local/share/orrery-agents/gemini-home" },
     });
-    expect(panel().textContent).toContain("GEMINI_CLI_HOME=/home/me/.local/share/orca-agents/gemini-home gemini");
+    expect(panel().textContent).toContain("GEMINI_CLI_HOME=/home/me/.local/share/orrery-agents/gemini-home gemini");
     next();
     expect(within(panel()).getByRole("checkbox", { name: "builder" })).toHaveProperty("checked", true);
     next();
@@ -242,7 +242,7 @@ describe("Connect an agent", () => {
             name: "Gemini CLI",
             command: "gemini",
             args: ["--acp"],
-            env: { GEMINI_CLI_HOME: "/home/me/.local/share/orca-agents/gemini-home" },
+            env: { GEMINI_CLI_HOME: "/home/me/.local/share/orrery-agents/gemini-home" },
             roles: ["builder", "reviewer"],
           },
         },
@@ -524,7 +524,7 @@ describe("Connect an agent: signing in from the app (#1372)", () => {
   }
 
   const COPILOT = "/opt/copilot/copilot";
-  const PROFILE = "/home/me/.local/share/orca-agents/copilot-cli/profile";
+  const PROFILE = "/home/me/.local/share/orrery-agents/copilot-cli/profile";
 
   async function toCopilotSignIn() {
     studio.current = fakeStudio().port;
@@ -593,7 +593,7 @@ describe("Connect an agent: signing in from the app (#1372)", () => {
     const start = within(panel()).getByRole("button", { name: "Sign in to GitHub Copilot CLI" });
     expect(start.getAttribute("aria-disabled")).toBe("true");
     expect(start.getAttribute("title")).toMatch(/absolute path/);
-    // Claude Code has no build ORCA verified: the person signs it in.
+    // Claude Code has no build Orrery verified: the person signs it in.
     fireEvent.click(within(panel()).getByRole("button", { name: "Back" }));
     fireEvent.click(within(panel()).getByRole("radio", { name: /Claude Code/ }));
     next();
@@ -618,7 +618,7 @@ describe("Connect an agent: signing in from the app (#1372)", () => {
     ).toBeTruthy();
     expect(within(panel()).getByText("codex login")).toBeTruthy();
     const CODEX = "/opt/codex/vendor/x86_64-unknown-linux-musl/bin/codex";
-    const HOME = "/home/me/.local/share/orca-agents/codex-home";
+    const HOME = "/home/me/.local/share/orrery-agents/codex-home";
     fireEvent.change(within(panel()).getByLabelText(/Codex executable/), { target: { value: CODEX } });
     fireEvent.change(within(panel()).getByLabelText(/Codex home/), { target: { value: HOME } });
     // The command to copy signs in to the same home.

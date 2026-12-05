@@ -31,7 +31,7 @@ import {
   written,
 } from "./memory-benchmark-verdicts.js";
 
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-boundary-verdicts-test-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-boundary-verdicts-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const second = (text) => {
   const file = join(scratch, "second.json");

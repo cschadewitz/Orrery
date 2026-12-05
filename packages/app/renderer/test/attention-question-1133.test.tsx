@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { OpenInputView } from "@orca/protocol";
+import type { OpenInputView } from "@orrery/protocol";
 import { type JSX } from "react";
 import { cardName } from "../src/attention/answer-card.js";
 import { AttentionSurface } from "../src/attention/attention-surface.js";
@@ -91,7 +91,7 @@ describe("an agent's question", () => {
     mount([FIVE_GATES[0]!, QUESTION]);
     const card = await screen.findByRole("region", { name: cardName("permission", QUESTION.question) });
     // The eyebrow says what it is, on the card around the region.
-    expect(within(card.closest(".orca-attn__card")!).getByText("question")).toBeTruthy();
+    expect(within(card.closest(".orrery-attn__card")!).getByText("question")).toBeTruthy();
     expect(within(card).getByText("claude")).toBeTruthy();
     expect(within(card).getByRole("radio", { name: /Postgres/ })).toBeTruthy();
     expect(within(card).getByText("Relational, already in the stack.")).toBeTruthy();

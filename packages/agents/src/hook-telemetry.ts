@@ -1,12 +1,12 @@
 /**
- * The channel a native pre-tool hook hands tool-call telemetry to ORCA through (#1000).
+ * The channel a native pre-tool hook hands tool-call telemetry to Orrery through (#1000).
  *
- * The hook runs under the agent's runtime, so it gets no access to ORCA's store. Instead:
+ * The hook runs under the agent's runtime, so it gets no access to Orrery's store. Instead:
  *
- * 1. Before the agent starts, ORCA creates an empty spool file, owner-only and exclusively, in
+ * 1. Before the agent starts, Orrery creates an empty spool file, owner-only and exclusively, in
  *    the private directory it already keeps the hook's context file in
  *    ({@link openHookTelemetrySpool}), and remembers which file it made (device and inode).
- *    That directory must be inside ORCA's agent-denied paths (`protectedPaths.noAccess`), so
+ *    That directory must be inside Orrery's agent-denied paths (`protectedPaths.noAccess`), so
  *    no agent tool the hook or ACP guards may touch it; owner-only modes alone would not keep
  *    out a process of the same user.
  *    The path goes to the hook in its context. The option is off by default
@@ -16,17 +16,17 @@
  *    already exist, never creating one and never following a link. It never throws and prints
  *    nothing, and the hook ignores its result, so recording can never change an answer or turn
  *    a block into an allow.
- * 3. ORCA drains the spool ({@link HookTelemetrySpool.drain}) while the session runs and once
+ * 3. Orrery drains the spool ({@link HookTelemetrySpool.drain}) while the session runs and once
  *    more when it ends ({@link HookTelemetrySpool.finish}), and hands each line that passes
  *    validation to the consumer it attached. The engine's consumer redacts, stamps and stores
- *    them (`@orca/engine` `hook-telemetry-ingest.ts`).
+ *    them (`@orrery/engine` `hook-telemetry-ingest.ts`).
  *
  * Every line is untrusted. The hook runs in the agent's process tree, so the agent can write
  * the spool too: a line is parsed strictly ({@link HookTelemetryLineSchema}), and one that is
  * too long, not JSON, or not a v1 line is dropped and counted. A spool replaced by another
  * file, a link, or something that is not a regular file is not read at all. Nothing in a line
- * says which run, session or step it belongs to; ORCA knows that from whose spool it is.
- * A spool must stay a regular, owner-only file of ORCA's user with one name; drains check that
+ * says which run, session or step it belongs to; Orrery knows that from whose spool it is.
+ * A spool must stay a regular, owner-only file of Orrery's user with one name; drains check that
  * every time, on the open handle.
  *
  * After a crash, spools are discarded, never ingested ({@link sweepHookTelemetrySpools}): only
@@ -40,13 +40,13 @@ import { closeSync, constants, fstatSync, openSync, writeSync, type BigIntStats 
 import { lstat, open, readdir, unlink, type FileHandle } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { HOOK_TELEMETRY_LINE_LIMIT, HookTelemetryLineSchema, OrcaError, type HookTelemetryLine } from "@orca/core";
+import { HOOK_TELEMETRY_LINE_LIMIT, HookTelemetryLineSchema, OrreryError, type HookTelemetryLine } from "@orrery/core";
 import { protectedPathFor, type ProtectedPaths } from "./permissions.js";
 
-/** The most bytes a spool may hold. The hook stops appending past it; ORCA stops reading. */
+/** The most bytes a spool may hold. The hook stops appending past it; Orrery stops reading. */
 export const HOOK_TELEMETRY_SPOOL_LIMIT = 4 * 1024 * 1024;
 
-/** The most lines ORCA accepts from one spool. Later lines are counted and dropped. */
+/** The most lines Orrery accepts from one spool. Later lines are counted and dropped. */
 export const HOOK_TELEMETRY_SESSION_LINES = 20_000;
 
 /** How much of the spool one drain reads at most. */
@@ -61,7 +61,7 @@ const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 const NONBLOCK = constants.O_NONBLOCK ?? 0;
 
 /**
- * Which spool a hook may write: its path and the identity ORCA recorded when it made it
+ * Which spool a hook may write: its path and the identity Orrery recorded when it made it
  * (device and inode, as decimal strings so no precision is lost). This is what goes into the
  * hook's context, as `telemetry`.
  */
@@ -75,9 +75,9 @@ export interface HookTelemetryTarget {
  * Hook side: append one line to the spool. Synchronous, never throws, prints nothing.
  * Returns whether the line was written; a hook must not act on the answer.
  *
- * The spool must be exactly the file ORCA made: opened without following a link and without
+ * The spool must be exactly the file Orrery made: opened without following a link and without
  * waiting on a FIFO or device in its place (`O_NONBLOCK`, which only affects the open), and on the open handle a
- * regular file with ORCA's recorded device and inode, this user's, owner-only, with one name.
+ * regular file with Orrery's recorded device and inode, this user's, owner-only, with one name.
  * A missing or different spool, one past {@link HOOK_TELEMETRY_SPOOL_LIMIT}, or a line over
  * {@link HOOK_TELEMETRY_LINE_LIMIT} skips the record. It never creates a file.
  */
@@ -133,7 +133,7 @@ function spoolLine(line: HookTelemetryLine): Buffer | undefined {
   return bytes.length > HOOK_TELEMETRY_LINE_LIMIT ? undefined : bytes;
 }
 
-/** Whether the open file is ORCA's spool, private, with room for `size` more bytes. */
+/** Whether the open file is Orrery's spool, private, with room for `size` more bytes. */
 function writableSpool(stat: BigIntStats, target: HookTelemetryTarget, size: number): boolean {
   if (!stat.isFile() || String(stat.dev) !== target.dev || String(stat.ino) !== target.ino) return false;
   if (privateEnough(stat) || stat.nlink !== 1n) return false;
@@ -146,7 +146,7 @@ const INPUT_VALUE_KEEP = 512;
 /**
  * Hook side: the line as it will fit in {@link HOOK_TELEMETRY_LINE_LIMIT}, or `undefined` when
  * even its bare fields do not. Whatever does not fit is left out whole, never cut: a cut value
- * could end inside a secret that ORCA would then not recognize to redact. In order, it leaves
+ * could end inside a secret that Orrery would then not recognize to redact. In order, it leaves
  * out the input's long values, then the title, then the whole input, each replaced by a short
  * note that says what was left out and how long it was.
  */
@@ -183,7 +183,7 @@ export interface HookTelemetryDrainReport {
   rejected: number;
   /** Valid lines dropped: past the session's line limit, or the consumer failed to keep them. */
   dropped: number;
-  /** The spool is no longer the file ORCA made, or is not a regular file: it is not read again. */
+  /** The spool is no longer the file Orrery made, or is not a regular file: it is not read again. */
   refused?: string | undefined;
 }
 
@@ -193,7 +193,7 @@ export type HookTelemetryConsumer = (lines: readonly HookTelemetryLine[]) => Pro
 export interface HookTelemetrySpool {
   /** Absolute path of the spool: what goes into the hook's context. */
   readonly file: string;
-  /** The path and the identity ORCA made it with: what the hook's context carries. */
+  /** The path and the identity Orrery made it with: what the hook's context carries. */
   readonly target: HookTelemetryTarget;
   /** Set who receives validated lines. Lines drained before a consumer is attached are dropped. */
   attach(consumer: HookTelemetryConsumer): void;
@@ -201,7 +201,7 @@ export interface HookTelemetrySpool {
   drain(): Promise<HookTelemetryDrainReport>;
   /**
    * The session is over: one last drain (a partial last line counts as rejected), then the
-   * spool is removed if it is still the file ORCA made. Idempotent; never throws.
+   * spool is removed if it is still the file Orrery made. Idempotent; never throws.
    */
   finish(): Promise<HookTelemetryDrainReport>;
 }
@@ -215,12 +215,12 @@ export type HookTelemetrySource = Pick<HookTelemetrySpool, "attach" | "drain" | 
 
 export interface OpenHookTelemetrySpoolOptions {
   /**
-   * ORCA's private directory for the session's hook files. It must be inside one of
+   * Orrery's private directory for the session's hook files. It must be inside one of
    * `protectedPaths.noAccess` (the store's `private-execution`, say), where no agent tool may
    * read or write, and must be a real directory of this user, not open to group or others.
    */
   dir: string;
-  /** ORCA's protected paths, as the session is given them (C4-01). */
+  /** Orrery's protected paths, as the session is given them (C4-01). */
   protectedPaths: ProtectedPaths;
   /** Called with each drain's report when anything was rejected, dropped or refused. */
   onReport?: ((report: HookTelemetryDrainReport) => void) | undefined;
@@ -239,30 +239,30 @@ const POSIX = process.platform !== "win32";
  */
 function refuseUnsupported(): void {
   if (!POSIX)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      "tool-call diagnostics are not supported on Windows: ORCA cannot open their files there without following links",
+      "tool-call diagnostics are not supported on Windows: Orrery cannot open their files there without following links",
     );
 }
 
-/** Owner-only, this user's, not a link: what ORCA's own private files and directories are. */
+/** Owner-only, this user's, not a link: what Orrery's own private files and directories are. */
 function privateEnough(stat: { uid: number | bigint; mode: number | bigint }): string | undefined {
   if (POSIX && typeof process.getuid === "function" && Number(stat.uid) !== process.getuid())
-    return "is not owned by ORCA's user";
+    return "is not owned by Orrery's user";
   if (POSIX && (Number(stat.mode) & 0o077) !== 0) return "is open to group or others";
   return undefined;
 }
 
 async function checkSpoolDir(dir: string, protectedPaths: ProtectedPaths): Promise<void> {
   if (protectedPathFor(dir, "read", { readOnly: [], noAccess: protectedPaths.noAccess }) === undefined)
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
       `tool-call telemetry spools go only in a directory agents may not access; ${dir} is not one`,
       { dir },
     );
   const stat = await lstat(dir);
   const why = stat.isSymbolicLink() || !stat.isDirectory() ? "is not a directory" : privateEnough(stat);
-  if (why) throw new OrcaError("CONFIG_INVALID", `tool-call telemetry spool directory ${dir} ${why}`, { dir });
+  if (why) throw new OrreryError("CONFIG_INVALID", `tool-call telemetry spool directory ${dir} ${why}`, { dir });
 }
 
 const sameFile = (a: Pick<BigIntStats, "dev" | "ino">, b: Pick<BigIntStats, "dev" | "ino">) =>
@@ -282,7 +282,7 @@ export function parseHookTelemetryLine(line: string): HookTelemetryLine | undefi
 }
 
 /**
- * ORCA side: make a session's spool. Call it before the agent starts, and only when the
+ * Orrery side: make a session's spool. Call it before the agent starts, and only when the
  * agent's `diagnostics.toolCalls` is `keep`.
  */
 export async function openHookTelemetrySpool(options: OpenHookTelemetrySpoolOptions): Promise<HookTelemetrySpool> {
@@ -332,7 +332,7 @@ export async function openHookTelemetrySpool(options: OpenHookTelemetrySpoolOpti
     try {
       const stat = await fd.stat({ bigint: true });
       if (!stat.isFile() || !sameFile(stat, made)) {
-        refused = "spool is not the file ORCA made";
+        refused = "spool is not the file Orrery made";
         return { ...out, refused };
       }
       const why = privateEnough(stat) ?? (stat.nlink !== 1n ? "has another name" : undefined);

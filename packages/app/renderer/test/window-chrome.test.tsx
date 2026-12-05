@@ -30,7 +30,7 @@ function renderWithHarness(): Harness {
 /** ⌘<key>, as the keyboard map reads it: `code` for letters and digits, `key` for the rest. */
 const press = (key: string, code: string): boolean => fireEvent.keyDown(window, { key, code, metaKey: true });
 
-const body = (): Element => document.querySelector(".orca-body")!;
+const body = (): Element => document.querySelector(".orrery-body")!;
 
 describe("window chrome", () => {
   beforeEach(() => {
@@ -61,7 +61,7 @@ describe("window chrome", () => {
     // render the placeholder state view.
     expect(await screen.findByRole("tree", { name: "Run tree" })).toBeTruthy();
     // The pane is the surface root density is remembered by.
-    expect(document.querySelector(".orca-main")?.getAttribute("data-surface")).toBe("runs");
+    expect(document.querySelector(".orrery-main")?.getAttribute("data-surface")).toBe("runs");
   });
 
   it("registers its shortcuts in the keyboard map, so the palette can list them", async () => {
@@ -118,7 +118,7 @@ describe("window chrome", () => {
     press("\\", "Backslash");
     await screen.findByText("Nothing pinned");
     expect(body().hasAttribute("data-panel")).toBe(false);
-    expect(body().className).toContain("orca-body--panel");
+    expect(body().className).toContain("orrery-body--panel");
   });
 
   /* The connection is pushed now, not probed (#163): the state machine is in the main
@@ -134,6 +134,6 @@ describe("window chrome", () => {
 
     expect(screen.getByText("disconnected")).toBeTruthy();
     // And the screen below it says so too, rather than only the status bar.
-    expect(document.querySelector(".orca-stale-rule")).not.toBeNull();
+    expect(document.querySelector(".orrery-stale-rule")).not.toBeNull();
   });
 });

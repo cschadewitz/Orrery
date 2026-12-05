@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentRegistry, LocalHost, type AgentSession } from "@orca/agents";
+import { AgentRegistry, LocalHost, type AgentSession } from "@orrery/agents";
 import {
   MEMORY_PROMOTION_DEFAULTS,
   AgentSpecSchema,
@@ -19,8 +19,8 @@ import {
   silentLogger,
   WorkflowRegistry,
   type Logger,
-} from "@orca/core";
-import { memoryStores, type Stores } from "@orca/store";
+} from "@orrery/core";
+import { memoryStores, type Stores } from "@orrery/store";
 import {
   bindMemoryConsolidation,
   consolidationPlace,
@@ -40,7 +40,7 @@ const owner = { principalId: OWNER, credentialId: "cred-owner" };
 
 const dirs: string[] = [];
 const services: MemoryService[] = [];
-beforeEach(() => vi.stubEnv("ORCA_INCUBATING", "project-memory"));
+beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "project-memory"));
 afterEach(async () => {
   for (const service of services.splice(0)) service.close();
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
@@ -126,7 +126,7 @@ async function endedRequest(
 type Answer = (prompt: string) => unknown[] | undefined;
 
 async function fixture(answer: { current: Answer }, settings: Partial<MemoryConsolidationSettings> | null = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-consolidation-run-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-consolidation-run-"));
   dirs.push(dir);
   const stores = memoryStores();
   const memory = new MemoryService({
@@ -296,7 +296,7 @@ describe("the memory-consolidate workflow", () => {
       place: { kind: "project", workspace: WORKSPACE },
       visibility: "private",
     });
-    // Wired as `orca serve` wires every agent step, with `privateEntries` and `search` on: a
+    // Wired as `orrery serve` wires every agent step, with `privateEntries` and `search` on: a
     // brief and `memory_search` would both hand this agent the private note.
     const place = memorySessionPlace(WORKSPACE);
     const brief = vi.fn((step: { runId: string }) =>
@@ -483,7 +483,7 @@ describe("the memory-consolidate workflow", () => {
       actor: owner,
     });
     expect(state.run.status).toBe("failed");
-    expect(JSON.stringify(state.run.error)).toContain("only ORCA starts a memory consolidation");
+    expect(JSON.stringify(state.run.error)).toContain("only Orrery starts a memory consolidation");
     expect(f.prompts).toEqual([]);
   });
 

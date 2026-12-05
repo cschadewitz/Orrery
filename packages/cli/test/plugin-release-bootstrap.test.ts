@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, expect, it, vi } from "vitest";
-import { parseOrcaConfig, silentLogger } from "@orca/core";
+import { parseOrreryConfig, silentLogger } from "@orrery/core";
 import { bootstrap } from "../src/bootstrap.js";
 import type { InstalledPluginRelease, PluginReleaseManifest } from "../src/plugin-release.js";
 
@@ -21,7 +21,7 @@ const executor = (model) => ({ type: "custom:release", execute: async () => ({
 const plugin = {
   name: "release-fixture",
   register(api) {
-    const model = process.env.ORCA_RELEASE_FIXTURE_MODEL || "default";
+    const model = process.env.ORRERY_RELEASE_FIXTURE_MODEL || "default";
     api.executors.register(executor(model));
     const identity = api.restorationIdentity;
     if (!identity) { delete plugin.restoration; return; }
@@ -58,7 +58,7 @@ afterEach(async () => {
 });
 
 async function installation(initial = source) {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "orca-installed-bootstrap-")));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "orrery-installed-bootstrap-")));
   dirs.push(root);
   await writeFile(join(root, "fixture.yaml"), workflow);
   const manifest: PluginReleaseManifest = {
@@ -88,7 +88,7 @@ async function installation(initial = source) {
     await repin();
   };
   await replace(initial);
-  const config = parseOrcaConfig({
+  const config = parseOrreryConfig({
     plugins: ["./entry.mjs"],
     workflows: ["fixture.yaml"],
     templates: [],
@@ -115,12 +115,12 @@ async function finish(app: Awaited<ReturnType<typeof bootstrap>>, parked: Awaite
 
 it("mounts frozen verified identity and restores admitted inputs while fresh admissions use current defaults", async () => {
   const data = await installation();
-  vi.stubEnv("ORCA_RELEASE_FIXTURE_MODEL", "admitted");
+  vi.stubEnv("ORRERY_RELEASE_FIXTURE_MODEL", "admitted");
   const first = await bootstrap(data.options);
   const parked = await park(first);
   const record = first.generations.current.snapshot.pluginRestoration![0]!;
   expect(record.identity.codeVersion).toBe(`sha256:${data.manifest.plugins[0]!.sha256}`);
-  vi.stubEnv("ORCA_RELEASE_FIXTURE_MODEL", "current");
+  vi.stubEnv("ORRERY_RELEASE_FIXTURE_MODEL", "current");
   const second = await bootstrap(data.options);
   expect((await finish(second, await park(second)))?.result.data.model).toBe("current");
   expect((await finish(second, parked))?.result.data.model).toBe("admitted");
@@ -214,10 +214,10 @@ it("uses the real installed verifier across fresh Node processes without a provi
     worker,
     `import { readFile, writeFile } from "node:fs/promises";
 import { bootstrap } from ${JSON.stringify(pathToFileURL(resolve(project, "packages/cli/src/bootstrap.ts")).href)};
-import { parseOrcaConfig, silentLogger } from ${JSON.stringify(pathToFileURL(resolve(project, "packages/core/src/index.ts")).href)};
+import { parseOrreryConfig, silentLogger } from ${JSON.stringify(pathToFileURL(resolve(project, "packages/core/src/index.ts")).href)};
 const root = process.argv[2], mode = process.argv[3];
 const installedPluginRelease = JSON.parse(await readFile(root + "/trusted-composition.json", "utf8"));
-const config = parseOrcaConfig({ plugins: ["./entry.mjs"], workflows: ["fixture.yaml"], templates: [], humanInput: { mode: "pause" } });
+const config = parseOrreryConfig({ plugins: ["./entry.mjs"], workflows: ["fixture.yaml"], templates: [], humanInput: { mode: "pause" } });
 const app = await bootstrap({ config, configDir: root, logger: silentLogger, installedPluginRelease });
 if (mode === "admit") {
   const launch = await app.generations.captureLaunch({ purpose: "workflow", workflowId: "release-fixture" });
@@ -241,7 +241,7 @@ if (mode === "admit") {
   const run = async (mode: string, model: string) => {
     const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", worker, data.root, mode], {
       cwd: project,
-      env: { PATH: process.env.PATH ?? "", ORCA_RELEASE_FIXTURE_MODEL: model },
+      env: { PATH: process.env.PATH ?? "", ORRERY_RELEASE_FIXTURE_MODEL: model },
       timeout: 25_000,
       maxBuffer: 16_384,
     });

@@ -1,7 +1,7 @@
 /**
- * "Typing a bare run id or an `orca://` URL jumps straight to it"
+ * "Typing a bare run id or an `orrery://` URL jumps straight to it"
  * (docs/design/10-information-architecture.md). This is the recognising half: it turns a
- * query into the canonical `orca://` URL the person meant, or into nothing. Resolving that
+ * query into the canonical `orrery://` URL the person meant, or into nothing. Resolving that
  * URL to a surface and a selection is `../route-table.ts` (#165), which is why this hands
  * back a URL rather than a destination.
  *
@@ -25,15 +25,15 @@ const RUN_ULID = new RegExp(`^(?:run_)?(${CROCKFORD})$`, "i");
 const RUN_UUID = new RegExp(`^run_(${UUID})$`, "i");
 
 export interface JumpTarget {
-  /** The canonical `orca://` URL, which is what the route table resolves. */
+  /** The canonical `orrery://` URL, which is what the route table resolves. */
   url: string;
   /** What the palette row says, sentence case, subject first. */
   label: string;
-  /** The id or path, rendered mono: ORCA produced it (docs/design/RULES.md rule 8). */
+  /** The id or path, rendered mono: Orrery produced it (docs/design/RULES.md rule 8). */
   detail: string;
 }
 
-/** The `orca://` URL a query means, or undefined when it means no single object. */
+/** The `orrery://` URL a query means, or undefined when it means no single object. */
 export function parseJump(query: string): JumpTarget | undefined {
   const text = query.trim();
   if (!text) return undefined;
@@ -45,11 +45,11 @@ export function parseJump(query: string): JumpTarget | undefined {
   const uuid = RUN_UUID.exec(text)?.[1];
   if (uuid) return openRun(`run_${uuid.toLowerCase()}`);
 
-  if (/^orca:\/\/\S+$/i.test(text)) return { url: text, label: "Open link", detail: text };
+  if (/^orrery:\/\/\S+$/i.test(text)) return { url: text, label: "Open link", detail: text };
 
   return undefined;
 }
 
 function openRun(runId: string): JumpTarget {
-  return { url: `orca://run/${runId}`, label: "Open run", detail: runId };
+  return { url: `orrery://run/${runId}`, label: "Open run", detail: runId };
 }

@@ -57,7 +57,7 @@ function pathToURL(p) {
 }
 const fixtureParent = fs.realpathSync(privateParent);
 assert.notEqual(fixtureParent, path.parse(fixtureParent).root);
-const root = path.join(fixtureParent, "orca-c15-" + randomUUID());
+const root = path.join(fixtureParent, "orrery-c15-" + randomUUID());
 const owned = new Set();
 const result = {
   schema: 1,
@@ -151,7 +151,7 @@ function normalize(v) {
   return v;
 }
 async function semanticOracle(directory) {
-  const stores = fileStores(path.join(directory, ".orca"));
+  const stores = fileStores(path.join(directory, ".orrery"));
   const inventory = await stores.artifacts.list(),
     semantic = [];
   for (const artifact of inventory) {
@@ -274,7 +274,7 @@ try {
   if (result.allOwnedExitsConfirmed && fs.existsSync(root)) {
     const resolved = fs.realpathSync(root);
     assert.equal(path.dirname(resolved), fixtureParent);
-    assert.ok(path.basename(resolved).startsWith("orca-c15-"));
+    assert.ok(path.basename(resolved).startsWith("orrery-c15-"));
     fs.rmSync(resolved, { recursive: true, force: true });
     result.disposableStateRemoved = !fs.existsSync(resolved);
   }

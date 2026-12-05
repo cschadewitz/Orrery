@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { OwnershipStore } from "../src/auth/ownership.js";
 it("merges independent ownership writers and preserves the first durable owner", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-owners-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-owners-"));
   try {
     const file = join(dir, "ownership.json"),
       a = new OwnershipStore(file),
@@ -31,7 +31,7 @@ it("merges independent ownership writers and preserves the first durable owner",
   }
 });
 it("retains queued local changes while merging other process writes", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-owners-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-owners-"));
   try {
     const file = join(dir, "ownership.json"),
       a = new OwnershipStore(file),
@@ -52,7 +52,7 @@ it("retains queued local changes while merging other process writes", async () =
 });
 
 it("flushes the exact attribution without treating a later queued write as its failure", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-owners-concurrent-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-owners-concurrent-"));
   try {
     const file = join(dir, "ownership.json");
     const ownership = new OwnershipStore(file);
@@ -70,7 +70,7 @@ it("flushes the exact attribution without treating a later queued write as its f
 });
 
 it("keeps a failed attribution distinct from a later successful write and retries it", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-owners-failed-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-owners-failed-"));
   try {
     const parent = join(dir, "auth");
     const file = join(parent, "ownership.json");

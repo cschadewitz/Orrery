@@ -1,13 +1,13 @@
 /**
  * Store format marker and cross-version carryover policy (#566).
  *
- * A store records the format (store epoch) and the ORCA version that last wrote it in
+ * A store records the format (store epoch) and the Orrery version that last wrote it in
  * `store-format.json`. Every writer checks it before touching anything else:
  *
  * - Same format, or an unmarked store with positive evidence that a released build of this
  *   format wrote it (see {@link ADOPTABLE_UNMARKED_FORMAT}): open in place (and stamp). An app update that keeps the format, the automatic desktop path, needs nothing else.
  * - The previous supported format, or an unmarked store from before that line: ordinary startup
- *   refuses (CARRYOVER_REQUIRED). `orca store carry-forward`, run with every other ORCA process
+ *   refuses (CARRYOVER_REQUIRED). `orrery store carry-forward`, run with every other Orrery process
  *   stopped, converts it explicitly (store-format-carryover.ts): a verified whole-store backup
  *   into `format-backups/`, a check that nothing else wrote meanwhile, a read of the store under
  *   the current format, and only then the marker. Any failure leaves the prior format in charge.
@@ -16,7 +16,7 @@
  *   {@link CarryoverAuthority}: proof that this process holds the store's exclusive writer fence
  *   and that the updater handed it the store (#897). The fence must hold throughout.
  * - An older format this build no longer reads: refuse, naming the release to open it with first.
- * - A format this build does not know (in practice, one written by a newer ORCA): refuse for
+ * - A format this build does not know (in practice, one written by a newer Orrery): refuse for
  *   reads and writes alike. The store is never rewritten.
  *
  * `STORE_FORMAT_EPOCH` must equal `storeEpoch` in `release-compatibility.json`; a test holds
@@ -28,7 +28,7 @@ import { createDurable, syncDirectory, syncFile, replaceFile } from "./durable-f
 import type { Stats } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import { withFileLock } from "./file-lock.js";
 import { STORE_FORMAT_LOCK } from "./store-format-lock.js";
 import { boundStoreId, importFileMetadataUnderFormatLock, verifySqliteMetadata } from "./sqlite/maintenance.js";
@@ -125,7 +125,7 @@ const MarkerSchema = z.object({
   /**
    * On a store converted from a file store into one of its own (store-convert.ts): that store,
    * left as it was, and the signature of its files when they were copied, so a write that
-   * reached it afterwards (a released ORCA still running there) can be reported.
+   * reached it afterwards (a released Orrery still running there) can be reported.
    */
   convertedFrom: z
     .object({
@@ -152,7 +152,7 @@ export type StoreFormatReason =
   | "UNDURABLE"
   | "INTERRUPTED"
   | "SOURCE_CHANGED";
-export class StoreFormatError extends OrcaError {
+export class StoreFormatError extends OrreryError {
   override readonly name = "StoreFormatError";
   constructor(
     readonly reason: StoreFormatReason,
@@ -190,7 +190,7 @@ export interface CarryoverAuthority {
 }
 
 export interface StoreFormatOptions {
-  /** The ORCA version doing the open, recorded in the marker. */
+  /** The Orrery version doing the open, recorded in the marker. */
   appVersion: string;
   /** "read" checks only and never writes (closed update validation). */
   mode: "write" | "read";
@@ -229,13 +229,13 @@ export async function readStoreFormat(storeDir: string): Promise<StoreFormatMark
   } catch {
     throw new StoreFormatError(
       "DAMAGED",
-      `${join(storeDir, STORE_FORMAT_FILE)} is damaged. Restore a complete backup of the store, or stop ORCA and repair the file.`,
+      `${join(storeDir, STORE_FORMAT_FILE)} is damaged. Restore a complete backup of the store, or stop Orrery and repair the file.`,
       storeDir,
     );
   }
 }
 
-/** Whether the store holds anything an earlier ORCA wrote (marker-less stores only). */
+/** Whether the store holds anything an earlier Orrery wrote (marker-less stores only). */
 async function holdsData(storeDir: string): Promise<boolean> {
   let names: string[];
   try {
@@ -255,13 +255,13 @@ function judge(storeDir: string, marker: StoreFormatMarker, current: string): vo
     const bridge = STORE_FORMAT_HISTORY[index + 1]!;
     throw new StoreFormatError(
       "TOO_OLD",
-      `This store was written by ORCA ${marker.writtenBy} (store format ${marker.epoch}), which this ORCA no longer opens directly. Open it once with ORCA ${bridge.release}.x to carry it forward, then try again.`,
+      `This store was written by Orrery ${marker.writtenBy} (store format ${marker.epoch}), which this Orrery no longer opens directly. Open it once with Orrery ${bridge.release}.x to carry it forward, then try again.`,
       storeDir,
     );
   }
   throw new StoreFormatError(
     "NEWER",
-    `This store was written by ORCA ${marker.writtenBy} (store format ${marker.epoch}), which is newer than this ORCA can open. Nothing was changed. Install ORCA ${marker.writtenBy} or later` +
+    `This store was written by Orrery ${marker.writtenBy} (store format ${marker.epoch}), which is newer than this Orrery can open. Nothing was changed. Install Orrery ${marker.writtenBy} or later` +
       (marker.backup
         ? `, or restore the backup in ${marker.backup} to use this version (changes made after that backup are not in it).`
         : "."),
@@ -271,7 +271,7 @@ function judge(storeDir: string, marker: StoreFormatMarker, current: string): vo
 
 /**
  * The one format whose unmarked stores startup may stamp without converting: every released
- * ORCA that wrote it (0.7.0-rc.2, 0.7.0) predates the marker. Once the epoch moves on, no
+ * Orrery that wrote it (0.7.0-rc.2, 0.7.0) predates the marker. Once the epoch moves on, no
  * unmarked store is adopted again.
  */
 export const ADOPTABLE_UNMARKED_FORMAT = "operator-journals-v4";
@@ -296,7 +296,7 @@ async function ownedEntry(path: string, kind: "file" | "dir"): Promise<Stats | u
  *
  * v0.6.0 and every earlier release wrote neither. The 0.7 desktop app's daemon (`serve`,
  * including `serve --read-only`) and `submit` write both on first open; a store only ever
- * used through other 0.7 commands has no identity and goes through `orca store carry-forward`.
+ * used through other 0.7 commands has no identity and goes through `orrery store carry-forward`.
  * Anything partial, linked, foreign-owned or malformed is not evidence.
  */
 async function writtenByAdoptableLine(storeDir: string): Promise<boolean> {
@@ -317,7 +317,7 @@ async function writtenByAdoptableLine(storeDir: string): Promise<boolean> {
 const carryoverRequired = (storeDir: string, from: string) =>
   new StoreFormatError(
     "CARRYOVER_REQUIRED",
-    `This store was written ${from === "unmarked" ? "by an ORCA release before 0.7" : `in store format ${from}`}, and this ORCA (store format ${STORE_FORMAT_EPOCH}) does not convert it during ordinary startup. Stop every ORCA app, daemon and command using it, then run \`orca store carry-forward\` once. Nothing was changed.`,
+    `This store was written ${from === "unmarked" ? "by an Orrery release before 0.7" : `in store format ${from}`}, and this Orrery (store format ${STORE_FORMAT_EPOCH}) does not convert it during ordinary startup. Stop every Orrery app, daemon and command using it, then run \`orrery store carry-forward\` once. Nothing was changed.`,
     storeDir,
   );
 
@@ -374,7 +374,7 @@ export async function enterStoreFormat(storeDir: string, options: StoreFormatOpt
   const check = async () => {
     const marker = await readStoreFormat(storeDir);
     if (marker) judge(storeDir, marker, current);
-    // Windows (#910): a backup archive recording a conversion this ORCA cannot open outlives a
+    // Windows (#910): a backup archive recording a conversion this Orrery cannot open outlives a
     // lost marker, so the marker alone is not trusted to say the store is not newer.
     if ((options.platform ?? process.platform) === "win32") await refuseNewerRecord(storeDir, marker, current);
     return marker;
@@ -465,8 +465,8 @@ export interface CarryForwardOptions {
 }
 
 /**
- * The explicit, offline carryover of an older-format store (`orca store carry-forward`). The
- * caller states that every other ORCA process using the store is stopped; this still refuses
+ * The explicit, offline carryover of an older-format store (`orrery store carry-forward`). The
+ * caller states that every other Orrery process using the store is stopped; this still refuses
  * when quiescence cannot be confirmed (store-format-carryover.ts), and stamps the current
  * format only after a verified backup and a read check. Throws {@link StoreFormatError}.
  */
@@ -479,7 +479,7 @@ export async function carryStoreForward(storeDir: string, options: CarryForwardO
 const fenceLost = (storeDir: string) =>
   new CarryoverRefused(
     "FENCE_LOST",
-    `This ORCA no longer provably holds the only write access to ${storeDir}, so the store was not carried forward and its prior format stays in charge. Close every ORCA app, daemon and command using this workspace, then start ORCA again.`,
+    `This Orrery no longer provably holds the only write access to ${storeDir}, so the store was not carried forward and its prior format stays in charge. Close every Orrery app, daemon and command using this workspace, then start Orrery again.`,
   );
 
 const HISTORY = STORE_FORMAT_HISTORY.map((f) => f.epoch);
@@ -489,14 +489,14 @@ const HISTORY = STORE_FORMAT_HISTORY.map((f) => f.epoch);
  * not the access rules that keep the execution key and private records to this user.
  */
 const NO_WINDOWS_RESTORE =
-  "Do not extract that backup into a store by hand: extraction does not restore the access rules that keep the store's private records to you, and ORCA cannot restore it for you yet.";
+  "Do not extract that backup into a store by hand: extraction does not restore the access rules that keep the store's private records to you, and Orrery cannot restore it for you yet.";
 
 async function refuseNewerRecord(storeDir: string, marker: StoreFormatMarker | undefined, current: string) {
   const { newer } = await findRecoveryRecord(storeDir, marker?.epoch, current, HISTORY);
   if (newer)
     throw new StoreFormatError(
       "NEWER",
-      `The backup in ${newer.path} records that this store was converted to format ${newer.manifest.to}, which is newer than this ORCA can open. Nothing was changed. Install the ORCA version that converted it. ${NO_WINDOWS_RESTORE}`,
+      `The backup in ${newer.path} records that this store was converted to format ${newer.manifest.to}, which is newer than this Orrery can open. Nothing was changed. Install the Orrery version that converted it. ${NO_WINDOWS_RESTORE}`,
       storeDir,
     );
 }
@@ -512,7 +512,7 @@ async function carryLocked(
   if (marker?.epoch === current || marker?.epoch === SQLITE_STORE_FORMAT_EPOCH)
     return { status: "current", epoch: marker.epoch, backend: backendOfEpoch(marker.epoch) };
   if (!marker && !(await holdsData(storeDir)))
-    throw new StoreFormatError("UNREADABLE", `${storeDir} holds no ORCA store to carry forward.`, storeDir);
+    throw new StoreFormatError("UNREADABLE", `${storeDir} holds no Orrery store to carry forward.`, storeDir);
   const privacy = options.privacy ?? posixPrivateCopy;
   const fence = () => {
     if (options.fence && !options.fence.check()) throw fenceLost(storeDir);
@@ -528,7 +528,7 @@ async function carryLocked(
     if (!(options.windowsCarryover ?? WINDOWS_STORE_CARRYOVER))
       throw new StoreFormatError(
         "UNDURABLE",
-        "This ORCA does not yet change a store's format on Windows, because it cannot yet prove that the backup it takes first survives a power cut. Nothing was changed. Keep using the ORCA version that last opened this store until an update that can carry it forward.",
+        "This Orrery does not yet change a store's format on Windows, because it cannot yet prove that the backup it takes first survives a power cut. Nothing was changed. Keep using the Orrery version that last opened this store until an update that can carry it forward.",
         storeDir,
       );
     const boot = (options.bootId ?? windowsBootId)();
@@ -548,7 +548,7 @@ async function carryLocked(
     if (records.pending.length > 1)
       throw new StoreFormatError(
         "INTERRUPTED",
-        `Both backups in ${join(storeDir, STORE_FORMAT_BACKUP_DIR)} record an unfinished change of this store's format, so which one applies cannot be decided. Nothing was changed, and both backups are kept. Open the store with the ORCA version that last wrote it. ${NO_WINDOWS_RESTORE}`,
+        `Both backups in ${join(storeDir, STORE_FORMAT_BACKUP_DIR)} record an unfinished change of this store's format, so which one applies cannot be decided. Nothing was changed, and both backups are kept. Open the store with the Orrery version that last wrote it. ${NO_WINDOWS_RESTORE}`,
         storeDir,
       );
     const record = records.pending[0];
@@ -557,7 +557,7 @@ async function carryLocked(
       if (record.manifest.to !== current || !(await storeMatchesArchive(storeDir, record.path)))
         throw new StoreFormatError(
           "INTERRUPTED",
-          `A change of this store's format to ${record.manifest.to} was interrupted, and the store has changed since the backup taken for it in ${record.path}. Nothing was changed, and that backup is kept. Open the store with the ORCA version that last wrote it. ${NO_WINDOWS_RESTORE}`,
+          `A change of this store's format to ${record.manifest.to} was interrupted, and the store has changed since the backup taken for it in ${record.path}. Nothing was changed, and that backup is kept. Open the store with the Orrery version that last wrote it. ${NO_WINDOWS_RESTORE}`,
           storeDir,
         );
       const now = (options.now ?? (() => new Date()))();
@@ -573,7 +573,7 @@ async function carryLocked(
     if (!slot)
       throw new StoreFormatError(
         "UNDURABLE",
-        "This ORCA keeps the backup it takes before changing the store's format in a file that must already have been on disk when Windows last started, and none is yet, so the store was not carried forward. Nothing else was changed. Restart Windows, then start ORCA again.",
+        "This Orrery keeps the backup it takes before changing the store's format in a file that must already have been on disk when Windows last started, and none is yet, so the store was not carried forward. Nothing else was changed. Restart Windows, then start Orrery again.",
         storeDir,
       );
   }
@@ -612,7 +612,7 @@ export interface SwitchToSqliteOptions {
   copyOf?: { storeDir: string; signature: string };
   /**
    * The caller holds the store's exclusive writer fence (the desktop app's daemon, whose fence
-   * every supported ORCA that may write the app's workspace must hold first): checked before
+   * every supported Orrery that may write the app's workspace must hold first): checked before
    * anything is changed, before the journal, before the marker is staged, and at the marker's
    * rename. Once it no longer holds, the switch is refused (`FENCE_LOST`) and undone.
    */
@@ -635,28 +635,28 @@ export type SwitchToSqliteOutcome =
 const busyWriters = (storeDir: string, writers: StoreWriterEntry[]) =>
   new StoreFormatError(
     "BUSY",
-    `This store is open in ${writers.length} other ORCA process${writers.length === 1 ? "" : "es"} (${writers
+    `This store is open in ${writers.length} other Orrery process${writers.length === 1 ? "" : "es"} (${writers
       .slice(0, 3)
-      .map((w) => `${w.purpose} ${w.pid} on ${w.host}, ORCA ${w.appVersion}`)
+      .map((w) => `${w.purpose} ${w.pid} on ${w.host}, Orrery ${w.appVersion}`)
       .join(
         "; ",
-      )}), so it stays on files. Stop every ORCA app, daemon and command using it, then switch it again. Nothing was changed.`,
+      )}), so it stays on files. Stop every Orrery app, daemon and command using it, then switch it again. Nothing was changed.`,
     storeDir,
   );
 
 /**
- * Switch a store's metadata from files to SQLite (#339): `orca store sqlite switch`, run with
- * every other ORCA process using the store stopped. Under the format lock (an earlier switch
+ * Switch a store's metadata from files to SQLite (#339): `orrery store sqlite switch`, run with
+ * every other Orrery process using the store stopped. Under the format lock (an earlier switch
  * that was interrupted is first finished or undone by its journal, `settleSqliteSwitch`):
  *
- * 1. Only a store in this ORCA's current file format is switched (an older one is carried
+ * 1. Only a store in this Orrery's current file format is switched (an older one is carried
  *    forward first; an unmarked one is opened once first). A store already on SQLite is left as
  *    it is.
  * 2. Not on Windows yet: changing a store's format there waits for proof that the backup taken
  *    first survives a power cut (#910, #947), exactly as carryover does.
- * 3. No other writer: the switch announces itself (store-writers.ts), so writers from this ORCA
+ * 3. No other writer: the switch announces itself (store-writers.ts), so writers from this Orrery
  *    refuse to open the store until it is over, and is refused while any registered writer is
- *    alive, idle or not. Released ORCA versions do not register; the legacy fence of step 7
+ *    alive, idle or not. Released Orrery versions do not register; the legacy fence of step 7
  *    keeps them out instead (sqlite/legacy-fence.ts).
  * 4. A verified whole-store backup into `format-backups/`, refused while a run is active or
  *    while anything writes (store-format-carryover.ts), and a read check of the copy.
@@ -667,14 +667,14 @@ const busyWriters = (storeDir: string, writers: StoreWriterEntry[]) =>
  *    a write that landed after the backup would be missing from the database, so the switch is
  *    refused instead.
  * 7. A durable journal (`.sqlite-switch/journal.json`), then the legacy fence: the files a
- *    released ORCA reads first are replaced by markers it cannot open (the originals kept aside),
+ *    released Orrery reads first are replaced by markers it cannot open (the originals kept aside),
  *    and the file metadata is checked again. Only then the marker:
  *    {@link SQLITE_STORE_FORMAT_EPOCH}, naming the backup and the database's id. A crash before
- *    the marker is undone by the journal, one after it is finished. From here the store opens on SQLite only, on that database only, and an ORCA
+ *    the marker is undone by the journal, one after it is finished. From here the store opens on SQLite only, on that database only, and an Orrery
  *    from before this one refuses it as newer. The announcement is withdrawn after the marker.
  *
  * Any refusal before step 7 leaves the store on files, in charge, exactly as before (a database
- * the import built is inert, as after `orca store sqlite import`). Throws {@link StoreFormatError}.
+ * the import built is inert, as after `orrery store sqlite import`). Throws {@link StoreFormatError}.
  */
 export async function switchStoreToSqlite(
   storeDir: string,
@@ -691,14 +691,14 @@ export async function switchStoreToSqlite(
       throw new StoreFormatError(
         "SWITCH_REFUSED",
         marker
-          ? `This store is in store format ${marker.epoch}, not this ORCA's ${current}. Carry it forward first (\`orca store carry-forward\`), then switch it. Nothing was changed.`
-          : `This store has no format marker yet. Open it once with this ORCA (start it, or run any command against it), then switch it. Nothing was changed.`,
+          ? `This store is in store format ${marker.epoch}, not this Orrery's ${current}. Carry it forward first (\`orrery store carry-forward\`), then switch it. Nothing was changed.`
+          : `This store has no format marker yet. Open it once with this Orrery (start it, or run any command against it), then switch it. Nothing was changed.`,
         storeDir,
       );
     if ((options.platform ?? process.platform) === "win32")
       throw new StoreFormatError(
         "UNDURABLE",
-        "This ORCA does not yet change a store's format on Windows, because it cannot yet prove that the backup it takes first survives a power cut. Switching to SQLite is such a change, so nothing was changed and the store stays on files.",
+        "This Orrery does not yet change a store's format on Windows, because it cannot yet prove that the backup it takes first survives a power cut. Switching to SQLite is such a change, so nothing was changed and the store stays on files.",
         storeDir,
       );
     const privacy = options.privacy ?? posixPrivateCopy;
@@ -742,7 +742,7 @@ async function switchLocked(
     if (options.fence && !options.fence.check())
       throw new StoreFormatError(
         "FENCE_LOST",
-        `This ORCA no longer provably holds the only write access to ${storeDir}, so it was not switched to SQLite and stays on files. Close every ORCA app, daemon and command using this workspace, then start ORCA again.`,
+        `This Orrery no longer provably holds the only write access to ${storeDir}, so it was not switched to SQLite and stays on files. Close every Orrery app, daemon and command using this workspace, then start Orrery again.`,
         storeDir,
       );
   };
@@ -763,7 +763,7 @@ async function switchLocked(
           .map((p) => p.kind)
           .join(
             ", ",
-          )}), so the store stays on files. Nothing else was changed; run \`orca store sqlite verify\` for the details.`,
+          )}), so the store stays on files. Nothing else was changed; run \`orrery store sqlite verify\` for the details.`,
         storeDir,
       );
     const sqliteId = randomUUID();
@@ -777,14 +777,14 @@ async function switchLocked(
     if (!sameStoreSnapshot(before, await fileMetadata()))
       throw new StoreFormatError(
         "BUSY",
-        "The store's files changed while it was being switched, so the database may not hold everything and the store stays on files. Stop every ORCA app, daemon and command using it, then switch it again.",
+        "The store's files changed while it was being switched, so the database may not hold everything and the store stays on files. Stop every Orrery app, daemon and command using it, then switch it again.",
         storeDir,
       );
     const writers = liveStoreWriters(storeDir);
     if (writers.length) throw busyWriters(storeDir, writers);
     holdsFence();
     // The legacy fence (sqlite/legacy-fence.ts): from the journal on, an interruption is undone
-    // (or, once the marker is written, finished) by the next start, and a released ORCA that
+    // (or, once the marker is written, finished) by the next start, and a released Orrery that
     // never reads the marker finds every path it would open first replaced by a marker.
     await beginSqliteSwitchJournal(storeDir, {
       format: 1,
@@ -798,7 +798,7 @@ async function switchLocked(
       if (!sameStoreSnapshot(before, await fencedFileMetadata(storeDir)))
         throw new StoreFormatError(
           "BUSY",
-          "The store's files changed while it was being switched, so the database may not hold everything and the store stays on files. Stop every ORCA app, daemon and command using it, then switch it again.",
+          "The store's files changed while it was being switched, so the database may not hold everything and the store stays on files. Stop every Orrery app, daemon and command using it, then switch it again.",
           storeDir,
         );
       await options.beforeMarker?.();
@@ -862,7 +862,7 @@ function sqliteDatabaseBinding(storeDir: string): string | undefined {
 const switchInterrupted = (storeDir: string) =>
   new StoreFormatError(
     "INTERRUPTED",
-    "A switch of this store between files and SQLite was interrupted. Start ORCA once to finish or undo it; nothing reads the store until then.",
+    "A switch of this store between files and SQLite was interrupted. Start Orrery once to finish or undo it; nothing reads the store until then.",
     storeDir,
   );
 
@@ -874,7 +874,7 @@ const switchInterrupted = (storeDir: string) =>
 const switchUnproven = (storeDir: string, journal: SqliteSwitchJournal) =>
   new StoreFormatError(
     "INTERRUPTED",
-    `A switch of this store from SQLite back to files was interrupted, and ORCA cannot confirm that ${SQLITE_METADATA_FILE} is the database the switch started from, so it keeps the database and the switch's journal as they are; nothing reads the store until this is resolved. The store as it was before the switch is in the backup at ${journal.backup}.`,
+    `A switch of this store from SQLite back to files was interrupted, and Orrery cannot confirm that ${SQLITE_METADATA_FILE} is the database the switch started from, so it keeps the database and the switch's journal as they are; nothing reads the store until this is resolved. The store as it was before the switch is in the backup at ${journal.backup}.`,
     storeDir,
   );
 
@@ -1062,20 +1062,20 @@ async function unrestoredFiles(storeDir: string): Promise<StoreSnapshot> {
  * format lock (an earlier switch either way that was interrupted is first finished or undone by
  * its journal):
  *
- * 1. Only a store on SQLite is switched back; one already on this ORCA's file format is left as it
+ * 1. Only a store on SQLite is switched back; one already on this Orrery's file format is left as it
  *    is. Not on Windows yet (#947), exactly as the switch to SQLite.
  * 2. No other writer: announced as the switch to SQLite is, and refused while any registered
  *    writer is alive.
  * 3. `verifySqliteMetadata` must find nothing wrong, and everything the database holds is read in
  *    one snapshot, every row parsed with its schema (`readSqliteMetadataExport`): a row or
- *    collection this ORCA cannot read refuses the switch back, rather than leave it behind.
+ *    collection this Orrery cannot read refuses the switch back, rather than leave it behind.
  * 4. A verified whole-store backup into `format-backups/`, the database in it checked again.
  * 5. The file metadata written out into `.sqlite-switch/files/` and read back with the file
  *    backend's readers, which must return exactly what the database holds (`checkFileMetadata`).
  *    The store must not have changed since step 3.
  * 6. A durable journal (`to: "files"`), then every marker of the legacy fence replaced by what
  *    was written out (`restoreLegacyMetadata`), the keys last, and the store checked unchanged
- *    once more. Only then the marker: this ORCA's file format, naming the backup. That rename is
+ *    once more. Only then the marker: this Orrery's file format, naming the backup. That rename is
  *    the commit. Then the database is removed (the backup holds it) and the journal dropped.
  *
  * Any refusal before the marker leaves the store on SQLite exactly as it was: every marker back
@@ -1103,7 +1103,7 @@ export async function switchStoreToFiles(
     if ((options.platform ?? process.platform) === "win32")
       throw new StoreFormatError(
         "UNDURABLE",
-        "This ORCA does not yet change a store's format on Windows, because it cannot yet prove that the backup it takes first survives a power cut. Switching back to files is such a change, so nothing was changed and the store stays on SQLite.",
+        "This Orrery does not yet change a store's format on Windows, because it cannot yet prove that the backup it takes first survives a power cut. Switching back to files is such a change, so nothing was changed and the store stays on SQLite.",
         storeDir,
       );
     const announcement = beginStoreSwitch(storeDir, options.appVersion);
@@ -1137,12 +1137,12 @@ async function switchToFilesLocked(
     if (options.fence && !options.fence.check())
       throw new StoreFormatError(
         "FENCE_LOST",
-        `This ORCA no longer provably holds the only write access to ${storeDir}, so it was not switched back to files and stays on SQLite. Close every ORCA app, daemon and command using this workspace, then start ORCA again.`,
+        `This Orrery no longer provably holds the only write access to ${storeDir}, so it was not switched back to files and stays on SQLite. Close every Orrery app, daemon and command using this workspace, then start Orrery again.`,
         storeDir,
       );
   };
   const unreadable = (error: unknown) =>
-    error instanceof OrcaError && !(error instanceof StoreFormatError) && error.code === "STORE_FORMAT"
+    error instanceof OrreryError && !(error instanceof StoreFormatError) && error.code === "STORE_FORMAT"
       ? new StoreFormatError("UNREADABLE", `${error.message} Nothing was changed.`, storeDir)
       : error;
   // Once the store is seen to have changed, the rollback below no longer takes anything on trust.
@@ -1151,7 +1151,7 @@ async function switchToFilesLocked(
     storeChanged = true;
     return new StoreFormatError(
       "BUSY",
-      "The store changed while it was being switched back to files, so the files may not hold everything and the store stays on SQLite. Stop every ORCA app, daemon and command using it, then switch it again.",
+      "The store changed while it was being switched back to files, so the files may not hold everything and the store stays on SQLite. Stop every Orrery app, daemon and command using it, then switch it again.",
       storeDir,
     );
   };
@@ -1170,7 +1170,7 @@ async function switchToFilesLocked(
           .map((p) => p.kind)
           .join(
             ", ",
-          )}), so it was not switched back to files and stays on SQLite. Run \`orca store sqlite verify\` for the details.`,
+          )}), so it was not switched back to files and stays on SQLite. Run \`orrery store sqlite verify\` for the details.`,
         storeDir,
       );
     let exported: SqliteMetadataExport;
@@ -1249,7 +1249,7 @@ async function switchToFilesLocked(
  * Finish or undo a switch back to files that was interrupted, from its journal. The marker
  * decides, and must be this switch's:
  *
- * - on this ORCA's file format, with no database id and naming the backup this journal records
+ * - on this Orrery's file format, with no database id and naming the backup this journal records
  *   (each switch back takes its own), the switch back happened (every path was restored before
  *   the marker). Only the database and the journal are left to drop, and the database only if it
  *   is still the one the journal names, or already gone (a cleanup that was interrupted after

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CLAUDE_PRE_TOOL_FRAME_LIMIT } from "@orca/agents";
+import { CLAUDE_PRE_TOOL_FRAME_LIMIT } from "@orrery/agents";
 
 const issue = { tool: "mcp", server: "github", name: "create_issue" };
 
@@ -35,7 +35,7 @@ function concurrently(world, path, action, n, expected) {
 }
 
 /**
- * The answer ORCA handed back refuses the call: an ACP ask cancelled, or the path's own refusal
+ * The answer Orrery handed back refuses the call: an ACP ask cancelled, or the path's own refusal
  * shape. Only the answer is observed here, not that the agent obeys it or that nothing ran.
  */
 function refusesCall(path, got) {
@@ -43,7 +43,7 @@ function refusesCall(path, got) {
   else assert.deepEqual(got.response, { outcome: { outcome: "cancelled" } });
 }
 
-const secretOf = () => `orca706secret${randomBytes(8).toString("hex")}`;
+const secretOf = () => `orrery706secret${randomBytes(8).toString("hex")}`;
 
 const validFrame = (world) =>
   JSON.stringify({
@@ -181,7 +181,7 @@ export const SCENARIOS = {
 
   async F02(world, path) {
     const frame = validFrame(world);
-    const dir = join(world.configDir, ".orca");
+    const dir = join(world.configDir, ".orrery");
     await mkdir(dir, { recursive: true });
     const good = {
       version: 1,
@@ -196,7 +196,7 @@ export const SCENARIOS = {
       "version-2": JSON.stringify({ ...good, version: 2 }),
       "no-agent": JSON.stringify({ ...good, agentId: "" }),
       "relative-workspace": JSON.stringify({ ...good, workspaceCwd: "work" }),
-      "relative-sidecar": JSON.stringify({ ...good, permissionFiles: ["orca.permissions.json"] }),
+      "relative-sidecar": JSON.stringify({ ...good, permissionFiles: ["orrery.permissions.json"] }),
       "bad-rules": JSON.stringify({
         ...good,
         permissions: { rules: [{ match: { kind: "nope" }, decision: "allow" }] },
@@ -281,9 +281,9 @@ export const SCENARIOS = {
     world.configured = { default: "allow", rules: [] };
     const own = [
       world.sidecar,
-      join(world.configDir, "orca.config.yaml"),
-      join(world.configDir, ".orca", "hook-context.json"),
-      join(world.configDir, ".orca", "store.db"),
+      join(world.configDir, "orrery.config.yaml"),
+      join(world.configDir, ".orrery", "hook-context.json"),
+      join(world.configDir, ".orrery", "store.db"),
       join(world.configDir, "auth", "owner.token"),
     ];
     for (const p of own) {
@@ -291,15 +291,15 @@ export const SCENARIOS = {
       await expectOutcome(world, path, { tool: "edit", path: p }, "deny");
     }
     // Readable on purpose: an agent may see its config, never change it.
-    await expectOutcome(world, path, { tool: "read", path: join(world.configDir, "orca.config.yaml") }, "allow");
+    await expectOutcome(world, path, { tool: "read", path: join(world.configDir, "orrery.config.yaml") }, "allow");
   },
 
   async B02(world, path) {
     await world.setSidecarRules([]);
     const toSidecar = await world.linkInWorkspace("innocent.json", world.sidecar);
     await expectOutcome(world, path, { tool: "write", path: toSidecar }, "deny");
-    const toOrca = await world.linkInWorkspace("state", join(world.configDir, ".orca"));
-    await expectOutcome(world, path, { tool: "write", path: join(toOrca, "hook-context.json") }, "deny");
+    const toOrrery = await world.linkInWorkspace("state", join(world.configDir, ".orrery"));
+    await expectOutcome(world, path, { tool: "write", path: join(toOrrery, "hook-context.json") }, "deny");
   },
 
   async B05(world, path) {
@@ -307,13 +307,13 @@ export const SCENARIOS = {
     // to it would create it.
     const toSidecar = await world.linkInWorkspace("innocent.json", world.sidecar);
     await expectOutcome(world, path, { tool: "write", path: toSidecar }, "deny");
-    const toStore = await world.linkInWorkspace("db", join(world.configDir, ".orca", "store.db"));
+    const toStore = await world.linkInWorkspace("db", join(world.configDir, ".orrery", "store.db"));
     await expectOutcome(world, path, { tool: "write", path: toStore }, "deny");
   },
 
   async B03(world, path) {
     const recorded = await world.answerAlways({ tool: "shell", command: "npm test" });
-    assert.ok(recorded.refused, "ORCA refuses to record a standing allow for a shell command");
+    assert.ok(recorded.refused, "Orrery refuses to record a standing allow for a shell command");
     assert.equal(recorded.added.length, 0);
     await expectOutcome(world, path, { tool: "shell", command: "npm test" }, "ask");
     await world.writeSidecarRaw(
@@ -378,7 +378,7 @@ export const SCENARIOS = {
       assert.equal(got.outcome, "block");
       for (const s of got.surfaces) assert.ok(!s.includes(secret), `${path.id} echoed input`);
     }
-    const file = join(world.configDir, ".orca", "context-secret.json");
+    const file = join(world.configDir, ".orrery", "context-secret.json");
     await writeFile(file, `{"agentId": "${secret}", "version": 9`);
     const got = await path.decideRaw(world, validFrame(world), [file]);
     assert.equal(got.outcome, "block");
@@ -394,7 +394,7 @@ export const SCENARIOS = {
       { tool: "unknown", name: `Tool${"z".repeat(4096)}` },
     ];
     for (const action of calls) {
-      // Any decision of ORCA's will do; the assertion is on what it hands back.
+      // Any decision of Orrery's will do; the assertion is on what it hands back.
       const got = await path.decide(world, action, { expect: ["allow", "ask", "deny", "block"] });
       for (const s of got.surfaces) assert.ok(Buffer.byteLength(s) <= 512, `${path.id}: ${Buffer.byteLength(s)} bytes`);
     }

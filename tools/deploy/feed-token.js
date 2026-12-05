@@ -7,7 +7,7 @@
  * `--server` limits the token to the server bundle channel (#877): give it to a server, which
  * then reads nothing of the desktop channel. Without it the token reads both channels.
  *
- * Prints the token (give it to the tester; it goes in their ORCA_UPDATE_TOKEN_FILE) and the
+ * Prints the token (give it to the tester; it goes in their ORRERY_UPDATE_TOKEN_FILE) and the
  * `FEED_TOKENS` entry to merge into the Worker secret. Only the SHA-256 is kept server side,
  * so a lost token is replaced, never recovered.
  */

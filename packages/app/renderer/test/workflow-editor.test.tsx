@@ -8,8 +8,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { DraftIssue } from "@orca/protocol";
-import { GRAPH_GEOMETRY } from "@orca/design";
+import type { DraftIssue } from "@orrery/protocol";
+import { GRAPH_GEOMETRY } from "@orrery/design";
 import { NODE_TYPE_MIME, editorNodeDomId } from "../src/workflow/editor/editor-canvas.js";
 import { fromDirection, type GraphMetrics, type LayoutDirection } from "../src/workflow/layout.js";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
@@ -40,7 +40,7 @@ afterEach(() => {
 async function openEditor(
   options: { owner?: string; issues?: DraftIssue[]; direction?: LayoutDirection; noAgents?: true } = {},
 ) {
-  const fake = installBridge({ deepLink: "orca://workflow/ai-sdlc" });
+  const fake = installBridge({ deepLink: "orrery://workflow/ai-sdlc" });
   teardown.push(fake.install());
   if (options.noAgents)
     fake.script({
@@ -141,7 +141,7 @@ describe("the workflow editor", () => {
        drop on a turned graph is mapped back onto the horizontal lattice before it is sent —
        and a teammate reading left to right sees the node beside the same neighbours. */
     const { canvas, drafts } = await openEditor({ direction: "vertical" });
-    expect(canvas.closest(".orca-wfcanvas")!.getAttribute("data-direction")).toBe("vertical");
+    expect(canvas.closest(".orrery-wfcanvas")!.getAttribute("data-direction")).toBe("vertical");
     const box = canvas.querySelector<HTMLElement>('[data-node-id="plan"]')!;
     // `plan` is the second layer: one layer step down the canvas, in the first column.
     const origin = { x: 0, y: EDIT_METRICS.nodeH + EDIT_METRICS.layerGap };
@@ -186,14 +186,14 @@ describe("the workflow editor", () => {
        they are ordinary buttons: status colour is the only saturation a resting screen
        carries (the brand book). */
     const remove = await within(inspector).findByRole("button", { name: "Delete" });
-    expect(remove.className).not.toContain("orca-btn--danger");
-    expect(inspector.querySelector(".orca-btn--danger")).toBeNull();
+    expect(remove.className).not.toContain("orrery-btn--danger");
+    expect(inspector.querySelector(".orrery-btn--danger")).toBeNull();
 
     fireEvent.click(within(inspector).getByRole("button", { name: "→ done" }));
     const removeEdge = await within(inspector).findByRole("button", { name: "Delete edge" });
-    expect(removeEdge.className).not.toContain("orca-btn--danger");
+    expect(removeEdge.className).not.toContain("orrery-btn--danger");
     // Nowhere in the editor at rest: Discard takes the tone only once it is armed.
-    expect(document.querySelector(".orca-btn--danger")).toBeNull();
+    expect(document.querySelector(".orrery-btn--danger")).toBeNull();
   });
 
   it("deletes from the inspector in one press, into the draft, and ⌘Z brings the node back", async () => {
@@ -206,8 +206,8 @@ describe("the workflow editor", () => {
 
     // One press is one draft operation: nothing to arm, nothing to confirm, nothing published.
     await waitFor(() => expect(drafts.ops()).toEqual([{ op: "removeNode", id: "plan" }]));
-    const plan = (): Element => canvas.querySelector('[data-node-id="plan"] .orca-node')!;
-    await waitFor(() => expect(plan().className).toContain("orca-node--removed"));
+    const plan = (): Element => canvas.querySelector('[data-node-id="plan"] .orrery-node')!;
+    await waitFor(() => expect(plan().className).toContain("orrery-node--removed"));
     expect(screen.queryByRole("button", { name: /^(Keep|Confirm)/ })).toBeNull();
     expect(drafts.calls.some((call) => call.method === "workflowDrafts.publish")).toBe(false);
 
@@ -221,7 +221,7 @@ describe("the workflow editor", () => {
     // ⌘Z is the canvas's, where focus already is.
     fireEvent.keyDown(canvas, { key: "z", code: "KeyZ", metaKey: true });
     await waitFor(() => expect(drafts.calls.map((call) => call.method)).toContain("workflowDrafts.undo"));
-    await waitFor(() => expect(plan().className).not.toContain("orca-node--removed"));
+    await waitFor(() => expect(plan().className).not.toContain("orrery-node--removed"));
   });
 
   it("moves to the node before when the inspector deletes the last one in file order", async () => {

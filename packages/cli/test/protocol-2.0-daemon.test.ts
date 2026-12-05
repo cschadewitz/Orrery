@@ -1,6 +1,6 @@
 /**
- * The CLI's daemon paths against a shipped 2.0 daemon (#880 review on #899). `orca ping` and
- * `orca agents` shake hands before `agents.ping` / `agents.list`; a 2.1 CLI that offered its
+ * The CLI's daemon paths against a shipped 2.0 daemon (#880 review on #899). `orrery ping` and
+ * `orrery agents` shake hands before `agents.ping` / `agents.list`; a 2.1 CLI that offered its
  * own minor was refused by v0.7.0 and silently fell back to a local ping or lost discovered
  * models. The daemon here applies v0.7.0's hello check and answers with the captured v0.7.0
  * hello (`packages/app/test/fixtures/protocol-2.0-hello.json`), with `agents.*` added to its
@@ -17,7 +17,7 @@ import {
   CLIENT_PROTOCOL,
   isCompatible,
   type ProtocolVersion,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { commands, type CommandContext } from "../src/commands/index.js";
 
 interface Wire {
@@ -44,9 +44,9 @@ const seen: { method: string; protocol?: ProtocolVersion }[] = [];
 const dirs: string[] = [];
 
 beforeEach(async () => {
-  vi.stubEnv("ORCA_DAEMON_TOKEN", undefined);
-  vi.stubEnv("ORCA_DAEMON_TOKEN_FILE", undefined);
-  vi.stubEnv("ORCA_DAEMON_URL", undefined);
+  vi.stubEnv("ORRERY_DAEMON_TOKEN", undefined);
+  vi.stubEnv("ORRERY_DAEMON_TOKEN_FILE", undefined);
+  vi.stubEnv("ORRERY_DAEMON_URL", undefined);
   seen.length = 0;
   server = createServer((request, response) => {
     let body = "";
@@ -92,10 +92,10 @@ afterEach(async () => {
 });
 
 async function context(positionals: string[]) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-cli-v070-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-v070-"));
   dirs.push(dir);
   await writeFile(
-    join(dir, "orca.config.yaml"),
+    join(dir, "orrery.config.yaml"),
     [
       "version: 1",
       "workflows: []",
@@ -131,14 +131,14 @@ describe("CLI against a shipped 2.0 daemon", () => {
     expect(isCompatible(CLIENT_PROTOCOL, V070)).toBe(true);
   });
 
-  it("orca ping is recorded by the daemon, not run locally", async () => {
+  it("orrery ping is recorded by the daemon, not run locally", async () => {
     const ctx = await context(["coder"]);
     expect(await commands.ping!.run(ctx)).toBe(0);
     expect(seen).toEqual([{ method: "hello", protocol: CLIENT_PROTOCOL }, { method: "agents.ping" }]);
     expect(ctx.lines.join("\n")).toContain("recorded by the daemon at");
   });
 
-  it("orca agents shows the models the daemon discovered", async () => {
+  it("orrery agents shows the models the daemon discovered", async () => {
     const ctx = await context([]);
     expect(await commands.agents!.run(ctx)).toBe(0);
     expect(seen.map((s) => s.method)).toEqual(["hello", "agents.list"]);

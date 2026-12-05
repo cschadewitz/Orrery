@@ -1,5 +1,5 @@
 /**
- * The Codex IPC caveat (#1026): potential host communication endpoints observed from the ORCA
+ * The Codex IPC caveat (#1026): potential host communication endpoints observed from the Orrery
  * daemon when an opted-in Codex session opens, and the warning made of them. A diagnostic: these
  * tests show where it looks, how it says what it could not check, that it stops at its deadline,
  * and how it is worded; not that anything is isolated or reachable from Codex's sandbox.
@@ -259,7 +259,7 @@ describe("what it could not check", () => {
 
 describe("the caveat", () => {
   const scope =
-    "Searched from the ORCA daemon: unix sockets (abstract ones, and path ones the daemon's user may open for " +
+    "Searched from the Orrery daemon: unix sockets (abstract ones, and path ones the daemon's user may open for " +
     "writing) and TCP listeners in the daemon's network namespace, and named pipes the daemon's user may write " +
     `under /run/user/1000, /tmp (3 levels, ${HOST_IPC_PIPE_ENTRIES} entries at most). Not searched: named pipes ` +
     "elsewhere, UDP, and connections the agent inherited.";
@@ -267,7 +267,7 @@ describe("the caveat", () => {
   it("says exactly that none was detected, that isolation has not been verified, and what it measured", () => {
     expect(hostIpcCaveat({ endpoints: [], pipesSearched: ["/run/user/1000", "/tmp"], incomplete: [] })).toBe(
       "None detected at startup; isolation has not been verified. No potential host communication endpoint was " +
-        "observed from the ORCA daemon where it looked; sandbox reachability was not tested. " +
+        "observed from the Orrery daemon where it looked; sandbox reachability was not tested. " +
         scope,
     );
   });
@@ -275,13 +275,13 @@ describe("the caveat", () => {
   it("names what it found as potential endpoints observed from the daemon, a few by name", () => {
     const endpoints = Array.from({ length: 10 }, (_, i) => ({ kind: "unix-socket" as const, name: `/run/s${i}` }));
     expect(hostIpcCaveat({ endpoints, pipesSearched: ["/run/user/1000", "/tmp"], incomplete: [] })).toBe(
-      "10 potential host communication endpoints observed from the ORCA daemon at startup; sandbox reachability " +
+      "10 potential host communication endpoints observed from the Orrery daemon at startup; sandbox reachability " +
         "was not tested: " +
         endpoints
           .slice(0, 8)
           .map((e) => `unix-socket ${e.name}`)
           .join(", ") +
-        ", and 2 more. A command Codex runs may be able to use them without a tool call ORCA's hook sees. This " +
+        ", and 2 more. A command Codex runs may be able to use them without a tool call Orrery's hook sees. This " +
         "is an inventory, not isolation: it can miss inherited connections and endpoints made later. " +
         scope,
     );
@@ -307,9 +307,9 @@ describe("the caveat", () => {
         incomplete: [],
       }),
     ).toBe(
-      "2 potential host communication endpoints observed from the ORCA daemon at startup; sandbox reachability " +
+      "2 potential host communication endpoints observed from the Orrery daemon at startup; sandbox reachability " +
         "was not tested: unix-socket /run/user/1000/listening.sock, named-pipe /run/user/1000/pipe. A command " +
-        "Codex runs may be able to use them without a tool call ORCA's hook sees. This is an inventory, not " +
+        "Codex runs may be able to use them without a tool call Orrery's hook sees. This is an inventory, not " +
         "isolation: it can miss inherited connections and endpoints made later. " +
         scope,
     );
@@ -355,7 +355,7 @@ describe.skipIf(process.platform !== "linux")("on this machine", () => {
   });
 
   it("finds a socket listening and a named pipe it may write, not a pipe reached only by a link, once each", async () => {
-    dir = await mkdtemp(join(tmpdir(), "orca-1026-ipc-"));
+    dir = await mkdtemp(join(tmpdir(), "orrery-1026-ipc-"));
     // Home holds the runtime directory, so what is in it is under two roots; the link's target is
     // under neither, and outside what the reads show.
     const home = join(dir, "home");
@@ -384,7 +384,7 @@ describe.skipIf(process.platform !== "linux")("on this machine", () => {
   });
 
   it("names a missing home as a directory it could not list", async () => {
-    dir = await mkdtemp(join(tmpdir(), "orca-1026-ipc-"));
+    dir = await mkdtemp(join(tmpdir(), "orrery-1026-ipc-"));
     const runtime = join(dir, "runtime");
     const home = join(dir, "missing-home");
     await mkdir(runtime);

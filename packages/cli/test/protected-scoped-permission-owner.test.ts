@@ -6,10 +6,10 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { systemClock, type ActionEvidenceV1 } from "@orca/core";
-import { fileStores, workspaceIdentity } from "@orca/store";
-import { askHumanInput, LiveHumanInput, type HumanInputQuery } from "@orca/engine";
-import type { ManagedTypedStoreBinding, ScopedPermissionCapture, ScopedPermissionCapturePort } from "@orca/agents";
+import { systemClock, type ActionEvidenceV1 } from "@orrery/core";
+import { fileStores, workspaceIdentity } from "@orrery/store";
+import { askHumanInput, LiveHumanInput, type HumanInputQuery } from "@orrery/engine";
+import type { ManagedTypedStoreBinding, ScopedPermissionCapture, ScopedPermissionCapturePort } from "@orrery/agents";
 import { CredentialStore } from "../../daemon/src/auth/credentials.js";
 import { Authorizer, OwnershipStore, authInvalid, type ResourceResolver } from "../../daemon/src/auth/index.js";
 import { scopedPermissionMethods } from "../../daemon/src/scoped-permission-bridge.js";
@@ -27,13 +27,13 @@ const unavailable = (): never => {
   throw new Error("actual qualified capture unavailable");
 };
 async function fixture(capture = false) {
-  const root = await mkdtemp(join(tmpdir(), "orca-protected-owner-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-protected-owner-"));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const config = join(root, "workspace"),
     control = join(root, "control"),
     releases = join(root, "releases");
-  const storeDir = join(config, ".orca"),
-    sidecar = join(config, "orca.permissions.json");
+  const storeDir = join(config, ".orrery"),
+    sidecar = join(config, "orrery.permissions.json");
   for (const path of [config, control, releases, storeDir]) await mkdir(path, { mode: 0o700 });
   await workspaceIdentity(storeDir);
   const roots = resolveManagedRootBinding(
@@ -375,7 +375,7 @@ it("authenticated HTTP bridge refuses the actual unqualified file capture withou
     },
   });
   const daemon = await startDaemon({
-    orcaVersion: "synthetic",
+    orreryVersion: "synthetic",
     capabilities: [],
     methods: scopedPermissionMethods(f.owner, identity, authorizer),
     auth: { mode: "token", credentials: f.credentials, ownership, resolver },

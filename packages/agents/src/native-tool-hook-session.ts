@@ -1,21 +1,21 @@
 /**
- * Installing ORCA's pre-tool hook (`claude-pre-tool-hook.ts`) in an opted-in agent's session:
+ * Installing Orrery's pre-tool hook (`claude-pre-tool-hook.ts`) in an opted-in agent's session:
  * the Claude ACP adapter (#704) or the Codex ACP adapter (#705).
  *
  * `nativeToolHook: experimental` (the hook is not guard-qualified; `on` is refused until it is,
  * `nativeToolHookNotQualified`) is a promise that the agent's tool calls are checked, so every session
- * this cannot guard is refused, never opened without the hook. Only ORCA's session factory
+ * this cannot guard is refused, never opened without the hook. Only Orrery's session factory
  * installs it; any other way of opening such an agent is refused (`nativeToolHookRefused`).
  * When installed, the session factory holds the session away
- * from ORCA's host services, and from the MCP servers ORCA runs for it, until its runtime is
- * admitted, and ORCA checks every relayed MCP request again when it is dispatched.
+ * from Orrery's host services, and from the MCP servers Orrery runs for it, until its runtime is
+ * admitted, and Orrery checks every relayed MCP request again when it is dispatched.
  *
- * The two adapters take the hook at different moments, and ORCA knows which adapter it runs,
+ * The two adapters take the hook at different moments, and Orrery knows which adapter it runs,
  * and at what version, only once the agent has answered `initialize`:
  *
- * - **Before the agent starts** (`prepare`): ORCA writes the session's context file (the
+ * - **Before the agent starts** (`prepare`): Orrery writes the session's context file (the
  *   rules, sidecars, workspace and protected paths the hook decides with) with owner-only
- *   permissions into a private directory ORCA protects from agents, and builds the
+ *   permissions into a private directory Orrery protects from agents, and builds the
  *   environment that hands Codex its hook: `CODEX_CONFIG`, which the Codex ACP adapter passes
  *   to Codex as session flags. The hook goes there with its trust recorded beside it
  *   (`hooks.state`, keyed and hashed the way Codex 0.171 keys and hashes it), so Codex runs it
@@ -25,20 +25,20 @@
  *   - **The Claude adapter** gets the hook in `session/new`'s
  *     `_meta.claudeCode.options.settings`, as an object, plus a session-start hook that
  *     records the process id of the Claude Code that ran it.
- *   - **The Codex adapter** has had it since it started; ORCA asks the adapter
- *     (`_codex/hooks/list`) and refuses the session unless Codex reports exactly ORCA's hook
+ *   - **The Codex adapter** has had it since it started; Orrery asks the adapter
+ *     (`_codex/hooks/list`) and refuses the session unless Codex reports exactly Orrery's hook
  *     as trusted and enabled, and runs the hook once, through the same shell Codex will use,
  *     on a call it must block, and refuses unless it blocks and signs a receipt for that very
  *     call with the key in the session's context file (`probeCodexHook`). A Codex that hashed differently,
  *     a config that turned the hook off, or a shell that cannot run it would otherwise let
- *     every call through. ORCA also attests the Codex the adapter actually started, before
+ *     every call through. Orrery also attests the Codex the adapter actually started, before
  *     the session is created.
  *   - **Anything else** is refused: another adapter, an agent that does not say who it is, an
  *     adapter version or a platform the acceptance tests do not run
  *     (`*_HOOK_VERIFIED_PAIRS`, `*_HOOK_VERIFIED_PLATFORMS`).
- * - **The runtime is attested on ORCA's own evidence**, never on what the adapter or the
- *   runtime says about itself. A report only points at a process; ORCA executes nothing it
- *   names. From its own side ORCA checks that the process is a live descendant of the agent
+ * - **The runtime is attested on Orrery's own evidence**, never on what the adapter or the
+ *   runtime says about itself. A report only points at a process; Orrery executes nothing it
+ *   names. From its own side Orrery checks that the process is a live descendant of the agent
  *   process it started, and hashes the image that process actually runs (`/proc/<pid>/exe`,
  *   the kernel's handle on the running file, not a path) against the digest pinned for the
  *   adapter's verified pair on this platform and architecture. For Claude that happens in
@@ -61,7 +61,7 @@ import { basename, dirname, join } from "node:path";
 import { userInfo } from "node:os";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { OrcaError, type ConfiguredPermissionPolicy } from "@orca/core";
+import { OrreryError, type ConfiguredPermissionPolicy } from "@orrery/core";
 import {
   CLAUDE_PRE_TOOL_TIMEOUT_SECONDS,
   claudePreToolHookSettings,
@@ -75,7 +75,7 @@ import { CODEX_VERIFIED_IMAGES, procImageSha256, procStat } from "./codex-image.
 import { openHookTelemetrySpool, type HookTelemetrySpool } from "./hook-telemetry.js";
 import type { ProtectedPaths } from "./permissions.js";
 
-/** Whether the agent asks for ORCA's hook at all: `experimental`, or `on`, which is refused. */
+/** Whether the agent asks for Orrery's hook at all: `experimental`, or `on`, which is refused. */
 export function nativeToolHookRequested(agent: {
   nativeToolHook?: "on" | "off" | "experimental" | undefined;
 }): boolean {
@@ -90,12 +90,12 @@ export function nativeToolHookRequested(agent: {
 export function nativeToolHookNotQualified(agent: {
   id: string;
   nativeToolHook?: "on" | "off" | "experimental" | undefined;
-}): OrcaError | undefined {
+}): OrreryError | undefined {
   if (agent.nativeToolHook !== "on") return undefined;
-  return new OrcaError(
+  return new OrreryError(
     "NOT_SUPPORTED",
     `agent ${agent.id} has nativeToolHook: on, which is kept for a guard-qualified hook, and no agent is qualified yet. ` +
-      `ORCA refuses the session rather than run it with less than that. To use ORCA's experimental, unqualified hook, ` +
+      `Orrery refuses the session rather than run it with less than that. To use Orrery's experimental, unqualified hook, ` +
       `set nativeToolHook: experimental (see docs/agent-hook-coverage.md for what it does not cover); ` +
       `to run the agent without a hook, remove nativeToolHook.`,
     { agentId: agent.id },
@@ -103,25 +103,25 @@ export function nativeToolHookNotQualified(agent: {
 }
 
 /**
- * The refusal for `nativeToolHook` wherever ORCA would open the agent without installing
+ * The refusal for `nativeToolHook` wherever Orrery would open the agent without installing
  * its hook (#704): `openAcpSession` called directly rather than through the session factory
- * (`orca ping` with no daemon answering, an ephemeral bootstrap), and remote delegation, whose
+ * (`orrery ping` with no daemon answering, an ephemeral bootstrap), and remote delegation, whose
  * agents run on another daemon. Each refuses such an agent before anything starts.
  */
 export function nativeToolHookRefused(
   agent: { id: string; nativeToolHook?: "on" | "off" | "experimental" | undefined },
   where: "outside-factory" | "remote-delegation",
-): OrcaError | undefined {
+): OrreryError | undefined {
   if (!nativeToolHookRequested(agent)) return undefined;
   const why =
     where === "remote-delegation"
-      ? `it is an orca-daemon agent, and ORCA's tool hook does not apply to a remote daemon's agents`
-      : `ORCA installs its hook only in sessions its daemon or a workflow run opens, not in this one-off session ` +
+      ? `it is an orrery-daemon agent, and Orrery's tool hook does not apply to a remote daemon's agents`
+      : `Orrery installs its hook only in sessions its daemon or a workflow run opens, not in this one-off session ` +
         `(to check this agent, ping it through a running daemon)`;
-  return new OrcaError(
+  return new OrreryError(
     "NOT_SUPPORTED",
     `agent ${agent.id} has nativeToolHook: ${agent.nativeToolHook}, but ${why}. ` +
-      `ORCA refuses the session rather than run it unguarded; remove nativeToolHook to run it without the hook.`,
+      `Orrery refuses the session rather than run it unguarded; remove nativeToolHook to run it without the hook.`,
     { agentId: agent.id },
   );
 }
@@ -136,7 +136,7 @@ export const CLAUDE_ADAPTER_NAMES: readonly string[] = [
  * The adapter and Claude Code pairs whose installed hook behaviour `claude-hook-acceptance.yml`
  * observes, each one installed and run there: the adapter version `initialize` reports, the
  * Claude Code version it runs, and the SHA-256 of that Claude Code's executable image for each
- * `<platform>-<arch>` the acceptance run covers. ORCA hashes the image the session's runtime
+ * `<platform>-<arch>` the acceptance run covers. Orrery hashes the image the session's runtime
  * process actually runs and accepts only the pinned digest of the adapter's pair; the
  * adapter's own report says nothing about the runtime (an environment variable can point it
  * at another Claude Code). Adding a pair or an image is a reviewed change to both.
@@ -180,7 +180,7 @@ export const CODEX_ADAPTER_NAMES: readonly string[] = ["@agentclientprotocol/cod
 /**
  * The Codex adapter and Codex pairs `codex-hook-acceptance.yml` installs and runs: the adapter
  * version `initialize` reports, the Codex version it runs, and the SHA-256 of that Codex's
- * executable image for each `<platform>-<arch>` the acceptance run covers. ORCA hashes the
+ * executable image for each `<platform>-<arch>` the acceptance run covers. Orrery hashes the
  * image the Codex process the adapter started actually runs and accepts only the pinned
  * digest; `CODEX_PATH` can point the adapter at another Codex, and nothing Codex says about
  * itself is taken as evidence. Adding a pair or an image is a reviewed change to both.
@@ -204,7 +204,7 @@ export const CODEX_HOOK_VERIFIED_ADAPTERS: readonly string[] = CODEX_HOOK_VERIFI
  * The Codex process the adapter (process `agentPid`) actually runs: its descendant started
  * with `app-server` that has no such descendant of its own (the native binary, under the Node
  * wrapper when the adapter uses its bundled Codex). Only the pid is found here; the image it
- * runs is attested by `processImageDigest`, which is ORCA's own evidence. Linux only, which is
+ * runs is attested by `processImageDigest`, which is Orrery's own evidence. Linux only, which is
  * the only platform the hook is installed on.
  */
 export async function codexRuntimeProcess(agentPid: number | undefined): Promise<{ pid: number } | { error: string }> {
@@ -233,8 +233,8 @@ export async function codexRuntimeProcess(agentPid: number | undefined): Promise
  * The environment Codex runs its hooks in, read from the Codex process itself (#705): Codex
  * starts a hook from an empty environment and replays its own, with the directory of its
  * helper programs (`codex-path`, beside its `bin`) put first on `PATH`. Reading the process
- * rather than rebuilding what ORCA meant to give it keeps the probe to exactly what the hook
- * will see: the variables ORCA withheld are absent, the secrets it delivered are present, and
+ * rather than rebuilding what Orrery meant to give it keeps the probe to exactly what the hook
+ * will see: the variables Orrery withheld are absent, the secrets it delivered are present, and
  * whatever the adapter changed on the way is included.
  */
 export async function codexHookEnvironment(pid: number): Promise<NodeJS.ProcessEnv | { error: string }> {
@@ -273,7 +273,7 @@ const shellWord = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 /**
  * The shell Codex 0.171 starts a hook in, as `<shell> -c <command>` (observed by the acceptance
  * suite, which records the hook shell's own arguments): the account's login shell from the
- * system's user database, not `$SHELL`, and not as a login shell. ORCA knows this only for the
+ * system's user database, not `$SHELL`, and not as a login shell. Orrery knows this only for the
  * shells Codex names (bash, zsh, sh); for any other login shell it cannot say which shell
  * Codex would fall back to, and refuses rather than check the hook in the wrong one.
  */
@@ -283,28 +283,28 @@ export function codexHookShell(
   if (!loginShell) return { error: "this account has no login shell" };
   if (!["bash", "zsh", "sh"].includes(basename(loginShell)))
     return {
-      error: `this account's login shell is ${loginShell}, and ORCA knows how Codex runs hooks only in bash, zsh or sh`,
+      error: `this account's login shell is ${loginShell}, and Orrery knows how Codex runs hooks only in bash, zsh or sh`,
     };
   return { program: loginShell, args: ["-c"] };
 }
 
-/** ORCA's hook program as one command line: each word quoted, nothing else. */
+/** Orrery's hook program as one command line: each word quoted, nothing else. */
 export function codexPreToolHookProgram(runtime: string, script: string, contextFile: string): string {
   return [runtime, script, "--codex", contextFile].map(shellWord).join(" ");
 }
 
 /**
- * How long ORCA's program may run inside the hook, in seconds: short of Codex's own timeout,
+ * How long Orrery's program may run inside the hook, in seconds: short of Codex's own timeout,
  * so the program is stopped, and the call blocked, before Codex would give up and let it run.
  */
 export const CODEX_PRE_TOOL_PROGRAM_SECONDS = CODEX_PRE_TOOL_TIMEOUT_SECONDS - 5;
 
-/** What the fail-closed line says when ORCA's program did not answer in ORCA's form. */
+/** What the fail-closed line says when Orrery's program did not answer in Orrery's form. */
 export const CODEX_HOOK_FAILED_REASON =
-  "Blocked by ORCA: its hook did not answer, so the call does not run (ORCA's permission policy).";
+  "Blocked by Orrery: its hook did not answer, so the call does not run (Orrery's permission policy).";
 
 /**
- * How much of the program's output the fail-closed line reads, in bytes. ORCA's answers are far
+ * How much of the program's output the fail-closed line reads, in bytes. Orrery's answers are far
  * shorter; anything longer is cut there, and a cut answer is never an allow.
  */
 export const CODEX_HOOK_OUTPUT_LIMIT = 4096;
@@ -320,8 +320,8 @@ export const CODEX_HOOK_OUTPUT_LIMIT = 4096;
  * both groups and blocks. It accepts only two verdicts, each in a strict form:
  *
  * - allow: exit 0 and no output at all;
- * - block: exit 2 and exactly one line of printable text beginning `Denied by ORCA: ` or
- *   `Blocked by ORCA: `, optionally followed by exactly one `orca-hook-receipt: ` line of 64
+ * - block: exit 2 and exactly one line of printable text beginning `Denied by Orrery: ` or
+ *   `Blocked by Orrery: `, optionally followed by exactly one `orrery-hook-receipt: ` line of 64
  *   lowercase hex digits (the startup probe's receipt). That answer is passed on as is.
  *
  * Every other outcome (a crash, a kill, a missing runtime, a hang stopped by `timeout`, any
@@ -365,9 +365,9 @@ export function codexFailClosedLine(programWords: string): string {
     `r=\${out%%"$nl"*}`,
     `rest=\${out#"$r"}`,
     `rest=\${rest#"$nl"}`,
-    `case "$r" in "Denied by ORCA: "?*|"Blocked by ORCA: "?*) ;; *) ${fail} ;; esac`,
+    `case "$r" in "Denied by Orrery: "?*|"Blocked by Orrery: "?*) ;; *) ${fail} ;; esac`,
     `case "$r" in *[![:print:]]*) ${fail} ;; esac`,
-    `h=\${rest#"orca-hook-receipt: "}`,
+    `h=\${rest#"orrery-hook-receipt: "}`,
     `if [ -n "$rest" ]; then if [ "$h" = "$rest" ] || [ \${#h} -ne 64 ]; then ${fail}; fi; case "$h" in *[!0-9a-f]*) ${fail} ;; esac; fi`,
     `printf '%s\\n' "$out" >&2`,
     "exit 2",
@@ -375,10 +375,10 @@ export function codexFailClosedLine(programWords: string): string {
 }
 
 /**
- * The command line Codex runs (through `codexHookShell`) for the hook: ORCA's program inside
+ * The command line Codex runs (through `codexHookShell`) for the hook: Orrery's program inside
  * the fail-closed line (`codexFailClosedLine`). Codex 0.171.0 lets a call through when its
  * hook exits 1, exits 2 with nothing on stderr, or runs out of time, and has no setting that
- * changes that; the line turns each of those failures of ORCA's program into a block.
+ * changes that; the line turns each of those failures of Orrery's program into a block.
  */
 export function codexPreToolHookCommand(runtime: string, script: string, contextFile: string): string {
   return codexFailClosedLine(codexPreToolHookProgram(runtime, script, contextFile));
@@ -390,7 +390,7 @@ type HookShellRun =
   | { ended: "overflow" | "aborted"; stderr: string; reason?: unknown }
   | { ended: "spawn-error"; code: string; stderr: string };
 
-/** How long a stopped command line has to end, after TERM, before ORCA kills its group. */
+/** How long a stopped command line has to end, after TERM, before Orrery kills its group. */
 const HOOK_SHELL_STOP_GRACE_MS = 1_000;
 
 /**
@@ -426,12 +426,12 @@ function runInHookShell(opts: {
       cwd: opts.cwd,
       env: opts.env,
       stdio: [opts.stdin === undefined ? "ignore" : "pipe", "ignore", "pipe"],
-      // The leader of a process group of its own, which only ORCA's own signals address.
+      // The leader of a process group of its own, which only Orrery's own signals address.
       detached: true,
     });
     child.on("exit", () => (exited = true));
     const stop = () => {
-      // The group is ORCA's only while its leader, ORCA's own child, has not been reaped:
+      // The group is Orrery's only while its leader, Orrery's own child, has not been reaped:
       // until then its id cannot be reused. After that nothing is signalled.
       const signalGroup = (sig: NodeJS.Signals) => {
         if (exited || child.pid === undefined) return;
@@ -483,13 +483,13 @@ const abortedBy = (reason: unknown, deadline: AbortSignal | undefined): "timeout
 
 /**
  * Programs that fail in the ways the line must block, for `checkCodexFailClosedLine`: each a
- * Node one-liner run by the same runtime as ORCA's hook.
+ * Node one-liner run by the same runtime as Orrery's hook.
  */
 const FAIL_CLOSED_CHECKS: readonly { name: string; code: string }[] = [
   { name: "crash", code: 'process.stderr.write("TypeError: x\\n");process.exit(1)' },
   { name: "quiet exit 2", code: "process.exit(2)" },
   { name: "exit 0 with output", code: 'process.stdout.write("{}\\n")' },
-  { name: "a block in another form", code: 'process.stderr.write("Denied by ORCA: x\\nmore\\n");process.exit(2)' },
+  { name: "a block in another form", code: 'process.stderr.write("Denied by Orrery: x\\nmore\\n");process.exit(2)' },
   { name: "output past the limit", code: `process.stdout.write("x".repeat(${2 * CODEX_HOOK_OUTPUT_LIMIT}))` },
 ];
 
@@ -499,8 +499,8 @@ const FAIL_CLOSED_CHECKS: readonly { name: string; code: string }[] = [
  * exit 2 quietly, answer allow with output, answer a block in another form and overflow the
  * limit, and require each run to end with exit 2 and exactly `CODEX_HOOK_FAILED_REASON` on
  * stderr. A shell, `mktemp`, `timeout`, `head` or `wc` that does not behave as the line needs
- * fails here, and the session is refused, rather than letting a later failure of ORCA's
- * program through. The startup probe (`probeCodexHook`) checks the other half: that ORCA's
+ * fails here, and the session is refused, rather than letting a later failure of Orrery's
+ * program through. The startup probe (`probeCodexHook`) checks the other half: that Orrery's
  * own block passes through the line.
  *
  * The checks run one at a time under `signal`, the admission's single deadline joined with
@@ -562,7 +562,7 @@ const sortKeys = (v: unknown): unknown =>
 /**
  * The hash Codex 0.171 trusts a `PreToolUse` command hook by (`hook_hash` in
  * `codex-rs/hooks/src/engine/discovery.rs`, `version_for_toml` in `codex-rs/config`): SHA-256
- * of the hook's normalized identity as JSON with sorted keys. ORCA checks after `initialize`
+ * of the hook's normalized identity as JSON with sorted keys. Orrery checks after `initialize`
  * that Codex agrees, so a Codex that hashes differently is refused, not trusted blindly.
  */
 export function codexHookTrustHash(command: string, timeoutSeconds: number): string {
@@ -580,10 +580,10 @@ export function codexHookTrustHash(command: string, timeoutSeconds: number): str
 export const CODEX_HOOK_KEY = "/<session-flags>/config.toml:pre_tool_use:0:0";
 
 /**
- * `CODEX_CONFIG` with ORCA's hook in it, trusted, beside whatever the agent's own
+ * `CODEX_CONFIG` with Orrery's hook in it, trusted, beside whatever the agent's own
  * `CODEX_CONFIG` set, and Codex's hosted web search turned off (it runs at the model
- * provider, so no hook sees it). Undefined when the agent's own already sets hooks: ORCA's
- * would not be the one Codex lists first, and ORCA does not reorder somebody else's.
+ * provider, so no hook sees it). Undefined when the agent's own already sets hooks: Orrery's
+ * would not be the one Codex lists first, and Orrery does not reorder somebody else's.
  */
 export function codexHookConfig(base: string | undefined, command: string): string | undefined {
   let config: Record<string, unknown> = {};
@@ -612,7 +612,7 @@ export function codexHookConfig(base: string | undefined, command: string): stri
 const tomlString = (v: string) => JSON.stringify(v);
 
 /**
- * The `-c` session flags that install ORCA's hook in a Codex ORCA starts itself (`codex
+ * The `-c` session flags that install Orrery's hook in a Codex Orrery starts itself (`codex
  * app-server`, #1161): the same hook, timeout and `hooks.state` trust as `codexHookConfig`,
  * keyed as Codex keys a session-flag hook (`CODEX_HOOK_KEY`), and hosted web search off.
  * Placed after the agent's own arguments, so they win over any `-c` there.
@@ -630,21 +630,21 @@ export function codexHookSessionFlags(command: string): string[] {
   ];
 }
 
-/** ORCA's hook in a Codex app-server session, from `NativeToolHookSession.codexAppServer` (#1161). */
+/** Orrery's hook in a Codex app-server session, from `NativeToolHookSession.codexAppServer` (#1161). */
 export interface CodexAppServerHook {
   /** The `-c` flags that install it, placed before the `app-server` subcommand. */
   sessionFlags: readonly string[];
-  /** The command `hooks/list` must report for ORCA's hook (`CODEX_HOOK_KEY`). */
+  /** The command `hooks/list` must report for Orrery's hook (`CODEX_HOOK_KEY`). */
   command: string;
   /**
-   * The admission checks against the app-server process ORCA started (`pid`): the fail-closed
+   * The admission checks against the app-server process Orrery started (`pid`): the fail-closed
    * line and the probe, in the environment that process gives hooks, under one deadline joined
    * with `cancelled`. Throws (refusing the session) unless the hook blocks as it must.
    */
   admit: (pid: number | undefined, cancelled?: AbortSignal) => Promise<void>;
 }
 
-/** What the Codex adapter's `_codex/hooks/list` says about one hook (the fields ORCA reads). */
+/** What the Codex adapter's `_codex/hooks/list` says about one hook (the fields Orrery reads). */
 interface CodexListedHook {
   key?: unknown;
   eventName?: unknown;
@@ -655,18 +655,18 @@ interface CodexListedHook {
   currentHash?: unknown;
 }
 
-/** Why Codex's list does not show ORCA's hook in force, or undefined when it does. */
+/** Why Codex's list does not show Orrery's hook in force, or undefined when it does. */
 export function codexHookListProblem(listed: unknown, command: string): string | undefined {
   const hooks = (listed as { hooks?: unknown } | null)?.hooks;
   if (!Array.isArray(hooks)) return "the adapter did not list its hooks";
   const ours = (hooks as CodexListedHook[]).filter((h) => h.key === CODEX_HOOK_KEY);
-  if (ours.length !== 1) return "Codex does not list ORCA's hook";
+  if (ours.length !== 1) return "Codex does not list Orrery's hook";
   const h = ours[0]!;
   if (h.eventName !== "preToolUse" || h.command !== command || h.matcher !== "*")
-    return "Codex lists a different hook where ORCA's should be";
-  if (h.enabled !== true) return "Codex lists ORCA's hook as turned off";
+    return "Codex lists a different hook where Orrery's should be";
+  if (h.enabled !== true) return "Codex lists Orrery's hook as turned off";
   if (h.trustStatus !== "trusted")
-    return `Codex does not trust ORCA's hook (it reports ${String(h.trustStatus)}, hash ${String(h.currentHash)})`;
+    return `Codex does not trust Orrery's hook (it reports ${String(h.trustStatus)}, hash ${String(h.currentHash)})`;
   return undefined;
 }
 
@@ -693,20 +693,20 @@ function errnoCode(code: unknown): string {
 }
 
 /** A receipt-shaped line, whoever wrote it. */
-const RECEIPT_LINE = /^orca-hook-receipt:/;
+const RECEIPT_LINE = /^orrery-hook-receipt:/;
 
 /**
  * Run the hook's command line the way Codex does (`codexHookShell`, in the session's directory)
- * on a call that ORCA's own protected paths must block, and say whether ORCA's hook blocked
+ * on a call that Orrery's own protected paths must block, and say whether Orrery's hook blocked
  * it. An exit status alone is not taken as proof: a profile, an alias or another program on
  * the shell's path can exit 2 too. The probe's frame carries a fresh nonce, and the session
  * counts as guarded only if the command exits 2 and its stderr, read up to a fixed bound
  * within the hook's timeout, carries the receipt line the hook signs with the context's
  * `probeKey` for that nonce (`codexProbeReceipt`). A matching receipt proves that whatever
  * the command ran could read this session's context file and answered this very call with a
- * block in ORCA's format, which is what ORCA's hook does. It is not proof of which program
+ * block in Orrery's format, which is what Orrery's hook does. It is not proof of which program
  * that was: another process under the same OS account could read the file too. What it rules
- * out is a shell, profile or program that exits 2 without having made ORCA's decision. A
+ * out is a shell, profile or program that exits 2 without having made Orrery's decision. A
  * shell or runtime that cannot run the hook fails here instead of letting calls through.
  *
  * The deadline bounds the caller, not only the shell: when it passes, the probe settles as a
@@ -730,13 +730,13 @@ export async function probeCodexHook(opts: {
   const env = opts.env ?? process.env;
   const shell = opts.shell.program;
   const nonce = randomBytes(16).toString("hex");
-  const toolUseId = `orca-hook-probe:${nonce}`;
+  const toolUseId = `orrery-hook-probe:${nonce}`;
   if (!CODEX_PROBE_TOOL_USE_ID.test(toolUseId)) throw new Error("probe id does not match the hook's pattern");
   const frame = JSON.stringify({
-    session_id: "orca-hook-probe",
+    session_id: "orrery-hook-probe",
     hook_event_name: "PreToolUse",
     tool_name: "view_image",
-    // The context file sits under ORCA's private store, which no rule opens to an agent.
+    // The context file sits under Orrery's private store, which no rule opens to an agent.
     tool_input: { path: opts.contextFile },
     tool_use_id: toolUseId,
     cwd: opts.cwd,
@@ -803,7 +803,7 @@ export async function probeCodexHook(opts: {
       if (run.signal) return result("signal", `killed by ${run.signal}`, { signal: run.signal });
       if (run.code !== 2) return result("exit", `exit ${run.code}`, { exitCode: run.code });
       if (receipt(run.stderr) !== "matched")
-        return result("no-receipt", "exit 2 without ORCA's hook's receipt for this call", { exitCode: run.code });
+        return result("no-receipt", "exit 2 without Orrery's hook's receipt for this call", { exitCode: run.code });
       return result("blocked", "blocked, with the hook's receipt", { exitCode: run.code });
   }
 }
@@ -813,7 +813,7 @@ export async function probeCodexHook(opts: {
 export interface NativeToolHookSessionOptions {
   /**
    * Variables `runtime` needs to run the hook program as a plain Node, given to the agent so
-   * the hooks it starts inherit them: `ELECTRON_RUN_AS_NODE=1` when ORCA's runtime is the
+   * the hooks it starts inherit them: `ELECTRON_RUN_AS_NODE=1` when Orrery's runtime is the
    * desktop app's Electron binary. Claude Code runs the hook with no environment of its own.
    */
   runtimeEnv?: Readonly<Record<string, string>> | undefined;
@@ -823,7 +823,7 @@ export interface NativeToolHookSessionOptions {
   workspaceCwd: string;
   additionalDirectories?: readonly string[] | undefined;
   protectedPaths?: ProtectedPaths | undefined;
-  /** A directory only ORCA uses, protected from agents; the context file is written here. */
+  /** A directory only Orrery uses, protected from agents; the context file is written here. */
   contextDir: string;
   /** The runtime and the hook program, both absolute. No program: the session is refused. */
   runtime: string;
@@ -879,8 +879,8 @@ async function processTable(): Promise<Map<number, { ppid: number; argv: string[
 }
 
 /**
- * ORCA's own evidence for the image a process runs (Linux): the process must be a live
- * descendant of `agentPid`, the agent process ORCA started, and the same process (same start
+ * Orrery's own evidence for the image a process runs (Linux): the process must be a live
+ * descendant of `agentPid`, the agent process Orrery started, and the same process (same start
  * time) before and after its image is read; the digest is of `/proc/<pid>/exe`, which opens
  * the file the kernel is running for it, wherever that is now and whatever is at its old
  * path. Nothing is executed.
@@ -903,7 +903,7 @@ export async function processImageDigest(
     return undefined;
   };
   const before = await lineage();
-  if (before === undefined) return { error: `process ${pid} is not running under the agent ORCA started` };
+  if (before === undefined) return { error: `process ${pid} is not running under the agent Orrery started` };
   const image = await procImageSha256(pid);
   if ("error" in image) return image;
   if ((await lineage()) !== before) return { error: `process ${pid} changed while its image was read` };
@@ -924,10 +924,10 @@ export interface NativeToolHookSession {
   /** Which agent took the hook, and whether its runtime has been attested. */
   status: () => NativeToolHookStatus;
   /**
-   * The hook for a Codex that ORCA starts itself as `codex app-server` (#1161), after `prepare`:
+   * The hook for a Codex that Orrery starts itself as `codex app-server` (#1161), after `prepare`:
    * the `-c` session flags that install it, trusted, with hosted web search off; the command
-   * Codex's `hooks/list` must report as ORCA's hook; and the admission checks, run against the
-   * app-server process ORCA started (whose image ORCA has already attested, #1162). Throws
+   * Codex's `hooks/list` must report as Orrery's hook; and the admission checks, run against the
+   * app-server process Orrery started (whose image Orrery has already attested, #1162). Throws
    * (refusing the session) on a platform the hook is not verified on, or before `prepare`.
    */
   codexAppServer: () => CodexAppServerHook;
@@ -935,7 +935,7 @@ export interface NativeToolHookSession {
    * Check, once the session has started and before it is given work, that the runtime it runs
    * is the image pinned for the adapter's version. Claude only: Codex's runtime is attested in
    * `sessionMeta`, before the session is created, so this does nothing there. Throws (refusing
-   * the session) when the runtime did not report itself, is not under the agent ORCA started,
+   * the session) when the runtime did not report itself, is not under the agent Orrery started,
    * or runs another image.
    */
   verifyRuntime: () => Promise<void>;
@@ -972,21 +972,22 @@ export function nativeToolHookSession(opts: NativeToolHookSessionOptions): Nativ
     const pair = pairs.find((p) => p.adapter === adapter);
     const pinned = pair?.images[target()];
     if (!pair || pinned === undefined)
-      throw refuse(`ORCA has no verified ${agent} image for adapter ${adapter} on ${target()}`);
+      throw refuse(`Orrery has no verified ${agent} image for adapter ${adapter} on ${target()}`);
     const image = await (opts.imageDigest ?? processImageDigest)(pid, agentProcess);
-    if ("error" in image) throw refuse(`ORCA could not attest the ${agent} the session runs (${image.error})`, { pid });
+    if ("error" in image)
+      throw refuse(`Orrery could not attest the ${agent} the session runs (${image.error})`, { pid });
     if (image.sha256 !== pinned)
       throw refuse(
-        `the ${agent} the session runs is not the one ORCA verified with adapter ${adapter} (${agent} ${pair.runtime}, image ${pinned.slice(0, 12)}…, not ${image.sha256.slice(0, 12)}…)`,
+        `the ${agent} the session runs is not the one Orrery verified with adapter ${adapter} (${agent} ${pair.runtime}, image ${pinned.slice(0, 12)}…, not ${image.sha256.slice(0, 12)}…)`,
         { adapter, image: image.sha256, pinned },
       );
   };
   const target = () => `${opts.platform ?? process.platform}-${opts.arch ?? process.arch}`;
   const refuse = (why: string, details: Record<string, unknown> = {}) =>
-    new OrcaError(
+    new OrreryError(
       "NOT_SUPPORTED",
-      `agent ${opts.agentId} has nativeToolHook: experimental, but ${why}, so ORCA cannot check its tool calls. ` +
-        `ORCA refuses the session rather than run it unguarded; remove nativeToolHook to run it without the hook.`,
+      `agent ${opts.agentId} has nativeToolHook: experimental, but ${why}, so Orrery cannot check its tool calls. ` +
+        `Orrery refuses the session rather than run it unguarded; remove nativeToolHook to run it without the hook.`,
       { agentId: opts.agentId, ...details },
     );
   const verified = (
@@ -997,12 +998,12 @@ export function nativeToolHookSession(opts: NativeToolHookSessionOptions): Nativ
   ) => {
     if (!versions.includes(agentInfo.version))
       throw refuse(
-        `it runs ${agentInfo.name} ${agentInfo.version}, and ORCA has verified the hook only with ${versions.join(", ")}`,
+        `it runs ${agentInfo.name} ${agentInfo.version}, and Orrery has verified the hook only with ${versions.join(", ")}`,
         { adapter: agentInfo.name, version: agentInfo.version, verified: [...versions] },
       );
     if (!platforms.includes(platform))
       throw refuse(
-        `ORCA has verified the hook with ${agentInfo.name} only on ${platforms.join(", ")}, not ${platform}`,
+        `Orrery has verified the hook with ${agentInfo.name} only on ${platforms.join(", ")}, not ${platform}`,
         {
           platform,
         },
@@ -1037,13 +1038,13 @@ export function nativeToolHookSession(opts: NativeToolHookSessionOptions): Nativ
         onAbort = () =>
           reject(
             opts.signal?.aborted
-              ? new OrcaError("CANCELLED", "the run was cancelled while ORCA checked the agent's hook", {
+              ? new OrreryError("CANCELLED", "the run was cancelled while Orrery checked the agent's hook", {
                   agentId: opts.agentId,
                 })
               : refuse(
                   deadline.aborted
-                    ? "ORCA's startup checks of the hook did not finish within their deadline"
-                    : "the session ended before ORCA's startup checks of the hook finished",
+                    ? "Orrery's startup checks of the hook did not finish within their deadline"
+                    : "the session ended before Orrery's startup checks of the hook finished",
                   { admission: deadline.aborted ? "timeout" : "cancelled" },
                 ),
           );
@@ -1058,11 +1059,11 @@ export function nativeToolHookSession(opts: NativeToolHookSessionOptions): Nativ
     };
     const pid = await locate(stopped, admission);
     // The probe runs in the environment Codex itself will give the hook, not in a copy of
-    // what ORCA meant to give the agent.
+    // what Orrery meant to give the agent.
     const env = await stopped((opts.codexEnvironment ?? codexHookEnvironment)(pid));
-    if ("error" in env) throw refuse(`ORCA could not run its startup check as Codex runs the hook: ${env.error}`);
+    if ("error" in env) throw refuse(`Orrery could not run its startup check as Codex runs the hook: ${env.error}`);
     const shell = (opts.codexShell ?? codexHookShell)();
-    if ("error" in shell) throw refuse(`ORCA could not run its startup check as Codex runs the hook: ${shell.error}`);
+    if ("error" in shell) throw refuse(`Orrery could not run its startup check as Codex runs the hook: ${shell.error}`);
     const line = await stopped(
       checkCodexFailClosedLine({ runtime: opts.runtime, cwd: opts.workspaceCwd, shell, env, signal: admission }),
     );
@@ -1095,7 +1096,7 @@ export function nativeToolHookSession(opts: NativeToolHookSessionOptions): Nativ
       const platform = opts.platform ?? process.platform;
       if (!CODEX_HOOK_VERIFIED_PLATFORMS.includes(platform))
         throw refuse(
-          `ORCA has verified the hook with Codex only on ${CODEX_HOOK_VERIFIED_PLATFORMS.join(", ")}, not ${platform}`,
+          `Orrery has verified the hook with Codex only on ${CODEX_HOOK_VERIFIED_PLATFORMS.join(", ")}, not ${platform}`,
           {
             platform,
           },
@@ -1105,10 +1106,10 @@ export function nativeToolHookSession(opts: NativeToolHookSessionOptions): Nativ
         sessionFlags: codexHookSessionFlags(command),
         command,
         admit: async (pid, cancelled) => {
-          // The process is ORCA's own child, its image already attested (#1162): no search
+          // The process is Orrery's own child, its image already attested (#1162): no search
           // below an adapter, and the probe runs in the environment that process gives hooks.
           await admitCodex(cancelled, async () => {
-            if (pid === undefined) throw refuse("ORCA does not know the Codex app-server's process id");
+            if (pid === undefined) throw refuse("Orrery does not know the Codex app-server's process id");
             return pid;
           });
           status = "codex";
@@ -1144,7 +1145,7 @@ export function nativeToolHookSession(opts: NativeToolHookSessionOptions): Nativ
       status = "claude-verified";
     },
     prepare: async () => {
-      if (opts.script === undefined) throw refuse("ORCA's hook program is missing from this build");
+      if (opts.script === undefined) throw refuse("Orrery's hook program is missing from this build");
       probeKey = randomBytes(32).toString("hex");
       const context: ClaudeHookContext = {
         version: 1,
@@ -1153,7 +1154,7 @@ export function nativeToolHookSession(opts: NativeToolHookSessionOptions): Nativ
         permissionFiles: [...opts.permissionFiles],
         workspaceCwd: opts.workspaceCwd,
         ...(opts.additionalDirectories?.length ? { additionalDirectories: [...opts.additionalDirectories] } : {}),
-        // The hook program is read-only to the agent's native tools too, beside ORCA's own files.
+        // The hook program is read-only to the agent's native tools too, beside Orrery's own files.
         protectedPaths: {
           readOnly: [...(opts.protectedPaths?.readOnly ?? []), opts.script],
           noAccess: [...(opts.protectedPaths?.noAccess ?? [])],
@@ -1164,7 +1165,7 @@ export function nativeToolHookSession(opts: NativeToolHookSessionOptions): Nativ
       };
       await mkdir(opts.contextDir, { recursive: true, mode: 0o700 });
       if (opts.toolCallTelemetry === "keep") {
-        // Beside the context, in ORCA's agent-denied directory; refused (and the session with
+        // Beside the context, in Orrery's agent-denied directory; refused (and the session with
         // it) when that directory is not one.
         spool = await openHookTelemetrySpool({
           dir: opts.contextDir,
@@ -1189,7 +1190,7 @@ export function nativeToolHookSession(opts: NativeToolHookSessionOptions): Nativ
         verified(agentInfo, CLAUDE_HOOK_VERIFIED_ADAPTERS, CLAUDE_HOOK_VERIFIED_PLATFORMS, platform);
         // The image is pinned per architecture; one the acceptance run does not cover is refused.
         if (CLAUDE_HOOK_VERIFIED_PAIRS.find((p) => p.adapter === agentInfo.version)?.images[target()] === undefined)
-          throw refuse(`ORCA has no verified Claude Code image for ${target()}`, { platform: target() });
+          throw refuse(`Orrery has no verified Claude Code image for ${target()}`, { platform: target() });
         status = "claude";
         adapterVersion = agentInfo.version;
         return {
@@ -1209,10 +1210,10 @@ export function nativeToolHookSession(opts: NativeToolHookSessionOptions): Nativ
       if (CODEX_ADAPTER_NAMES.includes(agentInfo.name)) {
         verified(agentInfo, CODEX_HOOK_VERIFIED_ADAPTERS, CODEX_HOOK_VERIFIED_PLATFORMS, platform);
         if (CODEX_HOOK_VERIFIED_PAIRS.find((p) => p.adapter === agentInfo.version)?.images[target()] === undefined)
-          throw refuse(`ORCA has no verified Codex image for ${target()}`, { platform: target() });
+          throw refuse(`Orrery has no verified Codex image for ${target()}`, { platform: target() });
         if (codexEnv === undefined)
           throw refuse(
-            "the agent's own CODEX_CONFIG already sets hooks, or is not a JSON object, so ORCA cannot add its own",
+            "the agent's own CODEX_CONFIG already sets hooks, or is not a JSON object, so Orrery cannot add its own",
           );
         await admitCodex(cancelled, async (stopped, admission) => {
           let listed: unknown;
@@ -1228,7 +1229,7 @@ export function nativeToolHookSession(opts: NativeToolHookSessionOptions): Nativ
           if (problem !== undefined) throw refuse(problem);
           // The adapter has started Codex by now (it answered from it); attest that process.
           const found = await stopped((opts.codexProcess ?? codexRuntimeProcess)(agentPid));
-          if ("error" in found) throw refuse(`ORCA could not tell which Codex the adapter runs (${found.error})`);
+          if ("error" in found) throw refuse(`Orrery could not tell which Codex the adapter runs (${found.error})`);
           await stopped(attest(CODEX_HOOK_VERIFIED_PAIRS, agentInfo.version, found.pid, "Codex"));
           return found.pid;
         });
@@ -1237,7 +1238,7 @@ export function nativeToolHookSession(opts: NativeToolHookSessionOptions): Nativ
         return undefined;
       }
 
-      throw refuse(`it runs ${agentInfo.name}, which does not take ORCA's hook`, { adapter: agentInfo.name });
+      throw refuse(`it runs ${agentInfo.name}, which does not take Orrery's hook`, { adapter: agentInfo.name });
     },
   };
 }

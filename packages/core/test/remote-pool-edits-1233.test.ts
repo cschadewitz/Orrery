@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  OrcaConfigSchema,
+  OrreryConfigSchema,
   remoteIdFor,
   withRemote,
   workflowsDelegatedTo,
@@ -10,7 +10,7 @@ import {
 const remote: RemoteDaemonSpec = {
   id: "build-1",
   destination: "ci@build-1.example.ts.net",
-  serverCommand: "/home/ci/.local/share/orca-server/orca",
+  serverCommand: "/home/ci/.local/share/orrery-server/orrery",
 };
 
 /** Applies edits to a plain object the way `config.set { edits }` does to the YAML document. */
@@ -105,10 +105,10 @@ describe("workflowsDelegatedTo (#1237)", () => {
   it("counts agents that name the remote and agents whose pool lists it", () => {
     const config = {
       agents: [
-        { type: "orca-daemon", profile: "build-1", workflow: "b" },
-        { type: "orca-daemon", pool: "builders", workflow: "a" },
-        { type: "orca-daemon", pool: "other", workflow: "z" },
-        { type: "orca-daemon", pool: "builders", workflow: "a" },
+        { type: "orrery-daemon", profile: "build-1", workflow: "b" },
+        { type: "orrery-daemon", pool: "builders", workflow: "a" },
+        { type: "orrery-daemon", pool: "other", workflow: "z" },
+        { type: "orrery-daemon", pool: "builders", workflow: "a" },
         { type: "acp" },
       ],
       pools: [
@@ -150,7 +150,7 @@ describe("remotes bound to a tailnet node (#1229)", () => {
 
   it("is a config field: never with a jump host, and only a node ID", () => {
     const parse = (entry: Record<string, unknown>) =>
-      OrcaConfigSchema.safeParse({ agents: [], remotes: [{ id: "b", destination: "ci@b", ...entry }] });
+      OrreryConfigSchema.safeParse({ agents: [], remotes: [{ id: "b", destination: "ci@b", ...entry }] });
     expect(parse({ tailnet: { node: "nBuild1" } }).success).toBe(true);
     expect(parse({ tailnet: { node: "nBuild1", name: "b.example.ts.net" } }).success).toBe(true);
     expect(parse({ tailnet: { node: "n Build" } }).success).toBe(false);

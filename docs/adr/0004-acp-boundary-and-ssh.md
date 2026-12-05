@@ -7,7 +7,7 @@ Claude Code, Codex, Gemini CLI, OpenCode, Kepler and Zed all speak the Agent Cli
 Protocol (JSON‑RPC over stdio). Remote machines should host agents without extra services.
 
 ## Decision
-`@orca/agents` talks only ACP (`@agentclientprotocol/sdk`). Hosts are `local` (spawn) or
+`@orrery/agents` talks only ACP (`@agentclientprotocol/sdk`). Hosts are `local` (spawn) or
 `ssh` (spawn `ssh -T … -- bash -lc 'cd <cwd> && exec <agent>'`); the ssh child's stdio is
 the ACP stream. File access and workspace provisioning on remote hosts use short ssh
 commands (`cat`, `test -e`, `mkdir -p`, `git worktree add`). Other transports implement

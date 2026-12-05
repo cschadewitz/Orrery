@@ -27,7 +27,7 @@ function fixture() {
       kind: "fixture",
       sourceCommit: source.sourceCommit,
       appVersion: source.releaseVersion,
-      bundleId: "com.schadewitz.orca",
+      bundleId: "com.schadewitz.orrery",
       expectedTeamId: "Q2FP9UY5T4",
       platform: "darwin",
       arch: "arm64",
@@ -39,7 +39,7 @@ function fixture() {
       macos: "0.0.0",
     },
     compiledProtocol: { ...source.protocol },
-    hello: { authenticated: true, orcaVersion: source.releaseVersion, protocol: { ...source.protocol } },
+    hello: { authenticated: true, orreryVersion: source.releaseVersion, protocol: { ...source.protocol } },
     daemonBytes,
     expectedDaemonSha256: sha256(daemonBytes),
     toolchain: { electron: "44.4.5", electronBuilder: "26.15.3", node: "24.21.0", pnpm: "12.4.2" },
@@ -55,10 +55,10 @@ it("emits only delivery-v1 identity fields, preserving opaque plist versions and
       .split(" ")
       .sort(),
   );
-  expect(identity.bundleId).toBe("com.schadewitz.orca");
+  expect(identity.bundleId).toBe("com.schadewitz.orrery");
   expect(identity.bundleVersion).toBe("0007.02");
   expect(identity.daemon).toEqual({
-    path: "daemon/orca-daemon.mjs",
+    path: "daemon/orrery-daemon.mjs",
     sha256: sha256(inputs.daemonBytes),
     version: inputs.source.releaseVersion,
   });
@@ -191,7 +191,7 @@ it.each([
   [
     "wrong daemon version",
     (x) => {
-      x.hello.orcaVersion = "0.1.0";
+      x.hello.orreryVersion = "0.1.0";
     },
     "DAEMON_VERSION",
   ],
@@ -260,7 +260,7 @@ it.each([undefined, "candidate", "production", "unsigned"])(
 const directories = [];
 afterEach(() => directories.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 function checkout() {
-  const dir = mkdtempSync(join(tmpdir(), "orca-synthetic-identity-source-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-synthetic-identity-source-"));
   directories.push(dir);
   const git = (...args) =>
     execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();

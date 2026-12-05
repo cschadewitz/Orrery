@@ -1,16 +1,16 @@
 /**
- * Add a machine as a managed ORCA server in one step (#881): the client's side, shared by the
- * desktop app ("Add a machine") and `orca remote add`.
+ * Add a machine as a managed Orrery server in one step (#881): the client's side, shared by the
+ * desktop app ("Add a machine") and `orrery remote add`.
  *
- * The work happens on the server, in `tools/deploy/orca-server-setup.py`, which the app sends
+ * The work happens on the server, in `tools/deploy/orrery-server-setup.py`, which the app sends
  * over the profile's own pinned ssh as `python3 - ARGS` with the managed adapter
- * (`orca-release.py`) embedded ahead of it: nothing is copied by hand, and nothing but this
+ * (`orrery-release.py`) embedded ahead of it: nothing is copied by hand, and nothing but this
  * app's own two files ever runs. The setup installs exactly the documented bootstrap
  * (docs/UPDATING.md), staging the signed server bundle with the adapter's `stage --bundle`,
- * and reports each step as one `orca-setup: {json}` line. This module builds that program and
+ * and reports each step as one `orrery-setup: {json}` line. This module builds that program and
  * reads those lines; nothing else the server prints is shown or kept.
  *
- * A Windows server (#1238) runs `tools/deploy/orca-server-setup.ps1` instead, in its own Windows
+ * A Windows server (#1238) runs `tools/deploy/orrery-server-setup.ps1` instead, in its own Windows
  * PowerShell: Windows OpenSSH hands the command to cmd.exe, so the words are a fixed
  * `powershell ... -Command -`, which runs standard input one line at a time. Each line is a
  * whole statement (`windowsProgram`): the setup's arguments as PowerShell literals, the script
@@ -44,16 +44,27 @@ import { BUNDLE_REPOSITORY } from "./server-courier.js";
 import { parseAdvertisedHostKey } from "./tailnet.js";
 
 /** The two files, as shipped: `server-setup/` in a packaged app, `tools/deploy/` in a checkout. */
-export const SETUP_SCRIPT = "orca-server-setup.py";
-export const SETUP_ADAPTER = "orca-release.py";
+export const SETUP_SCRIPT = "orrery-server-setup.py";
+export const SETUP_ADAPTER = "orrery-release.py";
 /** The Windows setup (#1238), shipped beside them. */
-export const WINDOWS_SETUP_SCRIPT = "orca-server-setup.ps1";
+export const WINDOWS_SETUP_SCRIPT = "orrery-server-setup.ps1";
 
 /** The Windows OpenSSH Server bootstrap (#1238), run by the person on the Windows machine. */
-export const WINDOWS_SSH_SCRIPT = "orca-windows-ssh.ps1";
+export const WINDOWS_SSH_SCRIPT = "orrery-windows-ssh.ps1";
 
 /** The server's operating system, as the setup sees it: which setup runs, and in which forms. */
 export type ServerOs = "linux" | "windows";
+
+/** The prefix of each line the setup reports on. */
+export const SETUP_LINE = "orrery-setup: ";
+/**
+ * A server set up before the rename to Orrery (0.8) keeps its own names: its launcher, and the
+ * lines a setup of that release reports on. Recognised until 0.10.
+ */
+// rename-keep-start: the names of a 0.8 server setup
+export const LEGACY_SETUP_LINE = "orca-setup: ";
+export const LEGACY_LAUNCHER = "orca";
+// rename-keep-end
 
 /** Setup downloads and verifies a bundle and runs its checks: minutes, not seconds. */
 export const SETUP_TIMEOUT_MS = 30 * 60_000;
@@ -258,19 +269,19 @@ export async function serverOs(tunnel: Pick<SetupTunnel, "exec">): Promise<Serve
   return probe.code === 0 && /^\s*Microsoft Windows \[Version \d+\.\d+\.\d+/m.test(probe.stdout) ? "windows" : "linux";
 }
 
-/** What a person runs on a Windows machine to turn its OpenSSH Server on for ORCA (#1238). */
+/** What a person runs on a Windows machine to turn its OpenSSH Server on for Orrery (#1238). */
 export interface WindowsSshBootstrap {
   /** One line for an administrator PowerShell. */
   command: string;
   /** Where it downloads the bootstrap from: this release's own tag. */
   url: string;
-  /** The SHA-256 of the bootstrap this ORCA ships, which the download must match before it runs. */
+  /** The SHA-256 of the bootstrap this Orrery ships, which the download must match before it runs. */
   sha256: string;
 }
 
 /**
- * The line that fetches this release's `orca-windows-ssh.ps1` into memory, checks those bytes'
- * SHA-256 against the copy this ORCA ships (`dir`), and runs exactly those bytes only when they
+ * The line that fetches this release's `orrery-windows-ssh.ps1` into memory, checks those bytes'
+ * SHA-256 against the copy this Orrery ships (`dir`), and runs exactly those bytes only when they
  * match: nothing is written to disk, so nothing can be swapped between the check and the run. A
  * download that fails, or bytes that differ, run nothing. The digest comes from this
  * installation, not from where the file is downloaded. `from` stands in for the tag's address
@@ -293,9 +304,9 @@ export function windowsSshBootstrap(dir: string, version: string, from?: string)
     "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072;",
     `$b = (New-Object Net.WebClient).DownloadData('${url}');`,
     "$h = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($b) | ForEach-Object { $_.ToString('X2') })",
-    "} catch { $b = $null; Write-Host ('Could not download orca-windows-ssh.ps1, so nothing was run: ' + $_.Exception.Message) };",
+    "} catch { $b = $null; Write-Host ('Could not download orrery-windows-ssh.ps1, so nothing was run: ' + $_.Exception.Message) };",
     `if ($null -ne $b -and $h -eq '${sha256}') { & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($b))) }`,
-    "elseif ($null -ne $b) { Write-Host 'Not the orca-windows-ssh.ps1 this ORCA ships, so nothing was run.' }",
+    "elseif ($null -ne $b) { Write-Host 'Not the orrery-windows-ssh.ps1 this Orrery ships, so nothing was run.' }",
   ].join(" ");
   return { command, url, sha256 };
 }
@@ -372,10 +383,11 @@ function readLines(result: RemoteResult): { steps: SetupStep[]; values: unknown[
   const steps: SetupStep[] = [];
   const values: unknown[] = [];
   for (const line of result.stdout.split(/\r?\n/)) {
-    if (!line.startsWith("orca-setup: ")) continue;
+    const prefix = [SETUP_LINE, LEGACY_SETUP_LINE].find((p) => line.startsWith(p));
+    if (prefix === undefined) continue;
     let value: unknown;
     try {
-      value = JSON.parse(line.slice("orca-setup: ".length));
+      value = JSON.parse(line.slice(prefix.length));
     } catch {
       continue;
     }
@@ -431,7 +443,7 @@ export function managedLauncher(root: string, os: ServerOs = "linux"): string {
   // Trailing separators trimmed by hand: a `/sep+$/` regex is polynomial on a long run of them.
   let end = root.length;
   while (end > 0 && root[end - 1] === sep) end -= 1;
-  return `${root.slice(0, end)}${sep}${os === "windows" ? "orca.cmd" : "orca"}`;
+  return `${root.slice(0, end)}${sep}${os === "windows" ? "orrery.cmd" : "orrery"}`;
 }
 
 /**
@@ -443,6 +455,17 @@ export function launcherCommand(root: string, os: ServerOs = "linux"): string | 
   const launcher = managedLauncher(root, os);
   if (os === "linux") return launcher;
   return /^[A-Za-z]:\\[A-Za-z0-9._\\-]*$/.test(launcher) ? launcher.replace(/\\/g, "/") : undefined;
+}
+
+/**
+ * The launchers a setup in `root` may have: today's, or, in a directory set up before the
+ * rename (which keeps its names), that one's. Both derived here; the server only picks one.
+ * A Windows server is set up from 0.9 on, after the rename, so it has only today's.
+ */
+export function managedLaunchers(root: string, os: ServerOs = "linux"): string[] {
+  const current = managedLauncher(root, os);
+  if (os === "windows") return [current];
+  return [...new Set([current, `${current.slice(0, current.lastIndexOf("/"))}/${LEGACY_LAUNCHER}`])];
 }
 
 /**
@@ -461,8 +484,8 @@ export function confirmedResult(
     outcome.port !== expected.port && `port ${outcome.port}, not ${expected.port}`,
     outcome.account !== expected.account && `account ${outcome.account}, not ${expected.account}`,
     outcome.root !== expected.root && `directory ${outcome.root}, not ${expected.root}`,
-    outcome.command !== managedLauncher(expected.root, os) &&
-      `launcher ${outcome.command}, not ${managedLauncher(expected.root, os)}`,
+    !managedLaunchers(expected.root, os).includes(outcome.command) &&
+      `launcher ${outcome.command}, not ${managedLaunchers(expected.root, os).join(" or ")}`,
   ].filter((item): item is string => typeof item === "string");
   return differs.length
     ? {
@@ -484,7 +507,7 @@ export function readInspection(result: RemoteResult, os: ServerOs = "linux"): In
       const step = {
         step: "inspect",
         result: "refused" as const,
-        detail: `ORCA cannot run a server from ${inspected.root} yet: its path has a space. Nothing was changed.`,
+        detail: `Orrery cannot run a server from ${inspected.root} yet: its path has a space. Nothing was changed.`,
       };
       return { kind: "refused", steps: [...steps, step], step: step.step, detail: step.detail };
     }
@@ -604,7 +627,7 @@ export async function discoverServer(options: {
   scripts: string;
   /**
    * Host keys the server's tailnet advertises (#1227), each `<type> <base64>`, with the alias the
-   * tunnel checks them under (`orca-<profile id>`). For a server not pinned yet they are written
+   * tunnel checks them under (`orrery-<profile id>`). For a server not pinned yet they are written
    * into the scratch pin before ssh connects, so ssh checks the server against them strictly
    * instead of learning a first-seen key. Ignored for a server already pinned.
    */
@@ -619,7 +642,7 @@ export async function discoverServer(options: {
   let scratch: string | undefined;
   let knownHostsFile = real;
   if (firstUse) {
-    scratch = mkdtempSync(join(tmpdir(), "orca-discover-"));
+    scratch = mkdtempSync(join(tmpdir(), "orrery-discover-"));
     knownHostsFile = join(scratch, "pin");
     // A hop already pinned stays checked against its pin.
     hops.forEach((file, i) => {

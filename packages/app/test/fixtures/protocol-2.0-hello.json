@@ -1,11 +1,11 @@
 {
-  "source": "Captured from the v0.7.0 tag (dc04a72): its DaemonClient.hello('orca-app/connection') against its own startDaemon with runs.read, runs.control, runs.subscribe. Protocol 2.0 wire, byte-for-byte JSON.",
+  "source": "Captured from the v0.7.0 tag (dc04a72): its DaemonClient.hello('orrery-app/connection') against its own startDaemon with runs.read, runs.control, runs.subscribe. Protocol 2.0 wire, byte-for-byte JSON.",
   "request": {
     "kind": "request",
     "id": 1,
     "method": "hello",
     "params": {
-      "client": "orca-app/connection",
+      "client": "orrery-app/connection",
       "protocol": {
         "major": 2,
         "minor": 0
@@ -21,7 +21,7 @@
         "major": 2,
         "minor": 0
       },
-      "orcaVersion": "0.7.0",
+      "orreryVersion": "0.7.0",
       "processId": 468,
       "capabilities": ["runs.read", "runs.control", "runs.subscribe"],
       "methods": ["hello", "maintenance"]

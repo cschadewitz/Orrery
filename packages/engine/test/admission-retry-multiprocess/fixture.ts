@@ -1,14 +1,14 @@
 /** Real admission composition for child processes; no Vitest or in-memory stores. */
-import { AgentRegistry } from "@orca/agents";
+import { AgentRegistry } from "@orrery/agents";
 import {
-  OrcaError,
-  parseOrcaConfig,
+  OrreryError,
+  parseOrreryConfig,
   parseWorkflow,
   silentLogger,
   TemplateRegistry,
   WorkflowRegistry,
-} from "@orca/core";
-import { fileStores } from "@orca/store";
+} from "@orrery/core";
+import { fileStores } from "@orrery/store";
 import { FileRetryClaimStore } from "../../../store/src/admission-retry-store.js";
 import { RegisteredRetryClaims } from "../../src/admission-retry.js";
 import { ConfigurationGenerations } from "../../src/configuration-generation.js";
@@ -33,8 +33,8 @@ export type Boundary =
   | "receipt"
   | "response";
 export const faults = {
-  conflict: () => new OrcaError("RETRY_CONFLICT", "Retry conflict"),
-  limit: () => new OrcaError("RETRY_LIMIT", "Retry limit"),
+  conflict: () => new OrreryError("RETRY_CONFLICT", "Retry conflict"),
+  limit: () => new OrreryError("RETRY_LIMIT", "Retry limit"),
 };
 
 export async function processFixture(dir: string, boundary: (name: Boundary) => Promise<void>) {
@@ -91,7 +91,7 @@ edges: [{ from: s, to: e }]
       },
     },
   });
-  await generations.initialize(parseOrcaConfig({ agents: [], program: { workflow: "program" } }), "process-fixture");
+  await generations.initialize(parseOrreryConfig({ agents: [], program: { workflow: "program" } }), "process-fixture");
   orc.generations = generations;
 
   // Instrument only completed persistence calls. Blocking here with IPC allows SIGKILL
@@ -138,13 +138,13 @@ edges: [{ from: s, to: e }]
         !("principalId" in existing) ||
         existing.principalId !== "owner"
       )
-        throw new OrcaError("RUN_STATE", "Ownership unavailable");
+        throw new OrreryError("RUN_STATE", "Ownership unavailable");
       await boundary("owner");
     },
     verifyRunAdmitted: async (runId: string) => {
       const owner = await stores.execution.getGeneration(`process-owner:${runId}`);
       if (!owner || typeof owner !== "object" || !("principalId" in owner) || owner.principalId !== "owner")
-        throw new OrcaError("RUN_STATE", "Ownership unavailable");
+        throw new OrreryError("RUN_STATE", "Ownership unavailable");
     },
   };
   const request = new RequestSubmissionService({

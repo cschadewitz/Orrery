@@ -3,7 +3,7 @@
 A workflow can declare the vars a run of it must be started with. The declaration is
 enforced when a run is admitted, before anything is written, and the same check is
 available as a side-effect-free preflight. This is #330; the boundary decisions are frozen
-in [runtime-foundation-parallel-contract.md](runtime-foundation-parallel-contract.md).
+in [runtime-foundation-parallel-contract.md](archive/runtime-foundation-parallel-contract.md).
 
 ## Three different "inputs"
 
@@ -99,8 +99,8 @@ warn` passes them with a warning; `unknown: reject` refuses the launch. Choose `
 only for a workflow that is never a subworkflow of another, or whose parents carry no
 vars it does not declare.
 
-`validateWorkflowInputs(definition, suppliedVars)` in `@orca/core` (and
-`@orca/core/schemas`) is the one implementation; admission and preflight both call it. It
+`validateWorkflowInputs(definition, suppliedVars)` in `@orrery/core` (and
+`@orrery/core/schemas`) is the one implementation; admission and preflight both call it. It
 returns `{ validation: { ok, errors, warnings }, vars }`, where `vars` is empty when
 `ok` is false.
 
@@ -138,7 +138,7 @@ admitted fresh.
 ## Revisions and the same-version rule
 
 A **revision** is `sha256:` plus the SHA-256 of the definition's canonical JSON (object
-keys sorted, `undefined` members dropped), from `workflowRevision` in `@orca/engine`. It
+keys sorted, `undefined` members dropped), from `workflowRevision` in `@orrery/engine`. It
 covers everything in the definition, including the schema, defaults and vars. Version
 text alone is not identity, because a file can change without its `version` changing. The
 server computes it; a client never supplies a definition.
@@ -160,7 +160,7 @@ the complete configuration and template snapshot is #332.
 
 ## Preflight: `workflows.validateInputs`
 
-Reserved in `@orca/protocol` (`WORKFLOWS_VALIDATE_INPUTS_METHOD`). It is not yet
+Reserved in `@orrery/protocol` (`WORKFLOWS_VALIDATE_INPUTS_METHOD`). It is not yet
 registered or advertised; authorization (#328) and wiring land at integration.
 
 ```text
@@ -208,7 +208,7 @@ ordinary vars remain in public run history. See [protected storage](protected-ex
 
 This section records the independent #330 slice's handoff. The combined integration
 implements the encrypted storage, projections and migration fences described in
-[runtime integration](runtime-foundation-integration.md) and
+[runtime integration](archive/runtime-foundation-integration.md) and
 [protected execution storage](protected-execution-storage.md). The limitations below
 describe the slice before that shared wiring, not the integrated runtime.
 

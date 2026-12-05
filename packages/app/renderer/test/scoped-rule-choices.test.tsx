@@ -92,7 +92,7 @@ function reviewed(patch: Partial<ScopedRuleReview> = {}): ScopedRuleReview {
       lifetime: "until 2026-10-26T07:00:00Z",
       limits: "one reviewed file; read only",
       authorizer: "synthetic authenticated owner",
-      coverage: "ORCA fixture v1, synthetic host; shell, provider and child tools excluded",
+      coverage: "Orrery fixture v1, synthetic host; shell, provider and child tools excluded",
     },
     decision: view(),
     reviewUntil: Date.now() + 60_000,

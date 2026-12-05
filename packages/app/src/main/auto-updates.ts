@@ -183,11 +183,11 @@ export class AutoUpdates {
 }
 
 /**
- * `ORCA_UPDATE_IDLE_SECONDS`: how long without input before an idle install, in whole seconds
+ * `ORRERY_UPDATE_IDLE_SECONDS`: how long without input before an idle install, in whole seconds
  * up to 1e9. A released app only takes a value at or above the default 15 minutes, so the
  * variable can raise the floor (a machine that is never idle that long) but never lower it.
  * A shorter value counts only for the isolated Windows update test, whose feed
- * (`ORCA_UPDATE_URL`) is this machine's loopback copy of the Worker; anything else, or no
+ * (`ORRERY_UPDATE_URL`) is this machine's loopback copy of the Worker; anything else, or no
  * value, keeps the default. The runtime idle proof and draft checks decide either way.
  */
 export function idleThreshold(value: string | undefined, feedUrl: string | undefined): { idleSeconds?: number } {

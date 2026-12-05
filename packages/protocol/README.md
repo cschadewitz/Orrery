@@ -1,8 +1,8 @@
-# `@orca/protocol`
+# `@orrery/protocol`
 
-The wire contract between the ORCA daemon (`orca serve`) and its clients. Zod schemas, so
+The wire contract between the Orrery daemon (`orrery serve`) and its clients. Zod schemas, so
 both ends validate at the boundary and the TypeScript types fall out of them. It depends on
-`@orca/core` for the domain types and on nothing else — a client that depends only on this
+`@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
 Everything below is exported from the package root. Current main uses **2.0**
@@ -47,7 +47,7 @@ has not got — the daemon speaking first, in `notification` envelopes.
 ```
 
 `code` is a plain string, so a newer daemon's codes still parse. It is either an
-`OrcaErrorCode` from `core` (`RUN_STATE`, `NOT_SUPPORTED`, `WORKFLOW_INPUT_INVALID`, …) or
+`OrreryErrorCode` from `core` (`RUN_STATE`, `NOT_SUPPORTED`, `WORKFLOW_INPUT_INVALID`, …) or
 one of the protocol-only codes in [`errors.ts`](src/errors.ts), which exist only between
 processes: the three `PROTOCOL_ERROR_CODES` (`PROTOCOL_VERSION`, `PROTOCOL_METHOD`,
 `PROTOCOL_MESSAGE`), the three `AUTH_ERROR_CODES` (`AUTH_REQUIRED`, `AUTH_INVALID`,
@@ -70,7 +70,7 @@ that branches. Invalid params are `PROTOCOL_MESSAGE` with the Zod issues in `det
 A daemon answers a `hello` it is not compatible with by `NOT_SUPPORTED`, with both versions
 in `details` (see [`hello`](#hello--every-connection-opens-with-it)). `PROTOCOL_VERSION` is
 the code a client raises locally when the `hello.protocol` it got back is not one it
-accepts: the app's daemon client, the MCP operator backend and `orca revisions` all do so.
+accepts: the app's daemon client, the MCP operator backend and `orrery revisions` all do so.
 
 The `PROTOCOL_VERSION` constant is `{ major, minor }`: `major` changes when a message changes
 shape or meaning, `minor` when messages or fields are added. Compatible when the majors match
@@ -90,8 +90,8 @@ engine feed, and `socketUrlFor(httpUrl)` derives it (`http`→`ws`, `https`→`w
 ## Authentication and typed preflight (1.9)
 
 The default daemon requires a bearer credential on `/rpc` and `/socket`. HTTP uses
-`Authorization: Bearer <token>`; WebSocket uses subprotocols `orca.v1` and
-`orca.bearer.<token>`. Tokens must never be placed in URLs. `/health` remains an
+`Authorization: Bearer <token>`; WebSocket uses subprotocols `orrery.v1` and
+`orrery.bearer.<token>`. Tokens must never be placed in URLs. `/health` remains an
 unauthenticated `{ok:true}` liveness response without resource or identity details.
 
 Missing credentials produce `AUTH_REQUIRED` (401). Invalid, malformed, expired and revoked
@@ -105,7 +105,7 @@ rechecked for messages, notifications and idle connections; expiry/revocation cl
 `{workflowId, version, revision, validation}` without echoing resolved values. Access
 requires launch authority (`runs.start`) and workflow scope before resolution/validation.
 It is implemented and advertised, not reserved: the method table installs it whenever a
-workflow-input model is wired, `orca serve` always wires one, and `hello` then lists the
+workflow-input model is wired, `orrery serve` always wires one, and `hello` then lists the
 method and the `workflows.validateInputs` capability to a caller holding `runs.start`.
 Discover it through `hello.methods`, like everything else. The result's version
 and revision are forwarded as `runs.start.workflowVersion` and
@@ -159,7 +159,7 @@ result: { proof: "runtime-drain-v1"; target; outcome: "draining" | "held" | "blo
 proves the runtime behind them is idle. It is installed only when the daemon's live
 execution runtime is completely bound: token mode, a daemon identity, and the Request,
 admission and continuation services on that one runtime, which a writable token-mode
-`orca serve` provides. A `--read-only` daemon therefore has `maintenance` and not
+`orrery serve` provides. A `--read-only` daemon therefore has `maintenance` and not
 `maintenance.runtime`. A `target` other than this process's, or a token other than the one
 holding admission, is refused with `PROTOCOL_MESSAGE` ("Runtime target changed", "Another
 updater owns admission"). Once a runtime proof holds admission, the legacy `maintenance`
@@ -192,24 +192,24 @@ other method in the table is existing work.
 
 | Admission is closed by | New admission | Existing work |
 | --- | --- | --- |
-| a `maintenance` `prepare` hold, `ORCA_MAINTENANCE_TOKEN`, or a `held` runtime proof | refused | refused |
+| a `maintenance` `prepare` hold, `ORRERY_MAINTENANCE_TOKEN`, or a `held` runtime proof | refused | refused |
 | a `maintenance.runtime` `drain` still `draining` | refused | admitted |
-| a file at `ORCA_ADMISSION_FILE` | refused | refused |
+| a file at `ORRERY_ADMISSION_FILE` | refused | refused |
 | the durable new-admission gate | refused | admitted |
 | the durable existing-work gate | refused | refused |
 
 A drain keeps answers, resumes, continuations, receipt reconciliation and reads available,
-so that the existing work can finish. The two durable gates are callbacks `orca serve`
+so that the existing work can finish. The two durable gates are callbacks `orrery serve`
 derives from its update-window ownership
 ([`update-bootstrap.ts`](../cli/src/update-bootstrap.ts)); each closes independently of any
 token, and a gate that throws counts as closed.
 
-`orca serve` reads two environment variables for an update supervisor:
+`orrery serve` reads two environment variables for an update supervisor:
 
 | Variable | Effect |
 | --- | --- |
-| `ORCA_MAINTENANCE_TOKEN` | The daemon starts with admission already closed and held by this token, as if `maintenance` `prepare` had succeeded with it. Every wrapped method, and the daemon's own continuation recovery, waits until the same token sends `maintenance` `resume`. `maintenance.runtime` cannot take the hold over (its `prepare` and `drain` answer `blocked`), and any other token is refused. |
-| `ORCA_ADMISSION_FILE` | A path. While anything exists at it, every wrapped method is refused, `maintenance.runtime` answers `blocked` with `unavailable`, and no token can reopen admission. Removing the file lifts this gate. The Debian release tool ([`orca-release.py`](../../tools/deploy/orca-release.py)) starts the daemon with this pointing at its pending-activation record, so a daemon restarted mid-activation stays closed ([Updating](../../docs/UPDATING.md)). |
+| `ORRERY_MAINTENANCE_TOKEN` | The daemon starts with admission already closed and held by this token, as if `maintenance` `prepare` had succeeded with it. Every wrapped method, and the daemon's own continuation recovery, waits until the same token sends `maintenance` `resume`. `maintenance.runtime` cannot take the hold over (its `prepare` and `drain` answer `blocked`), and any other token is refused. |
+| `ORRERY_ADMISSION_FILE` | A path. While anything exists at it, every wrapped method is refused, `maintenance.runtime` answers `blocked` with `unavailable`, and no token can reopen admission. Removing the file lifts this gate. The Debian release tool ([`orrery-release.py`](../../tools/deploy/orrery-release.py)) starts the daemon with this pointing at its pending-activation record, so a daemon restarted mid-activation stays closed ([Updating](../../docs/UPDATING.md)). |
 
 ## Conventions the read methods share
 
@@ -267,14 +267,14 @@ resource check and audit class.
 The conditions use these words:
 
 - **store**: the daemon serves a store. Without one it answers `hello` alone.
-- **writable**: not `orca serve --read-only`. A read-only daemon has no control model and
+- **writable**: not `orrery serve --read-only`. A read-only daemon has no control model and
   omits every row that says so.
-- **token**: token authentication, the default `orca serve`. An explicit
+- **token**: token authentication, the default `orrery serve`. An explicit
   `--unauthenticated-loopback` daemon installs none of the rows that say so.
 - **identity**: the daemon has a workspace identity (`hello.identity`).
 - **generations**: configuration generations are wired, which is also what `config.apply`
   needs.
-- **operator**: token, identity and the operator projection sources, which `orca serve`
+- **operator**: token, identity and the operator projection sources, which `orrery serve`
   supplies.
 
 | Methods | Operation grant | Installed when |
@@ -283,7 +283,7 @@ The conditions use these words:
 | `runs.list`, `runs.get`, `runs.events`, `inputs.list`, `claims.list` | `runs.read` | store |
 | `artifacts.list`, `artifacts.get` | `artifacts.read` | store |
 | `workflows.list`, `workflows.get` | `workflows.read` | store |
-| `workflows.validateInputs` | `runs.start` | a workflow-input model; `orca serve` always has one |
+| `workflows.validateInputs` | `runs.start` | a workflow-input model; `orrery serve` always has one |
 | `config.get` | `config.read` | a configuration model |
 | `plans.list`, `plan.get`, `items.list`, `schedule.get`, `schedule.explain`, `dependencies.list`, `risks.list`, `decisions.list`, `journal.list` | `plan.read` | the read model has a plan |
 | `subscribe`, `unsubscribe` | any authenticated principal | an engine feed; answered on the socket only |
@@ -313,7 +313,7 @@ The conditions use these words:
 | `operator.config` | `config.read` | operator, a configuration status source |
 | `operator.preflight` | `runs.start` | operator, generations |
 | `operator.artifact` | `artifacts.read` and `runs.read` | operator, an artifact source |
-| `operator.hostResources` | `host.telemetry.read` | token, identity, an injected host-resource source; `orca serve` injects none |
+| `operator.hostResources` | `host.telemetry.read` | token, identity, an injected host-resource source; `orrery serve` injects none |
 | `operator.submitRequest` | `runs.start` and `plan.write` | operator, writable, the Request submission and admission retry services |
 | `operator.admitRun`, `operator.admission`, `operator.reconcileAdmission` | `runs.start` | operator, writable, the admission retry service |
 | `operator.cancel` | `runs.control` | operator, writable |
@@ -336,13 +336,13 @@ caller holding the grant in the last.
 
 | Capability | Advertised when | Shown to a caller holding |
 | --- | --- | --- |
-| `runs.read` | the embedder lists it; `orca serve` always does | `runs.read` |
-| `runs.subscribe` | the embedder lists it; `orca serve` always does | `runs.read` |
+| `runs.read` | the embedder lists it; `orrery serve` always does | `runs.read` |
+| `runs.subscribe` | the embedder lists it; `orrery serve` always does | `runs.read` |
 | `runs.control` | writable | any of `runs.control`, `runs.start`, `inputs.answer`, `claims.release` |
 | `plan.read` | the read model has a plan | `plan.read` |
 | `plan.write` | writable, with a plan | `plan.write` |
 | `workflows.validateInputs` | its method is installed | `runs.start` |
-| `inputs.live` | the control model has live input (writable token `orca serve`) | `inputs.answer` |
+| `inputs.live` | the control model has live input (writable token `orrery serve`) | `inputs.answer` |
 | `runs.admit`, `admissions.get`, `admissions.reconcile` | the three methods are installed | `runs.start` |
 | `runs.continue`, `continuations.reconcile` | their methods are installed | `runs.control` |
 | `continuations.get` | its method is installed | `runs.read` |
@@ -363,7 +363,7 @@ There is no capability for the read methods beyond `runs.read`, for `config.*`,
 
 ```ts
 params: { client: string; protocol: { major, minor } }
-result: { protocol, orcaVersion, storeDir?, processId?, identity?: { workspaceId; instanceId };
+result: { protocol, orreryVersion, storeDir?, processId?, identity?: { workspaceId; instanceId };
           capabilities: DaemonCapability[]; methods?: string[] }
 ```
 
@@ -382,7 +382,7 @@ the client's. Otherwise [it refuses](../daemon/src/methods.ts#L366-L375) with
 `details: { client, daemon }`, both `{ major, minor }`. It never answers
 `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
-**`methods` is the check that matters, not `capabilities`.** `orca serve --read-only` leaves
+**`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
 the control methods out of the dispatch table *and* out of `methods`, and drops
 `runs.control` from `capabilities`. For a caller holding the relevant operation grant,
 an omitted control method answers `PROTOCOL_METHOD`. A caller lacking the known
@@ -391,7 +391,7 @@ operation's grant can receive `AUTH_FORBIDDEN` first: the
 [method lookup](../daemon/src/server.ts#L202-L203) in `dispatch`. Discovery lets a client
 hide an unavailable action; it does not bypass authorization.
 
-> **A lease and caller authority are separate.** Default `orca serve` authenticates
+> **A lease and caller authority are separate.** Default `orrery serve` authenticates
 > bearer credentials and enforces operation/resource authority. Explicit
 > loopback-unauthenticated compatibility is the older local-trust mode; it is not the
 > default. The per-run lease prevents competing execution writers and does not replace
@@ -518,7 +518,7 @@ graph.
 ```ts
 params: { runId; after?: number; before?: number; types?: string[]; stepRunId?: string;
           limit = 200 }
-result: { events: OrcaEvent[]; nextCursor?; prevCursor?; hasMore; lastSeq; asOf }
+result: { events: OrreryEvent[]; nextCursor?; prevCursor?; hasMore; lastSeq; asOf }
 ```
 
 `after` walks forward from a sequence number, `before` takes the `limit` events immediately
@@ -560,7 +560,7 @@ approve something the app could not show them, so those travel with the card.
 `waiting` is the one number the title bar shows.
 
 **`options` carries the whole `GateOption` as of protocol 1.4** — `{ id, label, consequence?,
-destructive? }`, the model's own shape (`@orca/core/schemas`). It used to be `string[]`
+destructive? }`, the model's own shape (`@orrery/core/schemas`). It used to be `string[]`
 holding the ids, which let a client answer a gate it could not render: no label, no
 consequence clause, and no `destructive` flag, which is a safety property and not a
 decoration. `id` is still the selected answer — `inputs.answer` takes an option id, a
@@ -617,7 +617,7 @@ result: { claims: ClaimView[]; asOf }
 Oldest first. A claim is `workItemId`, `workItem?`, `branch`, `stepRunId?`, `claimedAt` and
 its `owner`: `runId`, `name?`, `status`, `missing` (no log for that run any more, shown as
 `stale`), and `releasable` — true when the owning run cannot resume, which is exactly when
-`orca claims release` does not need `--force`.
+`orrery claims release` does not need `--force`.
 
 ### `artifacts.list` — the artifact index, filtered
 
@@ -644,7 +644,7 @@ result: { artifact: ArtifactView; text?: string; omitted?: { reason; detail }; a
 ```
 
 Address it by `artifactId`, or by the (`runId`, `name`, `version?`) triple a deep link
-carries (`orca://artifact/spec.md@v3`); without a `version`, the latest of that name. Giving
+carries (`orrery://artifact/spec.md@v3`); without a `version`, the latest of that name. Giving
 both addresses, or neither, is `PROTOCOL_MESSAGE`.
 
 `text` is present exactly when `omitted` is absent. A body is declined rather than served
@@ -665,8 +665,8 @@ result: { config: ConfigDocumentView; permissions: ConfigDocumentView;
 ```
 
 A read, answered by a `--read-only` daemon (#174, #266). **Two** documents, because ADR 0009
-moved written permission grants out of the YAML: `config` is `orca.config.yaml` and
-`permissions` is `orca.permissions.json` beside it. A `ConfigDocumentView` is
+moved written permission grants out of the YAML: `config` is `orrery.config.yaml` and
+`permissions` is `orrery.permissions.json` beside it. A `ConfigDocumentView` is
 `{ document, path, exists, revision, text, parsed? }` — `revision` is the sha256 of the bytes
 (`""` when the file is not there), `text` the bytes verbatim, and `parsed` the document as
 YAML/JSON read it, *before* schema defaults, which is what a form binds to.
@@ -678,7 +678,7 @@ authenticates and authorizes HTTP/WS before projection. Grant raw config reads o
 callers trusted with these bytes, including environment values. The MCP operator's
 redacted effective-config projection is a separate contract, not editable raw text.
 
-`schema` describes `OrcaConfigSchema`, walked at runtime rather than written out by hand:
+`schema` describes `OrreryConfigSchema`, walked at runtime rather than written out by hand:
 `{ path, type, enum?, required, default?, help? }` per field, with an array's element type
 written once as `hosts[]` and a discriminated union flattened — every branch's fields at one
 path, the discriminators merged into one `enum`, and a field only some branches have marked
@@ -715,7 +715,7 @@ edits to a field was meant. A schema failure is `CONFIG_INVALID` with `details.e
 by dotted path (`hosts[1].type`), so a form places each message on the field it belongs to;
 `validateOnly` reports the same list instead of throwing and writes nothing.
 
-The sidecar write goes through the writer in `@orca/agents`, under its `link()` lock and in
+The sidecar write goes through the writer in `@orrery/agents`, under its `link()` lock and in
 its fixed key order, so an operator's save and a run answering "always" both land. It is
 therefore *canonicalised* rather than stored verbatim — the one place `text` does not round
 trip byte for byte. A `permissions` document carrying a `default` is refused: answering one
@@ -782,7 +782,7 @@ entry: `ready` with scores and reasons, `waiting` with one line per unmet depend
 with the level and the reason, `unschedulable`, `waves`, `criticalPath`, `cycles`, the risk
 summary and the open decisions.
 
-`schedule.explain` returns the lines `orca plan explain <slug>` prints, in the same order and
+`schedule.explain` returns the lines `orrery plan explain <slug>` prints, in the same order and
 word for word — `core`'s `explainWorkItem`, then one line per dependency and one per risk that
 names the item. They are strings on purpose: giving a client the parts to re-sentence would
 let the popover and the terminal disagree about why an item is blocked, which is the one thing
@@ -819,7 +819,7 @@ result: { entries: PlanJournalEntryView[]; nextCursor?; prevCursor?; hasMore; la
 Exactly `runs.events`'s cursor semantics over the plan journal's per-plan sequence: `after`
 walks forward, `before` walks back to the `limit` entries immediately preceding one, both
 read oldest first, and giving both is an error. An entry carries its `payload` as the journal
-recorded it plus `summary`, the one-line rendering `orca plan journal` prints.
+recorded it plus `summary`, the one-line rendering `orrery plan journal` prints.
 
 ## The push channel
 
@@ -869,7 +869,7 @@ own section below.
 - **`input.invalidated`** — `subscriptionId`, `runId`, exact live `target` and `at`;
   owner-local live callback invalidation. Re-read `inputs.list`
   for current availability. Losing the callback/lease does not fabricate a run event.
-- **`event.appended`** — the raw `OrcaEvent`, for a timeline that renders events rather than
+- **`event.appended`** — the raw `OrreryEvent`, for a timeline that renders events rather than
   state. **Excludes `agent.update` events**, which arrive coalesced instead, so agent output
   is never shipped twice.
 - **`agent.changed`** — `at` and the whole `AgentView`. No `runId`, no `seq`, no replay.
@@ -969,7 +969,7 @@ New in **1.7** (#174, #266), and it follows `agent.changed` in every respect: st
 subscriptions only, no `runId`, no `seq`, nothing to replay — a client reconnecting re-reads
 `config.get`.
 
-Both writers announce. A successful `config.set` sends one, and so does ORCA writing the
+Both writers announce. A successful `config.set` sends one, and so does Orrery writing the
 sidecar itself when an `inputs.answer` with `always` appends a standing grant, because a
 configuration screen that only heard about its own writes would show a policy that stopped
 being true the moment a run answered a prompt (ADR 0009: the sidecar is meant to be read).
@@ -1043,7 +1043,7 @@ result: { requestId; runId; answer; permission?; run?; asOf }
 For a durable workflow gate, `resume` re-drives the run under this daemon's lease and
 returns once it is parked again or finished, so `run` is a settled status rather than
 a snapshot mid-flight. `resume: false` records the durable answer without resuming,
-as with `orca answer --no-resume`.
+as with `orrery answer --no-resume`.
 
 For a live permission callback, copy the selected input's `input.live.target` into
 the answer's `live` field. The [read wrapper](src/live-input.ts#L15-L18) is `{ target, state }`;
@@ -1060,7 +1060,7 @@ Answering a *permission* ask allow-once / allow-always / deny is: the allow opti
 the allow option's id plus `always: { decision: "allow" }`; the reject option's id. The
 standing rule an "always" answer implies is appended to the workspace permission sidecar
 (ADR 0009) and `permission` carries `recordAlwaysDecision`'s own `rules` / `added` /
-`alreadyPresent` / `refused` **verbatim** — a button that promises "ORCA will not ask again"
+`alreadyPresent` / `refused` **verbatim** — a button that promises "Orrery will not ask again"
 has to be able to check whether that is true, and `refused` is the case where it is not.
 
 `always.decision` is stated by the client rather than inferred from the option id, because
@@ -1125,8 +1125,8 @@ If another one is active the launch is refused with `CONFIG_STALE` ("active conf
 changed; refresh before launching"), and a daemon without configuration generations
 refuses the guard with `NOT_SUPPORTED`.
 
-**Under default `orca serve`, `runs.start` is a durable admission.** Where retry admission
-is wired, which a writable token-mode `orca serve` does, `runs.start` goes through the
+**Under default `orrery serve`, `runs.start` is a durable admission.** Where retry admission
+is wired, which a writable token-mode `orrery serve` does, `runs.start` goes through the
 same admission as [`runs.admit`](#runsadmit--admissionsget--admissionsreconcile--durable-direct-admission),
 under the same `run.admit` operation kind, and then waits as it always has:
 
@@ -1296,7 +1296,7 @@ Not guarded by a run lease, because a plan is not a run: what serialises them is
 one `PlanService` instance's in-memory per-plan queue. Per-file locks protect document
 updates, but the document and journal writes are separate persistence operations, not
 a cross-process transaction. Each write journals with
-`PlanOrigin { kind: "human", actor: "daemon" }` — the same shape `orca plan` writes with
+`PlanOrigin { kind: "human", actor: "daemon" }` — the same shape `orrery plan` writes with
 `actor: "cli"`. The journal is the audit trail, and "a human, through the daemon" is the
 honest entry: these only ever run because a person pressed something.
 
@@ -1331,7 +1331,7 @@ which it will be, so a confirmation can be honest before the call rather than af
 `note` is what releasing did *not* fix: the claim decides who may launch the item, but the
 item's own status is projected from the owning run's log, and a dead run's log never moves
 on — so an item left `in-progress` is still treated as running by the scheduler. It is the
-same sentence `orca claims release` prints.
+same sentence `orrery claims release` prints.
 
 ## The agent methods
 
@@ -1355,7 +1355,7 @@ Every *configured* agent in config order, contacted or not. `AgentView`: `id`, `
 `lastError?`. `hostType` is absent only when the host has left the config under the agent —
 the transport is not guessed. `kind` is the product the command starts, read from the
 command's file name by `agentKindOf` (`claude`, `codex`, `gemini`, `copilot`, `cline`,
-`opencode`, `pi`), `orca-daemon` for a delegating agent, or `custom`; a plain string, so a
+`opencode`, `pi`), `orrery-daemon` for a delegating agent, or `custom`; a plain string, so a
 newer daemon's kind parses. `command` is the configured executable only: no argument or
 environment value is on this view. Health is in-process and does not
 survive a restart, so a freshly started daemon says `unknown` for all of them rather than
@@ -1363,7 +1363,7 @@ claiming `ok`; `degraded` means the handshake worked but only after one failed, 
 deliberately no latency rule.
 
 **Two timestamps, because they answer different questions (#227).** `lastHandshakeAt` is when
-ORCA last *established* a connection — what `state`, `roundTripMs` and `consecutiveFailures`
+Orrery last *established* a connection — what `state`, `roundTripMs` and `consecutiveFailures`
 are all about. `lastSeenAt` is when the agent last said anything, and it moves with its
 output. A per-run pooled session handshakes once and then talks for an hour, so one timestamp
 would have to choose between "the connection is an hour old" and "it spoke a second ago".
@@ -1383,7 +1383,7 @@ daemon's own process, so what it proves is that *the daemon* can reach the agent
 `agent.changed` afterwards rather than leaving the caller to re-list. A failed handshake is a
 result and not an error envelope: "down, and here is why" is what the caller asked.
 
-`orca ping <agentId>` calls this when a daemon answers on the configured address, and
+`orrery ping <agentId>` calls this when a daemon answers on the configured address, and
 otherwise falls back to an in-process handshake — saying, in those words, that it recorded
 nothing (#225).
 
@@ -1392,7 +1392,7 @@ nothing (#225).
 Sixteen `operator.*` methods, six reads and ten mutation aliases, are a bounded and
 allowlisted surface over the methods above for non-UI clients; the
 [MCP operator](../../docs/mcp-operator.md) is built on them. They exist only on a token-mode
-daemon with a workspace identity and the operator projection sources, which `orca serve`
+daemon with a workspace identity and the operator projection sources, which `orrery serve`
 supplies; `operator.hostResources` needs an injected host-resource source instead. Every
 one but `operator.discover` takes `target: { workspaceId, instanceId }`,
 which must equal `hello.identity`; any other is `RUN_STATE` "Target changed; discover the
@@ -1405,7 +1405,7 @@ authority it had when it connected. See [schemas](src/operator-reads.ts) and
 
 ```ts
 operator.discover    params: {}
-                     result: { target; protocol; orcaVersion; principalId; authentication: "credential";
+                     result: { target; protocol; orreryVersion; principalId; authentication: "credential";
                                scope: { runs; workflows; permissions }; operations: string[];
                                collections: string[]; asOf }
 operator.page        params: { target; collection; runId?; workflowId?; workflowVersion?; stepRunId?;
@@ -1433,7 +1433,7 @@ filter as `hello.methods`) and which `collections` it may page. `operator.prefli
 resolves a launch against the active generation, with no side effects, and returns the guards
 (`workflowVersion`, `expectedWorkflowRevision`, `expectedConfigGeneration`) that
 `operator.admitRun` and `operator.submitRequest` require. `operator.hostResources` is the
-advisory host read in [host resources](../../docs/host-resources.md); `orca serve` does not
+advisory host read in [host resources](../../docs/host-resources.md); `orrery serve` does not
 mount it.
 
 `operator.page` reads one collection. Its grant is checked before its params are validated:

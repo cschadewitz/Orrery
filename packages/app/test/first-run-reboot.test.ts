@@ -4,8 +4,8 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { PROTOCOL_VERSION, type HelloResult } from "@orca/protocol";
-import { acquireFirstRunFence, fenceDirectory } from "@orca/protocol/first-run-fence";
+import { PROTOCOL_VERSION, type HelloResult } from "@orrery/protocol";
+import { acquireFirstRunFence, fenceDirectory } from "@orrery/protocol/first-run-fence";
 import { firstRunRequiresExplicitContinuationRecovery } from "../../cli/src/first-run-recovery-fence.js";
 import type { DaemonClient } from "../src/client/daemon-client.js";
 import {
@@ -21,8 +21,8 @@ import { syntheticFirstRunWriter } from "./fixtures/synthetic-first-run-writer.j
 
 // A restart, as the fence observes it: the same host, a new boot identity.
 const restart = vi.hoisted(() => ({ boot: undefined as { bootId?: string; hostHash?: string } | undefined }));
-vi.mock("@orca/protocol/first-run-fence", async (original) => {
-  const actual = await original<typeof import("@orca/protocol/first-run-fence")>();
+vi.mock("@orrery/protocol/first-run-fence", async (original) => {
+  const actual = await original<typeof import("@orrery/protocol/first-run-fence")>();
   return { ...actual, fenceBoot: () => ({ ...actual.fenceBoot(), ...restart.boot }) };
 });
 const restarted = () => {
@@ -37,7 +37,7 @@ afterEach(async () => {
 /** A prepared selection whose Connect reserves the way Workspace does, with a synthetic authenticated child. */
 async function rig() {
   // Under the checkout: the lifetime fence refuses tmpfs volumes.
-  const root = await mkdtemp(join(process.cwd(), ".orca-reboot-test-"));
+  const root = await mkdtemp(join(process.cwd(), ".orrery-reboot-test-"));
   roots.push(root);
   const home = join(root, "home"),
     project = join(root, "project"),
@@ -50,10 +50,10 @@ async function rig() {
   run("-c", "user.name=F", "-c", "user.email=f@example.invalid", "commit", "--allow-empty", "--no-gpg-sign", "-m", "f");
   const hello: HelloResult = {
     protocol: PROTOCOL_VERSION,
-    orcaVersion: "fixture",
+    orreryVersion: "fixture",
     capabilities: ["runs.read", "runs.control", "runs.subscribe"],
     identity: { workspaceId: randomUUID(), instanceId: randomUUID() },
-    storeDir: join(workspace, ".orca"),
+    storeDir: join(workspace, ".orrery"),
     processId: 123,
   };
   const client = {
@@ -173,19 +173,19 @@ it("refuses another host, a replaced store and an unattested store, and detects 
   await expect(end()).rejects.toThrow("was not marked ended");
   restarted();
   // The same store evidence as same-boot recovery: the attested writer's store, never a replacement.
-  await rename(join(f.workspace, ".orca"), join(f.workspace, "retained-store"));
-  await mkdir(join(f.workspace, ".orca"));
+  await rename(join(f.workspace, ".orrery"), join(f.workspace, "retained-store"));
+  await mkdir(join(f.workspace, ".orrery"));
   await expect(end()).rejects.toThrow("was not marked ended");
   expect(await attemptFiles(f.workspace)).not.toContain(REBOOT_SETTLEMENT);
   const fresh = await rig();
   restart.boot = undefined;
   const claimOnly = reserveFirstRunOwnership(fresh.workspace);
-  await mkdir(join(fresh.workspace, ".orca"));
+  await mkdir(join(fresh.workspace, ".orrery"));
   restarted();
   const { reservationId } = inspectFirstRunOwnership(fresh.workspace, true).latest!;
   // A store created after the claim without writer attestation stays uncertain.
   await expect(endPreviousBootSession(fresh.workspace, reservationId, () => {})).rejects.toThrow("not marked ended");
-  await rm(join(fresh.workspace, ".orca"), { recursive: true });
+  await rm(join(fresh.workspace, ".orrery"), { recursive: true });
   await endPreviousBootSession(fresh.workspace, reservationId, () => {});
   expect(() => claimOnly.check()).toThrow("reconciliation");
   const file = join(fresh.workspace, OWNERSHIP_DIRECTORY, "000001", REBOOT_SETTLEMENT);

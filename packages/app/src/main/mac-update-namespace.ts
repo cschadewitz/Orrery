@@ -11,7 +11,7 @@ import {
   updateWindowResettable,
   type UpdateWindowDurability,
   type UpdateWindowState,
-} from "@orca/protocol/update-window";
+} from "@orrery/protocol/update-window";
 import { loadDiagnosticsAddon } from "./diagnostics/native-addon.js";
 import type { NativeStorageBackend } from "./diagnostics/native-storage.js";
 
@@ -98,7 +98,7 @@ export async function provisionMacUpdateNamespace(
   const guards = await Promise.all(
     protectedRoots.map(async (root) => {
       try {
-        await lstat(join(root, ".orca-update-window.json"));
+        await lstat(join(root, ".orca-update-window.json")); // rename-keep: the update-window guard the release being updated from writes (protocol update-window.ts)
         return true;
       } catch (error) {
         if (missing(error)) return false;

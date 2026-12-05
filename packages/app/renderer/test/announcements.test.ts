@@ -9,7 +9,7 @@
  * `a11y-sweep.test.tsx`.
  */
 import { describe, expect, it } from "vitest";
-import type { RunChangedParams, StepChangedParams } from "@orca/protocol";
+import type { RunChangedParams, StepChangedParams } from "@orrery/protocol";
 import {
   EMPTY_ANNOUNCER,
   MAX_REMEMBERED_STEPS,

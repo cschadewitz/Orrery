@@ -12,18 +12,18 @@ import {
   type CommandOptions,
   type CommandResult,
   type OpenSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   FakeClock,
-  OrcaError,
-  parseOrcaConfig,
+  OrreryError,
+  parseOrreryConfig,
   parseWorkflow,
   TemplateRegistry,
   validateWorkflow,
   WorkflowRegistry,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const workflow = `
 id: cmd
@@ -48,7 +48,7 @@ edges: [{ from: s, to: test }, { from: test, to: fix }, { from: fix, to: e }]
 const SECRET = "ghp_command-step-synthetic-secret-1180";
 
 function setup(result: CommandResult | undefined) {
-  const config = parseOrcaConfig({ agents: [{ id: "codex", command: "unused", roles: ["coder"] }] });
+  const config = parseOrreryConfig({ agents: [{ id: "codex", command: "unused", roles: ["coder"] }] });
   const workflows = new WorkflowRegistry();
   workflows.register(parseWorkflow(workflow));
   const stores = memoryStores();
@@ -172,7 +172,7 @@ describe("a command step (#1180)", () => {
   ] as const)(
     "records on the stopped step whether the command's stop was %s, without running anything more",
     async (cancel, stopReason) => {
-      const config = parseOrcaConfig({ agents: [{ id: "codex", command: "unused", roles: ["coder"] }] });
+      const config = parseOrreryConfig({ agents: [{ id: "codex", command: "unused", roles: ["coder"] }] });
       const workflows = new WorkflowRegistry();
       workflows.register(parseWorkflow(workflow));
       const stores = memoryStores();
@@ -206,7 +206,7 @@ describe("a command step (#1180)", () => {
               return new Promise<CommandResult>((_resolve, reject) =>
                 options?.signal?.addEventListener("abort", () =>
                   reject(
-                    new OrcaError("CANCELLED", "stopped", {
+                    new OrreryError("CANCELLED", "stopped", {
                       cancel,
                       ...(cancel === "unconfirmed" ? { reason: "codex-cancel-unconfirmed" } : {}),
                     }),

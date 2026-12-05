@@ -4,20 +4,20 @@
  * installed there, written with `config.set { edits }` and activated with `config.apply` on the
  * server's daemon, so the person never edits or pastes YAML on the host.
  *
- * Over the pinned ssh the setup already uses, the server's own ORCA CLI issues a short-lived
+ * Over the pinned ssh the setup already uses, the server's own Orrery CLI issues a short-lived
  * credential for this one change (`auth issue … --expires-at` in 15 minutes, a label of its
  * own); this computer uses it through the same tunnel's forwarded daemon port, and revokes it
  * the same way when done, whatever happened. The token is never printed, logged or stored.
  * The ssh login is the server account itself, so this grants nothing that login could not do.
  *
- * The edits are planned by `@orca/protocol`'s `workspacePlan`, `agentEntryPlan` and
+ * The edits are planned by `@orrery/protocol`'s `workspacePlan`, `agentEntryPlan` and
  * `workflowCopyPlan`, the same plans the app's Config surface offers, each against the document as
  * the one before leaves it. Workflows copied from this computer's workspace (#1235) go to
  * `copied/` in the server root over the same pinned ssh first, only once the daemon runs its saved
  * configuration and only when every file they need arrived intact; the edits then list them.
  */
 import { randomBytes } from "node:crypto";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import {
   agentEntryPlan,
   ConfigApplyResultSchema,
@@ -33,8 +33,8 @@ import {
   TemplateCatalogSchema,
   workflowCopyPlan,
   WorkflowsListResultSchema,
-} from "@orca/protocol";
-import type { RemoteResult } from "@orca/protocol/remote-access";
+} from "@orrery/protocol";
+import type { RemoteResult } from "@orrery/protocol/remote-access";
 import {
   copiedTemplatePath,
   serverTemplateDigests,
@@ -42,7 +42,7 @@ import {
   type WorkflowCatalog,
   type WorkflowCopyResult,
   type WorkflowFileCopy,
-} from "@orca/protocol/server-workflows";
+} from "@orrery/protocol/server-workflows";
 
 /** What a server-config change asks for. */
 export interface ServerConfigWants {
@@ -132,7 +132,7 @@ export type ServerConfigChange = { left: string[] } &
 export type ServerConfigOutcome = ServerConfigChange & { credential: CredentialCleanup };
 
 /** The principal the short-lived credential answers for, and its label prefix. */
-const PRINCIPAL = "orca-host-setup";
+const PRINCIPAL = "orrery-host-setup";
 const LIFETIME_MS = 15 * 60_000;
 /**
  * All this change needs: read the config, and save and apply it; and to copy workflows, list the
@@ -149,7 +149,7 @@ export async function applyServerConfig(input: {
   exec: (command: readonly string[], timeoutMs?: number) => Promise<RemoteResult>;
   /** The tunnel's forwarded daemon address, `http://127.0.0.1:<port>`. */
   url: string;
-  /** The server's managed launcher (its ORCA CLI). */
+  /** The server's managed launcher (its Orrery CLI). */
   serverCommand: string;
   wants: ServerConfigWants;
   /** Test seams. */
@@ -158,12 +158,12 @@ export async function applyServerConfig(input: {
 }): Promise<ServerConfigOutcome> {
   const target = new URL(input.url);
   if (target.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(target.hostname))
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
       "The server's daemon is reached only through the ssh tunnel's loopback port.",
     );
   target.pathname = "/rpc";
-  const label = `orca-host-setup-${randomBytes(8).toString("hex")}`;
+  const label = `orrery-host-setup-${randomBytes(8).toString("hex")}`;
   const expiresAt = new Date((input.now?.() ?? new Date()).getTime() + LIFETIME_MS).toISOString();
   const issued = await input.exec(
     [
@@ -185,9 +185,9 @@ export async function applyServerConfig(input: {
   const credential = issued.code === 0 ? issuedCredential(issued.stdout) : undefined;
   if (credential && credential.principal !== PRINCIPAL) await revoke(input, credential.id);
   if (!credential || credential.principal !== PRINCIPAL)
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
-      "The server's ORCA command line did not issue the credential for this change. Nothing was changed there.",
+      "The server's Orrery command line did not issue the credential for this change. Nothing was changed there.",
     );
   const { token, id: credentialId } = credential;
   const call = async <T>(method: string, params: unknown, schema: { parse(value: unknown): T }): Promise<T> => {
@@ -199,9 +199,9 @@ export async function applyServerConfig(input: {
       redirect: "manual",
     });
     const message = ResponseMessageSchema.safeParse(await response.json().catch(() => undefined));
-    if (!message.success) throw new OrcaError("CONFIG_INVALID", `The server's daemon did not answer ${method}.`);
+    if (!message.success) throw new OrreryError("CONFIG_INVALID", `The server's daemon did not answer ${method}.`);
     if (!message.data.ok)
-      throw new OrcaError("CONFIG_INVALID", `The server's daemon refused ${method}: ${message.data.error.message}`);
+      throw new OrreryError("CONFIG_INVALID", `The server's daemon refused ${method}: ${message.data.error.message}`);
     return schema.parse(message.data.result);
   };
   const cleanup = async (): Promise<CredentialCleanup> =>
@@ -213,7 +213,7 @@ export async function applyServerConfig(input: {
     // The failure is reported as it was, with whether its credential is gone.
     const gone = await cleanup();
     if (gone.revoked || !(error instanceof Error)) throw error;
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
       `${error.message} The credential this change used could not be confirmed revoked; it expires at ${gone.expiresAt}.`,
       {},
@@ -289,7 +289,7 @@ async function copyWorkflows(
                 offer.templates.some((used) => used.id === template.id) &&
                 copiedTemplatePath(wants.root, template.id, template.sha256) === dest,
             );
-      if (!file) throw new OrcaError("CONFIG_INVALID", `No file on this computer is the one planned for ${dest}.`);
+      if (!file) throw new OrreryError("CONFIG_INVALID", `No file on this computer is the one planned for ${dest}.`);
       files.set(dest, { file: file.file, sha256: file.sha256, dest });
     }
     edits.push(...plan.edits);

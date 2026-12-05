@@ -4,7 +4,7 @@
  * preflight select the same definition by version and content revision.
  */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost } from "@orca/agents";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
 import {
   FakeClock,
   parseWorkflow,
@@ -12,9 +12,9 @@ import {
   validateWorkflowInputs,
   WorkflowRegistry,
   type WorkflowDefinition,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput, workflowRevision } from "@orca/engine";
-import { memoryStores, type Stores } from "@orca/store";
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput, workflowRevision } from "@orrery/engine";
+import { memoryStores, type Stores } from "@orrery/store";
 
 function make(stores: Stores, ...yamls: string[]) {
   const workflows = new WorkflowRegistry();

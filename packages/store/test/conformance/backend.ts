@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ZodType } from "zod";
-import { FakeClock } from "@orca/core";
+import { FakeClock } from "@orrery/core";
 import {
   fileStores,
   FILE_STORE_CAPABILITIES,
@@ -21,7 +21,7 @@ import {
   type DocumentStore,
   type StoreCapabilityMatrix,
   type Stores,
-} from "@orca/store";
+} from "@orrery/store";
 
 /** One empty store root, opened as often as a test needs. */
 export interface BackendInstance {
@@ -69,7 +69,7 @@ export const fileBackend: ConformanceBackend = {
   capabilities: FILE_STORE_CAPABILITIES,
   async create() {
     const clock = new FakeClock();
-    const dir = await mkdtemp(join(tmpdir(), "orca-conformance-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-conformance-"));
     return {
       clock,
       dir,
@@ -90,7 +90,7 @@ export const sqliteBackend: ConformanceBackend = {
   capabilities: SQLITE_STORE_CAPABILITIES,
   async create() {
     const clock = new FakeClock();
-    const dir = await mkdtemp(join(tmpdir(), "orca-conformance-sqlite-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-conformance-sqlite-"));
     const handles: { close(): void }[] = [];
     return {
       clock,

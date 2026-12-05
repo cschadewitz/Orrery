@@ -85,7 +85,7 @@ it("retains Linux prerequisite refusals, smoke/type proof and native restart acc
     expect(check.run).toContain("unshare --user --map-root-user true");
     expect(check.run).toContain("exit 1");
     const commands = job.steps.map(({ run }) => run ?? "").join("\n");
-    expect(commands).not.toMatch(/--no-sandbox|ORCA_SMOKE_NO_SANDBOX/);
+    expect(commands).not.toMatch(/--no-sandbox|ORRERY_SMOKE_NO_SANDBOX/);
   }
   expect(workflow.jobs.smoke.steps.some(({ run }) => run === "xvfb-run -a pnpm run app:smoke")).toBe(true);
   for (const command of [
@@ -106,7 +106,7 @@ it("runs the layout check on a GitHub-hosted runner only, so its installs never 
   expect(run).toContain("pnpm run app:layout");
   // The Chromium sandbox stays on: a scoped userns exception, never --no-sandbox.
   expect(layout.steps.some(({ name }) => name === "Prepare a GitHub-hosted Linux runner")).toBe(true);
-  expect(JSON.stringify(layout)).not.toContain("ORCA_SMOKE_NO_SANDBOX");
+  expect(JSON.stringify(layout)).not.toContain("ORRERY_SMOKE_NO_SANDBOX");
   // And nothing in the self-hosted-capable smoke job runs it or installs for it.
   expect(JSON.stringify(workflow.jobs.smoke)).not.toContain("app:layout");
 });
@@ -116,5 +116,5 @@ it("runs the Windows layout check on a fresh GitHub-hosted Windows VM, never a p
   expect(layout["runs-on"]).toBe("windows-latest");
   expect(layout.needs).toBeUndefined();
   expect(layout.steps.find(({ name }) => name === "Layout check").run).toContain("pnpm run app:layout");
-  expect(JSON.stringify(layout)).not.toContain("ORCA_SMOKE_NO_SANDBOX");
+  expect(JSON.stringify(layout)).not.toContain("ORRERY_SMOKE_NO_SANDBOX");
 });

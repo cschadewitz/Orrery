@@ -1,5 +1,5 @@
 /** Validated workflow-draft RPC caller for main's pinned IPC handoff; accepts only the closed method inventory. */
-import { WORKFLOW_DRAFT_METHOD_CONTRACTS } from "@orca/protocol";
+import { WORKFLOW_DRAFT_METHOD_CONTRACTS } from "@orrery/protocol";
 import type { WorkflowDraftMethodName } from "../workflow-draft-bridge.js";
 import type { DaemonClient } from "./daemon-client.js";
 export async function callWorkflowDraft(

@@ -2,7 +2,7 @@ import { fork, type ChildProcess } from "node:child_process";
 import { afterAll } from "vitest";
 import { compileRetryWorker } from "./compiled-worker.js";
 import type { RetryResult, DirectAdmissionResult } from "../../../core/src/model/admission-retry.js";
-import type { SubmissionResult } from "@orca/core";
+import type { SubmissionResult } from "@orrery/core";
 import type { AdmissionKind, Boundary } from "./fixture.js";
 
 export type Result = RetryResult<DirectAdmissionResult | SubmissionResult>;

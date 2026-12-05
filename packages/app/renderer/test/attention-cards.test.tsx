@@ -11,8 +11,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { NotificationMessage, OpenInputView } from "@orca/protocol";
-import type { ConnectionState } from "@orca/design";
+import type { NotificationMessage, OpenInputView } from "@orrery/protocol";
+import type { ConnectionState } from "@orrery/design";
 import { type JSX } from "react";
 import { cardName } from "../src/attention/answer-card.js";
 import { PERMISSION_NOTE_REACH } from "../src/attention/permission-card.js";

@@ -4,12 +4,12 @@
  *
  * They are on the Config surface because there is no settings screen separate from Config
  * — "one place to look" (docs/design/10-information-architecture.md) — and they are a
- * section of their own, labelled, because they are not ORCA's configuration at all. They
+ * section of their own, labelled, because they are not Orrery's configuration at all. They
  * are about the person using this app, they live in a file under the Electron user-data
  * directory, and a workspace cloned onto another machine takes none of them with it.
  *
  * **They save immediately and have no draft.** The save bar exists because writing
- * `orca.config.yaml` is a change to how the workspace runs, worth validating and worth
+ * `orrery.config.yaml` is a change to how the workspace runs, worth validating and worth
  * being able to discard. Choosing a dark theme is not that: it is a thing a person does to
  * their own window and sees happen. A Save button here would imply the choice had not taken
  * effect, while it plainly had.
@@ -37,7 +37,7 @@
  * somebody chose and absent is what "default" means (#276).
  */
 import { useEffect, useReducer, useState, type JSX } from "react";
-import type { Density } from "@orca/design";
+import type { Density } from "@orrery/design";
 import { THEME_PREFERENCES, type ThemePreference } from "../../../src/preferences/schema.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useAppearance } from "../appearance-context.js";
@@ -63,7 +63,7 @@ const ALERT_TIERS = [
  * Whether this run of the app has the experimental `tailnet-hosts` feature on: main decides at
  * start (from these preferences), and the bridge offers its tailnet methods only then.
  */
-const tailnetHostsRunning = typeof window !== "undefined" && window.orca?.remotes?.enrollFromTailnet !== undefined;
+const tailnetHostsRunning = typeof window !== "undefined" && window.orrery?.remotes?.enrollFromTailnet !== undefined;
 
 export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.Element {
   const appearance = useAppearance();
@@ -79,13 +79,13 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
   const choose = (patch: Parameters<typeof appearance.set>[0]): void => appearance.set(patch);
 
   return (
-    <section className="orca-config__section" aria-label="App preferences">
+    <section className="orrery-config__section" aria-label="App preferences">
       <Text style="heading" as="h2">
         App
       </Text>
       {/* One line (#1366): where these live, and that there is nothing to save. */}
       <Text style="caption">
-        Kept by this app, not in orca.config.yaml. They take effect as you choose them; there is nothing to save.
+        Kept by this app, not in orrery.config.yaml. They take effect as you choose them; there is nothing to save.
       </Text>
 
       {/* No `onShowRaw`: a preference has a key and no document on this screen to show it
@@ -93,14 +93,14 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
       <ConfigField
         label="Theme"
         path="theme"
-        help={`System follows the operating system. ${shortcutLabel("Mod+Shift+L", window.orca.platform)} cycles the three.`}
+        help={`System follows the operating system. ${shortcutLabel("Mod+Shift+L", window.orrery.platform)} cycles the three.`}
       >
         {(control) => (
           <Menu
             label="Theme"
             items={THEME_PREFERENCES.map((theme) => ({ id: theme, label: theme }))}
             onChoose={(item) => choose({ theme: item.id as ThemePreference })}
-            triggerClassName="orca-input"
+            triggerClassName="orrery-input"
             /* On the trigger, not on a `<span>`: the button is the control this field
                labels, and ids on a span wire the label to nothing. */
             triggerProps={control}
@@ -113,7 +113,7 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
       <ConfigField
         label="Density"
         path="density"
-        help={`Compact fits more rows on the screen; nothing else changes. Sets every surface. ${shortcutLabel("Mod+Shift+D", window.orca.platform)} toggles the focused surface on its own.`}
+        help={`Compact fits more rows on the screen; nothing else changes. Sets every surface. ${shortcutLabel("Mod+Shift+D", window.orrery.platform)} toggles the focused surface on its own.`}
       >
         {(control) => (
           <Menu
@@ -122,7 +122,7 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
             onChoose={(item) =>
               choose({ density: Object.fromEntries(surfaces.map((surface) => [surface.id, item.id as Density])) })
             }
-            triggerClassName="orca-input"
+            triggerClassName="orrery-input"
             triggerProps={control}
           >
             {sharedDensity(surfaces, preferences.density)}
@@ -142,7 +142,7 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
               aria-pressed={updates.automatic === true}
               onClick={() => {
                 const automatic = updates.automatic !== true;
-                void window.orca.preferences.write({ updates: { automatic } }).then((result) => {
+                void window.orrery.preferences.write({ updates: { automatic } }).then((result) => {
                   if (!result.ok) announce(result.error.message);
                   else announce(automatic ? "Automatic updates are on" : "Automatic updates are off");
                 });
@@ -220,7 +220,7 @@ export function PreferencesSection({ surfaces }: PreferencesSectionProps): JSX.E
           help="Dragged from its default. Enter or a double-click on the boundary itself does the same thing."
         >
           {(control) => (
-            <span className="orca-config__pane-size">
+            <span className="orrery-config__pane-size">
               <Text style="mono-id">{paneSizeLabel(id, preferences.panes[id]!)}</Text>
               {/* Named in full rather than by the word on it: the field's label is what the
                   row is *about*, and "Restore" alone out of a list of commands says which
@@ -255,9 +255,9 @@ export function sharedDensity(
 }
 
 /** The updater's state, which the title bar's control and the palette row read too. */
-function useUpdateState(): ReturnType<typeof window.orca.updates.read> {
-  const [state, setState] = useState(() => window.orca.updates.read());
-  useEffect(() => window.orca.updates.subscribe(setState), []);
+function useUpdateState(): ReturnType<typeof window.orrery.updates.read> {
+  const [state, setState] = useState(() => window.orrery.updates.read());
+  useEffect(() => window.orrery.updates.subscribe(setState), []);
   return state;
 }
 

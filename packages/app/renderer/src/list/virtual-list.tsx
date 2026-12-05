@@ -32,7 +32,7 @@
  *   edge you can click, rather than something you find by scrolling past it.
  *
  * What it does not own: what a row looks like. The surface passes the row's class — a
- * system row class such as `.orca-tree-row`, which is where `--row-h` and the selection
+ * system row class such as `.orrery-tree-row`, which is where `--row-h` and the selection
  * rail come from — and the cells inside it. The substrate never states a height; it reads
  * the one the cascade already bound (`row-height.ts`).
  */
@@ -54,7 +54,7 @@ import { useListKeys } from "./use-list-keys.js";
 import { useListViewport } from "./use-list-viewport.js";
 
 /**
- * What the minimap has a mark for (`.orca-minimap__tick--*` in components.css): the three
+ * What the minimap has a mark for (`.orrery-minimap__tick--*` in components.css): the three
  * statuses a person scrolls a long list looking for, plus where they currently are.
  *
  * It is deliberately not the eight run statuses — a gutter that marked every row would mark
@@ -156,7 +156,7 @@ export interface VirtualListProps<T> {
   rowProps?: (item: T, index: number, selected: boolean) => Record<string, string | number | boolean | undefined>;
   /**
    * Per-row custom properties the row's own class reads: `--level` on a tree row, which
-   * `.orca-tree-row` indents by. Custom properties only — how a row looks stays its class's;
+   * `.orrery-tree-row` indents by. Custom properties only — how a row looks stays its class's;
    * this is how a value only the surface knows (how deep the row is) reaches that class.
    */
   rowStyle?: (item: T, index: number, selected: boolean) => Record<`--${string}`, string | number>;
@@ -269,23 +269,23 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
 
   return (
     <div
-      className={["orca-list", variant === "two-line" ? "orca-list--two-line" : "", className]
+      className={["orrery-list", variant === "two-line" ? "orrery-list--two-line" : "", className]
         .filter(Boolean)
         .join(" ")}
       {...scopeProps(scope)}
     >
-      <div className="orca-list__scroller" ref={viewport.scrollerRef} onScroll={viewport.onScroll}>
+      <div className="orrery-list__scroller" ref={viewport.scrollerRef} onScroll={viewport.onScroll}>
         {header !== undefined && (
           <div
             className={[
-              "orca-pane__head",
+              "orrery-pane__head",
               textClass("label-strong"),
               /* Sticky and lifted are two facts and two classes (#240): where the header
                  sits, and whether anything is passing under it. They happen to turn on
                  together here — a header only has to stick once there is something to
                  stick above — but a surface with a header that is always sticky can now
                  say "lift only now" without giving up the first. */
-              viewport.scrolled ? "orca-pane__head--sticky orca-pane__head--lifted" : "",
+              viewport.scrolled ? "orrery-pane__head--sticky orrery-pane__head--lifted" : "",
             ]
               .filter(Boolean)
               .join(" ")}
@@ -298,7 +298,7 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
             arithmetic over a measured row height, not values anybody chose. */}
         <div
           ref={rows}
-          className="orca-list__rows"
+          className="orrery-list__rows"
           role={role}
           aria-label={label}
           tabIndex={0}
@@ -320,7 +320,9 @@ export function VirtualList<T>(props: VirtualListProps<T>): JSX.Element {
                 style={rowStyle?.(item, index, isSelected)}
                 role={ROW_ROLE[role]}
                 aria-selected={isSelected}
-                className={["orca-list__row", rowClassName?.(item, index, isSelected) ?? ""].filter(Boolean).join(" ")}
+                className={["orrery-list__row", rowClassName?.(item, index, isSelected) ?? ""]
+                  .filter(Boolean)
+                  .join(" ")}
                 onClick={() => {
                   reveal(index);
                   onSelect(index);
@@ -360,12 +362,12 @@ function Minimap({
   );
 
   return (
-    <div className="orca-minimap" role="group" aria-label={`${label}, status gutter`}>
+    <div className="orrery-minimap" role="group" aria-label={`${label}, status gutter`}>
       {marks.map((mark) => (
         <button
           key={`${mark.kind}-${mark.index}`}
           type="button"
-          className={`orca-bare orca-minimap__tick orca-minimap__tick--${mark.kind}`}
+          className={`orrery-bare orrery-minimap__tick orrery-minimap__tick--${mark.kind}`}
           style={{ top: `${mark.offset}%` }}
           aria-label={mark.label}
           onClick={() => onGoTo(mark.index)}

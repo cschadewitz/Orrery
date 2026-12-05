@@ -13,7 +13,7 @@
  * Every gesture has a keyboard path through the same operations (`workflow-edit` scope, and
  * the palette and inspector for the rest), so nothing here is reachable by pointer alone.
  *
- * The drawing is the viewer's - `.orca-node` boxes over one SVG of `.orca-edge` paths - with
+ * The drawing is the viewer's - `.orrery-node` boxes over one SVG of `.orrery-edge` paths - with
  * the design system's draft states on top: added, changed and removed nodes, new edges dashed
  * in accent, and errors on the box that has them. So is the view: zoom and pan are
  * `useCanvasView`'s, the corner holds the same controls and minimap, and the direction is the
@@ -33,8 +33,8 @@ import {
   type PointerEvent as ReactPointerEvent,
   type Ref,
 } from "react";
-import { GRAPH_GEOMETRY } from "@orca/design";
-import type { DraftGraphPath, DraftIssue, DraftLayout } from "@orca/protocol";
+import { GRAPH_GEOMETRY } from "@orrery/design";
+import type { DraftGraphPath, DraftIssue, DraftLayout } from "@orrery/protocol";
 import { useKeyboard } from "../../keyboard-context.js";
 import { scopeProps } from "../../keyboard-map.js";
 import {
@@ -65,7 +65,7 @@ const PAN_STEP = METRICS.nodeW + METRICS.layerGap;
 const DRAG_THRESHOLD = METRICS.rankGap / 4;
 
 /** The palette's drag payload: the node type being dropped. */
-export const NODE_TYPE_MIME = "application/x-orca-workflow-node";
+export const NODE_TYPE_MIME = "application/x-orrery-workflow-node";
 
 export type EditorSelection = { kind: "node"; id: string } | { kind: "edge"; index: number };
 
@@ -437,15 +437,15 @@ export function EditorCanvas(props: EditorCanvasProps): JSX.Element {
   }));
 
   return (
-    <div className="orca-wfcanvas orca-wfedit__canvas" data-direction={direction}>
-      <div className="orca-wfcanvas__stage">
+    <div className="orrery-wfcanvas orrery-wfedit__canvas" data-direction={direction}>
+      <div className="orrery-wfcanvas__stage">
         <div
           ref={viewportRef}
-          className={`orca-wfcanvas__viewport${dropTarget === "canvas" ? " orca-wfedit__viewport--drop" : ""}`}
+          className={`orrery-wfcanvas__viewport${dropTarget === "canvas" ? " orrery-wfedit__viewport--drop" : ""}`}
           {...scopeProps("workflow-edit")}
           role="listbox"
           aria-label={label}
-          aria-describedby={readOnly ? undefined : "orca-wfedit-howto"}
+          aria-describedby={readOnly ? undefined : "orrery-wfedit-howto"}
           {...(selectedNode !== undefined && placed.nodes.some((p) => p.node.id === selectedNode)
             ? { "aria-activedescendant": editorNodeDomId(selectedNode) }
             : {})}
@@ -460,17 +460,17 @@ export function EditorCanvas(props: EditorCanvasProps): JSX.Element {
         >
           <div
             ref={scene}
-            className={`orca-wfcanvas__scene orca-wfedit__scene${canvas.eased ? " orca-wfcanvas__scene--eased" : ""}`}
+            className={`orrery-wfcanvas__scene orrery-wfedit__scene${canvas.eased ? " orrery-wfcanvas__scene--eased" : ""}`}
             role="presentation"
             style={{ transform: canvas.transform }}
           >
             <div
-              className="orca-wfcanvas__plane"
+              className="orrery-wfcanvas__plane"
               role="presentation"
               style={{ width: `${width}px`, height: `${height}px` }}
             >
               <svg
-                className="orca-wfcanvas__edges"
+                className="orrery-wfcanvas__edges"
                 viewBox={`${-PAD} ${-PAD} ${width} ${height}`}
                 width={width}
                 height={height}
@@ -478,21 +478,21 @@ export function EditorCanvas(props: EditorCanvasProps): JSX.Element {
                 focusable="false"
               >
                 {placed.edges.map((edge) => {
-                  const classes = ["orca-edge"];
-                  if (edge.isBack) classes.push("orca-edge--back");
-                  if (edge.edge.added) classes.push("orca-edge--draft");
-                  if (issues.byEdge.has(edge.edge.index)) classes.push("orca-wfedit__edge--invalid");
+                  const classes = ["orrery-edge"];
+                  if (edge.isBack) classes.push("orrery-edge--back");
+                  if (edge.edge.added) classes.push("orrery-edge--draft");
+                  if (issues.byEdge.has(edge.edge.index)) classes.push("orrery-wfedit__edge--invalid");
                   if (selection?.kind === "edge" && selection.index === edge.edge.index)
-                    classes.push("orca-wfedit__edge--selected");
-                  if (dropTarget === edge.edge.index) classes.push("orca-wfedit__edge--drop");
+                    classes.push("orrery-wfedit__edge--selected");
+                  if (dropTarget === edge.edge.index) classes.push("orrery-wfedit__edge--drop");
                   if (trace?.untakenEdges.has(edgeKey(edge.edge.from, edge.edge.to)))
-                    classes.push("orca-edge--untaken");
+                    classes.push("orrery-edge--untaken");
                   const text = edge.edge.label ?? edge.edge.when;
                   return (
                     <g key={edge.key}>
                       <path className={classes.join(" ")} d={edge.path} />
                       <path
-                        className="orca-wfedit__hit"
+                        className="orrery-wfedit__hit"
                         d={edge.path}
                         data-edge-index={edge.edge.index}
                         onPointerDown={(event) => event.stopPropagation()}
@@ -500,7 +500,7 @@ export function EditorCanvas(props: EditorCanvasProps): JSX.Element {
                       />
                       {text !== undefined && (
                         <text
-                          className={`orca-edge__label ${textClass("mono-id")}`}
+                          className={`orrery-edge__label ${textClass("mono-id")}`}
                           x={edge.labelX}
                           y={edge.labelY}
                           transform={labelTransform(edge)}
@@ -514,7 +514,7 @@ export function EditorCanvas(props: EditorCanvasProps): JSX.Element {
                 })}
                 {wire && wireStart && (
                   <path
-                    className="orca-edge orca-edge--draft"
+                    className="orrery-edge orrery-edge--draft"
                     d={`M ${wireStart.x} ${wireStart.y} L ${wire.x} ${wire.y}`}
                   />
                 )}
@@ -535,7 +535,7 @@ export function EditorCanvas(props: EditorCanvasProps): JSX.Element {
                 return (
                   <div
                     key={node.node.id}
-                    className={`orca-wfcanvas__box orca-wfedit__box${readOnly || node.node.state === "removed" ? "" : " orca-wfedit__box--movable"}`}
+                    className={`orrery-wfcanvas__box orrery-wfedit__box${readOnly || node.node.state === "removed" ? "" : " orrery-wfedit__box--movable"}`}
                     role="presentation"
                     data-node-id={node.node.id}
                     style={{ left: `${node.x + PAD}px`, top: `${node.y + PAD}px` }}
@@ -560,7 +560,7 @@ export function EditorCanvas(props: EditorCanvasProps): JSX.Element {
                     />
                     {!readOnly && node.node.state !== "removed" && node.node.type !== "end" && (
                       <span
-                        className={`orca-port orca-wfedit__port${wire?.from === node.node.id ? " orca-port--armed" : ""}`}
+                        className={`orrery-port orrery-wfedit__port${wire?.from === node.node.id ? " orrery-port--armed" : ""}`}
                         role="presentation"
                         title="Drag to another node to connect"
                         onPointerDown={(event) => onPortPointerDown(event, node.node.id)}
@@ -576,7 +576,7 @@ export function EditorCanvas(props: EditorCanvasProps): JSX.Element {
             </div>
           </div>
         </div>
-        <div className="orca-wfcanvas__corner">
+        <div className="orrery-wfcanvas__corner">
           {graphView.minimap && (
             <GraphMinimap
               content={content}
@@ -601,7 +601,7 @@ export function EditorCanvas(props: EditorCanvasProps): JSX.Element {
         </div>
       </div>
       {!readOnly && (
-        <p id="orca-wfedit-howto" className="orca-visually-hidden">
+        <p id="orrery-wfedit-howto" className="orrery-visually-hidden">
           {`Drag a node to move it, or drag from its ${direction === "vertical" ? "bottom" : "right-hand"} dot to another node to connect them. Drop an item from the palette onto the canvas to add it, or onto an edge to insert it there. Delete removes the selection, C connects the selected node, F2 renames it.`}
         </p>
       )}
@@ -622,7 +622,7 @@ const DRAFT_TONE: Record<NonNullable<PlacedEditorNode["node"]["state"]> | "uncha
 };
 
 /** The DOM id of a node's box in the editor. Its own prefix: the viewer may be mounted beside it. */
-export const editorNodeDomId = (nodeId: string): string => `orca-wfedit-node-${nodeId}`;
+export const editorNodeDomId = (nodeId: string): string => `orrery-wfedit-node-${nodeId}`;
 
 /** The node nearest `from` in `direction`, by where the boxes are drawn. */
 function nearest(

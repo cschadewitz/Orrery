@@ -119,7 +119,7 @@ describe("memoryAdmission", () => {
     ["another person's action", { sources: [event("ev_other"), event("ev_a1")] }, /another person's action/],
     ["an answer by no verified person", { sources: [event("ev_nobody"), event("ev_a1")] }, /system's words/],
     ["an agent's mark (text from a tool or a file)", { sources: [event("ev_mark"), event("ev_a1")] }, /agent's words/],
-    ["ORCA's own words", { sources: [event("ev_fail"), event("ev_a1")] }, /system's words/],
+    ["Orrery's own words", { sources: [event("ev_fail"), event("ev_a1")] }, /system's words/],
     [
       "a request taken from an issue",
       { sources: [{ kind: "request", ref: "req_1", quote: "pnpm" }, event("ev_a1")] },

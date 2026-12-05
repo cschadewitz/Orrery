@@ -1,5 +1,5 @@
 /**
- * `orca remote add` (#881): the first run inspects read only and holds a first-seen host key
+ * `orrery remote add` (#881): the first run inspects read only and holds a first-seen host key
  * aside; only `--confirm` with the code bound to what the server still presents pins that key
  * and runs the setup, pinned-only and as the confirmed account. The transport is a fake that
  * behaves like the real one about pins; the setup script itself is tested in tools/deploy.
@@ -14,8 +14,8 @@ import {
   TunnelRefusal,
   type RemoteResult,
   type SshTunnelOptions,
-} from "@orca/protocol/remote-access";
-import { INSPECT_TIMEOUT_MS, SETUP_TIMEOUT_MS, WINDOWS_SETUP_TIMEOUT_MS } from "@orca/protocol/server-setup";
+} from "@orrery/protocol/remote-access";
+import { INSPECT_TIMEOUT_MS, SETUP_TIMEOUT_MS, WINDOWS_SETUP_TIMEOUT_MS } from "@orrery/protocol/server-setup";
 import { remoteCommand, setupScripts } from "../src/commands/remote.js";
 import type { CommandContext } from "../src/commands/index.js";
 
@@ -33,16 +33,16 @@ afterEach(() => {
 });
 
 function temp(): string {
-  const dir = mkdtempSync(join(tmpdir(), "orca-remote-add-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-remote-add-"));
   dirs.push(dir);
   return dir;
 }
 
 function scripts(): string {
   const dir = temp();
-  writeFileSync(join(dir, "orca-server-setup.py"), "print('setup')\n");
-  writeFileSync(join(dir, "orca-release.py"), "print('adapter')\n");
-  writeFileSync(join(dir, "orca-server-setup.ps1"), "Write-Output 'setup'\n");
+  writeFileSync(join(dir, "orrery-server-setup.py"), "print('setup')\n");
+  writeFileSync(join(dir, "orrery-release.py"), "print('adapter')\n");
+  writeFileSync(join(dir, "orrery-server-setup.ps1"), "Write-Output 'setup'\n");
   return dir;
 }
 
@@ -59,7 +59,7 @@ function ctx(positionals: string[], flags: CommandContext["flags"] = {}) {
   return { context, lines, errs };
 }
 
-const line = (value: unknown) => `orca-setup: ${JSON.stringify(value)}`;
+const line = (value: unknown) => `orrery-setup: ${JSON.stringify(value)}`;
 const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOrcaServerKeyOne000000000000000000000000";
 const OTHER = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOrcaServerKeyTwo000000000000000000000000";
 
@@ -68,7 +68,7 @@ const INSPECTED: RemoteResult = {
   serverLines: [],
   stdout: [
     line({ step: "platform", result: "ok", detail: "Linux x64" }),
-    line({ inspected: true, account: "dev", root: "/home/dev/.local/share/orca-server", current: null }),
+    line({ inspected: true, account: "dev", root: "/home/dev/.local/share/orrery-server", current: null }),
   ].join("\n"),
 };
 const READY: RemoteResult = {
@@ -81,8 +81,8 @@ const READY: RemoteResult = {
     line({
       done: true,
       account: "dev",
-      root: "/home/dev/.local/share/orca-server",
-      command: "/home/dev/.local/share/orca-server/orca",
+      root: "/home/dev/.local/share/orrery-server",
+      command: "/home/dev/.local/share/orrery-server/orrery",
       version: "0.8.0",
       port: 6722,
     }),
@@ -138,10 +138,10 @@ function fakeServer(opts: { key?: string; inspect?: RemoteResult; setup?: Remote
   return { server, make };
 }
 
-const pinFile = () => join(config, "orca", "known_hosts", "lab");
+const pinFile = () => join(config, "orrery", "known_hosts", "lab");
 const codeOf = (errs: string[]) => /--confirm (\S+)$/.exec(errs.at(-1)!)![1]!;
 
-describe("orca remote add (#881)", () => {
+describe("orrery remote add (#881)", () => {
   it("finds the setup files in a source checkout", () => {
     expect(setupScripts()).toBeTruthy();
   });
@@ -159,7 +159,7 @@ describe("orca remote add (#881)", () => {
     expect(existsSync(pinFile())).toBe(false);
     expect(lines.join("\n")).toMatch(/Host key: ssh-ed25519 SHA256:\S+ \(not pinned yet\)/);
     expect(lines).toContain("Account: dev");
-    expect(lines.join("\n")).toContain("Would install ORCA 0.8.0");
+    expect(lines.join("\n")).toContain("Would install Orrery 0.8.0");
     expect(errs.at(-1)).toMatch(/run again with --confirm [0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}$/);
   });
 
@@ -173,7 +173,7 @@ describe("orca remote add (#881)", () => {
     expect(code).toBe(0);
     const setup = server.commands.at(-1)!;
     const pins = setup.options.knownHostsFile;
-    expect(dirname(pins)).toBe(join(config, "orca", "known_hosts"));
+    expect(dirname(pins)).toBe(join(config, "orrery", "known_hosts"));
     expect(readFileSync(pins, "utf8")).toContain(KEY);
     expect(setup.command).toEqual([
       "python3",
@@ -185,7 +185,7 @@ describe("orca remote add (#881)", () => {
       "--expect-account",
       "dev",
       "--expect-root",
-      "/home/dev/.local/share/orca-server",
+      "/home/dev/.local/share/orrery-server",
       "--expect-current",
       "none",
     ]);
@@ -196,14 +196,14 @@ describe("orca remote add (#881)", () => {
     expect(lines.slice(-3)).toEqual([
       "platform: already done (Linux x86_64)",
       "stage: done",
-      expect.stringContaining("dev@lab is a managed ORCA server (v0.8.0)"),
+      expect.stringContaining("dev@lab is a managed Orrery server (v0.8.0)"),
     ]);
     // It issues no credential and prints none.
     expect([...lines, ...errs].join("\n")).not.toMatch(/orca1\./);
   });
 
   it("runs a Windows setup with the Windows budget, and says when its daemon starts at logon (#1238)", async () => {
-    const root = "C:\\Users\\dev\\AppData\\Local\\orca-server";
+    const root = "C:\\Users\\dev\\AppData\\Local\\orrery-server";
     const { server, make } = fakeServer({
       windows: true,
       inspect: {
@@ -220,7 +220,7 @@ describe("orca remote add (#881)", () => {
             done: true,
             account: "LAB\\dev",
             root,
-            command: `${root}\\orca.cmd`,
+            command: `${root}\\orrery.cmd`,
             version: "0.9.0",
             port: 6722,
             start: "logon",
@@ -232,7 +232,7 @@ describe("orca remote add (#881)", () => {
     const first = ctx(["add", "dev@lab"]);
     expect(await remoteCommand(first.context, { tunnel: make, scripts: dir, version: "0.9.0" })).toBe(3);
     expect(first.lines.join("\n")).toContain(
-      "register and start its scheduled task \\ORCA\\orca-server (at boot where LAB\\dev may register that, otherwise at its logon",
+      "register and start its scheduled task \\Orrery\\orrery-server (at boot where LAB\\dev may register that, otherwise at its logon",
     );
     const { context, lines } = ctx(["add", "dev@lab"], { confirm: codeOf(first.errs) });
     expect(await remoteCommand(context, { tunnel: make, scripts: dir, version: "0.9.0" })).toBe(0);
@@ -270,7 +270,7 @@ describe("orca remote add (#881)", () => {
 
     // The same key, but another directory, or a repair where an install was confirmed.
     for (const changed of [
-      INSPECTED.stdout.replace("/home/dev/.local/share/orca-server", "/srv/orca-server"),
+      INSPECTED.stdout.replace("/home/dev/.local/share/orrery-server", "/srv/orrery-server"),
       INSPECTED.stdout.replace('"current":null', '"current":"0.8.0"'),
     ]) {
       const moved = fakeServer({ inspect: { ...INSPECTED, stdout: changed } });
@@ -308,7 +308,7 @@ describe("orca remote add (#881)", () => {
 
   it("maps a refused, failed or unreported setup to its exit code", async () => {
     const confirmed = async (result: RemoteResult) => {
-      rmSync(join(config, "orca"), { recursive: true, force: true });
+      rmSync(join(config, "orrery"), { recursive: true, force: true });
       const { make } = fakeServer({ setup: result });
       const first = ctx(["add", "lab"]);
       await remoteCommand(first.context, { tunnel: make, scripts: scripts(), version: "0.8.0" });
@@ -352,14 +352,14 @@ describe("orca remote add (#881)", () => {
     }));
     expect(code).toBe(1);
     expect(run.errs.at(-1)).toContain("port 7000, not 6722");
-    expect(run.lines.join("\n")).not.toContain("is a managed ORCA server");
+    expect(run.lines.join("\n")).not.toContain("is a managed Orrery server");
 
     // A refusal found by the inspection itself: before any confirmation.
     const { make } = fakeServer({
       inspect: {
         code: 2,
         serverLines: [],
-        stdout: line({ step: "inventory", result: "refused", detail: "An unmanaged ORCA launcher." }),
+        stdout: line({ step: "inventory", result: "refused", detail: "An unmanaged Orrery launcher." }),
       },
     });
     const refused = ctx(["add", "other"]);

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { JSX } from "react";
-import type { InputsListResult, LiveDecisionTarget, OpenInputView } from "@orca/protocol";
+import type { InputsListResult, LiveDecisionTarget, OpenInputView } from "@orrery/protocol";
 import type { BridgeResult } from "../../src/bridge.js";
 import { InlineAsksProvider, StepAsks } from "../src/attention/inline-asks.js";
 import { useAttention } from "../src/attention/use-attention.js";

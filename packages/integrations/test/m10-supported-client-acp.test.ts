@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import { afterEach, expect, it, vi } from "vitest";
-import { parseOrcaConfig, silentLogger } from "@orca/core";
-import { createRevisionRuntime, PausingHumanInput } from "@orca/engine";
-import { bootstrapLocalOwner, openAuthDirectory } from "@orca/daemon";
-import { serveAcpFacade } from "@orca/integrations";
+import { parseOrreryConfig, silentLogger } from "@orrery/core";
+import { createRevisionRuntime, PausingHumanInput } from "@orrery/engine";
+import { bootstrapLocalOwner, openAuthDirectory } from "@orrery/daemon";
+import { serveAcpFacade } from "@orrery/integrations";
 import { bootstrap } from "../../cli/src/bootstrap.js";
 import { localSubmissionAuthority, authorityForNewLocalIntent } from "../../cli/src/local-submission-authority.js";
 import { FileAdmissionStore } from "../../engine/src/program/submission-store.js";
@@ -31,7 +31,7 @@ type Frame = {
 };
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-m10-acp-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-m10-acp-"));
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
   await writeFile(
     join(dir, "program.yaml"),
@@ -77,7 +77,7 @@ edges:
   });
   const app = await bootstrap({
     configDir: dir,
-    config: parseOrcaConfig({
+    config: parseOrreryConfig({
       storeDir: "state",
       workflows: ["*.yaml"],
       templates: [],
@@ -149,7 +149,7 @@ edges:
   const prompt = (sessionId: string, text: string, key = "ACP_PRIVATE_KEY") =>
     wire("session/prompt", {
       sessionId,
-      _meta: { "orca/idempotencyKey": key },
+      _meta: { "orrery/idempotencyKey": key },
       prompt: [{ type: "text", text }],
     });
   const snapshot = async () => {
@@ -224,7 +224,7 @@ it("#331 retains Request identity across ACP sessions, refuses changed payload, 
     original.requests.map(({ updatedAt: _time, ...request }) => request),
   );
   const conflict = await f.prompt(sessionId, "Build it\nCHANGED_BODY");
-  // The current facade exposes OrcaError through the SDK's internal-error envelope;
+  // The current facade exposes OrreryError through the SDK's internal-error envelope;
   // its explicit public conflict reason survives, but RETRY_CONFLICT does not.
   expect(conflict).toMatchObject({
     error: {
@@ -258,7 +258,7 @@ it("#331 keyed ACP direct launch and selected-workflow prose explicitly direct t
   expect(await f.snapshot()).toEqual(before);
   const selected = await f.wire("session/set_config_option", {
     sessionId,
-    configId: "orca/workflow",
+    configId: "orrery/workflow",
     value: "program",
   });
   expect(selected).not.toHaveProperty("error");

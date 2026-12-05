@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
-import { OrcaError, parseWorkflow } from "@orca/core";
-import { PausingHumanInput, type ExecutionResumeAuthority } from "@orca/engine";
-import { executionEvents, fileStores } from "@orca/store";
-import { OperatorMutationContracts, PROTOCOL_VERSION, type ResponseMessage } from "@orca/protocol";
+import { OrreryError, parseWorkflow } from "@orrery/core";
+import { PausingHumanInput, type ExecutionResumeAuthority } from "@orrery/engine";
+import { executionEvents, fileStores } from "@orrery/store";
+import { OperatorMutationContracts, PROTOCOL_VERSION, type ResponseMessage } from "@orrery/protocol";
 import { submissionFixture } from "../../engine/test/request-submission-fixture.js";
 import { RegisteredRetryClaims } from "../../engine/src/admission-retry.js";
 import { DirectAdmissionService } from "../../engine/src/direct-admission.js";
@@ -27,7 +27,7 @@ afterEach(async () => {
   for (const close of cleanups.splice(0).reverse()) await close();
 });
 async function fixture(installed = true, workflowId = "program") {
-  const dir = await mkdtemp(join(tmpdir(), "orca-operator-composition-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-operator-composition-"));
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
   const stores = fileStores(dir);
   const f = submissionFixture(stores, new MemoryAdmissionStore(), { nativeCorrelation: true });
@@ -47,8 +47,8 @@ edges: [{from: start, to: gate}, {from: gate, to: end, when: "choice == 'approve
   f.orc.humanInput = new PausingHumanInput();
   await f.ready();
   const faults = {
-    conflict: () => new OrcaError("RETRY_CONFLICT", "Intent conflict"),
-    limit: () => new OrcaError("RETRY_LIMIT", "Intent limit"),
+    conflict: () => new OrreryError("RETRY_CONFLICT", "Intent conflict"),
+    limit: () => new OrreryError("RETRY_LIMIT", "Intent limit"),
   };
   const claims = new RegisteredRetryClaims(
     new FileRetryClaimStore({ storeDir: dir, execution: stores.execution, faults }),
@@ -109,7 +109,7 @@ edges: [{from: start, to: gate}, {from: gate, to: end, when: "choice == 'approve
   f.orc.admissionExecution = { authorize: (policy) => runtime.authorizeAdmissionExecution(policy) };
   cleanups.push(async () => runtime.close());
   const daemon = await startDaemon({
-    orcaVersion: "test",
+    orreryVersion: "test",
     capabilities: [],
     workspaceId,
     identity,

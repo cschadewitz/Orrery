@@ -1,10 +1,10 @@
-/** Reading ORCA's own file executor's record (#703). */
+/** Reading Orrery's own file executor's record (#703). */
 import { describe, expect, it } from "vitest";
-import { ownedFsExecutions, type OrcaEvent } from "../src/index.js";
+import { ownedFsExecutions, type OrreryEvent } from "../src/index.js";
 
 let seq = 0;
-const ev = (type: string, payload: Record<string, unknown>): OrcaEvent =>
-  ({ id: `evt_${seq}`, seq: seq++, runId: "run_1", at: "2026-01-01T00:00:00.000Z", type, payload }) as OrcaEvent;
+const ev = (type: string, payload: Record<string, unknown>): OrreryEvent =>
+  ({ id: `evt_${seq}`, seq: seq++, runId: "run_1", at: "2026-01-01T00:00:00.000Z", type, payload }) as OrreryEvent;
 const authorized = (operationId: string) =>
   ev("agent.fs.authorized", {
     stepRunId: "s",

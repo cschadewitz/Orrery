@@ -39,7 +39,7 @@ import {
   type Dependency,
   type Risk,
   type WorkItem,
-} from "@orca/core";
+} from "@orrery/core";
 
 const T = "2026-01-01T00:00:00.000Z";
 const plan = PlanSchema.parse({ id: "plan_1", key: "p", name: "P", createdAt: T, updatedAt: T });

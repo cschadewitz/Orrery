@@ -51,8 +51,8 @@ function journal(fields: Record<string, unknown> = {}) {
     _BOOT_ID: FIXTURE_BOOT.replaceAll("-", ""),
     _SYSTEMD_USER_UNIT: "maintenance-bridge.service",
     __REALTIME_TIMESTAMP: String(Date.now() * 1000),
-    ORCA_MAINTENANCE_CATEGORY: "readiness",
-    ORCA_MAINTENANCE_READY: "true",
+    ORRERY_MAINTENANCE_CATEGORY: "readiness",
+    ORRERY_MAINTENANCE_READY: "true",
     MESSAGE: secret,
     _CMDLINE: secret,
     __CURSOR: secret,
@@ -159,7 +159,7 @@ describe("fixed user-unit source preparation", () => {
     const count = calls.length;
     for (const uid of [0, 1235, -1, NaN])
       expect(await readUserUnit(io, "health", "maintenance-bridge", uid, new Acquisition(budget()))).toBeNull();
-    expect(await readUserUnit(io, "health", "orca-daemon", 1234, new Acquisition(budget()))).toBeNull();
+    expect(await readUserUnit(io, "health", "orrery-daemon", 1234, new Acquisition(budget()))).toBeNull();
     expect(calls).toHaveLength(count);
   });
   it.each([
@@ -176,13 +176,13 @@ describe("fixed user-unit source preparation", () => {
   it("projects dedicated typed journal fields and drops secret bodies before the backend", async () => {
     const raw = [
       journal(),
-      journal({ ORCA_MAINTENANCE_CATEGORY: "lifecycle", ORCA_MAINTENANCE_STATE: "started" }),
+      journal({ ORRERY_MAINTENANCE_CATEGORY: "lifecycle", ORRERY_MAINTENANCE_STATE: "started" }),
       journal({
-        ORCA_MAINTENANCE_CATEGORY: "resource",
-        ORCA_MAINTENANCE_RESOURCE: "memory",
-        ORCA_MAINTENANCE_USED_PERCENT: "30.5",
+        ORRERY_MAINTENANCE_CATEGORY: "resource",
+        ORRERY_MAINTENANCE_RESOURCE: "memory",
+        ORRERY_MAINTENANCE_USED_PERCENT: "30.5",
       }),
-      journal({ ORCA_MAINTENANCE_READY: secret }),
+      journal({ ORRERY_MAINTENANCE_READY: secret }),
     ].join("\n");
     const bytes = await readUserUnit(fixture(raw).io, "logs", "maintenance-bridge", 1234, new Acquisition(budget()));
     expect(Buffer.from(bytes!).toString()).not.toContain(secret);

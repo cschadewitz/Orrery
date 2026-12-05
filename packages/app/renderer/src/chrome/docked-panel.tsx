@@ -1,10 +1,10 @@
 /**
  * The 420px artifact panel: a grid column above the panel breakpoint, an absolute overlay
- * below it (both driven by `.orca-body`'s data attributes in components.css).
+ * below it (both driven by `.orrery-body`'s data attributes in components.css).
  *
  * What it shows is not its own state. The artifact is an address held in a context above
  * every surface (`artifacts/panel-context.tsx`), because opening one is something a step's
- * chip, a gate card and an `orca://artifact/spec.md@v3` deep link all have to be able to
+ * chip, a gate card and an `orrery://artifact/spec.md@v3` deep link all have to be able to
  * do, and none of them is inside this subtree. The panel reads that address and renders
  * `ArtifactPanel` over it; with nothing open it is an empty state, and `⌘\` still closes it.
  *
@@ -38,20 +38,20 @@ export interface DockedPanelProps {
 export function DockedPanel({ onClose, content }: DockedPanelProps): JSX.Element {
   const { target } = useArtifactPanel();
 
-  const closeKey = shortcutLabel(TOGGLE_PANEL_KEY, window.orca.platform);
+  const closeKey = shortcutLabel(TOGGLE_PANEL_KEY, window.orrery.platform);
   return (
-    <div className="orca-panel" {...scopeProps("panel")}>
-      <div className={`orca-pane__head ${textClass("label-strong")}`}>
+    <div className="orrery-panel" {...scopeProps("panel")}>
+      <div className={`orrery-pane__head ${textClass("label-strong")}`}>
         <span>{content?.label ?? "Panel"}</span>
         {content === undefined && target !== undefined && (
-          <Text style="caption" className="orca-faint">
+          <Text style="caption" className="orrery-faint">
             {`${target.name}@v${target.version}`}
           </Text>
         )}
-        <span className="orca-spacer" />
+        <span className="orrery-spacer" />
         {/* The platform's own key names: ⌘\ on macOS, Ctrl+\ elsewhere (#1109). */}
         <Button tone="ghost" size="sm" onClick={onClose} aria-label={`Close panel (${closeKey})`}>
-          <span className={`orca-kbd ${textClass("mono-id")}`} aria-hidden="true">
+          <span className={`orrery-kbd ${textClass("mono-id")}`} aria-hidden="true">
             {closeKey}
           </span>
         </Button>
@@ -60,8 +60,8 @@ export function DockedPanel({ onClose, content }: DockedPanelProps): JSX.Element
           surface hands up a `body` without knowing how tall the column is or whether it is
           a grid column or an overlay, so the one thing it cannot decide is whether it needs
           a scroller — and a panel that clips what a person put there to read is the worst
-          version of that. `.orca-panel__body` is the region; the head above it stays put. */}
-      <div className="orca-panel__body">
+          version of that. `.orrery-panel__body` is the region; the head above it stays put. */}
+      <div className="orrery-panel__body">
         {content !== undefined ? (
           content.body
         ) : target === undefined ? (

@@ -23,7 +23,7 @@ installProcessErrorHandlers({ keepRunning: true });
 process.exitCode = await serveWithInstalledPluginRelease(
   {
     cwd: installedPluginRelease.root,
-    configPath: fileURLToPath(new URL("../../examples/m10-plugin/candidate/orca.config.json", import.meta.url)),
+    configPath: fileURLToPath(new URL("../../examples/m10-plugin/candidate/orrery.config.json", import.meta.url)),
     flags: { host: "127.0.0.1", port: "6722" },
     positionals: [],
     out: (line) => process.stdout.write(line + "\n"),

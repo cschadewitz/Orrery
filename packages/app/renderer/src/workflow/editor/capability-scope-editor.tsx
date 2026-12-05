@@ -6,7 +6,7 @@
  */
 import { useState, type JSX } from "react";
 import { Button, Menu, Text, textClass } from "../../ui/index.js";
-import type { DraftCapabilityScope } from "@orca/protocol";
+import type { DraftCapabilityScope } from "@orrery/protocol";
 import {
   CAPABILITY_ID,
   SCOPE_KINDS,
@@ -41,7 +41,7 @@ export function CapabilityScopeEditor({
 }): JSX.Element {
   const commit = (next: Scope) => onCommit(normalizeScope(next));
   return (
-    <div className="orca-wfedit__capabilities" role="group" aria-label={`${label} capabilities`}>
+    <div className="orrery-wfedit__capabilities" role="group" aria-label={`${label} capabilities`}>
       <Text style="caption">
         Narrow the agent&apos;s MCP servers and skills for this scope, or turn on ones its configuration lists as
         available.
@@ -109,7 +109,7 @@ function IdList({
   const offered = (choices ?? []).filter((id) => !ids.includes(id));
   const valid = CAPABILITY_ID.test(typed) && !ids.includes(typed);
   return (
-    <div className="orca-wfedit__row">
+    <div className="orrery-wfedit__row">
       <Text style="caption">{title}:</Text>
       {ids.length === 0 && (
         <Text style="caption">
@@ -117,7 +117,7 @@ function IdList({
         </Text>
       )}
       {ids.map((id) => (
-        <span key={id} className="orca-wfedit__row">
+        <span key={id} className="orrery-wfedit__row">
           <span className={textClass("mono-body")}>{id}</span>
           {!readOnly && (
             <Button size="sm" aria-label={`Remove ${id} from ${name}`} onClick={() => onRemove(id)}>
@@ -148,7 +148,7 @@ function IdList({
       {!readOnly && (
         <input
           aria-label={`Type an id for ${name}`}
-          className={`orca-input ${textClass("mono-body")}`}
+          className={`orrery-input ${textClass("mono-body")}`}
           value={typed}
           placeholder="id"
           onChange={(event) => setTyped(event.target.value)}

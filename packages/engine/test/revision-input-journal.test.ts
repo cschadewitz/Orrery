@@ -3,8 +3,8 @@ import { mkdtemp, rm, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { OrcaError } from "@orca/core";
-import { FileExecutionStore } from "@orca/store";
+import { OrreryError } from "@orrery/core";
+import { FileExecutionStore } from "@orrery/store";
 import {
   RunRevisionJournal,
   type RevisionJournalEntry,
@@ -12,9 +12,9 @@ import {
   type RevisionRecord,
   type RevisionBoundary,
 } from "../src/revision-input.js";
-const stale = () => new OrcaError("RUN_STATE", "stale");
+const stale = () => new OrreryError("RUN_STATE", "stale");
 it("replays original payload, supersession and gate decision from protected records after restart", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-revision-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-revision-"));
   try {
     let store = new FileExecutionStore(dir);
     let length = 0;

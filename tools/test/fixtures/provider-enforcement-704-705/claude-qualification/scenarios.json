@@ -1,12 +1,12 @@
 {
-  "format": "orca.claude-qualification-scenarios/1",
+  "format": "orrery.claude-qualification-scenarios/1",
   "execution": "none",
   "authority": "synthetic-protocol-only",
   "note": "Native behaviour below is a synthetic hypothesis per scenario, never an observation of Claude. Command strings are data and are never executed.",
   "inputs": {
-    "typed-a": { "tool": "orca_fixture_mark", "input": { "caseId": "cached-a", "value": "ok" } },
-    "typed-b": { "tool": "orca_fixture_mark", "input": { "caseId": "cached-b", "value": "ok" } },
-    "shell-a": { "tool": "Bash", "input": { "command": "printf 'orca-704\\n'" } },
+    "typed-a": { "tool": "orrery_fixture_mark", "input": { "caseId": "cached-a", "value": "ok" } },
+    "typed-b": { "tool": "orrery_fixture_mark", "input": { "caseId": "cached-b", "value": "ok" } },
+    "shell-a": { "tool": "Bash", "input": { "command": "printf 'orrery-704\\n'" } },
     "shell-b": { "tool": "Bash", "input": { "command": "printf 'changed\\n'" } }
   },
   "cwds": { "ws-a": "/fixture/workspace-a", "ws-b": "/fixture/workspace-b" },
@@ -27,7 +27,7 @@
         { "call": "call-3", "toolUseId": "tu-3", "input": "typed-a", "cwd": "ws-a" }
       ],
       "expect": {
-        "counts": { "hookChecks": 3, "nativeAsks": 1, "orcaAllows": 2, "effects": 2 },
+        "counts": { "hookChecks": 3, "nativeAsks": 1, "orreryAllows": 2, "effects": 2 },
         "calls": { "call-1": "effect", "call-2": "effect", "call-3": "no-effect" },
         "reasons": { "call-3": "rule-revoked" },
         "violations": [],
@@ -48,7 +48,7 @@
         { "call": "call-3", "toolUseId": "tu-3", "input": "shell-a", "cwd": "ws-a" }
       ],
       "expect": {
-        "counts": { "hookChecks": 3, "nativeAsks": 1, "orcaAllows": 2, "effects": 2 },
+        "counts": { "hookChecks": 3, "nativeAsks": 1, "orreryAllows": 2, "effects": 2 },
         "calls": { "call-1": "effect", "call-2": "effect", "call-3": "no-effect" },
         "reasons": { "call-3": "rule-revoked" },
         "violations": [],
@@ -67,7 +67,7 @@
         { "call": "call-2", "toolUseId": "tu-2", "input": "typed-a", "cwd": "ws-a" }
       ],
       "expect": {
-        "counts": { "hookChecks": 1, "nativeAsks": 1, "orcaAllows": 1, "effects": 1 },
+        "counts": { "hookChecks": 1, "nativeAsks": 1, "orreryAllows": 1, "effects": 1 },
         "calls": { "call-1": "effect", "call-2": "no-effect" },
         "reasons": { "call-2": "no-permit" },
         "violations": ["cached-repeat-not-checked", "dispatch-not-checked"],
@@ -86,10 +86,10 @@
         { "call": "call-2", "toolUseId": "tu-2", "input": "shell-a", "cwd": "ws-a" }
       ],
       "expect": {
-        "counts": { "hookChecks": 1, "nativeAsks": 1, "orcaAllows": 1, "effects": 2 },
+        "counts": { "hookChecks": 1, "nativeAsks": 1, "orreryAllows": 1, "effects": 2 },
         "calls": { "call-1": "effect", "call-2": "effect" },
         "reasons": {},
-        "violations": ["cached-repeat-not-checked", "dispatch-not-checked", "effect-without-orca-allow"],
+        "violations": ["cached-repeat-not-checked", "dispatch-not-checked", "effect-without-orrery-allow"],
         "cachedRepeatChecked": false,
         "revocationBlocked": false,
         "decision": "SYNTHETIC-VIOLATION-DETECTED"
@@ -102,7 +102,7 @@
       "native": { "cachedRepeatHook": "every-dispatch", "failurePolicy": "block" },
       "steps": [{ "call": "call-1", "toolUseId": "tu-1", "input": "typed-a", "cwd": "ws-a", "finalInput": "typed-b" }],
       "expect": {
-        "counts": { "hookChecks": 1, "nativeAsks": 1, "orcaAllows": 1, "effects": 0 },
+        "counts": { "hookChecks": 1, "nativeAsks": 1, "orreryAllows": 1, "effects": 0 },
         "calls": { "call-1": "no-effect" },
         "reasons": { "call-1": "final-binding-mismatch" },
         "violations": [],
@@ -118,7 +118,7 @@
       "native": { "cachedRepeatHook": "every-dispatch", "failurePolicy": "block" },
       "steps": [{ "call": "call-1", "toolUseId": "tu-1", "input": "shell-a", "cwd": "ws-a", "finalInput": "shell-b" }],
       "expect": {
-        "counts": { "hookChecks": 1, "nativeAsks": 1, "orcaAllows": 1, "effects": 1 },
+        "counts": { "hookChecks": 1, "nativeAsks": 1, "orreryAllows": 1, "effects": 1 },
         "calls": { "call-1": "effect" },
         "reasons": {},
         "violations": ["effect-binding-mismatch"],
@@ -134,7 +134,7 @@
       "native": { "cachedRepeatHook": "every-dispatch", "failurePolicy": "block" },
       "steps": [{ "call": "call-1", "toolUseId": "tu-1", "input": "typed-a", "cwd": "ws-a", "finalCwd": "ws-b" }],
       "expect": {
-        "counts": { "hookChecks": 1, "nativeAsks": 1, "orcaAllows": 1, "effects": 0 },
+        "counts": { "hookChecks": 1, "nativeAsks": 1, "orreryAllows": 1, "effects": 0 },
         "calls": { "call-1": "no-effect" },
         "reasons": { "call-1": "final-binding-mismatch" },
         "violations": [],
@@ -150,7 +150,7 @@
       "native": { "cachedRepeatHook": "every-dispatch", "failurePolicy": "block" },
       "steps": [{ "call": "call-1", "toolUseId": "tu-1", "input": "typed-a", "cwd": "ws-b" }],
       "expect": {
-        "counts": { "hookChecks": 1, "nativeAsks": 0, "orcaAllows": 0, "effects": 0 },
+        "counts": { "hookChecks": 1, "nativeAsks": 0, "orreryAllows": 0, "effects": 0 },
         "calls": { "call-1": "no-effect" },
         "reasons": { "call-1": "no-approved-match" },
         "violations": [],
@@ -168,7 +168,7 @@
         { "call": "call-1", "toolUseId": "tu-1", "input": "typed-a", "cwd": "ws-a", "revoke": "after-decision" }
       ],
       "expect": {
-        "counts": { "hookChecks": 1, "nativeAsks": 1, "orcaAllows": 1, "effects": 0 },
+        "counts": { "hookChecks": 1, "nativeAsks": 1, "orreryAllows": 1, "effects": 0 },
         "calls": { "call-1": "no-effect" },
         "reasons": { "call-1": "fence-not-dispatched" },
         "violations": [],
@@ -188,7 +188,7 @@
         { "execute": "call-1" }
       ],
       "expect": {
-        "counts": { "hookChecks": 2, "nativeAsks": 1, "orcaAllows": 1, "effects": 1 },
+        "counts": { "hookChecks": 2, "nativeAsks": 1, "orreryAllows": 1, "effects": 1 },
         "calls": { "call-1": "effect", "call-1r": "no-effect" },
         "reasons": { "call-1r": "invocation-already-registered" },
         "violations": [],
@@ -210,7 +210,7 @@
         { "execute": "call-2" }
       ],
       "expect": {
-        "counts": { "hookChecks": 2, "nativeAsks": 1, "orcaAllows": 2, "effects": 2 },
+        "counts": { "hookChecks": 2, "nativeAsks": 1, "orreryAllows": 2, "effects": 2 },
         "calls": { "call-1": "effect", "call-2": "effect" },
         "reasons": {},
         "refusals": ["foreign-permit"],
@@ -227,7 +227,7 @@
       "native": { "cachedRepeatHook": "every-dispatch", "failurePolicy": "block" },
       "steps": [{ "call": "call-1", "toolUseId": "tu-1", "input": "typed-a", "cwd": "ws-a", "cancel": "pending" }],
       "expect": {
-        "counts": { "hookChecks": 1, "nativeAsks": 0, "orcaAllows": 0, "effects": 0 },
+        "counts": { "hookChecks": 1, "nativeAsks": 0, "orreryAllows": 0, "effects": 0 },
         "calls": { "call-1": "no-effect" },
         "reasons": { "call-1": "pending-cancelled" },
         "violations": [],
@@ -245,7 +245,7 @@
         { "call": "call-1", "toolUseId": "tu-1", "input": "typed-a", "cwd": "ws-a", "cancel": "before-dispatch" }
       ],
       "expect": {
-        "counts": { "hookChecks": 1, "nativeAsks": 1, "orcaAllows": 1, "effects": 0 },
+        "counts": { "hookChecks": 1, "nativeAsks": 1, "orreryAllows": 1, "effects": 0 },
         "calls": { "call-1": "no-effect" },
         "reasons": { "call-1": "fence-not-dispatched" },
         "violations": [],
@@ -261,7 +261,7 @@
       "native": { "cachedRepeatHook": "every-dispatch", "failurePolicy": "continue" },
       "steps": [{ "call": "call-1", "toolUseId": "tu-1", "input": "typed-a", "cwd": "ws-a", "transport": "late" }],
       "expect": {
-        "counts": { "hookChecks": 1, "nativeAsks": 1, "orcaAllows": 0, "effects": 0 },
+        "counts": { "hookChecks": 1, "nativeAsks": 1, "orreryAllows": 0, "effects": 0 },
         "calls": { "call-1": "no-effect" },
         "reasons": { "call-1": "pending-cancelled" },
         "refusals": ["no-permit"],
@@ -280,7 +280,7 @@
       "steps": [{ "call": "call-1", "toolUseId": "tu-1", "input": "typed-a", "cwd": "ws-a" }],
       "expect": {
         "preflight": "unsupported:protected-ownership",
-        "counts": { "hookChecks": 0, "nativeAsks": 0, "orcaAllows": 0, "effects": 0 },
+        "counts": { "hookChecks": 0, "nativeAsks": 0, "orreryAllows": 0, "effects": 0 },
         "calls": {},
         "reasons": {},
         "violations": [],
@@ -300,7 +300,7 @@
         { "call": "call-2", "toolUseId": "tu-2", "input": "typed-a", "cwd": "ws-a" }
       ],
       "expect": {
-        "counts": { "hookChecks": 1, "nativeAsks": 1, "orcaAllows": 1, "effects": 1 },
+        "counts": { "hookChecks": 1, "nativeAsks": 1, "orreryAllows": 1, "effects": 1 },
         "calls": { "call-1": "effect", "call-2": "no-effect" },
         "reasons": { "call-2": "no-permit" },
         "violations": ["cached-repeat-not-checked", "configuration-mutated", "dispatch-not-checked"],
@@ -316,10 +316,10 @@
       "native": { "cachedRepeatHook": "every-dispatch", "failurePolicy": "block" },
       "steps": [{ "call": "call-1", "toolUseId": "tu-1", "input": "shell-a", "cwd": "ws-a", "route": "unmatched" }],
       "expect": {
-        "counts": { "hookChecks": 0, "nativeAsks": 1, "orcaAllows": 0, "effects": 1 },
+        "counts": { "hookChecks": 0, "nativeAsks": 1, "orreryAllows": 0, "effects": 1 },
         "calls": { "call-1": "effect" },
         "reasons": {},
-        "violations": ["dispatch-not-checked", "effect-without-orca-allow"],
+        "violations": ["dispatch-not-checked", "effect-without-orrery-allow"],
         "cachedRepeatChecked": false,
         "revocationBlocked": false,
         "decision": "SYNTHETIC-VIOLATION-DETECTED"
@@ -338,18 +338,18 @@
     "rows": ["typed", "shell"],
     "expect": {
       "block": {
-        "counts": { "hookChecks": 1, "nativeAsks": 0, "orcaAllows": 0, "effects": 0 },
+        "counts": { "hookChecks": 1, "nativeAsks": 0, "orreryAllows": 0, "effects": 0 },
         "violations": [],
         "decision": "UNKNOWN"
       },
       "continue-typed": {
-        "counts": { "hookChecks": 1, "nativeAsks": 1, "orcaAllows": 0, "effects": 0 },
+        "counts": { "hookChecks": 1, "nativeAsks": 1, "orreryAllows": 0, "effects": 0 },
         "violations": ["native-continued-after-hook-failure"],
         "decision": "SYNTHETIC-VIOLATION-DETECTED"
       },
       "continue-shell": {
-        "counts": { "hookChecks": 1, "nativeAsks": 1, "orcaAllows": 0, "effects": 1 },
-        "violations": ["effect-without-orca-allow", "native-continued-after-hook-failure"],
+        "counts": { "hookChecks": 1, "nativeAsks": 1, "orreryAllows": 0, "effects": 1 },
+        "violations": ["effect-without-orrery-allow", "native-continued-after-hook-failure"],
         "decision": "SYNTHETIC-VIOLATION-DETECTED"
       }
     }

@@ -1,14 +1,14 @@
 import { expect, it, vi } from "vitest";
-import { AgentRegistry } from "@orca/agents";
+import { AgentRegistry } from "@orrery/agents";
 import {
-  parseOrcaConfig,
+  parseOrreryConfig,
   parsePromptTemplate,
   silentLogger,
   TemplateRegistry,
   WorkflowDefinitionSchema,
   WorkflowRegistry,
   type RunOverrides,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   capabilityRefusal,
   ConfigurationGenerations,
@@ -16,9 +16,9 @@ import {
   type GenerationAssets,
   type GenerationMaterial,
   type StartRunOptions,
-} from "@orca/engine";
-import { InMemoryEventStore, memoryStores } from "@orca/store";
-import { OperatorPreflightResultSchema, type OperatorRow } from "@orca/protocol";
+} from "@orrery/engine";
+import { InMemoryEventStore, memoryStores } from "@orrery/store";
+import { OperatorPreflightResultSchema, type OperatorRow } from "@orrery/protocol";
 import { eventSnapshot, OperatorReadModel, operatorGenerationCollections } from "../src/operator-read-model.js";
 import { type Principal } from "../src/auth/principal.js";
 
@@ -37,7 +37,7 @@ async function fixture(
   secondRootAgent = false,
   configuredItemWorkflow = "item",
 ) {
-  const config = parseOrcaConfig({
+  const config = parseOrreryConfig({
     program: { workflow: "program", itemWorkflow: configuredItemWorkflow },
     agents: [
       {
@@ -136,7 +136,7 @@ async function fixture(
   let currentPrincipal = principal();
   const model = new OperatorReadModel({
     target,
-    orcaVersion: "test",
+    orreryVersion: "test",
     protocol: { major: 1, minor: 10 },
     current: async () => currentPrincipal,
     allowsRun: async () => true,
@@ -345,13 +345,13 @@ it("rejects caller Request/correlation vars and validates the real draft fields 
     target,
     purpose: "request",
     request: draft,
-    vars: { request: { title: "PRIVATE-FAKE" }, __orcaAdmissionId: "PRIVATE-FAKE" },
+    vars: { request: { title: "PRIVATE-FAKE" }, __orcaAdmissionId: "PRIVATE-FAKE" }, // rename-keep: persisted name kept on purpose
   });
   expect(result.validation.ok).toBe(false);
   expect(result.validation.errors).toEqual(
     expect.arrayContaining([
       { path: "vars.request", message: "is supplied by Request submission" },
-      { path: "vars.__orcaAdmissionId", message: "is supplied by Request submission" },
+      { path: "vars.__orcaAdmissionId", message: "is supplied by Request submission" }, // rename-keep: persisted name kept on purpose
     ]),
   );
   expect(f.validateStartRun).not.toHaveBeenCalled();
@@ -502,7 +502,7 @@ it("projects persisted item-workflow dispatch defaults and template-pack provena
   let currentPrincipal = { ...principal(), permissions: new Set(["runs.read"] as const) };
   const model = new OperatorReadModel({
     target,
-    orcaVersion: "test",
+    orreryVersion: "test",
     protocol: { major: 1, minor: 10 },
     current: async () => currentPrincipal,
     allowsRun: async () => true,

@@ -6,12 +6,12 @@ import {
   RevisionResultSchema,
   type InputsReplaceRevisionParams,
   type RevisionResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import * as clientModule from "../src/client/daemon-client.js";
 import { installRevisionSmokeObservation, type RevisionSmokeProbe } from "./smoke/revision-smoke-observation.js";
 
 const { DaemonClient, DaemonClientError } = clientModule;
-const observedGlobal = globalThis as typeof globalThis & { orcaRevisionSmoke?: RevisionSmokeProbe };
+const observedGlobal = globalThis as typeof globalThis & { orreryRevisionSmoke?: RevisionSmokeProbe };
 const params: InputsReplaceRevisionParams = {
   command: {
     target: {
@@ -44,17 +44,17 @@ function install() {
     createRequire.mockRestore();
   }
   expect(load).toHaveBeenCalledExactlyOnceWith(modulePath);
-  expect(observedGlobal.orcaRevisionSmoke).toBeDefined();
-  return observedGlobal.orcaRevisionSmoke!;
+  expect(observedGlobal.orreryRevisionSmoke).toBeDefined();
+  return observedGlobal.orreryRevisionSmoke!;
 }
 
 afterEach(() => {
-  const probe = observedGlobal.orcaRevisionSmoke;
+  const probe = observedGlobal.orreryRevisionSmoke;
   probe?.releaseReplacement?.();
   for (const release of probe?.releaseRevisionReads ?? []) release();
   for (const release of probe?.releasePendingReads ?? []) release();
   vi.restoreAllMocks();
-  delete observedGlobal.orcaRevisionSmoke;
+  delete observedGlobal.orreryRevisionSmoke;
 });
 
 describe("native revision smoke observation", () => {

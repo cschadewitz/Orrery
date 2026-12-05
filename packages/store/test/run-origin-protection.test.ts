@@ -3,8 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
-import { OrcaEventSchema, reduceRun, type OrcaEventInput } from "@orca/core";
-import { FileExecutionStore, JsonlEventStore, ProtectedEventStore, executionEvents } from "@orca/store";
+import { OrreryEventSchema, reduceRun, type OrreryEventInput } from "@orrery/core";
+import { FileExecutionStore, JsonlEventStore, ProtectedEventStore, executionEvents } from "@orrery/store";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -18,13 +18,13 @@ const origin = {
 };
 
 async function store(secrets: unknown[]) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-origin-protection-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-origin-protection-"));
   directories.push(dir);
   const runId = "run_01JD0000000000000000000001";
   const execution = new FileExecutionStore(dir);
   await execution.putInputs({ runId, workflowId: "wf", workflowVersion: "1", vars: {}, sensitiveNames: [], secrets });
   const events = new ProtectedEventStore(new JsonlEventStore(dir), execution);
-  const created: OrcaEventInput = {
+  const created: OrreryEventInput = {
     type: "run.created",
     runId,
     payload: {
@@ -62,7 +62,7 @@ it("refuses an origin that is not canonical ids in the event schema", () => {
     { ...origin, note: "x" },
   ])
     expect(
-      OrcaEventSchema.safeParse({
+      OrreryEventSchema.safeParse({
         id: "evt_1",
         runId: "run_01JD0000000000000000000001",
         seq: 0,

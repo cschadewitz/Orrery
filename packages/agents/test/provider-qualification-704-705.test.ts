@@ -8,7 +8,7 @@ import {
   type ActionEvidenceV1,
   type PolicyVerdictV1,
   type StrictPermissionState,
-} from "@orca/core";
+} from "@orrery/core";
 import { actionFixture, complete, NOW, stateFixture } from "./strict-permission-fixtures.js";
 
 const packet = new URL("../../../docs/preparation/provider-enforcement-704-705/", import.meta.url);

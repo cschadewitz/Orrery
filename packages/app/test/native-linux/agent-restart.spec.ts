@@ -29,7 +29,7 @@ test.afterAll(async () => {
 async function daemonProcesses(): Promise<number[]> {
   const pids: number[] = [];
   for (const pid of await installedProcesses())
-    if ((await commandLine(pid)).includes("orca-daemon.mjs")) pids.push(pid);
+    if ((await commandLine(pid)).includes("orrery-daemon.mjs")) pids.push(pid);
   return pids;
 }
 
@@ -37,7 +37,7 @@ async function daemonProcesses(): Promise<number[]> {
 async function saveAndApply(page: Page, text: string): Promise<void> {
   await openConfig(page);
   await page.getByRole("button", { name: "Edit YAML", exact: true }).click();
-  await page.getByRole("textbox", { name: "orca.config.yaml" }).fill(text);
+  await page.getByRole("textbox", { name: "orrery.config.yaml" }).fill(text);
   const bar = page.getByRole("group", { name: "Unsaved configuration changes" });
   await bar.getByRole("button", { name: "Validate and review" }).click();
   const save = bar.getByRole("button", { name: "Save and apply" });
@@ -57,7 +57,7 @@ test("an agent added and applied in Config is loaded by Restart daemon now, with
   const page = launched.page;
   try {
     await firstRunSetup(launched.app, page, chosen);
-    const doc = parseYaml(await readFile(join(chosen.workspace, "orca.config.yaml"), "utf8")) as {
+    const doc = parseYaml(await readFile(join(chosen.workspace, "orrery.config.yaml"), "utf8")) as {
       agents: unknown[];
     };
     doc.agents = [{ id: "echo", name: "Echo", command: "/bin/cat", args: [], roles: [] }];
@@ -71,7 +71,7 @@ test("an agent added and applied in Config is loaded by Restart daemon now, with
     // Reconnecting remounts the app for the new connection; it lands back on Config to say how it ended.
     await page.waitForFunction(
       () =>
-        (window as unknown as { orca: { daemonRestart: { read(): { phase: string } } } }).orca.daemonRestart.read()
+        (window as unknown as { orrery: { daemonRestart: { read(): { phase: string } } } }).orrery.daemonRestart.read()
           .phase === "restarted",
       undefined,
       { timeout: 90_000 },

@@ -13,13 +13,13 @@
  *   `resume` left at its default does not come back until the run has parked again, which
  *   can be a while.
  * - **The result is read, not assumed.** An "always" answer reports what the sidecar
- *   actually took — `added`, `alreadyPresent`, `refused` — because a button that says "ORCA
+ *   actually took — `added`, `alreadyPresent`, `refused` — because a button that says "Orrery
  *   will not ask again" must have read all three (`alwaysOutcome`).
  * - **Failure is a sentence on the card, not a lost keystroke.** A refused write (no lease,
  *   a run someone else is driving) leaves the ask where it is and says why.
  */
 import { useCallback, useState } from "react";
-import type { OpenInputView } from "@orca/protocol";
+import type { OpenInputView } from "@orrery/protocol";
 import type { AnswerRequest } from "./answer-card.js";
 import type { AnswerHandoff } from "./use-revisions.js";
 import { alwaysOutcome } from "./card-model.js";
@@ -93,7 +93,7 @@ export function useControls({ onAnswered, withAnswer }: ControlsOptions): Contro
       const selected = { ...request };
       run(input.id, async () => {
         const invoke = () =>
-          window.orca.inputs.answer({
+          window.orrery.inputs.answer({
             requestId: snapshot.id,
             ...(snapshot.live ? { live: snapshot.live.target } : {}),
             runId: snapshot.runId,
@@ -137,7 +137,7 @@ export function useControls({ onAnswered, withAnswer }: ControlsOptions): Contro
         // No reason field on the card: the reason a person would type is the note on the
         // answer, and a cancel from here is "stop this", which `runs.cancel` records as
         // cancelled by the app. A reason box with nothing to say in it is furniture.
-        const result = await window.orca.runs.cancel({ runId, reason: "cancelled from the Attention surface" });
+        const result = await window.orrery.runs.cancel({ runId, reason: "cancelled from the Attention surface" });
         return result.ok
           ? { subject: runId, failed: false, message: `${result.result.run.name} is cancelled.` }
           : { subject: runId, failed: true, message: `${result.error.code}: ${result.error.message}` };
@@ -152,7 +152,7 @@ export function useControls({ onAnswered, withAnswer }: ControlsOptions): Contro
       run(runId, async () => {
         // `runs.resume` answers when the run parks again or finishes, not when it starts
         // moving — so this is a settled status and the sentence can say it plainly.
-        const result = await window.orca.runs.resume({ runId });
+        const result = await window.orrery.runs.resume({ runId });
         return result.ok
           ? { subject: runId, failed: false, message: `${result.result.run.name} is ${result.result.run.status}.` }
           : { subject: runId, failed: true, message: `${result.error.code}: ${result.error.message}` };

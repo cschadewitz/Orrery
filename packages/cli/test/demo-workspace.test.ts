@@ -4,7 +4,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RunState } from "@orca/core";
+import type { RunState } from "@orrery/core";
 import { commands } from "../src/commands/index.js";
 import { ctx, successfulDemo, announcedDir, exists } from "./demo-fixture.js";
 
@@ -43,13 +43,13 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-describe("orca demo workspace policy", () => {
+describe("orrery demo workspace policy", () => {
   it("removes its temp workspace afterwards by default", async () => {
     const c = ctx(tmpdir(), []);
     await successfulDemo(c);
     const dir = announcedDir(c);
     dirs.push(dir);
-    expect(dir.startsWith(join(tmpdir(), "orca-demo-"))).toBe(true);
+    expect(dir.startsWith(join(tmpdir(), "orrery-demo-"))).toBe(true);
     expect(await exists(dir)).toBe(false);
     expect(c.lines.join("\n")).toMatch(/removing demo workspace/);
     expect(c.lines.join("\n")).not.toMatch(/ready-to-use/);
@@ -60,7 +60,7 @@ describe("orca demo workspace policy", () => {
     await successfulDemo(c);
     const dir = announcedDir(c);
     dirs.push(dir);
-    expect(await exists(join(dir, "orca.config.yaml"))).toBe(true);
+    expect(await exists(join(dir, "orrery.config.yaml"))).toBe(true);
     expect(c.lines.join("\n")).toMatch(/ready-to-use/);
     expect(c.lines.join("\n")).not.toMatch(/removing demo workspace/);
   });

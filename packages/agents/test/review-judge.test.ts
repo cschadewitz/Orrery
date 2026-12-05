@@ -1,6 +1,6 @@
 /** #701 adapter contract tests: synthetic approved content only, without a policy coordinator or real transport. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApprovedJudgePayloadV1, JudgeRequestV1 } from "@orca/core";
+import type { ApprovedJudgePayloadV1, JudgeRequestV1 } from "@orrery/core";
 import {
   createLocalReviewJudge,
   LOCAL_ADVICE_SCHEMA,

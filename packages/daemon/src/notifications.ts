@@ -1,6 +1,6 @@
 /**
- * Log event in, notification out. The one place that knows which `OrcaEvent` becomes which
- * of the six push methods in `@orca/protocol`, and it is a pure function of the event, so it
+ * Log event in, notification out. The one place that knows which `OrreryEvent` becomes which
+ * of the six push methods in `@orrery/protocol`, and it is a pure function of the event, so it
  * can be tested without a socket, a store or a clock.
  *
  * Purity is the point, not a convenience. A notification derived from the event alone costs
@@ -8,14 +8,14 @@
  * to enrich itself would turn one append into a projection, which is exactly the cost the
  * push channel exists to avoid. What that rules out is `stale` - a lapsed lease is the
  * absence of events, so no event stream can announce it, and a client that cares re-reads
- * `runs.list`. `@orca/protocol`'s `subscriptions.ts` says the same thing from the wire side.
+ * `runs.list`. `@orrery/protocol`'s `subscriptions.ts` says the same thing from the wire side.
  *
  * `agent.update` events are *not* mapped here: they are coalesced over a 100 ms window by
  * `Subscription` (subscriptions.ts) and sent as one notification carrying many updates.
  * `event.appended` skips them for the same reason - the raw firehose would otherwise ship
  * every agent line twice.
  */
-import type { OrcaEvent } from "@orca/core";
+import type { OrreryEvent } from "@orrery/core";
 import {
   EVENT_APPENDED,
   INPUT_ANSWERED,
@@ -27,7 +27,7 @@ import {
   type DaemonNotification,
   type NotificationMethod,
   type PlanChangeKind,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 /** The engine run status each `run.*` event puts the run into. */
 const RUN_STATUS = {
@@ -52,7 +52,7 @@ const STEP_STATUS = {
 } as const;
 
 /** What every notification carries: where it came from and where in the log it sits. */
-function base(event: OrcaEvent, subscriptionId: string) {
+function base(event: OrreryEvent, subscriptionId: string) {
   return { subscriptionId, runId: event.runId, seq: event.seq, at: event.at };
 }
 
@@ -64,7 +64,7 @@ function base(event: OrcaEvent, subscriptionId: string) {
  *
  * `agent.update` produces none - see the file header.
  */
-export function notificationsFor(event: OrcaEvent, subscriptionId: string): DaemonNotification[] {
+export function notificationsFor(event: OrreryEvent, subscriptionId: string): DaemonNotification[] {
   const out: DaemonNotification[] = [];
   const at = base(event, subscriptionId);
 

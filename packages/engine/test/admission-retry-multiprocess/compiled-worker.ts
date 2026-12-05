@@ -84,7 +84,7 @@ export function compileRetryWorker(root = retrySourceRoot) {
     if (!/^packages\/[^/]+\/(src|test)\/.*\.ts$/.test(path)) throw new Error(`Unsupported retry source: ${path}`);
     capture(join(root, path));
     for (const dependency of graph.inputs[path]!.imports) {
-      if (!dependency.external && dependency.original?.startsWith("@orca/")) {
+      if (!dependency.external && dependency.original?.startsWith("@orrery/")) {
         const previous = aliases.get(dependency.original);
         if (previous && previous !== dependency.path) throw new Error("Ambiguous retry source alias");
         aliases.set(dependency.original, dependency.path);
@@ -120,7 +120,7 @@ export function compileRetryWorker(root = retrySourceRoot) {
       inputs: [...inputs].map(([path, value]) => [relative(root, path), value]).sort(),
     }),
   );
-  const parent = join(root, ".orca");
+  const parent = join(root, ".orrery");
   mkdirSync(parent, { recursive: true });
   // No cross-run disk reuse: a missing/tampered artifact is an error, never a rebuild
   // or a fallback to saved dist. Each supervisor owns and removes its own directory.

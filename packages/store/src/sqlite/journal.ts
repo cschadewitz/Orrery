@@ -1,5 +1,5 @@
 /** The plan journal in SQLite (#339): per-plan gap-free `seq`, assigned and written in one transaction. */
-import { PlanEventSchema, type Clock, type PlanEvent } from "@orca/core";
+import { PlanEventSchema, type Clock, type PlanEvent } from "@orrery/core";
 import { BasePlanJournal } from "../plan-store.js";
 import type { SqliteDatabase } from "./database.js";
 

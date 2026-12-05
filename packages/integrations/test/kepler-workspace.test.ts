@@ -6,9 +6,9 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { WorkItem } from "@orca/core";
-import type { ProvisionInput } from "@orca/engine";
-import { inspectKeplerTask, KeplerTaskWorkspaceProvider } from "@orca/integrations";
+import type { WorkItem } from "@orrery/core";
+import type { ProvisionInput } from "@orrery/engine";
+import { inspectKeplerTask, KeplerTaskWorkspaceProvider } from "@orrery/integrations";
 
 const dirs: string[] = [];
 afterAll(async () => {
@@ -19,7 +19,7 @@ afterAll(async () => {
 async function task(
   opts: { worktrees?: string[]; files?: Record<string, string>; parent?: string } = {},
 ): Promise<string> {
-  const dir = await mkdtemp(join(opts.parent ?? tmpdir(), "orca-kepler-"));
+  const dir = await mkdtemp(join(opts.parent ?? tmpdir(), "orrery-kepler-"));
   if (!opts.parent) dirs.push(dir);
   for (const name of opts.worktrees ?? []) {
     await mkdir(join(dir, name), { recursive: true });
@@ -67,7 +67,7 @@ describe("inspectKeplerTask", () => {
   });
 
   it("reports an empty task rather than throwing when the directory does not exist", async () => {
-    expect(await inspectKeplerTask(join(tmpdir(), "orca-kepler-does-not-exist"))).toMatchObject({
+    expect(await inspectKeplerTask(join(tmpdir(), "orrery-kepler-does-not-exist"))).toMatchObject({
       worktrees: [],
       title: undefined,
       body: "",
@@ -76,7 +76,7 @@ describe("inspectKeplerTask", () => {
   });
 
   it("recovers the task id from a Kepler task path", async () => {
-    const root = await mkdtemp(join(tmpdir(), "orca-kepler-root-"));
+    const root = await mkdtemp(join(tmpdir(), "orrery-kepler-root-"));
     dirs.push(root);
     const tasksDir = join(root, "tasks", "0f8f1e2a-1111-4222-8333-444455556666");
     await mkdir(tasksDir, { recursive: true });

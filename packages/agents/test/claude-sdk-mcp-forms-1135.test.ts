@@ -1,7 +1,7 @@
 /**
- * A form an ORCA-run MCP server asks a person to fill in during one of Claude's tool calls
- * (`elicitation/create`, #1135), on the Claude Agent SDK route: ORCA offers form elicitation
- * only when the session puts forms to a person, shows ORCA's checked subset of the server's
+ * A form an Orrery-run MCP server asks a person to fill in during one of Claude's tool calls
+ * (`elicitation/create`, #1135), on the Claude Agent SDK route: Orrery offers form elicitation
+ * only when the session puts forms to a person, shows Orrery's checked subset of the server's
  * schema, ties the form to the one tool call in flight, and gives the server only the person's
  * answer. A form it cannot show whole, a URL, one asked outside a tool call, or one nobody
  * answered never reaches the server as an answer.
@@ -23,7 +23,7 @@ import {
   type ElicitationForm,
   type JudgedDecision,
   type PermissionPolicy,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   LocalHost,
   claudeSdkMcpServers,
@@ -88,7 +88,7 @@ let serverLog: string;
 let relay: McpRelay | undefined;
 let client: Client | undefined;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "orca-claude-sdk-mcp-form-"));
+  dir = await mkdtemp(join(tmpdir(), "orrery-claude-sdk-mcp-form-"));
   serverLog = join(dir, "server.log");
   await writeFile(join(dir, "server.cjs"), serverScript);
 });
@@ -176,7 +176,7 @@ async function setup(opts: {
     // As the session wires it: only with somebody to put a form to.
     ...(opts.answer ? { elicit: bridge.elicitMcp } : {}),
     logger: silentLogger,
-    clientInfo: { name: "orca", version: "0" },
+    clientInfo: { name: "orrery", version: "0" },
     startTimeoutMs: 10_000,
   });
   const config = claudeSdkMcpServers(relay, [{ name: "deploy" }]);
@@ -285,7 +285,7 @@ describe("an MCP server's form on the Claude Agent SDK route (#1135)", () => {
     });
     expect(await callTool()).toEqual({ action: "accept", content: { env: "staging" } });
     expect(asked[0]!.about.judged).toMatchObject({ kind: "elicitation", advisory: true, verdict: "covered" });
-    // The judge is shown ORCA's checked form: the server, its message and the fields.
+    // The judge is shown Orrery's checked form: the server, its message and the fields.
     const advice = (elicitation.mock.calls[0]![0].action as { advice: { about: string; evidence: string } }).advice;
     expect(advice.about).toBe("elicitation");
     expect(JSON.parse(advice.evidence)).toEqual({
@@ -308,7 +308,7 @@ describe("an MCP server's form on the Claude Agent SDK route (#1135)", () => {
     expect(decisions).toContain("mcp-question:unanswered");
   });
 
-  it("declines, nobody asked, a form ORCA cannot show whole or a page to visit", async () => {
+  it("declines, nobody asked, a form Orrery cannot show whole or a page to visit", async () => {
     const secret = {
       message: "Your token?",
       requestedSchema: { type: "object", properties: { token: { type: "string", format: "password" } } },

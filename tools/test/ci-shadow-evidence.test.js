@@ -21,14 +21,14 @@ import { git, hash } from "../ci-shadow/git.js";
 
 const repo = resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const candidate = git(repo, ["rev-parse", "HEAD"]).toString().trim();
-const source = { repository: "cschadewitz/Project_Orca", runId: 123, attempt: 1, event: "pull_request" };
+const source = { repository: "cschadewitz/Orrery", runId: 123, attempt: 1, event: "pull_request" };
 const identities = { base: candidate, head: candidate, mergeBase: candidate, candidate };
 const root = "/synthetic/checkout";
 const ordinary = "tools/test/ci-classification.test.js";
 const discovered = [ordinary, ...INTENTIONAL_SKIPS.map((skip) => skip.path)].sort();
 const dirs = [];
 const temp = () => {
-  const dir = mkdtempSync(join(tmpdir(), "orca-shadow-evidence-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-shadow-evidence-test-"));
   dirs.push(dir);
   return dir;
 };
@@ -42,7 +42,7 @@ const plan = (selected = discovered) => ({
   wouldRun: { tier: "targeted", vitestFiles: selected, runners: [{ id: "resources-browser" }] },
 });
 const evidence = (node = 24) => ({
-  artifact: "orca-ci-full-evidence",
+  artifact: "orrery-ci-full-evidence",
   schemaVersion: 1,
   identity: { ...source, base: candidate, head: candidate, candidate, node },
   suite: {
@@ -676,8 +676,8 @@ it("keeps existing full checks and limits while isolating workflow_run from cand
     "max-parallel: 1",
     "fail-fast: false",
     "timeout-minutes: 3",
-    'ORCA_MCP_REQUIRE_PRODUCTION: "1"',
-    'ORCA_RETRY_INTEGRATION: "1"',
+    'ORRERY_MCP_REQUIRE_PRODUCTION: "1"',
+    'ORRERY_RETRY_INTEGRATION: "1"',
     "pnpm install --frozen-lockfile",
     "node packages/cli/dist/main.js demo",
     "needs.changes.outputs.code != 'false'",
@@ -690,7 +690,7 @@ it("keeps existing full checks and limits while isolating workflow_run from cand
     "if: needs.changes.outputs.code != 'false' && steps.selection.outputs.mode != 'targeted'",
   );
   expect(coverageStep).not.toContain("continue-on-error");
-  expect(coverageStep).toContain('ORCA_MCP_REQUIRE_PRODUCTION: "1"');
+  expect(coverageStep).toContain('ORRERY_MCP_REQUIRE_PRODUCTION: "1"');
   expect(ci).not.toContain("matrix.node != 24");
   expect(ci).not.toContain("name: Test\n");
   for (const name of ["Typecheck", "Design tokens are current", "Format", "Lint", "Build", "Test with coverage"])

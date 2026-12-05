@@ -12,7 +12,7 @@
  * bodies here are longer than the daemon fixture's one-liners so that a `v2 → v3` diff has
  * added *and* removed lines to render; everything else — the ids, the names, the versions,
  * the media types, the omitted reason — is that fixture's, so a panel that works here works
- * against `orca serve` on a real store.
+ * against `orrery serve` on a real store.
  *
  * The two artifacts `fixtures.ts` already has (`art-spec` on `run-parent`, `art-review` on
  * `run-gate`) are folded in from `RUN_DETAILS` rather than re-typed, so there is one
@@ -20,7 +20,7 @@
  * draws, not the index row — so the run each one belongs to is stated here, which is how
  * `artifacts.list({ runId })` can filter the way the daemon does.
  */
-import type { ArtifactOmitted, ArtifactView, RunsGetResult } from "@orca/protocol";
+import type { ArtifactOmitted, ArtifactView, RunsGetResult } from "@orrery/protocol";
 import { AS_OF, RUN_DETAILS, START } from "./fixtures.js";
 
 /** Second `n` of the fixture clock, as `fixtures.ts` counts it. */
@@ -72,7 +72,7 @@ const SPEC_VERSIONS: StoredArtifact[] = [1, 2, 3].map((version) => ({
     version,
     mediaType: "text/markdown",
     size: SPEC_BODIES[version]?.length ?? 0,
-    path: `/work/orca/.orca/artifacts/art-spec-v${version}.md`,
+    path: `/work/orrery/.orrery/artifacts/art-spec-v${version}.md`,
     createdAt: at(4 * version),
     producedByStepRunId: `s-spec-${version}`,
   },
@@ -89,7 +89,7 @@ const SCREENSHOT: StoredArtifact = {
     version: 1,
     mediaType: "image/png",
     size: 4096,
-    path: "/work/orca/.orca/artifacts/art-shot.png",
+    path: "/work/orrery/.orrery/artifacts/art-shot.png",
     createdAt: at(13),
     producedByStepRunId: "s-spec-3",
   },
@@ -133,7 +133,7 @@ export const RUN_ART: RunsGetResult = {
     finishedAt: at(14),
     durationMs: 13000,
   },
-  workspace: { hostId: "local", cwd: "/work/orca", repo: "orca", branch: "main" },
+  workspace: { hostId: "local", cwd: "/work/orrery", repo: "orrery", branch: "main" },
   vars: { branch: "feat/sso" },
   steps: [1, 2, 3].map((attempt) => ({
     id: `s-spec-${attempt}`,

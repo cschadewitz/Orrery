@@ -4,8 +4,8 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { LocalHost, SshHost } from "@orca/agents";
-import { SshHostSchema, type WorkItem } from "@orca/core";
+import { LocalHost, SshHost } from "@orrery/agents";
+import { SshHostSchema, type WorkItem } from "@orrery/core";
 import { GitWorktreeProvider } from "../src/workspace/git-worktree.js";
 vi.mock("node:fs/promises", async (original) => ({ ...(await original<typeof fs>()) }));
 
@@ -29,7 +29,7 @@ const commit = (repo: string) =>
     randomUUID(),
   );
 async function rootFixture() {
-  const dir = await fs.mkdtemp(join(tmpdir(), "orca-owned-root-"));
+  const dir = await fs.mkdtemp(join(tmpdir(), "orrery-owned-root-"));
   dirs.push(dir);
   const repo = join(dir, "repo");
   await fs.mkdir(repo);
@@ -43,7 +43,7 @@ async function rootFixture() {
   };
   const provider = new GitWorktreeProvider(options);
   const input = { runId: `run_${randomUUID()}`, workflowId: "test" };
-  const receipt = join(repo, ".git", "orca-root-workspaces", `${input.runId}.json`);
+  const receipt = join(repo, ".git", "orca-root-workspaces", `${input.runId}.json`); // rename-keep: persisted name kept on purpose
   return { dir, repo, options, provider, input, receipt };
 }
 
@@ -69,7 +69,7 @@ it("preserves default roots, child inheritance and WorkItem branches", async () 
   expect(await f.provider.provision({ ...f.input, parent })).toEqual(parent);
   const workItem = { slug: "existing-item" } as WorkItem;
   const item = await f.provider.provision({ ...f.input, workItem });
-  expect(item.branch).toBe("orca/existing-item");
+  expect(item.branch).toBe("orrery/existing-item");
   expect(item.rootProvisioning).toBeUndefined();
 });
 
@@ -136,7 +136,7 @@ it.each(["parent-sync", "receipt-sync"])("retains evidence before Git on %s fail
   expect(synced).toContain(target);
   expect(await fs.readFile(f.receipt, "utf8")).toContain(f.input.runId);
   expect(git(f.repo, "worktree", "list", "--porcelain")).toBe(before);
-  expect(git(f.repo, "for-each-ref", "--format=%(refname)", `refs/heads/orca/roots/${f.input.runId}`)).toBe("");
+  expect(git(f.repo, "for-each-ref", "--format=%(refname)", `refs/heads/orrery/roots/${f.input.runId}`)).toBe("");
   await expect(fs.stat(join(f.options.worktreeRoot, f.input.runId))).rejects.toMatchObject({ code: "ENOENT" });
   vi.restoreAllMocks();
   await expect(f.provider.provision(f.input)).rejects.toThrow();
@@ -159,7 +159,7 @@ it("syncs the receipt and its directory and parent before the first Git mutation
   const mkdir = fs.mkdir;
   vi.spyOn(fs, "mkdir").mockImplementation(async (...args: Parameters<typeof fs.mkdir>) => {
     if (args[0] === f.options.worktreeRoot) {
-      expect(synced).toEqual([f.receipt, join(f.repo, ".git", "orca-root-workspaces"), join(f.repo, ".git")]);
+      expect(synced).toEqual([f.receipt, join(f.repo, ".git", "orca-root-workspaces"), join(f.repo, ".git")]); // rename-keep: persisted name kept on purpose
       expect(git(f.repo, "worktree", "list", "--porcelain")).not.toContain(f.input.runId);
     }
     return mkdir(...args);
@@ -170,7 +170,7 @@ it("syncs the receipt and its directory and parent before the first Git mutation
 it.each(["directory", "dirty-worktree", "symlink", "branch"])("refuses unowned %s without cleanup", async (kind) => {
   const f = await rootFixture();
   const path = join(f.options.worktreeRoot, f.input.runId);
-  const branch = `orca/roots/${f.input.runId}`;
+  const branch = `orrery/roots/${f.input.runId}`;
   await fs.mkdir(f.options.worktreeRoot);
   if (kind === "directory") await fs.mkdir(path);
   if (kind === "symlink") await fs.symlink(f.repo, path);
@@ -263,7 +263,7 @@ async function refFixture(allowedRefs: string[] = ["refs/heads/feature"]) {
   };
 }
 
-const receiptsOf = (repo: string) => fs.readdir(join(repo, ".git", "orca-root-workspaces"));
+const receiptsOf = (repo: string) => fs.readdir(join(repo, ".git", "orca-root-workspaces")); // rename-keep: persisted name kept on purpose
 
 it("checks out an allowed ref fetched from the remote into a run's own root, running no hook (#883)", async () => {
   const f = await refFixture();
@@ -274,7 +274,7 @@ it("checks out an allowed ref fetched from the remote into a run's own root, run
   git(f.repo, "update-ref", "refs/remotes/origin/gone", main);
   git(f.repo, "config", "fetch.prune", "true");
   git(f.repo, "config", "gc.auto", "1");
-  const shared = () => git(f.repo, "for-each-ref", "--format=%(refname) %(objectname)", "--exclude=refs/heads/orca/");
+  const shared = () => git(f.repo, "for-each-ref", "--format=%(refname) %(objectname)", "--exclude=refs/heads/orrery/");
   // Repository hooks would run outside the agent sandbox: none may fire while provisioning.
   const ran = join(f.dir, "hook-ran");
   for (const hook of ["post-checkout", "reference-transaction"]) {
@@ -297,7 +297,7 @@ it("checks out an allowed ref fetched from the remote into a run's own root, run
   expect(git(workspace.cwd, "rev-parse", "HEAD")).toBe(f.feature);
   await expect(fs.stat(ran)).rejects.toMatchObject({ code: "ENOENT" });
   // The run-private fetch ref is gone; the run's own branch holds the commit.
-  expect(git(f.repo, "for-each-ref", "refs/orca")).toBe("");
+  expect(git(f.repo, "for-each-ref", "refs/orrery")).toBe("");
   // Reuse is from the receipt, never a second fetch, and only for the same ref and pin.
   const reuse = { ...f.input, gitRef: "refs/heads/feature", gitRefObject: object };
   expect(await new GitWorktreeProvider(f.options).provision(reuse)).toEqual(workspace);
@@ -396,7 +396,7 @@ it("binds provisioning to the object the ref named when checked, and refuses it 
     f.provider.provision({ ...f.input, gitRef: "refs/heads/feature", gitRefObject: checked }),
   ).rejects.toThrow("moved");
   await expect(receiptsOf(f.repo)).rejects.toThrow();
-  expect(git(f.repo, "for-each-ref", "refs/orca")).toBe("");
+  expect(git(f.repo, "for-each-ref", "refs/orrery")).toBe("");
   // Admitting again checks again, and provisions what the ref names now.
   const again = await f.provider.checkRef("refs/heads/feature");
   expect(again).toBe(moved);

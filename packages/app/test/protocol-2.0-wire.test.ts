@@ -6,7 +6,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { PROTOCOL_VERSION, isCompatible, type ProtocolVersion } from "@orca/protocol";
+import { PROTOCOL_VERSION, isCompatible, type ProtocolVersion } from "@orrery/protocol";
 import type { ConnectionSnapshot } from "../src/bridge.js";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import { ConnectionMachine } from "../src/main/connection-state.js";
@@ -47,7 +47,7 @@ describe("app on this build against a shipped 2.0 daemon", () => {
   });
 
   it("offers a hello v0.7.0 accepts, and is live and writable on its answer", async () => {
-    const hello = await new DaemonClient("http://v070.invalid", v070Daemon).hello("orca-app/connection");
+    const hello = await new DaemonClient("http://v070.invalid", v070Daemon).hello("orrery-app/connection");
     expect(hello.protocol).toEqual(V070_DAEMON);
     const snapshots: ConnectionSnapshot[] = [];
     const machine = new ConnectionMachine({ hello: async () => hello, onChange: (s) => snapshots.push(s), quietMs: 0 });

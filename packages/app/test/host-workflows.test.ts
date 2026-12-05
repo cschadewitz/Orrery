@@ -15,7 +15,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
-const ROOT = "/home/a/.local/share/orca-server";
+const ROOT = "/home/a/.local/share/orrery-server";
 
 const BUILD = `id: build
 name: Build
@@ -36,7 +36,7 @@ edges: [{ from: run, to: done }]
 const MAKE = "---\nid: build/make\n---\nMake it.\n";
 
 function workspace() {
-  const dir = mkdtempSync(join(tmpdir(), "orca-app-host-workflows-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-app-host-workflows-"));
   dirs.push(dir);
   mkdirSync(join(dir, "workflows"));
   mkdirSync(join(dir, "templates"));
@@ -56,7 +56,7 @@ function rig(options: Partial<HostWorkflowsDeps> = {}) {
   const deps: HostWorkflowsDeps = {
     enabled: () => true,
     focus: () => focus,
-    localConfig: async () => ({ path: join(dir, "orca.config.yaml"), parsed: {} }),
+    localConfig: async () => ({ path: join(dir, "orrery.config.yaml"), parsed: {} }),
     serverWorkflows: async () => [],
     serverTemplates: async () => new Map(),
     serverRoot: async () => ROOT,
@@ -151,7 +151,7 @@ describe("a copy", () => {
   it("is refused before anything is sent when the server already has the workflow, whatever it holds", async () => {
     const { workflows, copy } = rig({ serverWorkflows: async () => ["build"] });
     await expect(workflows.copy("lab", request)).rejects.toThrow(
-      /already has a workflow called build. ORCA does not copy over it/,
+      /already has a workflow called build. Orrery does not copy over it/,
     );
     expect(copy).not.toHaveBeenCalled();
   });

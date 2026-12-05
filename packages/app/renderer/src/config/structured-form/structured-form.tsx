@@ -187,13 +187,13 @@ function UnavailableField({ form }: { form: StructuredFormProps }): JSX.Element 
   // two bare inline <Text>s in a plain <div> read "versionValue withheld" (#1560).
   if (shape.visibility !== "non-secret")
     return (
-      <div className="orca-config__section" role="group" aria-label={label}>
+      <div className="orrery-config__section" role="group" aria-label={label}>
         <Text style="label-strong">{label}</Text>
         <Text style="caption">Value withheld. Authorized raw editing is separate.</Text>
       </div>
     );
   return (
-    <div className="orca-config__section" role="group" aria-label={label}>
+    <div className="orrery-config__section" role="group" aria-label={label}>
       <Text style="label-strong">{label}</Text>
       <Text style="caption">Structured editing unavailable for this metadata.</Text>
       {form.onShowRaw && <Button onClick={() => form.onShowRaw?.(path)}>Open authorized raw view</Button>}
@@ -272,7 +272,7 @@ export function StructuredForm(props: StructuredFormProps): JSX.Element | null {
   );
   if (compact && shape.kind === "scalar")
     return (
-      <div className="orca-config__section">
+      <div className="orrery-config__section">
         <Scalar form={form} shape={shape} />
         {resetAndNull}
       </div>
@@ -289,12 +289,12 @@ export function StructuredForm(props: StructuredFormProps): JSX.Element | null {
       }));
   if (compact && shape.kind === "array" && stringItems(shape) && (value === undefined || listRoundTrips(value)))
     return (
-      <div className="orca-config__section">
+      <div className="orrery-config__section">
         <StringList form={form} />
       </div>
     );
   return (
-    <div className="orca-config__section" role="group" aria-label={label}>
+    <div className="orrery-config__section" role="group" aria-label={label}>
       {/* An entry's card already names it in its eyebrow. */}
       {!(compact && form.spelling?.endsWith("[]")) && <Text style="label-strong">{label}</Text>}
       {compact ? (
@@ -398,7 +398,7 @@ function StringList({ form }: { form: StructuredFormProps }): JSX.Element {
       {(control) => (
         <input
           {...control}
-          className={`orca-input ${textClass("mono-body")}`}
+          className={`orrery-input ${textClass("mono-body")}`}
           value={text}
           readOnly={!access.allowed}
           onChange={(event) => {
@@ -508,7 +508,7 @@ function Children({ form, entries }: { form: StructuredFormProps; entries: reado
       {inline.map((entry) => draw(entry))}
       <FileOnlyNote form={form} labels={notesFor(undefined)} />
       {root ? (
-        <section className="orca-config__section" aria-label="Advanced">
+        <section className="orrery-config__section" aria-label="Advanced">
           <Text style="label-strong">Advanced</Text>
           {disclosures}
           {emptied.length > 0 && (
@@ -601,9 +601,9 @@ function Disclosure({
   }, [failing]);
   const label = groupLabel(group);
   return (
-    <div className="orca-config__group" data-group={group}>
+    <div className="orrery-config__group" data-group={group}>
       <Button
-        className="orca-config__disclosure"
+        className="orrery-config__disclosure"
         aria-expanded={open}
         aria-controls={region}
         onClick={() => setOpen(!open)}
@@ -613,7 +613,7 @@ function Disclosure({
       {failing && !open && <Text style="caption">A setting in {label} needs attention.</Text>}
       {fileOnly.length > 0 && !open && <Text style="caption">Includes settings set in the file only.</Text>}
       {open && (
-        <div id={region} className="orca-config__group-body">
+        <div id={region} className="orrery-config__group-body">
           {children}
           <FileOnlyNote form={form} labels={fileOnly} />
         </div>
@@ -661,7 +661,7 @@ function FileOnlyErrors({ form }: { form: StructuredFormProps }): JSX.Element | 
   });
   if (undrawn.length === 0) return null;
   return (
-    <section className="orca-config__section" aria-label="Errors in settings set in the file">
+    <section className="orrery-config__section" aria-label="Errors in settings set in the file">
       <Text style="label-strong">Settings set in the file need attention</Text>
       {undrawn.map((item) => (
         <Text key={`${item.path}:${item.message}`} style="caption">
@@ -837,7 +837,7 @@ function Scalar({
         references !== undefined ? (
           <select
             {...control}
-            className={`orca-input ${textClass("mono-body")}`}
+            className={`orrery-input ${textClass("mono-body")}`}
             value={readable}
             disabled={!editAccess.allowed}
             onChange={(event) => change(event.target.value)}
@@ -867,7 +867,7 @@ function Scalar({
           </Menu>
         ) : shape.field.type === "boolean" ? (
           // A real switch (#1363): its state is the control's own, not a pressed button's label.
-          <span className={`orca-field__switch ${textClass("body")}`}>
+          <span className={`orrery-field__switch ${textClass("body")}`}>
             <input
               {...control}
               type="checkbox"
@@ -882,7 +882,7 @@ function Scalar({
         ) : shape.field.type === "string" || shape.field.type === "number" ? (
           <input
             {...control}
-            className={`orca-input ${textClass("mono-body")}`}
+            className={`orrery-input ${textClass("mono-body")}`}
             type={shape.field.type === "number" ? "number" : "text"}
             value={shown}
             readOnly={!allowed(shape.field.type === "number" ? 0 : "")}
@@ -981,7 +981,7 @@ function RecordEntries({
           <input
             {...control}
             ref={keyInput}
-            className={`orca-input ${textClass("mono-body")}`}
+            className={`orrery-input ${textClass("mono-body")}`}
             value={key}
             onChange={(event) => setKey(event.target.value)}
           />
@@ -1075,7 +1075,7 @@ function EnvEntries({
                     {(control) => (
                       <select
                         {...control}
-                        className={`orca-input ${textClass("mono-body")}`}
+                        className={`orrery-input ${textClass("mono-body")}`}
                         value={current}
                         disabled={!access.allowed}
                         onChange={(event) => pick(variable, event.target.value)}
@@ -1113,7 +1113,7 @@ function EnvEntries({
         {(control) => (
           <input
             {...control}
-            className={`orca-input ${textClass("mono-body")}`}
+            className={`orrery-input ${textClass("mono-body")}`}
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
@@ -1127,7 +1127,7 @@ function EnvEntries({
           {(control) => (
             <select
               {...control}
-              className={`orca-input ${textClass("mono-body")}`}
+              className={`orrery-input ${textClass("mono-body")}`}
               value={secret}
               onChange={(event) => setSecret(event.target.value)}
             >

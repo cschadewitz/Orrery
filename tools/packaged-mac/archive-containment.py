@@ -19,13 +19,13 @@ import zlib
 # Reuse the single delivery-v1 parser/identity contract, without changing its CLI
 # or invoking its separate-tree validator (which cannot establish containment).
 _spec = importlib.util.spec_from_file_location(
-    "orca_delivery_v1", Path(__file__).resolve().parents[1] / "deploy/native-mac-verify.py")
+    "orrery_delivery_v1", Path(__file__).resolve().parents[1] / "deploy/native-mac-verify.py")
 delivery = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(delivery)
 require = delivery.require
 InvalidArchive = delivery.InvalidFixture
-APP = "ORCA.app"
-IDENTITY = APP + "/Contents/Resources/orca-build.json"
+APP = "Orrery.app"
+IDENTITY = APP + "/Contents/Resources/orrery-build.json"
 PLIST = APP + "/Contents/Info.plist"
 UNRUN = "Signatures, notarization, tickets, Gatekeeper, TCC, arm64 execution and DMG containment remain unrun."
 
@@ -83,7 +83,7 @@ def expectations(manifest, build_id, source_commit):
                 require(isinstance(fmt, str) and fmt in ("dmg", "zip") and fmt not in formats,
                         "artifacts: require exactly one DMG and one ZIP")
                 formats.add(fmt)
-                require(name == f"ORCA-{identity['releaseVersion']}-mac-arm64.{fmt}",
+                require(name == f"Orrery-{identity['releaseVersion']}-mac-arm64.{fmt}",
                         f"artifact filename/version mismatch: {name}")
                 if fmt == "zip":
                     selected = record
@@ -248,7 +248,7 @@ def index_members(archive, limits):
         name = raw[:-1] if raw.endswith("/") else raw
         delivery.relative_path(name)
         require(len(name.split("/")) <= limits.path_depth, "member path depth limit")
-        require(name.split("/")[0] in (APP, "__MACOSX"), "wrong app root: expected root ORCA.app")
+        require(name.split("/")[0] in (APP, "__MACOSX"), "wrong app root: expected root Orrery.app")
         require(name not in entries, f"duplicate member: {name}")
         require(not info.flag_bits & (1 | 64), "encrypted ZIP is unsupported")
         require(info.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED),
@@ -289,7 +289,7 @@ def index_members(archive, limits):
                     f"file/link ancestor or directory collision: {prefix}")
             nodes[prefix] = intended
             require(len(nodes) <= limits.nodes, "implicit directory/node limit")
-    require(nodes.get(APP) == "directory", "missing root ORCA.app directory")
+    require(nodes.get(APP) == "directory", "missing root Orrery.app directory")
     return entries, nodes
 
 

@@ -19,8 +19,8 @@ import {
   type HumanInputRequest,
   type PermissionRule,
   type RunState,
-} from "@orca/core";
-import type { StandingRulePreview } from "@orca/protocol";
+} from "@orrery/core";
+import type { StandingRulePreview } from "@orrery/protocol";
 
 /** One direction's preview, with the binding reference when there are rules to save. */
 export function standingRulePreview(
@@ -101,7 +101,7 @@ function standingRuleRef(
     rule.match.command ?? null,
   ]);
   const canonical = JSON.stringify([
-    "orca-standing-rule-v1",
+    "orrery-standing-rule-v1",
     request.runId,
     request.stepRunId,
     request.id,

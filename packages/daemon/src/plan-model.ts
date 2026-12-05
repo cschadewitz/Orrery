@@ -1,6 +1,6 @@
 /**
  * The plan read model: a `PlanService` and its stores in, the display shapes of
- * `@orca/protocol`'s `plan.ts` out. `ReadModel` holds one of these when the daemon was given
+ * `@orrery/protocol`'s `plan.ts` out. `ReadModel` holds one of these when the daemon was given
  * a plan service, and the method table is a thin wrapper over it, exactly as it is over the
  * run reads.
  *
@@ -15,7 +15,7 @@
  * because those take a snapshot of their own and `explain` takes two.
  *
  * **The explanation is not re-derived.** `schedule.explain` returns `core`'s
- * `explainWorkItem` verbatim, followed by the dependency and risk lines `orca plan explain`
+ * `explainWorkItem` verbatim, followed by the dependency and risk lines `orrery plan explain`
  * appends (`PlanService.explain`). The wire and the terminal say the same words about the
  * same item, and a test pins the two together rather than trusting that they stayed level.
  *
@@ -26,7 +26,7 @@
 import {
   planEventSummary,
   DEPENDENCY_START_PHASE,
-  OrcaError,
+  OrreryError,
   compactSchedule,
   computeSchedule,
   decisionBlocks,
@@ -45,8 +45,8 @@ import {
   type Risk,
   type Schedule,
   type WorkItem,
-} from "@orca/core";
-import type { Orchestrator, PlanService, PlanSnapshot } from "@orca/engine";
+} from "@orrery/core";
+import type { Orchestrator, PlanService, PlanSnapshot } from "@orrery/engine";
 import type {
   DecisionView,
   DecisionsListParams,
@@ -76,7 +76,7 @@ import type {
   ScheduleGetParams,
   ScheduleGetResult,
   ScheduleView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 /** The order `items.list` returns in, and the order the counts are reported in. */
 const CLASSIFICATION_ORDER: readonly ItemClassification[] = [
@@ -305,7 +305,7 @@ function dependencyView(
 }
 
 /**
- * The one line `orca plan journal` prints in its last column, for the entry types that have
+ * The one line `orrery plan journal` prints in its last column, for the entry types that have
  * one. A timeline row renders this; a client that wants more reads `payload`, which travels
  * as the journal recorded it.
  */
@@ -661,5 +661,5 @@ export class PlanModel {
 
 /** The refusal a daemon with no plan service gives, if an embedder built its own table. */
 export function noPlanService(): never {
-  throw new OrcaError("NOT_SUPPORTED", "this daemon serves no plan: it answers the run methods only");
+  throw new OrreryError("NOT_SUPPORTED", "this daemon serves no plan: it answers the run methods only");
 }

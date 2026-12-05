@@ -2,7 +2,7 @@
  * Minimal plugin: adds a `custom:echo` node and a template. Load with
  *   plugins: ["./examples/plugin-example.ts"]   (use tsx) or the compiled .js
  */
-import { completed, definePlugin } from "@orca/engine";
+import { completed, definePlugin } from "@orrery/engine";
 
 export default definePlugin({
   name: "example",

@@ -3,10 +3,16 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { parseOrcaConfig, parseWorkflow, parsePromptTemplate, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { fileStores, memoryStores, type Stores } from "@orca/store";
-import { builtinExecutors, completed, LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orca/engine";
+import { AgentRegistry } from "@orrery/agents";
+import {
+  parseOrreryConfig,
+  parseWorkflow,
+  parsePromptTemplate,
+  TemplateRegistry,
+  WorkflowRegistry,
+} from "@orrery/core";
+import { fileStores, memoryStores, type Stores } from "@orrery/store";
+import { builtinExecutors, completed, LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
 import { ConfigurationGenerations } from "../src/configuration-generation.js";
 
 const dirs: string[] = [];
@@ -45,7 +51,7 @@ edges:
   - {from: trace, to: done}
 `);
 const config = (agent = "a") =>
-  parseOrcaConfig({
+  parseOrreryConfig({
     agents: [
       {
         id: "a",
@@ -107,7 +113,7 @@ async function make(stores: Stores, role = "a", body = "old template") {
 }
 for (const disk of [false, true])
   it(`${disk ? "file" : "memory"}: pinned restart retains roles/templates in children and keeps provenance secret-free`, async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-generation-integration-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-generation-integration-"));
     dirs.push(dir);
     const stores = disk ? fileStores(dir) : memoryStores();
     const first = await make(stores);

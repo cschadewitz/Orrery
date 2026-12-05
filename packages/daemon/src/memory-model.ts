@@ -10,13 +10,13 @@
  * table at all and answer as unknown methods do.
  */
 import {
-  OrcaError,
+  OrreryError,
   type MemoryEntry,
   type MemoryPlace,
   type MemoryPromotionSettings,
   type MutationActor,
-} from "@orca/core";
-import type { MemoryService, MemoryWrite } from "@orca/engine";
+} from "@orrery/core";
+import type { MemoryService, MemoryWrite } from "@orrery/engine";
 import type { MemoryChangeSource } from "./subscriptions.js";
 import type {
   MemoryAcceptParams,
@@ -36,7 +36,7 @@ import type {
   MemoryRejectParams,
   MemorySupersedeParams,
   MemoryUndoParams,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 export interface MemoryModelOptions {
   service: MemoryService;
@@ -82,7 +82,7 @@ export interface MemoryModel {
 
 /** No bound actor is no call: the guard always binds one, so this is an embedder's mistake. */
 function required(actor: MutationActor | undefined): MutationActor {
-  if (!actor) throw new OrcaError("NOT_SUPPORTED", "project memory needs an authenticated caller");
+  if (!actor) throw new OrreryError("NOT_SUPPORTED", "project memory needs an authenticated caller");
   return actor;
 }
 
@@ -100,7 +100,7 @@ export function memoryModel(options: MemoryModelOptions): MemoryModel {
       case "repo": {
         const repo = options.repo();
         if (repo === undefined)
-          throw new OrcaError(
+          throw new OrreryError(
             "MEMORY_INVALID",
             "this workspace names no repository: set memory.repo in its configuration to place an entry in it",
             { reason: "no-repo" },
@@ -215,10 +215,10 @@ export function memoryModel(options: MemoryModelOptions): MemoryModel {
   };
 }
 
-/** Where a forgotten entry may still be, which ORCA cannot reach. Plain sentences for a person. */
+/** Where a forgotten entry may still be, which Orrery cannot reach. Plain sentences for a person. */
 function remainsOf(entry: MemoryEntry | undefined): string[] {
   const remains = [
-    "Agent sessions that were given it in a brief keep their own transcripts; ORCA's run records name only its id.",
+    "Agent sessions that were given it in a brief keep their own transcripts; Orrery's run records name only its id.",
   ];
   if (entry?.copies.length)
     remains.push(`Its linked copies are separate entries and are not forgotten: ${entry.copies.join(", ")}.`);

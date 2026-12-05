@@ -14,9 +14,9 @@
   "target": { "workspaceId": "@WORKSPACE_UUID@", "instanceId": "@INSTANCE_UUID@" },
   "runtime": {
     "node": "@ABSOLUTE_NODE_BINARY@",
-    "cliEntry": "@ABSOLUTE_ORCA_CLI_DIST_MAIN_JS@",
+    "cliEntry": "@ABSOLUTE_ORRERY_CLI_DIST_MAIN_JS@",
     "workspaceDir": "@ABSOLUTE_WORKSPACE_DIR@",
-    "orcaVersion": "0.6.0",
+    "orreryVersion": "0.6.0",
     "commit": "3702da5b38dc449280c2837366615de741e9c45c"
   },
   "childEnvironment": {}

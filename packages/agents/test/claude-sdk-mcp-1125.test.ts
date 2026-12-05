@@ -1,6 +1,6 @@
 /**
- * ORCA-run MCP servers on the Claude Agent SDK route (#1125): Claude is given an in-process SDK
- * server by name only, and every request it makes goes through ORCA's MCP relay with the ACP
+ * Orrery-run MCP servers on the Claude Agent SDK route (#1125): Claude is given an in-process SDK
+ * server by name only, and every request it makes goes through Orrery's MCP relay with the ACP
  * route's checks, decided by the permission bridge. Here an MCP client stands in for Claude
  * (an in-memory transport to the in-process server), a real stdio MCP server stands behind the
  * relay, and the bridge's `canUseTool` plays the ask Claude makes before it calls a tool.
@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { OrcaError, silentLogger, type PermissionPolicy } from "@orca/core";
+import { OrreryError, silentLogger, type PermissionPolicy } from "@orrery/core";
 import {
   LocalHost,
   checkClaudeSdkMcpServers,
@@ -46,7 +46,7 @@ let serverLog: string;
 let relay: McpRelay | undefined;
 let client: Client | undefined;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "orca-claude-sdk-mcp-"));
+  dir = await mkdtemp(join(tmpdir(), "orrery-claude-sdk-mcp-"));
   serverLog = join(dir, "server.log");
   await writeFile(join(dir, "server.cjs"), serverScript);
 });
@@ -105,7 +105,7 @@ async function setup(opts: { policy: () => PermissionPolicy; answer?: string; tu
     admitted: Promise.resolve(true),
     authorize: bridge.authorizeMcp,
     logger: silentLogger,
-    clientInfo: { name: "orca", version: "0" },
+    clientInfo: { name: "orrery", version: "0" },
     startTimeoutMs: 10_000,
   });
   const config = claudeSdkMcpServers(relay, [{ name: "tools" }]);
@@ -113,7 +113,7 @@ async function setup(opts: { policy: () => PermissionPolicy; answer?: string; tu
   await config["tools"]!.instance.connect(serverSide);
   client = new Client({ name: "claude-stand-in", version: "0" });
   await client.connect(clientSide);
-  /** What Claude does before an MCP tool call: ask ORCA (`canUseTool`), for this tool use. */
+  /** What Claude does before an MCP tool call: ask Orrery (`canUseTool`), for this tool use. */
   const claudeAsks = async (toolUseId: string, input: Record<string, unknown> = {}) => {
     // Claude's hook comes first: it settles where the call runs (#1123).
     await bridge.preToolUse(
@@ -145,7 +145,7 @@ async function setup(opts: { policy: () => PermissionPolicy; answer?: string; tu
 const log = () => readFile(serverLog, "utf8").catch(() => "");
 const text = (r: unknown) => JSON.stringify(r);
 
-describe("ORCA-run MCP servers on the Claude Agent SDK route (#1125)", () => {
+describe("Orrery-run MCP servers on the Claude Agent SDK route (#1125)", () => {
   it("gives Claude an in-process server by name, with no command or environment", async () => {
     const { config } = await setup({ policy: () => allowAll });
     expect(Object.keys(config)).toEqual(["tools"]);
@@ -159,7 +159,7 @@ describe("ORCA-run MCP servers on the Claude Agent SDK route (#1125)", () => {
     const tools = await client!.listTools();
     expect(tools.tools.map((t) => t.name)).toEqual(["touch"]);
     expect(text(await callTool("toolu_1"))).toContain("secret is here");
-    // Claude's own key stays on ORCA's side.
+    // Claude's own key stays on Orrery's side.
     expect(await log()).not.toContain("claudecode/toolUseId");
   });
 
@@ -217,7 +217,7 @@ describe("ORCA-run MCP servers on the Claude Agent SDK route (#1125)", () => {
 
   it("refuses server names Claude's tool names cannot carry unambiguously", () => {
     for (const name of ["a__b", "_a", "a_", "a b", "x".repeat(65), ""])
-      expect(() => checkClaudeSdkMcpServers("claude-sdk", [{ name }])).toThrow(OrcaError);
+      expect(() => checkClaudeSdkMcpServers("claude-sdk", [{ name }])).toThrow(OrreryError);
     expect(() => checkClaudeSdkMcpServers("claude-sdk", [{ name: "a" }, { name: "a" }])).toThrow(/two MCP servers/);
     expect(() => checkClaudeSdkMcpServers("claude-sdk", [{ name: "git-hub_tools2" }])).not.toThrow();
   });
@@ -274,7 +274,7 @@ describe.runIf(process.platform !== "win32")("the relay's lifetime on a Claude A
     const failed = await open({ STAND_IN_MCP_EARLY: "tools", STAND_IN_STARTUP: "silent" }, 300).catch(
       (e: unknown) => e,
     );
-    expect(failed).toBeInstanceOf(OrcaError);
+    expect(failed).toBeInstanceOf(OrreryError);
     await until(async () => (await answers()).length > 0);
     expect((await answers())[0]).toMatch(/not admitted|session closed/);
     expect(await log()).toBe("");

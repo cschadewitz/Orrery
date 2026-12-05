@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { readFile } from "node:fs/promises";
-import { AgentRegistry, LocalHost } from "@orca/agents";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
 import {
   FakeClock,
   parseWorkflow,
@@ -16,7 +16,7 @@ import {
   TemplateRegistry,
   WorkflowRegistry,
   type Logger,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   LocalWorkspaceProvider,
   Orchestrator,
@@ -27,8 +27,8 @@ import {
   failed,
   type StepContext,
   type StepOutcome,
-} from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const itemWorkflow = `
 id: item

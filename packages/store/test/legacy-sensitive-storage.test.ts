@@ -1,12 +1,12 @@
 /** Known typed plaintext history is withheld, never rewritten during a normal open. */
 import { describe, expect, it } from "vitest";
-import { parseWorkflow } from "@orca/core";
+import { parseWorkflow } from "@orrery/core";
 import {
   InMemoryEventStore,
   InMemoryExecutionStore,
   InMemoryWorkflowVersionStore,
   ProtectedEventStore,
-} from "@orca/store";
+} from "@orrery/store";
 
 it("withholds identifiable legacy sensitive events from reads, replay and mutation", async () => {
   const raw = new InMemoryEventStore();

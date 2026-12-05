@@ -3,22 +3,22 @@ import { capabilityChecker } from "./capabilities.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { AgentRegistry } from "@orca/agents";
+import { AgentRegistry } from "@orrery/agents";
 import {
   AgentSpecSchema,
-  OrcaConfigSchema,
-  OrcaError,
+  OrreryConfigSchema,
+  OrreryError,
   PromptTemplateSchema,
   TemplateRegistry,
   WorkflowRegistry,
   WorkflowDefinitionSchema,
   validateWorkflow,
   validateWorkflowInputs,
-  type OrcaConfig,
+  type OrreryConfig,
   type PromptTemplate,
   type WorkflowDefinition,
-} from "@orca/core";
-import type { WorkflowVersionStore } from "@orca/store";
+} from "@orrery/core";
+import type { WorkflowVersionStore } from "@orrery/store";
 import { workflowRevision, type StartRunOptions } from "./orchestrator.js";
 import type { NodeExecutorRegistry } from "./executors/types.js";
 import { PluginRestorationRecordsSchema, pluginRestorationRefusal, type PluginRestorationRecord } from "./plugin.js";
@@ -59,7 +59,7 @@ const WorkflowIdentitySchema = z.object({ id: z.string(), version: z.string(), r
 export const GenerationSnapshotSchema = z.object({
   id: z.string(),
   savedRevision: z.string(),
-  config: OrcaConfigSchema,
+  config: OrreryConfigSchema,
   workflows: z.array(WorkflowIdentitySchema),
   /** Protected definitions avoid reserving every loaded version merely by booting. */
   workflowDefinitions: z.array(WorkflowDefinitionSchema).optional(),
@@ -142,7 +142,7 @@ function frozen<T>(value: T): T {
   }
   return value;
 }
-const unavailable = () => new OrcaError("RUN_STATE", "recorded configuration generation is missing or invalid");
+const unavailable = () => new OrreryError("RUN_STATE", "recorded configuration generation is missing or invalid");
 
 export class ConfigurationGenerations {
   private active: GenerationMaterial | undefined;
@@ -154,7 +154,7 @@ export class ConfigurationGenerations {
     private readonly options: {
       store: GenerationStore;
       workflows: WorkflowVersionStore;
-      loadAssets(config: OrcaConfig): Promise<GenerationAssets>;
+      loadAssets(config: OrreryConfig): Promise<GenerationAssets>;
       admission: GenerationAdmission;
       validateCustomNode?: NonNullable<Parameters<typeof validateWorkflow>[1]>["validateCustomNode"];
       /**
@@ -168,10 +168,10 @@ export class ConfigurationGenerations {
   ) {}
 
   /** Boot adopts the saved config. Old runs restore their own recorded generation, never this one. */
-  async initialize(config: OrcaConfig, savedRevision: string, assets?: GenerationAssets): Promise<void> {
-    if (this.active) throw new OrcaError("CONFIG_INVALID", "configuration generations are already initialized");
+  async initialize(config: OrreryConfig, savedRevision: string, assets?: GenerationAssets): Promise<void> {
+    if (this.active) throw new OrreryError("CONFIG_INVALID", "configuration generations are already initialized");
     const material = await this.prepare(
-      OrcaConfigSchema.parse(OrcaConfigSchema.parse(config)),
+      OrreryConfigSchema.parse(OrreryConfigSchema.parse(config)),
       savedRevision,
       assets,
       false,
@@ -180,7 +180,7 @@ export class ConfigurationGenerations {
     this.active = material;
     this.boot = material.snapshot;
   }
-  effectiveConfig(): OrcaConfig {
+  effectiveConfig(): OrreryConfig {
     return this.current.snapshot.config;
   }
   get current(): GenerationMaterial {
@@ -226,8 +226,8 @@ export class ConfigurationGenerations {
   }
   status(raw: unknown, savedRevision: string): GenerationStatus {
     const active = this.current.snapshot;
-    const first = OrcaConfigSchema.safeParse(raw);
-    const parsed = first.success ? OrcaConfigSchema.safeParse(first.data) : first;
+    const first = OrreryConfigSchema.safeParse(raw);
+    const parsed = first.success ? OrreryConfigSchema.safeParse(first.data) : first;
     // Check unknown keys too: Zod intentionally strips these, but apply must not silently accept them.
     const extra = first.success ? unknownFields(raw, first.data) : [];
     const restart = parsed.success ? [...restartRequired(active.config, parsed.data), ...extra].sort() : [];
@@ -255,7 +255,7 @@ export class ConfigurationGenerations {
   ): Promise<GenerationApplyResult> {
     const previous = this.current;
     if (previous.snapshot.id !== expectedGeneration)
-      throw new OrcaError("CONFIG_STALE", "active configuration changed; refresh before applying");
+      throw new OrreryError("CONFIG_STALE", "active configuration changed; refresh before applying");
     const status = this.status(raw, savedRevision);
     const errors: { path: string; message: string }[] = [];
     const result = (outcome: GenerationApplyResult["outcome"]): GenerationApplyResult => ({
@@ -263,8 +263,8 @@ export class ConfigurationGenerations {
       status,
       validation: { errors },
     });
-    const first = OrcaConfigSchema.safeParse(raw);
-    const parsed = first.success ? OrcaConfigSchema.safeParse(first.data) : first;
+    const first = OrreryConfigSchema.safeParse(raw);
+    const parsed = first.success ? OrreryConfigSchema.safeParse(first.data) : first;
     if (!parsed.success) {
       errors.push(
         ...parsed.error.issues.map((issue) => ({ path: issue.path.join("."), message: "invalid configuration value" })),
@@ -291,7 +291,7 @@ export class ConfigurationGenerations {
     } catch (error) {
       // Parsers and plugins can include source bytes in errors. Never send those over apply.
       const safe = CandidateIssueSchema.safeParse(
-        error instanceof OrcaError ? error.details?.generationValidation : undefined,
+        error instanceof OrreryError ? error.details?.generationValidation : undefined,
       );
       errors.push(
         safe.success
@@ -305,14 +305,14 @@ export class ConfigurationGenerations {
     }
     await recheck();
     if (this.current !== previous)
-      throw new OrcaError("CONFIG_STALE", "active configuration changed; refresh before applying");
+      throw new OrreryError("CONFIG_STALE", "active configuration changed; refresh before applying");
     if (validateOnly) return result("validated");
     if (isDeepStrictEqual({ ...candidate.snapshot, id: "" }, { ...previous.snapshot, id: "" }))
       return result("unchanged");
     await this.persist(candidate);
     await recheck();
     if (this.current !== previous)
-      throw new OrcaError("CONFIG_STALE", "active configuration changed; refresh before applying");
+      throw new OrreryError("CONFIG_STALE", "active configuration changed; refresh before applying");
     this.active = candidate; // The only activation point; no await between compare and swap.
     const applied = this.status(raw, savedRevision);
     for (const listener of this.listeners) {
@@ -331,7 +331,7 @@ export class ConfigurationGenerations {
     selection = { ...selection };
     const material = this.current; // Capture before the first await.
     if (selection.expectedConfigGeneration !== undefined && selection.expectedConfigGeneration !== material.snapshot.id)
-      throw new OrcaError("CONFIG_STALE", "active configuration changed; refresh before launching");
+      throw new OrreryError("CONFIG_STALE", "active configuration changed; refresh before launching");
     return this.captureMaterial(selection, material);
   };
 
@@ -374,26 +374,26 @@ export class ConfigurationGenerations {
   ): Promise<import("./direct-admission.js").DirectCapturedLaunch> {
     const id =
       selection.workflowId ?? (selection.purpose === "request" ? material.snapshot.config.program.workflow : undefined);
-    if (!id) throw new OrcaError("WORKFLOW_NOT_FOUND", "workflow launch requires a workflow id");
+    if (!id) throw new OrreryError("WORKFLOW_NOT_FOUND", "workflow launch requires a workflow id");
     const live = material.workflows.has(id) ? material.workflows.get(id) : undefined;
     const definition =
       selection.workflowVersion === undefined
         ? live
         : ((await this.options.workflows.get(id, selection.workflowVersion)) ??
           (live?.version === selection.workflowVersion ? live : undefined));
-    if (!definition) throw new OrcaError("WORKFLOW_VERSION_NOT_FOUND", "selected workflow version is unavailable");
+    if (!definition) throw new OrreryError("WORKFLOW_VERSION_NOT_FOUND", "selected workflow version is unavailable");
     if (selection.workflowVersion === undefined) {
       const kept = await this.options.workflows.get(definition.id, definition.version);
       if (kept && workflowRevision(kept) !== workflowRevision(definition))
-        throw new OrcaError("WORKFLOW_INVALID", "recorded workflow version has different content; bump its version");
+        throw new OrreryError("WORKFLOW_INVALID", "recorded workflow version has different content; bump its version");
     }
     const workflow = frozen({ id: definition.id, version: definition.version, revision: workflowRevision(definition) });
     if (selection.expectedWorkflowRevision !== undefined && selection.expectedWorkflowRevision !== workflow.revision)
-      throw new OrcaError("WORKFLOW_INVALID", "workflow changed; validate inputs again before launching");
+      throw new OrreryError("WORKFLOW_INVALID", "workflow changed; validate inputs again before launching");
     // Explicit whitelist prevents JavaScript callers from smuggling inline/workflow/generation substitutions.
     const bound = (options: BoundLaunchOptions): StartRunOptions => {
       if (recordedRequestId && options.requestId !== undefined && options.requestId !== recordedRequestId)
-        throw new OrcaError("RUN_STATE", "recovery Request differs from recorded admission");
+        throw new OrreryError("RUN_STATE", "recovery Request differs from recorded admission");
       const {
         actor,
         workspace,
@@ -422,7 +422,7 @@ export class ConfigurationGenerations {
       if (selection.purpose === "request") {
         const { validation } = validateWorkflowInputs(definition, vars ?? {});
         if (!validation.ok)
-          throw new OrcaError("WORKFLOW_INPUT_INVALID", `workflow '${definition.id}' inputs are invalid`, {
+          throw new OrreryError("WORKFLOW_INPUT_INVALID", `workflow '${definition.id}' inputs are invalid`, {
             errors: validation.errors,
             warnings: validation.warnings,
           });
@@ -438,7 +438,7 @@ export class ConfigurationGenerations {
         itemWorkflow.length > 0 &&
         !material.workflows.has(itemWorkflow)
       )
-        throw new OrcaError("WORKFLOW_NOT_FOUND", "Selected item workflow is unavailable");
+        throw new OrreryError("WORKFLOW_NOT_FOUND", "Selected item workflow is unavailable");
       return {
         workflowId: workflow.id,
         workflowVersion: workflow.version,
@@ -603,7 +603,7 @@ export class ConfigurationGenerations {
     });
   }
   private async prepare(
-    config: OrcaConfig,
+    config: OrreryConfig,
     savedRevision: string,
     supplied?: GenerationAssets,
     rejectVersionCollisions = true,
@@ -704,7 +704,7 @@ function readonlyRegistry<T extends object>(registry: T, methods: (keyof T)[]): 
   for (const method of methods)
     Object.defineProperty(registry, method, {
       value: () => {
-        throw new OrcaError("NOT_SUPPORTED", "configuration generation registries are immutable");
+        throw new OrreryError("NOT_SUPPORTED", "configuration generation registries are immutable");
       },
       writable: false,
       configurable: false,
@@ -724,7 +724,7 @@ function unknownFields(raw: unknown, parsed: unknown, prefix = ""): string[] {
 
 const CandidateIssueSchema = z.object({ path: z.string(), message: z.string() });
 function candidateInvalid(path: string, message: string): never {
-  throw new OrcaError("CONFIG_INVALID", "candidate configuration is invalid", {
+  throw new OrreryError("CONFIG_INVALID", "candidate configuration is invalid", {
     generationValidation: { path, message },
   });
 }

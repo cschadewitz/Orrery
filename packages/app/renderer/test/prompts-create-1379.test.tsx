@@ -8,7 +8,7 @@
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ConfigGetResult, TemplateCatalog } from "@orca/protocol";
+import type { ConfigGetResult, TemplateCatalog } from "@orrery/protocol";
 import type { TemplateBridge } from "../../src/template-bridge.js";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { describeRoute, newPromptUrl, promptsUrl, resolveRoute } from "../src/route-table.js";
@@ -193,7 +193,7 @@ function mount(options: { covered?: boolean; methods?: string[]; refuse?: string
 }
 
 describe("the new template route and ids", () => {
-  it("opens the sheet from orca://prompts?new", () => {
+  it("opens the sheet from orrery://prompts?new", () => {
     expect(resolveRoute(newPromptUrl())).toEqual({ kind: "prompts", surface: "workflows", create: true });
     expect(describeRoute({ kind: "prompts", surface: "workflows", create: true })).toEqual({
       type: "prompt template",

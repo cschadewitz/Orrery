@@ -1,6 +1,6 @@
 /** Server-internal retry contracts. Keys identify intent, never authority or execution. */
 import type { MutationActor } from "../events/events.js";
-import type { OrcaError, OrcaErrorCode } from "../errors.js";
+import type { OrreryError, OrreryErrorCode } from "../errors.js";
 import type { SubmissionAuthority, SubmissionCommand, SubmissionResult } from "./request.js";
 
 export interface RetryOptions {
@@ -77,7 +77,7 @@ export type DirectAdmissionResult =
       state: "recoverable-failure";
       admissionId: string;
       runId?: string;
-      failure: { code: OrcaErrorCode; message: string; recovery: "reconcile" };
+      failure: { code: OrreryErrorCode; message: string; recovery: "reconcile" };
     }
   /** The key was claimed by a fence: no run was, or ever will be, admitted under it (#883). */
   | { state: "fenced"; admissionId: string };
@@ -102,10 +102,10 @@ export interface RetrySafeAdmissions {
   ): Promise<RetryResult<DirectAdmissionResult>>;
 }
 
-/** Composition supplies reserved OrcaError codes; no alternate error hierarchy. */
+/** Composition supplies reserved OrreryError codes; no alternate error hierarchy. */
 export interface RetryFaults {
-  conflict(): OrcaError;
-  limit(): OrcaError;
+  conflict(): OrreryError;
+  limit(): OrreryError;
 }
 export interface RetryLimits {
   maxClaimsPerWorkspace: number;

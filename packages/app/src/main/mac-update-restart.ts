@@ -9,7 +9,7 @@ import {
   RuntimeMaintenanceTargetSchema,
   type DaemonCapability,
   type RuntimeMaintenanceParams,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { macAbortable, macBounded } from "./mac-candidate-download.js";
 import {
   freezeMacMetadata,
@@ -505,7 +505,7 @@ export class MacRestartVerification {
         result.identity.workspaceId !== target.workspaceId ||
         result.identity.instanceId !== target.instanceId ||
         result.processId !== target.processId ||
-        result.orcaVersion !== binding.manifest.identity.daemon.version ||
+        result.orreryVersion !== binding.manifest.identity.daemon.version ||
         result.protocol.major !== binding.manifest.identity.protocol.major ||
         result.protocol.minor !== binding.manifest.identity.protocol.minor ||
         result.storeDir !== binding.storeDir

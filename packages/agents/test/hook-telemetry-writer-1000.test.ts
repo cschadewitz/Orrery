@@ -1,6 +1,6 @@
 /**
  * The hook side of tool-call telemetry (#1000): the pre-tool hook records each call it answers,
- * for both its Claude and Codex dialects, into the spool ORCA made beside its context, and only
+ * for both its Claude and Codex dialects, into the spool Orrery made beside its context, and only
  * there. Recording never changes an answer: the line is written after the answer is out, and a
  * line that cannot be written is simply not written.
  */
@@ -10,8 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { HOOK_TELEMETRY_LINE_LIMIT, HookTelemetryLineSchema, type HookTelemetryLine } from "@orca/core";
-import { childBundle } from "@orca/testing/child-bundle";
+import { HOOK_TELEMETRY_LINE_LIMIT, HookTelemetryLineSchema, type HookTelemetryLine } from "@orrery/core";
+import { childBundle } from "@orrery/testing/child-bundle";
 import {
   fitHookTelemetryLine,
   nativeToolHookSession,
@@ -56,7 +56,7 @@ const frame = (toolName: string, toolInput: Record<string, unknown>, toolUseId =
   });
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "orca-1000-hook-"));
+  root = await mkdtemp(join(tmpdir(), "orrery-1000-hook-"));
   workspace = join(root, "work");
   hookDir = join(root, "store", "private-execution", "tool-hooks");
   noAccess = [join(root, "store", "private-execution")];
@@ -116,10 +116,10 @@ describe.runIf(process.platform !== "win32")("what the hook records", () => {
     expect(got).toEqual([expect.objectContaining({ tool: "Bash", decision: "ask", rule: "policy" })]);
   });
 
-  it("records nothing for ORCA's own Codex startup probe", async () => {
+  it("records nothing for Orrery's own Codex startup probe", async () => {
     const probe = await hookAndDrain(
       ["--codex", contextFile],
-      frame("Bash", { command: "orca-probe" }, `orca-hook-probe:${"a".repeat(32)}`),
+      frame("Bash", { command: "orrery-probe" }, `orrery-hook-probe:${"a".repeat(32)}`),
     );
     expect(probe.exitCode).toBe(2);
     expect(probe.telemetry).toBeUndefined();
@@ -157,7 +157,7 @@ describe.runIf(process.platform !== "win32")("what the hook records", () => {
     expect(got).toEqual([]);
   });
 
-  it("blocks on telemetry in its context that is not ORCA's shape, as on any unreadable context", async () => {
+  it("blocks on telemetry in its context that is not Orrery's shape, as on any unreadable context", async () => {
     for (const telemetry of [
       "yes",
       { file: "relative.spool", dev: "1", ino: "2" },
@@ -315,7 +315,7 @@ describe.runIf(process.platform !== "win32")("the hook process", () => {
 
   it.each([
     ["Claude ask, on stdout", [] as string[], { code: 0, stdout: '"permissionDecision":"ask"', stderr: "" }],
-    ["Codex block, on stderr", ["--codex"], { code: 2, stdout: "", stderr: "Blocked by ORCA" }],
+    ["Codex block, on stderr", ["--codex"], { code: 2, stdout: "", stderr: "Blocked by Orrery" }],
   ])(
     "%s: the whole answer arrives, and the hook exits, while recording never completes",
     async (_what, prefix, expected) => {
@@ -329,7 +329,7 @@ describe.runIf(process.platform !== "win32")("the hook process", () => {
           'import { createRequire, syncBuiltinESMExports } from "node:module";',
           'import { writeFileSync } from "node:fs";',
           'const fsp = createRequire(import.meta.url)("node:fs/promises");',
-          "fsp.open = () => { writeFileSync(process.env.ORCA_TEST_MARKER, String(process.pid)); setInterval(() => {}, 1000); return new Promise(() => {}); };",
+          "fsp.open = () => { writeFileSync(process.env.ORRERY_TEST_MARKER, String(process.pid)); setInterval(() => {}, 1000); return new Promise(() => {}); };",
           "syncBuiltinESMExports();",
         ].join("\n"),
       );
@@ -342,7 +342,7 @@ describe.runIf(process.platform !== "win32")("the hook process", () => {
         [...prefix, contextFile],
         frame("Bash", { command: "rm -rf x" }, "toolu_w"),
         ["--import", pathToFileURL(preload).href],
-        { ORCA_TEST_MARKER: marker },
+        { ORRERY_TEST_MARKER: marker },
       );
       // The hook has exited and closed its streams; the recorder it started is still stuck.
       let pid = 0;
@@ -381,7 +381,7 @@ describe.runIf(process.platform !== "win32")("the session's spool", () => {
       protectedPaths: { readOnly: [], noAccess },
       contextDir: hookDir,
       runtime: process.execPath,
-      script: "/opt/orca/hook.mjs",
+      script: "/opt/orrery/hook.mjs",
       agentEnv: {},
       toolCallTelemetry,
     });
@@ -419,7 +419,7 @@ describe.runIf(process.platform !== "win32")("the session's spool", () => {
     );
   });
 
-  it.runIf(posix)("refuses to make a spool outside ORCA's agent-denied paths", async () => {
+  it.runIf(posix)("refuses to make a spool outside Orrery's agent-denied paths", async () => {
     const s = nativeToolHookSession({
       agentId: "claude",
       permissions: { rules: [] },
@@ -428,7 +428,7 @@ describe.runIf(process.platform !== "win32")("the session's spool", () => {
       protectedPaths: { readOnly: [], noAccess: [] },
       contextDir: hookDir,
       runtime: process.execPath,
-      script: "/opt/orca/hook.mjs",
+      script: "/opt/orrery/hook.mjs",
       agentEnv: {},
       toolCallTelemetry: "keep",
     });

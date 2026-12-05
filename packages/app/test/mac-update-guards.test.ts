@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CredentialStore, OwnershipStore, startDaemon, createDaemonIdentity, methodsFor } from "@orca/daemon";
+import { CredentialStore, OwnershipStore, startDaemon, createDaemonIdentity, methodsFor } from "@orrery/daemon";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import { LocalDaemonToken } from "../src/client/auth.js";
 import type { DaemonSubscription } from "../src/client/subscription.js";
@@ -211,7 +211,7 @@ describe("nonce draft leases", () => {
 async function ownedRig(
   options: { processId?: number; storeDir?: string; invalidToken?: boolean; explicit?: boolean } = {},
 ) {
-  const root = await mkdtemp(join(tmpdir(), "orca-mac-guards-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-mac-guards-"));
   const tokenFile = join(root, "owner.token");
   const credentials = new CredentialStore();
   const owner = await credentials.issue({ principal: "synthetic-mac-guard", preset: "owner" });
@@ -219,15 +219,15 @@ async function ownedRig(
   const identity = createDaemonIdentity("973de3ea-4338-4af5-850b-d44a5f1fb889");
   const requests: string[] = [];
   const methods = methodsFor({
-    orcaVersion: "fixture",
+    orreryVersion: "fixture",
     capabilities: [],
     identity,
     processId: options.processId ?? process.pid,
-    storeDir: options.storeDir ?? join(root, ".orca"),
+    storeDir: options.storeDir ?? join(root, ".orrery"),
   });
   const hello = methods.hello!;
   const daemon = await startDaemon({
-    orcaVersion: "fixture",
+    orreryVersion: "fixture",
     capabilities: [],
     identity,
     methods: {
@@ -239,7 +239,7 @@ async function ownedRig(
           return hello.handle(params, {
             ...ctx,
             processId: options.processId ?? process.pid,
-            storeDir: options.storeDir ?? join(root, ".orca"),
+            storeDir: options.storeDir ?? join(root, ".orrery"),
           });
         },
       },
@@ -280,7 +280,7 @@ async function ownedRig(
     identity,
     processId: process.pid,
     protocol: { major: 1, minor: 8 },
-    orcaVersion: "fixture",
+    orreryVersion: "fixture",
     capabilities: [],
   });
   const target = { ...identity, epoch: workspace.connectionTarget.epoch };
@@ -310,7 +310,7 @@ describe("owned Mac target capture", () => {
       r.workspace.observeHello(r.workspace.client, {
         identity: { ...r.identity, instanceId: createDaemonIdentity(r.identity.workspaceId).instanceId },
         protocol: { major: 1, minor: 8 },
-        orcaVersion: "fixture",
+        orreryVersion: "fixture",
         capabilities: [],
       });
       expect(captured?.check()).toBe(false);
@@ -322,7 +322,7 @@ describe("owned Mac target capture", () => {
       await r.close();
     }
   });
-  it.each([{ processId: 1 }, { storeDir: "/wrong/.orca" }, { explicit: true }])(
+  it.each([{ processId: 1 }, { storeDir: "/wrong/.orrery" }, { explicit: true }])(
     "refuses wrong or external targets %j",
     async (options) => {
       const r = await ownedRig(options);
@@ -347,7 +347,7 @@ describe("owned Mac target capture", () => {
           staged.activate({
             identity: r.identity,
             protocol: { major: 1, minor: 8 },
-            orcaVersion: "fixture",
+            orreryVersion: "fixture",
             capabilities: [],
           });
           await staged.dispose();

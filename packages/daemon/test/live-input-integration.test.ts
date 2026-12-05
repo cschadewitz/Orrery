@@ -3,17 +3,17 @@ import WebSocket from "ws";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
-import { AgentRegistry, LocalHost, type AgentSession } from "@orca/agents";
-import { AgentSpecSchema, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
+import { AgentRegistry, LocalHost, type AgentSession } from "@orrery/agents";
+import { AgentSpecSchema, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
 import {
   LiveHumanInput,
   LocalWorkspaceProvider,
   Orchestrator,
   type LiveAnswerAuthority,
   type SessionFactory,
-} from "@orca/engine";
-import { memoryStores } from "@orca/store";
-import { ControlModel, ReadModel, startDaemon } from "@orca/daemon";
+} from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
+import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
 import { LiveExecutionAuthorities } from "../src/live-input-authority.js";
 
 async function fixture(isCurrent = () => true, protectedSecret?: string) {
@@ -302,7 +302,7 @@ it.each(["http", "socket"] as const)(
     const viewer = await credentials.issue({ principal: "viewer", preset: "viewer" });
     const operator = await credentials.issue({ principal: "operator", preset: "operator" });
     const daemon = await startDaemon({
-      orcaVersion: "test",
+      orreryVersion: "test",
       capabilities: ["runs.read", "runs.control", "runs.subscribe"],
       reads: f.reads,
       control: f.control,
@@ -324,7 +324,7 @@ it.each(["http", "socket"] as const)(
         });
         return (await res.json()) as { ok: boolean; error?: { code: string }; result?: unknown };
       }
-      const ws = new WebSocket(daemon.socketUrl!, ["orca.v1"], { headers: { authorization: `Bearer ${token}` } });
+      const ws = new WebSocket(daemon.socketUrl!, ["orrery.v1"], { headers: { authorization: `Bearer ${token}` } });
       clients.push(ws);
       await new Promise<void>((resolve, reject) => {
         ws.once("open", resolve);

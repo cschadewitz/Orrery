@@ -1,7 +1,7 @@
 /**
- * Per-agent knowledge for agents ORCA drives over ACP without a hook of its own (#705 tiers A
+ * Per-agent knowledge for agents Orrery drives over ACP without a hook of its own (#705 tiers A
  * and B): which versions are qualified, and which of the agent's own settings let tool calls
- * run without reaching ORCA. One module per agent; this one only gathers them.
+ * run without reaching Orrery. One module per agent; this one only gathers them.
  */
 import { geminiCliFindings, type AgentProfileFinding } from "./gemini-cli.js";
 import { piFindings } from "./pi.js";

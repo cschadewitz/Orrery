@@ -2,7 +2,7 @@
  * The board's data (#340): one `RunFollower` for the runs on it, fed by the window's single
  * notification stream and read through `runs.get` with `operations`.
  *
- * The follower (`@orca/protocol`) owns the hard part - cursors, duplicates, gaps, snapshots
+ * The follower (`@orrery/protocol`) owns the hard part - cursors, duplicates, gaps, snapshots
  * that must not go backwards - so this hook only wires it to the app: which runs, which
  * frames, what the connection is doing, and *whose* runs they are.
  *
@@ -25,8 +25,8 @@
  * connection is live again, when a fresh follower reads every run from nothing.
  */
 import { useEffect, useState } from "react";
-import { FollowRefusedError, RunFollower, type FollowedRun } from "@orca/protocol";
-import type { ConnectionState } from "@orca/design";
+import { FollowRefusedError, RunFollower, type FollowedRun } from "@orrery/protocol";
+import type { ConnectionState } from "@orrery/design";
 import { useConnection, useSubscriptionGeneration } from "../../chrome/use-connection.js";
 import { useWorkspace } from "../../chrome/use-workspace.js";
 import { useNotifications } from "../../notifications-context.js";
@@ -76,7 +76,7 @@ export function useRunBoard(runIds: readonly string[], connection: ConnectionSta
     let live = true;
     const follower = new RunFollower({
       fetch: async (runId) => {
-        const result = await window.orca.runs.get({ runId, operations: true });
+        const result = await window.orrery.runs.get({ runId, operations: true });
         if (!result.ok) {
           const message = `${result.error.code}: ${result.error.message}`;
           throw REFUSALS.has(result.error.code) ? new FollowRefusedError(message) : new Error(message);

@@ -1,5 +1,5 @@
 /** Recursive-descent parser producing a small AST (ast.ts). */
-import { OrcaError } from "../errors.js";
+import { OrreryError } from "../errors.js";
 import type { Expr } from "./ast.js";
 import { tokenize, type Token } from "./lexer.js";
 
@@ -25,7 +25,7 @@ class Parser {
     return this.toks[this.i++]!;
   }
   private fail(msg: string): never {
-    throw new OrcaError("EXPRESSION_SYNTAX", `${msg} at ${this.peek().pos} in "${this.src}"`);
+    throw new OrreryError("EXPRESSION_SYNTAX", `${msg} at ${this.peek().pos} in "${this.src}"`);
   }
   private isOp(v: string): boolean {
     const t = this.peek();

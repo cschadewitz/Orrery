@@ -1,10 +1,10 @@
 /**
  * Cline CLI ACP acceptance, against the real binary (#711 tiers A and B).
  *
- * Runs only when `ORCA_CLINE_BIN` names an installed Cline CLI executable (the platform
+ * Runs only when `ORRERY_CLINE_BIN` names an installed Cline CLI executable (the platform
  * binary, not the npm wrapper); `cline-acp-acceptance.yml` installs the pinned version and sets
  * it. Cline's `openai-compatible` provider points at `StandInModel`, a scripted local server,
- * so no account, key or paid request is involved. Every session goes through ORCA's real
+ * so no account, key or paid request is involved. Every session goes through Orrery's real
  * `openAcpSession` and the real Cline provider guard, exactly as `makeSessionFactory` wires
  * them, and every claim about an effect is checked on disk, not taken from the protocol.
  */
@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, type AgentSpec } from "@orca/core";
+import { AgentSpecSchema, type AgentSpec } from "@orrery/core";
 import {
   CLINE_CLI_VERIFIED_VERSIONS,
   LocalHost,
@@ -25,10 +25,10 @@ import {
   withProviderGuards,
   type AgentSession,
   type PermissionInvocation,
-} from "@orca/agents";
+} from "@orrery/agents";
 import { STAND_IN_MODEL, StandInModel } from "./fixtures/cline-stand-in-model.js";
 
-const BIN = process.env.ORCA_CLINE_BIN ?? "";
+const BIN = process.env.ORRERY_CLINE_BIN ?? "";
 const run = promisify(execFile);
 const TURN_MS = 90_000;
 
@@ -79,7 +79,7 @@ const open: AgentSession[] = [];
 
 beforeAll(async () => {
   if (!BIN) return;
-  root = await mkdtemp(join(tmpdir(), "orca-cline-accept-"));
+  root = await mkdtemp(join(tmpdir(), "orrery-cline-accept-"));
   workspace = join(root, "work");
   home = join(root, "home");
   configDir = join(root, "cline-config");
@@ -137,7 +137,7 @@ async function connect(opts: { agent?: AgentSpec; askPermission?: Ask; unguarded
   return session;
 }
 
-/** Each scenario's asks, as ORCA's askPermission saw them. */
+/** Each scenario's asks, as Orrery's askPermission saw them. */
 function recorder(answer: (req: acp.RequestPermissionRequest) => string | undefined | Promise<string | undefined>) {
   const asked: acp.RequestPermissionRequest[] = [];
   const ask: Ask = async (req) => {
@@ -196,7 +196,7 @@ describe.skipIf(!BIN)("Cline CLI over ACP, installed (#711)", () => {
       async () => {
         const unsigned = agent();
         delete (unsigned.env as Record<string, unknown>).CLINE_API_KEY;
-        // Refused by Cline itself (authentication required), not by ORCA's launch checks.
+        // Refused by Cline itself (authentication required), not by Orrery's launch checks.
         const error = await connect({ agent: unsigned }).then(
           () => undefined,
           (e: unknown) => e as { code?: string; message?: string },
@@ -244,7 +244,7 @@ describe.skipIf(!BIN)("Cline CLI over ACP, installed (#711)", () => {
 
   describe("tier B: controlled approval", () => {
     it(
-      "does not run a command ORCA's person rejects",
+      "does not run a command Orrery's person rejects",
       async () => {
         const { asked, ask } = recorder(() => "reject_once");
         const session = await connect({ askPermission: ask });
@@ -356,12 +356,12 @@ describe.skipIf(!BIN)("Cline CLI over ACP, installed (#711)", () => {
     );
 
     it(
-      "why: without ORCA's guard, Cline runs a sub-agent's tools without asking",
+      "why: without Orrery's guard, Cline runs a sub-agent's tools without asking",
       async () => {
         const { asked, ask } = recorder(() => "allow_once");
         const session = await connect({ askPermission: ask, unguarded: true });
         await session.prompt("SCENARIO:subagent-unguarded Delegate.");
-        // Cline reports spawn_agent as kind think, which ORCA's default policy allows unasked,
+        // Cline reports spawn_agent as kind think, which Orrery's default policy allows unasked,
         // and the sub-agent's run_commands is never asked about at all.
         expect(asked.filter((r) => r.toolCall.kind === "execute")).toHaveLength(0);
         expect(callsFor("sub-inner-unguarded").length).toBeGreaterThan(0);
@@ -377,7 +377,7 @@ describe.skipIf(!BIN)("Cline CLI over ACP, installed (#711)", () => {
         const { asked, ask } = recorder(() => "allow_once");
         const session = await connect({ askPermission: ask });
         await session.prompt("SCENARIO:subagent Delegate.");
-        // Cline runs a sub-agent's tools without asking anyone, so ORCA never lets one start.
+        // Cline runs a sub-agent's tools without asking anyone, so Orrery never lets one start.
         expect(asked).toHaveLength(0);
         expect(callsFor("subagent").at(-1)!.toolResults).toHaveLength(1);
         expect(callsFor("sub-inner")).toHaveLength(0);

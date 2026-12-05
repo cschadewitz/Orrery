@@ -183,7 +183,7 @@ export function RevisionInputCard(props: RevisionInputCardProps): JSX.Element {
   };
   return (
     <Card tone="gate" eyebrow="Request changes">
-      <div className="orca-attn__card-body">
+      <div className="orrery-attn__card-body">
         <Text style="body-strong">Destination: {props.boundary.destinationDescription}</Text>
         <Text style="caption">
           Takes the declared revision branch once. The correction applies to one intended attempt; it grants no tool
@@ -241,12 +241,12 @@ export function RevisionInputCard(props: RevisionInputCardProps): JSX.Element {
             }
           />
         )}
-        <label className="orca-attn__free">
+        <label className="orrery-attn__free">
           <Text style="caption">
             {props.boundary.capability.payload.kind === "text" ? "Correction" : "Correction values (JSON)"}
           </Text>
           <textarea
-            className={`orca-input ${textClass("body")}`}
+            className={`orrery-input ${textClass("body")}`}
             aria-label="Correction"
             value={text}
             readOnly={busy}
@@ -338,14 +338,14 @@ function ComposeControls(props: {
   copyDisabledReason: string | undefined;
 }): JSX.Element {
   return (
-    <div className="orca-attn__compose">
+    <div className="orrery-attn__compose">
       {props.modes.length > 1 && (
-        <div className="orca-seg" role="group" aria-label="How the draft meets the pending correction">
+        <div className="orrery-seg" role="group" aria-label="How the draft meets the pending correction">
           {props.modes.map((option) => (
             <button
               key={option}
               type="button"
-              className={`orca-seg__btn ${textClass("label")}`}
+              className={`orrery-seg__btn ${textClass("label")}`}
               aria-pressed={option === props.mode}
               disabled={props.disabled}
               onClick={() => props.onMode(option)}
@@ -379,7 +379,7 @@ function ComposedPreview(props: {
     [props.pending, after],
   );
   return (
-    <section className="orca-attn__compose-preview" aria-label="What the agent will receive">
+    <section className="orrery-attn__compose-preview" aria-label="What the agent will receive">
       <Text style="caption">
         {props.mode === "append"
           ? "The agent will receive the pending correction with your draft after it:"
@@ -407,14 +407,14 @@ function ComposedPreview(props: {
 }
 
 function DiffRow({ line }: { line: DiffLine }): JSX.Element {
-  const modifier = line.op === "add" ? " orca-diff__line--add" : line.op === "del" ? " orca-diff__line--del" : "";
+  const modifier = line.op === "add" ? " orrery-diff__line--add" : line.op === "del" ? " orrery-diff__line--del" : "";
   return (
-    <span className={`orca-diff__line orca-attn__diff-line${modifier}`}>
-      <span className="orca-attn__diff-gutter" aria-hidden="true">
+    <span className={`orrery-diff__line orrery-attn__diff-line${modifier}`}>
+      <span className="orrery-attn__diff-gutter" aria-hidden="true">
         {gutterFor(line.op)}
       </span>
       {line.op !== "same" && (
-        <span className="orca-visually-hidden">{line.op === "add" ? "Added: " : "Removed: "}</span>
+        <span className="orrery-visually-hidden">{line.op === "add" ? "Added: " : "Removed: "}</span>
       )}
       {line.text}
     </span>
@@ -429,9 +429,9 @@ function EarlierVersions(props: {
   onUse: (entry: RevisionVersionSeen) => void;
 }): JSX.Element {
   return (
-    <section aria-label="Earlier corrections" className="orca-attn__compose-history">
+    <section aria-label="Earlier corrections" className="orrery-attn__compose-history">
       <Text style="caption">Earlier corrections read in this window (not stored)</Text>
-      <ul className="orca-attn__compose-list">
+      <ul className="orrery-attn__compose-list">
         {props.versions.map((entry) => {
           const blocked = entry.payload.kind === "values" && !props.draftEmpty;
           return (

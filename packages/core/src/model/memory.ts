@@ -1,5 +1,5 @@
 /**
- * Project memory (#1387, incubating flag `project-memory`): what ORCA learned across requests
+ * Project memory (#1387, incubating flag `project-memory`): what Orrery learned across requests
  * that no plan, run or artifact already answers. A preference, a convention, a lesson, a note
  * about a person, the rationale behind a choice, or context.
  *
@@ -32,7 +32,7 @@ export type MemoryOwner = z.infer<typeof MemoryOwnerSchema>;
 /**
  * Where an entry applies.
  * - `everywhere`: every session (of the owner, for a user entry).
- * - `project`: one ORCA workspace, by its workspace identity (the UUID the store keeps in
+ * - `project`: one Orrery workspace, by its workspace identity (the UUID the store keeps in
  *   `workspace-identity/id`; packages/store/src/workspace-identity.ts). Not a path: a moved
  *   checkout keeps its memory, a copied store is told apart by renewing its identity.
  * - `repo`: one repository, by the identity `repoIdentity` (memory/place.ts) derives from the
@@ -64,7 +64,7 @@ export type MemoryLevel = z.infer<typeof MemoryLevelSchema>;
 export const MemoryStatusSchema = z.enum(["proposed", "active", "stale", "superseded"]);
 export type MemoryStatus = z.infer<typeof MemoryStatusSchema>;
 
-/** `private` never leaves ORCA (no `AGENTS.md`, no export); `shareable` may. */
+/** `private` never leaves Orrery (no `AGENTS.md`, no export); `shareable` may. */
 export const MemoryVisibilitySchema = z.enum(["private", "shareable"]);
 export type MemoryVisibility = z.infer<typeof MemoryVisibilitySchema>;
 
@@ -82,7 +82,7 @@ export const MemorySourceSchema = z.object({
 export type MemorySource = z.infer<typeof MemorySourceSchema>;
 
 /**
- * Who made a change: a person (by principal), an agent, a named policy, or ORCA itself.
+ * Who made a change: a person (by principal), an agent, a named policy, or Orrery itself.
  * Recorded on every entry and journal event. A move to L3 needs a `person` or a `policy` that
  * names itself.
  */

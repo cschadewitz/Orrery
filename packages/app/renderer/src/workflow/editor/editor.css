@@ -1,10 +1,10 @@
 /* The workflow editor's layout (#181). The boxes, edges, node list, inspector, validation
-   rows and draft bar are the design system's (`.orca-node`, `.orca-edge`, `.orca-nodelist`,
-   `.orca-inspector`, `.orca-validation`, `.orca-draftbar`); what is here is where they sit
+   rows and draft bar are the design system's (`.orrery-node`, `.orrery-edge`, `.orrery-nodelist`,
+   `.orrery-inspector`, `.orrery-validation`, `.orrery-draftbar`); what is here is where they sit
    and the few states only the editor has - a box that can be moved, a port, an edge that is
    selected or about to take a drop. No literal colours, sizes or durations (RULES.md rule 1). */
 
-.orca-wfedit {
+.orrery-wfedit {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -18,7 +18,7 @@
    in a narrow column Undo, Redo, Tidy layout and Dry run move into More. Anything still
    wider than the column scrolls inside the action strip rather than running under a docked
    panel. Only the strip scrolls: More stays outside it, so its list is never clipped. */
-.orca-draftbar__actions {
+.orrery-draftbar__actions {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -26,42 +26,42 @@
   min-width: 0;
   overflow-x: auto;
 }
-.orca-draftbar__name {
+.orrery-draftbar__name {
   flex: 0 1 auto;
   min-width: 4em;
 }
-.orca-draftbar__long {
+.orrery-draftbar__long {
   min-width: 6em;
   max-width: 18em;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.orca-draftbar__actions > .orca-btn {
+.orrery-draftbar__actions > .orrery-btn {
   flex-shrink: 0;
 }
-.orca-draftbar__actions > .orca-draftbar__long {
+.orrery-draftbar__actions > .orrery-draftbar__long {
   flex-shrink: 1;
 }
-.orca-draftbar__more {
+.orrery-draftbar__more {
   display: none;
 }
 @container (max-width: 64em) {
-  .orca-draftbar__secondary {
+  .orrery-draftbar__secondary {
     display: none;
   }
-  .orca-draftbar__more {
+  .orrery-draftbar__more {
     display: inline-flex;
   }
 }
 
-.orca-wfedit__body {
+.orrery-wfedit__body {
   display: flex;
   align-items: stretch;
   min-height: 0;
   flex: 1;
 }
 
-.orca-wfedit__main {
+.orrery-wfedit__main {
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -69,13 +69,13 @@
   min-height: 0;
 }
 
-.orca-wfedit__canvas {
+.orrery-wfedit__canvas {
   flex: 1;
 }
 
 /* ---------- the trail into nested graphs ---------- */
 
-.orca-wfedit__trail {
+.orrery-wfedit__trail {
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -83,37 +83,37 @@
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
   background: var(--surface-base);
 }
-.orca-wfedit__crumb {
+.orrery-wfedit__crumb {
   color: var(--accent);
   cursor: pointer;
 }
-.orca-wfedit__crumb[aria-current] {
+.orrery-wfedit__crumb[aria-current] {
   color: var(--ink-primary);
   cursor: default;
 }
 
 /* ---------- the sidebar: palette and outline ---------- */
 
-.orca-wfedit__sidebar {
+.orrery-wfedit__sidebar {
   flex: none;
   width: var(--sidebar-width);
   overflow: auto;
   border-right: var(--stroke-hairline) solid var(--border-hairline);
   background: var(--surface-base);
 }
-.orca-wfedit__sidebar .orca-inspector__group {
+.orrery-wfedit__sidebar .orrery-inspector__group {
   margin: 0;
   padding-left: var(--space-3);
   padding-right: var(--space-3);
 }
-.orca-wfedit__palette {
+.orrery-wfedit__palette {
   display: flex;
   flex-direction: column;
   margin: 0;
   padding: 0 var(--space-2) var(--space-2);
   list-style: none;
 }
-.orca-wfedit__palette-item {
+.orrery-wfedit__palette-item {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -125,25 +125,25 @@
   color: var(--ink-primary);
   cursor: grab;
 }
-.orca-wfedit__palette-item:hover {
+.orrery-wfedit__palette-item:hover {
   background: var(--surface-hover);
   border-color: var(--border-hairline);
 }
-.orca-wfedit__palette-item:active {
+.orrery-wfedit__palette-item:active {
   cursor: grabbing;
 }
-.orca-wfedit__palette-item .orca-node__icon {
+.orrery-wfedit__palette-item .orrery-node__icon {
   flex: none;
   width: var(--icon-md);
   height: var(--icon-md);
   color: var(--ink-secondary);
 }
-.orca-wfedit__sidebar .orca-nodelist {
+.orrery-wfedit__sidebar .orrery-nodelist {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.orca-wfedit__outline-item {
+.orrery-wfedit__outline-item {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -153,10 +153,10 @@
   text-align: left;
   cursor: pointer;
 }
-.orca-wfedit__row--dragging {
+.orrery-wfedit__row--dragging {
   opacity: var(--opacity-stale);
 }
-.orca-wfedit__struck {
+.orrery-wfedit__struck {
   text-decoration: line-through;
   text-decoration-thickness: var(--stroke-hairline);
   color: var(--ink-tertiary);
@@ -165,28 +165,28 @@
 /* ---------- the canvas ---------- */
 
 /* A node that can be dragged says so, and the box carries the port. */
-.orca-wfedit__box .orca-node {
+.orrery-wfedit__box .orrery-node {
   position: relative;
 }
-.orca-wfedit__box--movable > .orca-node {
+.orrery-wfedit__box--movable > .orrery-node {
   cursor: grab;
 }
-.orca-wfedit__box--movable:active > .orca-node {
+.orrery-wfedit__box--movable:active > .orrery-node {
   cursor: grabbing;
 }
-.orca-wfedit__port {
+.orrery-wfedit__port {
   position: absolute;
   top: 50%;
   right: calc(-1 * var(--mark-port) / 2);
   transform: translateY(-50%);
   cursor: crosshair;
 }
-.orca-wfedit__port:hover {
+.orrery-wfedit__port:hover {
   background: var(--accent-subtle);
   border-color: var(--accent);
 }
 /* Top to bottom, a node's edges leave by its bottom, so that is where the port is. */
-.orca-wfcanvas[data-direction="vertical"] .orca-wfedit__port {
+.orrery-wfcanvas[data-direction="vertical"] .orrery-wfedit__port {
   top: auto;
   right: auto;
   bottom: calc(-1 * var(--mark-port) / 2);
@@ -196,67 +196,67 @@
 
 /* The invisible, wide stroke an edge is clicked and dropped on. The SVG under the boxes does
    not take the pointer; these paths do, and only along their stroke. */
-.orca-wfedit__hit {
+.orrery-wfedit__hit {
   fill: none;
   stroke: transparent;
   stroke-width: var(--hit-min);
   pointer-events: stroke;
   cursor: pointer;
 }
-.orca-wfedit__edge--selected {
+.orrery-wfedit__edge--selected {
   stroke: var(--accent);
   stroke-width: var(--stroke-edge-active);
 }
-.orca-wfedit__edge--invalid {
+.orrery-wfedit__edge--invalid {
   stroke: var(--status-failed);
 }
-.orca-wfedit__edge--drop {
+.orrery-wfedit__edge--drop {
   stroke: var(--accent);
   stroke-width: var(--stroke-edge-active);
   stroke-dasharray: var(--stroke-dash-draft);
 }
-.orca-wfedit__viewport--drop {
+.orrery-wfedit__viewport--drop {
   background: var(--accent-subtle);
 }
 
 /* ---------- validation ---------- */
 
-.orca-wfedit__validation {
+.orrery-wfedit__validation {
   flex: none;
   max-height: var(--palette-max-height);
   overflow: auto;
 }
-.orca-wfedit__validation-head {
+.orrery-wfedit__validation-head {
   display: flex;
   align-items: baseline;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-3);
 }
-.orca-wfedit__heading {
+.orrery-wfedit__heading {
   margin: 0;
 }
-.orca-wfedit__validation-list {
+.orrery-wfedit__validation-list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.orca-validation__row--note {
+.orrery-validation__row--note {
   border-left-color: var(--border-control);
 }
 
 /* ---------- the inspector ---------- */
 
-.orca-wfedit__inspector {
+.orrery-wfedit__inspector {
   flex: none;
   width: var(--pane-panel, var(--panel-width));
   border-left: 0;
 }
 /* One launch input or variable (#1376): its fields, set apart from the next one's by a rule. */
-.orca-wfedit__launch-input {
+.orrery-wfedit__launch-input {
   padding: var(--space-2) 0;
   border-top: var(--stroke-hairline) solid var(--border-hairline);
 }
-.orca-wfedit__row {
+.orrery-wfedit__row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -264,44 +264,44 @@
   padding: var(--space-1) 0;
 }
 /* A capability scope (#335): one block per kind, its id lists as rows. */
-.orca-wfedit__capabilities {
+.orrery-wfedit__capabilities {
   display: grid;
   gap: var(--space-2);
 }
-.orca-wfedit__textarea {
+.orrery-wfedit__textarea {
   width: 100%;
   resize: vertical;
 }
-.orca-wfedit__issues,
-.orca-wfedit__edges {
+.orrery-wfedit__issues,
+.orrery-wfedit__edges {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.orca-wfedit__issues {
+.orrery-wfedit__issues {
   padding-top: var(--space-2);
   color: var(--status-failed);
 }
-.orca-wfedit__edge {
+.orrery-wfedit__edge {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
   padding: var(--space-0-5) 0;
 }
-.orca-wfedit__edge-link {
+.orrery-wfedit__edge-link {
   color: var(--accent);
   cursor: pointer;
 }
 
 /* ---------- review ---------- */
 
-.orca-wfedit__review {
+.orrery-wfedit__review {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
 }
-.orca-wfedit__review-head {
+.orrery-wfedit__review-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -309,10 +309,10 @@
   padding: var(--space-3) var(--space-4);
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
 }
-.orca-wfedit__review-head h2 {
+.orrery-wfedit__review-head h2 {
   margin: 0;
 }
-.orca-wfedit__diff {
+.orrery-wfedit__diff {
   flex: 1;
   margin: 0;
   padding: var(--space-3) var(--space-4);
@@ -320,49 +320,49 @@
   background: var(--surface-sunken);
   color: var(--ink-primary);
 }
-.orca-wfedit__diff .orca-diff__line {
+.orrery-wfedit__diff .orrery-diff__line {
   display: block;
   white-space: pre;
 }
-.orca-wfedit__diff-note {
+.orrery-wfedit__diff-note {
   color: var(--ink-secondary);
 }
 
 /* ---------- dry run (#183) ---------- */
 
-.orca-wfedit__dryrun {
+.orrery-wfedit__dryrun {
   flex: none;
   max-height: var(--palette-max-height);
   overflow: auto;
   border-top: var(--stroke-hairline) solid var(--border-hairline);
 }
-.orca-wfedit__dryrun-choices,
-.orca-wfedit__dryrun-list {
+.orrery-wfedit__dryrun-choices,
+.orrery-wfedit__dryrun-list {
   margin: 0;
   padding: 0 var(--space-3);
   list-style: none;
 }
-.orca-wfedit__dryrun-choice,
-.orca-wfedit__dryrun-line {
+.orrery-wfedit__dryrun-choice,
+.orrery-wfedit__dryrun-line {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
   padding: var(--space-1) 0;
 }
-.orca-wfedit__dryrun-result {
+.orrery-wfedit__dryrun-result {
   padding: var(--space-2) var(--space-3);
 }
-.orca-wfedit__dryrun-group h3 {
+.orrery-wfedit__dryrun-group h3 {
   margin: var(--space-2) 0 0;
 }
 /* A dry run's prompts (#1380): collapsed by default; an open one wraps and scrolls on its own. */
-.orca-wfedit__dryrun-prompt {
+.orrery-wfedit__dryrun-prompt {
   padding: 0 var(--space-3);
 }
-.orca-wfedit__dryrun-prompt summary {
+.orrery-wfedit__dryrun-prompt summary {
   cursor: pointer;
 }
-.orca-wfedit__dryrun-prompt .orca-well {
+.orrery-wfedit__dryrun-prompt .orrery-well {
   max-height: var(--palette-max-height);
   overflow: auto;
   white-space: pre-wrap;
@@ -370,12 +370,12 @@
 }
 
 /* The prompt an agent step sends, from the latest dry run (#1380). */
-.orca-inspector__step-prompt {
+.orrery-inspector__step-prompt {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
-.orca-inspector__step-prompt .orca-well {
+.orrery-inspector__step-prompt .orrery-well {
   max-height: var(--palette-max-height);
   overflow: auto;
   white-space: pre-wrap;

@@ -1,11 +1,11 @@
 /**
  * Remote daemons (#1206) on the Config surface: the delegation remotes the active configuration
- * names (`remotes:` and the `type: orca-daemon` agents that use them), what each enrollment
+ * names (`remotes:` and the `type: orrery-daemon` agents that use them), what each enrollment
  * record says, and **Enroll**, which has the daemon that owns this workspace pin the remote's
  * host key and prove, or have the remote issue, the credential.
  *
  * It is the route a workspace the desktop app set up in first-run admits: that workspace's fence
- * refuses `orca remote enroll` from a separate CLI process, and only the daemon the app launched
+ * refuses `orrery remote enroll` from a separate CLI process, and only the daemon the app launched
  * may write there. The renderer never sees a token: it sends the fingerprint the person typed,
  * and a credential only when the person pastes one (where the daemon cannot have the remote
  * issue it, on Windows). Offered only when the daemon lists `remotes.list` and `remotes.enroll`.
@@ -25,7 +25,7 @@ import {
   type RemotesBindingResult,
   type RemotesListResult,
   type RemoteView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useMethodPresent, useWritability } from "../chrome/use-connection.js";
 import { Button, Chip, ConfigField, Text, textClass } from "../ui/index.js";
@@ -93,7 +93,7 @@ function EnrollForm({
   // daemon is asked to enroll, and it refuses if the remote changes before then (#1229).
   const [bound, setBound] = useState<RemotesBindingResult | "failed">();
   useEffect(() => {
-    const read = window.orca.remotes?.binding;
+    const read = window.orrery.remotes?.binding;
     if (!binds || !read) return;
     let current = true;
     void read({ id: listed.id }).then((result) => current && setBound(result.ok ? result.result : "failed"));
@@ -104,7 +104,7 @@ function EnrollForm({
   const binding = bound !== undefined && bound !== "failed" ? bound : undefined;
   const remote = binding?.remote ?? listed;
   // Enrolling from the tailnet is offered only with a binding to hold it to.
-  const fromTailnet = binds ? window.orca.remotes?.enrollFromTailnet : undefined;
+  const fromTailnet = binds ? window.orrery.remotes?.enrollFromTailnet : undefined;
   const tailnet = fromTailnet !== undefined && draft.source === "tailnet";
   const needsKey = remote.pinned.length === 0 && !tailnet;
   const needsJumpKey = remote.jump !== undefined && remote.jumpPinned.length === 0;
@@ -125,7 +125,7 @@ function EnrollForm({
           : "Enter the host key fingerprint first."
         : undefined;
   const submit = () => {
-    const enroll = window.orca.remotes?.enroll;
+    const enroll = window.orrery.remotes?.enroll;
     if (!enroll || reason !== undefined) return;
     setBusy(true);
     setError(undefined);
@@ -170,7 +170,7 @@ function EnrollForm({
   const keyFile = `auth/remotes/${remote.id}.known_hosts`;
   return (
     <form
-      className="orca-config__remote-form"
+      className="orrery-config__remote-form"
       aria-label={`Enroll remote ${remote.id}`}
       onSubmit={(event) => {
         event.preventDefault();
@@ -178,9 +178,9 @@ function EnrollForm({
       }}
     >
       {fromTailnet && (
-        <fieldset className="orca-config__remote-source" disabled={busy}>
+        <fieldset className="orrery-config__remote-source" disabled={busy}>
           <legend className={textClass("label")}>Host key</legend>
-          <label className={`orca-config__remote-check ${textClass("body")}`}>
+          <label className={`orrery-config__remote-check ${textClass("body")}`}>
             <input
               type="radio"
               name={`remote-${remote.id}-source`}
@@ -189,7 +189,7 @@ function EnrollForm({
             />
             Enter its fingerprint
           </label>
-          <label className={`orca-config__remote-check ${textClass("body")}`}>
+          <label className={`orrery-config__remote-check ${textClass("body")}`}>
             <input
               type="radio"
               name={`remote-${remote.id}-source`}
@@ -227,7 +227,7 @@ function EnrollForm({
           {(control) => (
             <input
               {...control}
-              className={`orca-input ${textClass("mono-body")}`}
+              className={`orrery-input ${textClass("mono-body")}`}
               spellCheck={false}
               autoComplete="off"
               placeholder="SHA256:…"
@@ -251,7 +251,7 @@ function EnrollForm({
           {(control) => (
             <input
               {...control}
-              className={`orca-input ${textClass("mono-body")}`}
+              className={`orrery-input ${textClass("mono-body")}`}
               spellCheck={false}
               autoComplete="off"
               placeholder="SHA256:…"
@@ -270,13 +270,13 @@ function EnrollForm({
             ? remote.credentialSaved
               ? "A credential is saved for this remote and is used as it is. Paste another to replace it."
               : "Leave empty to have the remote issue one over the verified ssh, scoped to the workflows delegated to it. Or paste one it issued."
-            : "On this computer the remote cannot issue the credential during enrollment. On the remote run orca auth issue <name> --preset client --json and paste its output here. It is saved readable only by you."
+            : "On this computer the remote cannot issue the credential during enrollment. On the remote run orrery auth issue <name> --preset client --json and paste its output here. It is saved readable only by you."
         }
       >
         {(control) => (
           <textarea
             {...control}
-            className={`orca-input ${textClass("mono-body")}`}
+            className={`orrery-input ${textClass("mono-body")}`}
             rows={2}
             spellCheck={false}
             autoComplete="off"
@@ -287,7 +287,7 @@ function EnrollForm({
         )}
       </ConfigField>
       {canIssue && remote.enrollment.state === "enrolled" && remote.enrollment.issued && (
-        <label className={`orca-config__remote-check ${textClass("body")}`}>
+        <label className={`orrery-config__remote-check ${textClass("body")}`}>
           <input
             type="checkbox"
             checked={draft.rotate}
@@ -298,11 +298,11 @@ function EnrollForm({
         </label>
       )}
       {error !== undefined && (
-        <Text style="caption" className="orca-config__remote-error" data-remote-error="">
+        <Text style="caption" className="orrery-config__remote-error" data-remote-error="">
           {error}
         </Text>
       )}
-      <div className="orca-config__remote-actions">
+      <div className="orrery-config__remote-actions">
         <Button
           tone="primary"
           size="sm"
@@ -336,8 +336,8 @@ export function RemotesSection(): JSX.Element | null {
   // Adding from the tailnet needs the flag (the bridge's tailnet enrollment) and a draft to edit.
   const canAdd =
     studio !== undefined &&
-    window.orca.remotes?.enrollFromTailnet !== undefined &&
-    window.orca.daemonConnection?.profiles?.tailnetMachines !== undefined;
+    window.orrery.remotes?.enrollFromTailnet !== undefined &&
+    window.orrery.daemonConnection?.profiles?.tailnetMachines !== undefined;
   useEffect(() => {
     if (!canAdd) return;
     const take = () => {
@@ -358,24 +358,24 @@ export function RemotesSection(): JSX.Element | null {
   }, []);
   const refresh = useCallback(() => setReload((n) => n + 1), []);
   useEffect(() => {
-    const read = window.orca.remotes?.list;
+    const read = window.orrery.remotes?.list;
     if (!listed || !read) return;
     let current = true;
     let asked = 0;
-    let observed = currentEditorTarget(window.orca);
+    let observed = currentEditorTarget(window.orrery);
     const load = () => {
       const ask = ++asked;
-      const target = currentEditorTarget(window.orca);
+      const target = currentEditorTarget(window.orrery);
       void read().then((result) => {
         if (!current || ask !== asked) return;
-        if (!sameTarget(target, currentEditorTarget(window.orca))) return;
+        if (!sameTarget(target, currentEditorTarget(window.orrery))) return;
         setShown(result.ok ? { list: result.result, failed: false } : { failed: true });
       });
     };
     load();
     // Another daemon or authority: what was shown is not this one's, so it goes before the next read.
-    const unsubscribe = window.orca.daemonConnection?.subscribe(() => {
-      const target = currentEditorTarget(window.orca);
+    const unsubscribe = window.orrery.daemonConnection?.subscribe(() => {
+      const target = currentEditorTarget(window.orrery);
       if (sameTarget(target, observed)) return;
       observed = target;
       setShown({ failed: false });
@@ -389,11 +389,11 @@ export function RemotesSection(): JSX.Element | null {
       unsubscribe?.();
     };
   }, [listed, reload]);
-  if (!listed || !window.orca.remotes) return null;
+  if (!listed || !window.orrery.remotes) return null;
   const list = shown.list;
   return (
-    <section className="orca-config__section" aria-label="Remote daemons">
-      <div className="orca-config__layer-head">
+    <section className="orrery-config__section" aria-label="Remote daemons">
+      <div className="orrery-config__layer-head">
         <Text style="heading" as="h2">
           Remote daemons
         </Text>
@@ -409,36 +409,36 @@ export function RemotesSection(): JSX.Element | null {
         (adding ? (
           <AddRemoteFromTailnet key={request?.seq ?? 0} onClose={closeAdd} {...(request ? { request } : {})} />
         ) : (
-          <div className="orca-config__remote-actions" ref={addRow}>
+          <div className="orrery-config__remote-actions" ref={addRow}>
             <Button tone="ghost" size="sm" onClick={() => setAdding(true)}>
               Add from your tailnet
             </Button>
           </div>
         ))}
       {list === undefined ? (
-        <Text style="caption" className="orca-config__none">
+        <Text style="caption" className="orrery-config__none">
           {shown.failed ? "The remotes could not be read." : "Reading the remotes…"}
         </Text>
       ) : list.remotes.length === 0 ? (
-        <Text style="caption" className="orca-config__none">
+        <Text style="caption" className="orrery-config__none">
           {canAdd
-            ? "No remotes are configured. Add one from your tailnet, save and apply, then enroll it here. An agent with type: orca-daemon delegates to it."
-            : "No remotes are configured. Add one under remotes: and an agent with type: orca-daemon in Raw, save and apply, then enroll it here."}
+            ? "No remotes are configured. Add one from your tailnet, save and apply, then enroll it here. An agent with type: orrery-daemon delegates to it."
+            : "No remotes are configured. Add one under remotes: and an agent with type: orrery-daemon in Raw, save and apply, then enroll it here."}
         </Text>
       ) : (
-        <ul className="orca-config__remotes" aria-label="Configured remotes">
+        <ul className="orrery-config__remotes" aria-label="Configured remotes">
           {list.remotes.map((remote) => (
             <li
               key={remote.id}
-              className="orca-config__remote"
+              className="orrery-config__remote"
               data-remote={remote.id}
               data-enrollment={remote.enrollment.state}
             >
-              <div className="orca-config__layer-head">
+              <div className="orrery-config__layer-head">
                 <Text style="label-strong">{remote.name}</Text>
                 <Chip>{stateWord(remote)}</Chip>
               </div>
-              <span className={`orca-config__path ${textClass("mono-id")}`}>
+              <span className={`orrery-config__path ${textClass("mono-id")}`}>
                 {remote.id} · {remote.destination}
                 {remote.sshPort !== undefined ? `:${remote.sshPort}` : ""}
                 {remote.jump !== undefined ? ` via ${remote.jump}` : ""}
@@ -450,7 +450,7 @@ export function RemotesSection(): JSX.Element | null {
                   : "No agent delegates to it yet, so the remote cannot issue a credential for it."}
               </Text>
               {remote.pinned.length > 0 && (
-                <span className={`orca-config__path ${textClass("mono-id")}`} data-remote-pinned="">
+                <span className={`orrery-config__path ${textClass("mono-id")}`} data-remote-pinned="">
                   {remote.pinned.join(", ")}
                 </span>
               )}
@@ -461,7 +461,7 @@ export function RemotesSection(): JSX.Element | null {
                   </Text>
                 ))}
               {enrolls && open !== remote.id && (
-                <div className="orca-config__remote-actions">
+                <div className="orrery-config__remote-actions">
                   <Button tone="ghost" size="sm" onClick={() => setOpen(remote.id)}>
                     {remote.enrollment.state === "none" ? `Enroll ${remote.id}` : `Enroll ${remote.id} again`}
                   </Button>
@@ -488,7 +488,7 @@ export function RemotesSection(): JSX.Element | null {
         </ul>
       )}
       {/* Pools are dark behind the same flag as adding from the tailnet (#1237). */}
-      {studio !== undefined && window.orca.remotes?.enrollFromTailnet !== undefined && <PoolMembersDraft />}
+      {studio !== undefined && window.orrery.remotes?.enrollFromTailnet !== undefined && <PoolMembersDraft />}
     </section>
   );
 }

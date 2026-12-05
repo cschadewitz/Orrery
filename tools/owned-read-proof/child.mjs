@@ -8,9 +8,9 @@ import {
   createManagedTypedWorkspace,
   resolveManagedRootBinding,
   ACCEPTED_MANAGED_TYPED_BUILDS,
-} from "./node_modules/@orca/cli/dist/typed-workspace-gate.js";
-import { createStrictPermissionSource, createStrictPolicyPort } from "./node_modules/@orca/agents/dist/index.js";
-import { createOwnedFileReadServiceForTest } from "./node_modules/@orca/engine/dist/owned-file-read-service.js";
+} from "./node_modules/@orrery/cli/dist/typed-workspace-gate.js";
+import { createStrictPermissionSource, createStrictPolicyPort } from "./node_modules/@orrery/agents/dist/index.js";
+import { createOwnedFileReadServiceForTest } from "./node_modules/@orrery/engine/dist/owned-file-read-service.js";
 let policyObservation;
 const [base, descriptor, scenario] = process.argv.slice(2);
 const fd = Number(descriptor),
@@ -35,7 +35,7 @@ function image() {
   }
 }
 const config = join(base, "workspace"),
-  store = join(config, ".orca"),
+  store = join(config, ".orrery"),
   control = join(base, "control"),
   releases = join(base, "releases");
 const identity = fs.readFileSync(join(store, "workspace-identity/id"), "utf8");
@@ -43,7 +43,7 @@ const plan = JSON.parse(fs.readFileSync(join(base, "plan.json"), "utf8"));
 const binding = resolveManagedRootBinding(
   [
     { role: "config", path: config },
-    { role: "sidecar", path: join(config, "orca.permissions.json") },
+    { role: "sidecar", path: join(config, "orrery.permissions.json") },
     { role: "store", path: store },
   ],
   control,

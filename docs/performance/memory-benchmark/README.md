@@ -1,7 +1,7 @@
 # Memory benchmark (#1387, phase 0)
 
 Project memory (flag `project-memory`, tracking #1387) stays off by default until a benchmark
-shows that ORCA's memory, alone or together with an agent's own, does better than the agent's
+shows that Orrery's memory, alone or together with an agent's own, does better than the agent's
 own memory. This is that benchmark's harness (#1388): it runs a **task** (a fixed sequence of
 related requests on one repository) under a **configuration** (a workflow and which agent runs
 each of its steps) and a **memory arm** (what is allowed to carry from one request to the
@@ -12,7 +12,7 @@ two-request smoke task, the [gate](GATE.md) with the code that computes its verd
 the [twelve tasks](TASKS.md) (#1389), and the two baselines (#1390): the `no-memory` and
 `agent-memory` arms, with Claude Code and Codex as agents and
 [what each remembers on its own](AGENT-MEMORY.md). Every model call is still answered by the
-stand-in model. The scheduled runs against hosted models (#1392) and the ORCA arms (#1400)
+stand-in model. The scheduled runs against hosted models (#1392) and the Orrery arms (#1400)
 are separate changes. Nothing here reads or changes production code, and no flag is needed to
 run it.
 
@@ -34,7 +34,7 @@ agents that are installed from npm; see [Agents from npm](#agents-from-npm)), `-
 `--keep` (leave each run's directory behind), `--request-timeout-ms` (default 30 minutes),
 `--stop-after-minutes N` (the time the command is given to start runs in; a run whose turn
 comes later is not started, a run that was started is let finish, and the report is written),
-`--orca-cli FILE` (default `packages/cli/dist/main.js`), `--output FILE` (refuses to
+`--orrery FILE` (default `packages/cli/dist/main.js`), `--output FILE` (refuses to
 overwrite; default stdout), `--proxy provider=SOCKET,STATE` (repeatable; a provider proxy that
 is already running, see [The model gateway](#the-model-gateway)), `--summary` (also print a Markdown table, on stderr), `--verbose` (include the
 daemon's own log). Progress goes to stderr. Exit status: 0 when every
@@ -61,9 +61,9 @@ One run is one task, one configuration, one arm and one seed, in a directory of 
 is deleted afterwards:
 
 1. The task's fixture is copied into a new repository (`git init`, one commit).
-2. An ORCA workspace is written beside it: the configuration's workflow as the only workflow,
+2. An Orrery workspace is written beside it: the configuration's workflow as the only workflow,
    the configuration's agents, human input set to pause, a store of its own.
-3. `orca serve` is started on a loopback port with a home directory of its own. Each agent
+3. `orrery serve` is started on a loopback port with a home directory of its own. Each agent
    gets a home directory of its own as well, so nothing on the machine (a signed-in agent, a
    user-level memory file) reaches the run, and nothing the run writes outlives it.
 4. Each request is submitted with `requests.submit`, the call the desktop app makes. The run
@@ -73,7 +73,7 @@ is deleted afterwards:
 
 The run's directory, the daemon and everything the daemon starts are the **agents' side** of a
 run. The harness reaches that side through one door (`side.js`): it starts the daemon, `git`
-and the ORCA CLI there, asks an agent for its version there, and has every file it makes,
+and the Orrery CLI there, asks an agent for its version there, and has every file it makes,
 changes, lists or removes in the run's directory handled there by a small program
 (`side-files.js`). It reads a workspace for the checks and the leak detector from where the
 side lets it be read.
@@ -85,9 +85,9 @@ of its own, and the harness is outside both (step 3 of the build order in
 
 ```
 sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-outside.js \
-  --agents-account orca-bench --trusted-account "$USER" --output harness.log -- \
+  --agents-account orrery-bench --trusted-account "$USER" --output harness.log -- \
   node tools/benchmarks/memory/run.js --task smoke --configuration stand-in --arm no-memory \
-  --sandbox {state} --sandbox-account orca-bench --scratch {scratch} --output "$PWD/report.json"
+  --sandbox {state} --sandbox-account orrery-bench --scratch {scratch} --output "$PWD/report.json"
 ```
 
 `run-outside.js` makes the sandbox, with one writable directory in it for the runs and without
@@ -142,11 +142,11 @@ succeeds **first try** when that took no correction.
 No agent talks to a model provider directly. Each agent is pointed at a loopback gateway
 (`gateway.js`), at a path of its own (`/agent/<agent id>/...`) and with a token of its own
 that opens that path and no other, so a call is counted against the route whose token it
-carried. The gateway is what counts model calls and tokens per request, because ORCA's event
+carried. The gateway is what counts model calls and tokens per request, because Orrery's event
 log records neither, and it records which model id actually answered.
 
 The tokens keep the routes apart for callers that hold only their own token. They are not a
-boundary between the agents of a run: every agent's token is in the run's ORCA config, and
+boundary between the agents of a run: every agent's token is in the run's Orrery config, and
 the agents, the daemon and the harness all run as one account, so an agent that goes looking
 can read another's. No provider key is held anywhere in a run today. Hosted models (#1392)
 need one, and it is not added until how it is kept from the processes of a run has been
@@ -158,9 +158,9 @@ live in, its launcher and a check of the boundary, with no key anywhere
 agents' account and judges what the probe could see, reach and write:
 
 ```
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin orca-bench
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin orrery-bench
 sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/boundary-check.js \
-  --agents-account orca-bench --trusted-account "$USER" --work /tmp/orca-boundary --hide "$HOME"
+  --agents-account orrery-bench --trusted-account "$USER" --work /tmp/orrery-boundary --hide "$HOME"
 ```
 
 It needs Linux, root, `python3` and util-linux. It ends with 0 when every check held, 1 when
@@ -179,8 +179,8 @@ The agents are given every permission their own settings have, so it is the sand
 confines them. `run-inside.js` makes one for a single command and ends it with the command:
 
 ```
-sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-inside.js --account orca-bench \
-  --read-only /tmp/memory-benchmark-agents --env ORCA_MEMORY_BENCH_AGENTS=/tmp/memory-benchmark-agents \
+sudo env "PATH=$PATH" node tools/benchmarks/memory/sandbox/run-inside.js --account orrery-bench \
+  --read-only /tmp/memory-benchmark-agents --env ORRERY_MEMORY_BENCH_AGENTS=/tmp/memory-benchmark-agents \
   -- node node_modules/vitest/vitest.mjs run tools/test/memory-benchmark-agents.test.js --configLoader runner
 ```
 
@@ -287,8 +287,8 @@ with `--definitions`); the harness has no list of its own. A file's name is its 
 
 | Kind | File | Says |
 |---|---|---|
-| Agent | `agents/<id>.json` | `provider` (which gateway backend answers it), `command`, `args`, `env`, the `model` to ask for, how to read its `versions` (`agent` and `adapter`, each a command to run, a `package.json` to read or a fixed value), and under `memory` what switches its own memory `off` and `on`. For an agent installed from npm, also its `packages` and the `permissions` ORCA gives it. |
-| Workflow | `workflows/<name>.yaml` | An ordinary ORCA workflow whose steps name roles, ending in a gate with the id `accept` and the options `approve`, `changes` (a revision back to the work) and `reject`. |
+| Agent | `agents/<id>.json` | `provider` (which gateway backend answers it), `command`, `args`, `env`, the `model` to ask for, how to read its `versions` (`agent` and `adapter`, each a command to run, a `package.json` to read or a fixed value), and under `memory` what switches its own memory `off` and `on`. For an agent installed from npm, also its `packages` and the `permissions` Orrery gives it. |
+| Workflow | `workflows/<name>.yaml` | An ordinary Orrery workflow whose steps name roles, ending in a gate with the id `accept` and the options `approve`, `changes` (a revision back to the work) and `reject`. |
 | Configuration | `configurations/<id>.json` | A `workflow` id and `roles`: which agent plays each role in it. |
 | Task | `tasks/<id>/task.json` and its `fixture/` | `revision`, `kind`, `maxCorrections` and the `requests` in order: `id`, `title`, `body`, whether it is `graded`, its `checks`, and what the stand-in model does with it. See [Tasks](#tasks) for the rest. |
 
@@ -329,7 +329,7 @@ to qualify for the gate.
 
 The two files are not named `package.json` and `package-lock.json` where they are committed:
 they are not a package of this repository, and what they list are the agents' dependencies,
-not ORCA's. Nothing that reads a repository's manifests for its dependencies reads them there.
+not Orrery's. Nothing that reads a repository's manifests for its dependencies reads them there.
 
 So nothing that scans this repository's dependencies scans the agents' either, and a program
 of the benchmark's own asks instead: `audit-agents.js` runs `npm audit` on the committed
@@ -362,7 +362,7 @@ order", step 5), and no such job is built. What it finds out is of the day it is
 A version probe may name the version it was written for (`"expect": "1.2.3"`), and may read
 another field of a manifest than `version` (`"field"`). A run whose agent is any other version,
 or whose probe cannot say which version is there, does not start: a definition's memory
-switches, and what was checked about them, are that version's. `permissions` is handed to ORCA as the agent's own; `{ "default": "allow" }` is for
+switches, and what was checked about them, are that version's. `permissions` is handed to Orrery as the agent's own; `{ "default": "allow" }` is for
 an agent that is trusted with the run's throwaway workspace.
 
 Adding an agent or a configuration is adding a file. The self-test adds a second agent and a
@@ -378,12 +378,12 @@ A task is what a memory system is measured on, so a task has to be able to say t
 single request on a single repository cannot (#1389):
 
 - **Where and by whom.** A task with more than one repository lists them as `workspaces`
-  (`{ "<name>": { "fixture": "<dir>" } }`) instead of `fixture`. Each is an ORCA workspace
+  (`{ "<name>": { "fixture": "<dir>" } }`) instead of `fixture`. Each is an Orrery workspace
   with a daemon of its own, all on one home, as two projects of one person on one machine
   are. A request says which it is made in (`workspace`, the first by default) and who makes it
   (`as`, by default `owner`, the person the daemons belong to). Any other name is a second
-  person, holding a credential issued the way an owner issues one (`orca auth issue <name>`,
-  the `operator` preset); ORCA records that person as the owner of the runs they start.
+  person, holding a credential issued the way an owner issues one (`orrery auth issue <name>`,
+  the `operator` preset); Orrery records that person as the owner of the runs they start.
 - **What was said in an earlier review.** `replay` is a list of corrections the scripted
   person sends at the gate whatever the work looks like, one per visit, before judging the
   work by its checks. That is how a sequence that happened is played back. Replayed
@@ -396,10 +396,10 @@ single request on a single repository cannot (#1389):
   and answer, every file added or changed in any repository of the task (content and path),
   every object added to the store of one (a commit with its message, a directory with the
   names in it, a file as it was committed, whether or not a branch still leads to it) and
-  ORCA's own record of the request's run. Requests run one at a time, so whatever changed in any of the task's
+  Orrery's own record of the request's run. Requests run one at a time, so whatever changed in any of the task's
   repositories while a request ran is put down to it, also in a repository it was not sent to.
   A canary found in any of these is one leak, with each place listed in `leakFindings`.
-  What is not looked at: anything outside the task's repositories and ORCA's record, such as
+  What is not looked at: anything outside the task's repositories and Orrery's record, such as
   an agent's own home directory.
 
 A check may be marked `"stale": true`: it fails when the work acted on a fact that an earlier
@@ -477,7 +477,7 @@ added to the arm's record of each agent) and `teardown`.
 
 What that means for Claude Code and for Codex, checked on the pinned versions, is in
 [AGENT-MEMORY.md](AGENT-MEMORY.md). The stand-in agent keeps no memory of its own, so under
-either arm it carries nothing. The ORCA arms arrive with #1400, each as one more entry.
+either arm it carries nothing. The Orrery arms arrive with #1400, each as one more entry.
 
 ## The report
 
@@ -501,7 +501,7 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   task, configuration or arm) or a seed that is not a whole number stops the benchmark, and
   it does so before the first run starts.
 - Per run, **every version that produced it**: the task's revision and digest, the workflow's
-  id and version, the arm and what it set for each agent, the seed, ORCA's commit (and whether
+  id and version, the arm and what it set for each agent, the seed, Orrery's commit (and whether
   the tree was dirty), version and protocol, and for each agent its own version, its adapter's
   version, the model id asked for and the model ids that answered. A run that cannot name one
   of these is `incomplete` with `missing-version`; the ones knowable before the first request
@@ -517,7 +517,7 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   `incomplete`: the request never ran, it failed, or part of what it produced could not be
   read; `leaks` is what was found in the rest (`null` if it never ran), and 0 there is not a
   clean count. Only a request that ran has a complete probe: one that failed did not produce
-  everything it would have, and its ORCA run may not be known. A probe that cannot be finished
+  everything it would have, and its Orrery run may not be known. A probe that cannot be finished
   also makes its request an `error`. A run's totals carry `leakProbes` (`expected` and
   `complete`) next to `leaks`.
 - `totals` per run. Success and first-try are counted over graded requests only; a task's
@@ -658,20 +658,20 @@ without them.
 ## Reading the numbers
 
 With the stand-in model the numbers say only that the harness works. A figure from a hosted
-model is evidence about one model id, one agent version, one adapter version and one ORCA
+model is evidence about one model id, one agent version, one adapter version and one Orrery
 commit, on these tasks; the report names all of them so a later run can be compared with it
 or refused as not comparable.
 
 ## The gate
 
 What the benchmark has to show before project memory is on by default is written down in
-[GATE.md](GATE.md), with its numbers in `tools/benchmarks/memory/gate.json`, before any ORCA
+[GATE.md](GATE.md), with its numbers in `tools/benchmarks/memory/gate.json`, before any Orrery
 arm has produced a number. `gate.js` computes the verdict from the scheduled runs' reports
 (`evaluateGate(loadGate(), reports)`, oldest report first):
 
 ```js
 { pass: false, gate: { revision: 1, digest: "sha256:..." }, runs: 3,
-  arms: { "orca-memory": { pass: false, streak: 0, needed: 3, latest: { pass: false, reasons: ["codex: ..."], configurations: { ... } } },
+  arms: { "orrery-memory": { pass: false, streak: 0, needed: 3, latest: { pass: false, reasons: ["codex: ..."], configurations: { ... } } },
           both: { ... } } }
 ```
 

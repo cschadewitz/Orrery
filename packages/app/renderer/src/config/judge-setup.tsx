@@ -5,7 +5,7 @@
  * reads again, and a reply for an earlier one is dropped.
  */
 import { useEffect, useState, type JSX } from "react";
-import { JUDGE_STATUS_METHOD, type JudgeStatusResult } from "@orca/protocol";
+import { JUDGE_STATUS_METHOD, type JudgeStatusResult } from "@orrery/protocol";
 import { useMethodPresent } from "../chrome/use-connection.js";
 import { Chip, Text, textClass } from "../ui/index.js";
 import { PLAIN_RULES_ACTIVE, PLAIN_RULES_INACTIVE_NOTE } from "./config-model.js";
@@ -24,24 +24,24 @@ export function JudgeSetup(): JSX.Element | null {
      a change of daemon clears what was shown before the next read answers (#701 review). */
   const [shown, setShown] = useState<{ status?: JudgeStatusResult; failed: boolean }>({ failed: false });
   useEffect(() => {
-    const read = window.orca.config.judgeStatus;
+    const read = window.orrery.config.judgeStatus;
     if (!offered || !read) return;
     let current = true;
     let asked = 0;
-    let observed = currentEditorTarget(window.orca);
+    let observed = currentEditorTarget(window.orrery);
     const load = () => {
       const ask = ++asked;
-      const target = currentEditorTarget(window.orca);
+      const target = currentEditorTarget(window.orrery);
       void read().then((result) => {
         if (!current || ask !== asked) return;
-        if (!sameTarget(target, currentEditorTarget(window.orca))) return;
+        if (!sameTarget(target, currentEditorTarget(window.orrery))) return;
         setShown(result.ok ? { status: result.result, failed: false } : { failed: true });
       });
     };
     setShown({ failed: false });
     load();
-    const unsubscribe = window.orca.daemonConnection?.subscribe(() => {
-      const target = currentEditorTarget(window.orca);
+    const unsubscribe = window.orrery.daemonConnection?.subscribe(() => {
+      const target = currentEditorTarget(window.orrery);
       if (sameTarget(target, observed)) return;
       observed = target;
       setShown({ failed: false });
@@ -54,10 +54,10 @@ export function JudgeSetup(): JSX.Element | null {
   }, [offered]);
   const status = shown.status;
   const failed = shown.failed;
-  if (!offered || !window.orca.config.judgeStatus) return null;
+  if (!offered || !window.orrery.config.judgeStatus) return null;
   return (
-    <section className="orca-config__section" aria-label="Plain-language rule judge">
-      <div className="orca-config__layer-head">
+    <section className="orrery-config__section" aria-label="Plain-language rule judge">
+      <div className="orrery-config__layer-head">
         <Text style="heading" as="h2">
           Plain-language rule judge
         </Text>
@@ -69,22 +69,22 @@ export function JudgeSetup(): JSX.Element | null {
         </Text>
       )}
       <Text style="caption">
-        What has to be in place before a judge on your own key decides plain-language rules. Each step is yours: ORCA
+        What has to be in place before a judge on your own key decides plain-language rules. Each step is yours: Orrery
         does not set your key, grant a disclosure or create the budget for you.
       </Text>
       {status === undefined ? (
-        <Text style="caption" className="orca-config__none">
+        <Text style="caption" className="orrery-config__none">
           {failed ? "The judge's setup could not be read." : "Reading the judge's setup…"}
         </Text>
       ) : (
-        <ol className="orca-config__rules" aria-label="Judge setup steps">
+        <ol className="orrery-config__rules" aria-label="Judge setup steps">
           {judgeSetupSteps(status).map((step) => (
-            <li key={step.id} className="orca-config__rule" data-judge-step={step.id} data-state={step.state}>
+            <li key={step.id} className="orrery-config__rule" data-judge-step={step.id} data-state={step.state}>
               <Text style="label-strong">{step.title}</Text>
               <Chip>{MARK[step.state]}</Chip>
               <Text style="caption">{step.detail}</Text>
               {step.command !== undefined && (
-                <span className={`orca-config__path ${textClass("mono-id")}`} data-judge-command="">
+                <span className={`orrery-config__path ${textClass("mono-id")}`} data-judge-command="">
                   {step.command}
                 </span>
               )}

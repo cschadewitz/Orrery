@@ -1,5 +1,5 @@
 /**
- * `orca plan ...` - inspect and steer the long-term plan from the terminal.
+ * `orrery plan ...` - inspect and steer the long-term plan from the terminal.
  *
  *   plan                          list plans
  *   plan show [key]               work items with status, dependencies, risks, decisions
@@ -24,11 +24,11 @@ import {
   renderDecisionMatrix,
   riskLevel,
   riskScore,
-  OrcaError,
+  OrreryError,
   type PlanOrigin,
   type RiskStatus,
-} from "@orca/core";
-import type { PlanService } from "@orca/engine";
+} from "@orrery/core";
+import type { PlanService } from "@orrery/engine";
 import { formatPlanEvent } from "../format-plan-event.js";
 import { bootstrap } from "../bootstrap.js";
 import { attachEventPrinter, finish, type CommandContext } from "./index.js";
@@ -51,7 +51,7 @@ async function resolvePlan(
   const found = await plan.getPlan(key);
   if (!found) {
     const all = await plan.listPlans();
-    throw new OrcaError(
+    throw new OrreryError(
       "PLAN_NOT_FOUND",
       `plan '${key}' not found${all.length ? `; known plans: ${all.map((p) => p.key).join(", ")}` : " (no plans yet - submit a request first)"}`,
     );
@@ -170,7 +170,7 @@ export async function planCommand(ctx: CommandContext): Promise<number> {
 
     case "explain": {
       const slug = args[0];
-      if (!slug) throw new OrcaError("CONFIG_INVALID", "plan explain needs a work item slug");
+      if (!slug) throw new OrreryError("CONFIG_INVALID", "plan explain needs a work item slug");
       const p = await resolvePlan(plan, ctx, args[1], defaultKey);
       for (const line of await plan.explain(p.id, slug)) ctx.out(line);
       return 0;
@@ -250,7 +250,7 @@ export async function planCommand(ctx: CommandContext): Promise<number> {
 
     case "depend": {
       const [from, ref] = args;
-      if (!from || !ref) throw new OrcaError("CONFIG_INVALID", "plan depend needs <slug> <dependency-ref>");
+      if (!from || !ref) throw new OrreryError("CONFIG_INVALID", "plan depend needs <slug> <dependency-ref>");
       const p = await resolvePlan(plan, ctx, args[2], defaultKey);
       const dep = await plan.addDependency(p.id, from, ref, HUMAN);
       ctx.out(
@@ -262,7 +262,7 @@ export async function planCommand(ctx: CommandContext): Promise<number> {
     case "waive":
     case "satisfy": {
       const id = args[0];
-      if (!id) throw new OrcaError("CONFIG_INVALID", `plan ${sub} needs a dependency id`);
+      if (!id) throw new OrreryError("CONFIG_INVALID", `plan ${sub} needs a dependency id`);
       await resolvePlan(plan, ctx, args[1], defaultKey);
       const dep = await plan.resolveDependency(
         id,
@@ -276,7 +276,7 @@ export async function planCommand(ctx: CommandContext): Promise<number> {
 
     case "decide": {
       const [key, option] = args;
-      if (!key || !option) throw new OrcaError("CONFIG_INVALID", "plan decide needs <decisionKey> <optionKey>");
+      if (!key || !option) throw new OrreryError("CONFIG_INVALID", "plan decide needs <decisionKey> <optionKey>");
       const p = await resolvePlan(plan, ctx, args[2], defaultKey);
       const r = await plan.evaluateDecision(
         p.id,
@@ -298,7 +298,7 @@ export async function planCommand(ctx: CommandContext): Promise<number> {
       const key = args[0];
       const status = ctx.flags.status as RiskStatus | undefined;
       if (!key || !status)
-        throw new OrcaError(
+        throw new OrreryError(
           "CONFIG_INVALID",
           "plan risk needs <riskKey> --status <open|mitigating|mitigated|accepted|realized|closed>",
         );
@@ -314,7 +314,7 @@ export async function planCommand(ctx: CommandContext): Promise<number> {
       // plan-dispatch node would run as if it were an item workflow against the plan, so refuse it.
       const workflowId = (ctx.flags.workflow as string | undefined) ?? "plan-resume";
       if (!workflowHasNodeType(app.workflows, app.workflows.get(workflowId).id, "custom:plan-dispatch"))
-        throw new OrcaError(
+        throw new OrreryError(
           "CONFIG_INVALID",
           `plan dispatch --workflow picks the program workflow, and '${workflowId}' has no custom:plan-dispatch node; use --item-workflow to choose what each item runs`,
           { workflow: workflowId },
@@ -328,7 +328,7 @@ export async function planCommand(ctx: CommandContext): Promise<number> {
       });
       const detach = attachEventPrinter(app, ctx, Boolean(ctx.flags.quiet));
       try {
-        // Same exit-code contract as `orca run` / `orca submit`: 3 + the pending question when a gate parks the run.
+        // Same exit-code contract as `orrery run` / `orrery submit`: 3 + the pending question when a gate parks the run.
         const itemWorkflow = app.config.program.itemWorkflow;
         const state = await app.orchestrator.startAndRun({
           workflowId,
@@ -343,7 +343,7 @@ export async function planCommand(ctx: CommandContext): Promise<number> {
     }
 
     default:
-      throw new OrcaError(
+      throw new OrreryError(
         "CONFIG_INVALID",
         `unknown plan subcommand '${sub}' (list, show, schedule, explain, graph, risks, decisions, journal, depend, waive, satisfy, decide, risk, dispatch)`,
       );

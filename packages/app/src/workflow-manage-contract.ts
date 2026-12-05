@@ -9,7 +9,7 @@
  * of the same workflow from Launch work and from the command palette (`WorkflowLaunchFence`).
  * Other desktops and other daemon callers keep their own state, which this does not see.
  */
-import type { WorkflowDeleteResult, WorkflowRenameResult } from "@orca/protocol";
+import type { WorkflowDeleteResult, WorkflowRenameResult } from "@orrery/protocol";
 import type { EditorTarget, RetainedLaunch } from "./configuration-launch-contract.js";
 
 export type WorkflowManageRequest =

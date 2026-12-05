@@ -18,7 +18,7 @@
  * track dependencies, risks and decisions across requests; the shipped
  * `workflows/program.yaml` uses those.
  */
-import { DecompositionSchema, newId, parseDependencyRef, type CustomNode, type WorkItem } from "@orca/core";
+import { DecompositionSchema, newId, parseDependencyRef, type CustomNode, type WorkItem } from "@orrery/core";
 import { completed, failed, type NodeExecutor, type StepOutcome } from "../executors/types.js";
 
 import { MaterializeWorkItemsNodeSchema } from "./nodes.js";

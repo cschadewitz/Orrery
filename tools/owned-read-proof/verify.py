@@ -29,13 +29,13 @@ def inventory(root):
 
 def retain(base, installed, lifetime_fd, node, tracer, scenario):
     """Called before launch. Original values remain supervisor-owned, never child JSON."""
-    roots = [base / p for p in ('workspace', 'workspace/.orca',
-             'workspace/.orca/workspace-identity', 'workspace/.orca/workspace-identity/id',
+    roots = [base / p for p in ('workspace', 'workspace/.orrery',
+             'workspace/.orrery/workspace-identity', 'workspace/.orrery/workspace-identity/id',
              'control', 'releases', 'lifetime.lock', 'input')]
     return {'version': 1, 'scenario': scenario, 'base': str(base), 'installed': str(installed),
             'image': inventory(installed), 'roots': {str(p): identity(p) for p in roots},
             'rootBytes': {str(base / p): digest(base / p) for p in
-                          ('workspace/.orca/workspace-identity/id', 'input')},
+                          ('workspace/.orrery/workspace-identity/id', 'input')},
             'lifetimeFd': lifetime_fd, 'lifetime': identity(base / 'lifetime.lock'),
             'identities': {str(p): [identity(p), digest(p)] for p in
                            (Path(node).resolve(), Path(tracer).resolve(), Path(__file__).resolve(),
@@ -43,7 +43,7 @@ def retain(base, installed, lifetime_fd, node, tracer, scenario):
             'node': node, 'argv': [node, str(installed / 'child.mjs'), str(base), str(lifetime_fd), scenario],
             'offset': 2, 'length': 4, 'inputHex': (base / 'input').read_bytes().hex(),
             'serviceReads': 0, 'timeoutSeconds': 30, 'verifierTimeoutSeconds': 45, 'maximumTraceBytes': 268435456,
-            'identityHex': (base / 'workspace/.orca/workspace-identity/id').read_bytes().hex(),
+            'identityHex': (base / 'workspace/.orrery/workspace-identity/id').read_bytes().hex(),
             'processModel': 'one cooperative process; Node CLONE_THREAD|CLONE_FILES threads only; one group'}
 
 
@@ -289,7 +289,7 @@ def verify_trace(text, plan):
                             obj['unlinked'] or flags != {'O_RDONLY', 'O_NOFOLLOW', 'O_NONBLOCK', 'O_CLOEXEC'}):
                         raise RuntimeError('resource read-only open lineage')
                     obj['reader'] = number
-                elif path == str(Path(plan['base']) / 'workspace/.orca/workspace-identity/id'):
+                elif path == str(Path(plan['base']) / 'workspace/.orrery/workspace-identity/id'):
                     if flags not in ({'O_RDONLY', 'O_NOFOLLOW', 'O_NONBLOCK', 'O_CLOEXEC'}, {'O_RDONLY', 'O_CLOEXEC'}):
                         raise RuntimeError('identity open flags changed')
                     obj['kind'] = 'rootIdentity'
@@ -303,7 +303,7 @@ def verify_trace(text, plan):
                     calibration_started = True
             if resources and obj.get('kind') is None:
                 allowed = (path in plan.get('image', {}) or path in {
-                    str(Path(plan['base']) / 'workspace/.orca/workspace-identity/id'),
+                    str(Path(plan['base']) / 'workspace/.orrery/workspace-identity/id'),
                     f"/proc/self/fdinfo/{plan['lifetimeFd']}"})
                 directory = any(path == str(Path(r['path']).parent) for r in resources) and 'O_DIRECTORY' in flags
                 if not (allowed or directory) or not {'O_RDONLY'} <= flags or flags & {'O_CREAT', 'O_TRUNC', 'O_APPEND', 'O_RDWR', 'O_WRONLY'}:

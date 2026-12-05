@@ -25,7 +25,7 @@ actually selects is unknown; no guarantee from another fork is assumed.
 
 ## Proposed diffs
 
-`proposed/*.diff` are ORCA-authored proposals against those exact blobs, written
+`proposed/*.diff` are Orrery-authored proposals against those exact blobs, written
 with `git diff --full-index` so each `index` line names the pinned pre-image and
 the expected post-image blob. They are not upstream code and carry no upstream
 review.

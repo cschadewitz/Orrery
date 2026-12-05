@@ -12,13 +12,13 @@
  *   with provenance links back to the original.
  *
  * Nothing here mutates history or decides that an effect happened. A step that started, did not
- * complete, was not paused on purpose and can act outside ORCA is reported as an *uncertain
+ * complete, was not paused on purpose and can act outside Orrery is reported as an *uncertain
  * effect*: until an operator records a review (`step.effect.reviewed`), nothing runs it again,
  * and the interpreter refuses to on its own (`needsEffectReview`, phase 2). What the read path cannot confirm (a recorded
  * configuration generation actually restoring) is reported as *unverified*, never as available.
  */
 import { z } from "zod";
-import { OrcaError } from "../errors.js";
+import { OrreryError } from "../errors.js";
 import { FileRestoreOutcomeSchema, type RunState, type StepRun, type StepStatus } from "./run.js";
 
 export const RecoveryKindSchema = z.enum(["resume", "new-run", "checkpoint-attempt"]);
@@ -90,7 +90,7 @@ export type RecoveryReadiness = z.infer<typeof RecoveryReadinessSchema>;
 
 /** What an operator should know about a step before recovery runs or reuses it. */
 export const RecoveryEffectSchema = z.enum([
-  /** Started, did not complete and can act outside ORCA: it may have changed the workspace or external systems. */
+  /** Started, did not complete and can act outside Orrery: it may have changed the workspace or external systems. */
   "uncertain",
   /** Completed; its changes stay, and running it again repeats its work on top of them. */
   "repeats",
@@ -99,7 +99,7 @@ export const RecoveryEffectSchema = z.enum([
   /** Scheduled and never started: nothing it did needs review. */
   "not-started",
   /**
-   * Started and did not complete, but it acts only inside ORCA (a gate waiting on a person, a
+   * Started and did not complete, but it acts only inside Orrery (a gate waiting on a person, a
    * container waiting on its children, a `set`): it starts again with nothing outside to review.
    */
   "restarts",
@@ -250,7 +250,7 @@ export interface RecoveryFacts extends RecoveryRunFacts {
 const TERMINAL: ReadonlySet<string> = new Set(["completed", "failed", "cancelled"]);
 const SETTLED_STEP: ReadonlySet<StepStatus> = new Set(["completed", "skipped"]);
 /**
- * Node types whose own work stays inside ORCA. A container's effects belong to its child runs,
+ * Node types whose own work stays inside Orrery. A container's effects belong to its child runs,
  * which are assessed as runs. Anything else - an agent, a plugin's custom node, a decision an
  * agent made - can act on the workspace or the outside world.
  */
@@ -265,7 +265,7 @@ const INTERNAL_NODES: ReadonlySet<string> = new Set([
   "subworkflow",
 ]);
 /**
- * Whether this attempt can have acted outside ORCA, from what the log durably shows. An agent
+ * Whether this attempt can have acted outside Orrery, from what the log durably shows. An agent
  * step, or an internal node that asks an agent (a decision), acts only through a turn, and
  * `dispatched` is recorded before each prompt is sent, on the step a pooled session serves.
  * Anything else that is not internal - a plugin's custom node - leaves no such evidence, so it
@@ -275,7 +275,7 @@ const mayActOutside = (step: StepRun): boolean =>
   step.dispatched === true || (step.nodeType !== "agent" && !INTERNAL_NODES.has(step.nodeType) && !step.noEffect);
 
 /**
- * The attempt started and may have acted outside ORCA, whatever it reported. The interpreter
+ * The attempt started and may have acted outside Orrery, whatever it reported. The interpreter
  * repeats a failed attempt automatically (its retry budget) only when this is false (#357).
  */
 export function mayHaveActed(step: StepRun): boolean {
@@ -284,7 +284,7 @@ export function mayHaveActed(step: StepRun): boolean {
 
 /**
  * The attempt began, never reported success, was not paused on purpose and can act outside
- * ORCA, so it may have acted and nobody can say whether it did. A skipped or merely scheduled
+ * Orrery, so it may have acted and nobody can say whether it did. A skipped or merely scheduled
  * step never ran; a completed one is known done; a parked one asked to be attempted again.
  */
 export function uncertainEffect(step: StepRun): boolean {
@@ -562,14 +562,14 @@ function selectCheckpoint(
   const atNode = checkpoints.filter((c) => c.nodeId === name);
   if (atNode.length === 1) return atNode[0];
   if (atNode.length > 1)
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
       `'${name}' completed more than once in this run; name one step run instead: ${atNode
         .map((c) => `${c.stepRunId} (attempt ${c.attempt})`)
         .join(", ")}`,
       { checkpoints: atNode.map((c) => c.stepRunId) },
     );
-  throw new OrcaError("CONFIG_INVALID", `this run has no completed step '${name}' to recover from`);
+  throw new OrreryError("CONFIG_INVALID", `this run has no completed step '${name}' to recover from`);
 }
 
 function unique<T>(items: readonly T[]): T[] {

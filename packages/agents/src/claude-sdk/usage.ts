@@ -1,13 +1,13 @@
 /**
  * What a Claude Agent SDK session reports about usage and limits (#1127), from what Claude Code
  * itself sends: each turn's token use and estimated cost, the subscription limit status it
- * reports for a claude.ai sign-in, and a limit that ended a turn. ORCA calls no usage endpoint
+ * reports for a claude.ai sign-in, and a limit that ended a turn. Orrery calls no usage endpoint
  * and reads no credentials for any of it (#1118), and keeps no CLI text: only numbers, known
  * limit names and times.
  */
 import type * as acp from "@agentclientprotocol/sdk";
 import type { SDKMessage, SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 
 type ResultMessage = Extract<SDKMessage, { type: "result" }>;
 
@@ -30,13 +30,13 @@ const LIMIT_NAMES: Record<string, string> = {
 
 const count = (n: unknown): number => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
 
-/** The limit's type when it is one ORCA knows; Claude Code's other text is never kept. */
+/** The limit's type when it is one Orrery knows; Claude Code's other text is never kept. */
 export function limitType(info: SDKRateLimitInfo | undefined): string | undefined {
   const type = info?.rateLimitType;
   return typeof type === "string" && Object.hasOwn(LIMIT_NAMES, type) ? type : undefined;
 }
 
-/** A limit's name for people: `the 5-hour limit`, or `the usage limit` for one ORCA does not know. */
+/** A limit's name for people: `the 5-hour limit`, or `the usage limit` for one Orrery does not know. */
 export function limitName(info: SDKRateLimitInfo | undefined): string {
   const type = limitType(info);
   return type ? `the ${LIMIT_NAMES[type]} limit` : "the usage limit";
@@ -86,7 +86,7 @@ export function usageUpdate(m: ResultMessage, sample: CallSample | undefined): a
     used,
     size: window,
     ...(cost ? { cost: { amount: m.total_cost_usd, currency: "USD" } } : {}),
-    _meta: { orca: { tokens: totals, costIsEstimate: true } },
+    _meta: { orrery: { tokens: totals, costIsEstimate: true } },
   };
 }
 
@@ -111,7 +111,7 @@ export function rateLimitNotice(info: SDKRateLimitInfo): acp.SessionUpdate | und
     title,
     description: resets ? `It resets at ${resets}.` : "Claude Code did not say when it resets.",
     _meta: {
-      orca: {
+      orrery: {
         rateLimit: {
           status: info.status,
           ...(limitType(info) ? { type: limitType(info) } : {}),
@@ -132,7 +132,7 @@ export function usageLimitFailure(
   agentId: string,
   m: ResultMessage,
   o: { rateLimit: SDKRateLimitInfo | undefined; rateLimitedCall: boolean; rejectedInTurn: boolean; now: number },
-): OrcaError | undefined {
+): OrreryError | undefined {
   const failed = m.is_error || m.subtype !== "success";
   if (!failed) return undefined;
   const status = "api_error_status" in m ? m.api_error_status : undefined;
@@ -144,7 +144,7 @@ export function usageLimitFailure(
   // since-lifted status stays advisory.
   if (reached && (o.rejectedInTurn || apiEvidence)) {
     const limit = limitType(o.rateLimit);
-    return new OrcaError(
+    return new OrreryError(
       "AGENT_TRANSPORT",
       `agent ${agentId}: Claude reached ${limitName(o.rateLimit)} of its subscription, so the step ended. ` +
         (resetsAt
@@ -154,7 +154,7 @@ export function usageLimitFailure(
     );
   }
   if (!apiEvidence) return undefined;
-  return new OrcaError(
+  return new OrreryError(
     "AGENT_TRANSPORT",
     `agent ${agentId}: Claude's API rate limit was hit (HTTP 429) and Claude Code stopped retrying, so the step ended. ` +
       `Wait a little and run it again.`,
@@ -171,12 +171,12 @@ export interface ClaudeSdkCaps {
 const dollars = (n: number): string => `$${n.toFixed(n < 1 ? 4 : 2)}`;
 
 /**
- * The step failure for a turn that a cap ORCA set ended (#1138): `turn-cap` for Claude Code's
+ * The step failure for a turn that a cap Orrery set ended (#1138): `turn-cap` for Claude Code's
  * `error_max_turns`, `budget-cap` for `error_max_budget_usd`, each with the cap and the usage so
  * far (the prompt's turns, the session's estimated spend). Undefined for any other result, and
- * for a cap ORCA did not set.
+ * for a cap Orrery did not set.
  */
-export function capFailure(agentId: string, m: ResultMessage, caps: ClaudeSdkCaps): OrcaError | undefined {
+export function capFailure(agentId: string, m: ResultMessage, caps: ClaudeSdkCaps): OrreryError | undefined {
   // On `error_max_turns` the pinned Claude Code counts the turn it refused to start (2.1.332
   // reports 3 for a cap of 2 after two model calls), so the turns taken are the cap.
   const turns =
@@ -186,14 +186,14 @@ export function capFailure(agentId: string, m: ResultMessage, caps: ClaudeSdkCap
   const spent = typeof m.total_cost_usd === "number" && Number.isFinite(m.total_cost_usd) && m.total_cost_usd >= 0;
   const usage = { turns, ...(spent ? { costUsd: m.total_cost_usd } : {}) };
   if (m.subtype === "error_max_turns" && caps.maxTurns !== undefined)
-    return new OrcaError(
+    return new OrreryError(
       "AGENT_CAP_REACHED",
       `agent ${agentId}: Claude reached the turn cap (${caps.maxTurns} turns), so the step ended` +
         (spent ? `; estimated spend so far ${dollars(m.total_cost_usd)}.` : "."),
       { agentId, reason: "turn-cap", maxTurns: caps.maxTurns, ...usage },
     );
   if (m.subtype === "error_max_budget_usd" && caps.maxBudgetUsd !== undefined)
-    return new OrcaError(
+    return new OrreryError(
       "AGENT_CAP_REACHED",
       `agent ${agentId}: Claude reached the budget cap (${dollars(caps.maxBudgetUsd)}), so the step ended` +
         (spent ? `; estimated spend ${dollars(m.total_cost_usd)}.` : "."),

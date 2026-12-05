@@ -12,7 +12,7 @@
  * limits sentence is printed under the result, whole.
  */
 import { useMemo, useState, type JSX } from "react";
-import type { DryRunFixtures, DryRunReport, WorkflowDraftDryRunResult } from "@orca/protocol";
+import type { DryRunFixtures, DryRunReport, WorkflowDraftDryRunResult } from "@orrery/protocol";
 import { runUrl } from "../../route-table.js";
 import { Button, Menu, StatusChip, Text, Well, counted, textClass } from "../../ui/index.js";
 import type { EditorGraph } from "./draft-model.js";
@@ -85,7 +85,7 @@ export interface DryRunPanelProps {
   notice?: string | undefined;
   onRun: (fixtures: DryRunFixtures) => void;
   onClose: () => void;
-  /** Open an `orca://` URL: the dry run in the Runs surface. Absent where nothing can navigate. */
+  /** Open an `orrery://` URL: the dry run in the Runs surface. Absent where nothing can navigate. */
   onOpen?: ((url: string) => void) | undefined;
 }
 
@@ -111,13 +111,13 @@ export function DryRunPanel({
   const stale = result !== undefined && result.run.dryRun?.draftRevision !== revision;
 
   return (
-    <section className="orca-wfedit__dryrun" aria-labelledby="orca-wfedit-dryrun">
-      <header className="orca-wfedit__validation-head">
-        <h2 id="orca-wfedit-dryrun" className={`${textClass("label-strong")} orca-wfedit__heading`}>
+    <section className="orrery-wfedit__dryrun" aria-labelledby="orrery-wfedit-dryrun">
+      <header className="orrery-wfedit__validation-head">
+        <h2 id="orrery-wfedit-dryrun" className={`${textClass("label-strong")} orrery-wfedit__heading`}>
           Dry run
         </h2>
         <Text style="caption">No agent, person, workspace or secret takes part; nothing is written.</Text>
-        <span className="orca-spacer" />
+        <span className="orrery-spacer" />
         <Button
           size="sm"
           tone="primary"
@@ -133,11 +133,11 @@ export function DryRunPanel({
       </header>
 
       {points.length > 0 && (
-        <ul className="orca-wfedit__dryrun-choices" aria-label="Choices for the dry run">
+        <ul className="orrery-wfedit__dryrun-choices" aria-label="Choices for the dry run">
           {points.map((point) => {
             const chosen = choices[point.id] ?? DEFAULT_CHOICE;
             return (
-              <li key={point.id} className={`orca-wfedit__dryrun-choice ${textClass("caption")}`}>
+              <li key={point.id} className={`orrery-wfedit__dryrun-choice ${textClass("caption")}`}>
                 <span className={textClass("mono-id")}>{point.id}</span>
                 <span>{point.type === "gate" ? "answers" : "decides"}</span>
                 <Menu
@@ -147,7 +147,7 @@ export function DryRunPanel({
                     ...point.options.map((option) => ({ id: option, label: option })),
                   ]}
                   onChoose={(item) => setChoices((held) => ({ ...held, [point.id]: item.id }))}
-                  triggerClassName={`orca-wfedit__dryrun-pick ${textClass("mono-id")}`}
+                  triggerClassName={`orrery-wfedit__dryrun-pick ${textClass("mono-id")}`}
                 >
                   {chosen === DEFAULT_CHOICE ? "its default" : chosen}
                 </Menu>
@@ -184,14 +184,14 @@ function DryRunResult({
   const untakenEdges = report.untakenEdges.map((edge) => `${edge.from} → ${edge.to}`);
   const unreached = report.unreachedNodes.flatMap((entry) => entry.nodeIds);
   return (
-    <div className="orca-wfedit__dryrun-result" role="status">
-      <div className="orca-wfedit__dryrun-line">
+    <div className="orrery-wfedit__dryrun-result" role="status">
+      <div className="orrery-wfedit__dryrun-line">
         <StatusChip status={result.run.status} dry />
         <Text style="caption">
           {`${report.outcome === "failure" ? "Ended in failure" : report.outcome === "success" ? "Ended in success" : "Stopped"} · ${counted(report.runs.length, "run")} · revision ${result.run.dryRun?.draftRevision ?? "?"}`}
         </Text>
         {stale && <Text style="caption">The draft has changed since; run it again to see this revision.</Text>}
-        <span className="orca-spacer" />
+        <span className="orrery-spacer" />
         {onOpen && (
           <Button size="sm" tone="ghost" onClick={() => onOpen(runUrl(result.runId))}>
             Open in Runs
@@ -225,7 +225,7 @@ function SimulatedPrompts({
   if (prompts === undefined || (prompts.prompts.length === 0 && prompts.omitted === 0)) return null;
   const visits = new Map<string, number>();
   return (
-    <div className="orca-wfedit__dryrun-group">
+    <div className="orrery-wfedit__dryrun-group">
       <h3 className={textClass("eyebrow")}>Simulated prompts</h3>
       <Text style="caption">What each agent step would have been sent. No agent was called.</Text>
       {prompts.prompts.map((entry, index) => {
@@ -234,7 +234,7 @@ function SimulatedPrompts({
         visits.set(key, visit);
         const name = `${entry.runId === root ? "" : "child run · "}${entry.nodeId}${visit > 1 ? ` · visit ${visit}` : ""}`;
         return (
-          <details key={index} className="orca-wfedit__dryrun-prompt">
+          <details key={index} className="orrery-wfedit__dryrun-prompt">
             <summary className={textClass("mono-id")}>{`${name}${entry.truncated ? " · cut short" : ""}`}</summary>
             <Well style="mono-body" label={`Simulated prompt for ${name}`}>
               {entry.text}
@@ -260,12 +260,12 @@ function DryRunList({
 }): JSX.Element | null {
   if (items.length === 0 && empty === undefined) return null;
   return (
-    <div className="orca-wfedit__dryrun-group">
+    <div className="orrery-wfedit__dryrun-group">
       <h3 className={textClass("eyebrow")}>{title}</h3>
       {items.length === 0 ? (
         <Text style="caption">{empty}</Text>
       ) : (
-        <ul className={`orca-wfedit__dryrun-list ${textClass("mono-id")}`}>
+        <ul className={`orrery-wfedit__dryrun-list ${textClass("mono-id")}`}>
           {items.map((item, index) => (
             <li key={index}>{item}</li>
           ))}

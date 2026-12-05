@@ -1,16 +1,16 @@
 /**
- * The release version, as `orca --version` and `hello.orcaVersion` report it.
+ * The release version, as `orrery --version` and `hello.orreryVersion` report it.
  *
  * The **root** manifest, deliberately, and it is the only place either of them reads.
  * The repository releases in lockstep from that one version; the packages under
  * `packages/` all sit at `0.1.0` and never move (docs/RELEASING.md), so reading this
- * package's own manifest had a `v0.3.0` release announce `orca daemon 0.1.0` — a number
+ * package's own manifest had a `v0.3.0` release announce `orrery daemon 0.1.0` — a number
  * plausible enough to go unnoticed and wrong everywhere it is shown (#229).
  *
  * Two ways in, because this module is built twice. `tsc` leaves it at
  * `packages/cli/dist/version.js`, three directories below the root manifest —
  * exactly where `packages/cli/src/version.ts` is, so the one relative path means
- * the same thing under `tsx`. That is the fallback and it is what every ordinary `orca`
+ * the same thing under `tsx`. That is the fallback and it is what every ordinary `orrery`
  * invocation takes.
  *
  * The desktop app instead bundles the whole CLI into one file
@@ -27,9 +27,9 @@
  */
 import { createRequire } from "node:module";
 
-declare const __ORCA_VERSION__: string | undefined;
-export function readOrcaVersion(): string {
-  return typeof __ORCA_VERSION__ === "string"
-    ? __ORCA_VERSION__
+declare const __ORRERY_VERSION__: string | undefined;
+export function readOrreryVersion(): string {
+  return typeof __ORRERY_VERSION__ === "string"
+    ? __ORRERY_VERSION__
     : (createRequire(import.meta.url)("../../../package.json") as { version: string }).version;
 }

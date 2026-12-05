@@ -1,7 +1,7 @@
 # Data model
 
-All types are zod schemas in `packages/core/src/model/` and exported from `@orca/core`, and
-from `@orca/core/schemas` for code that has to run in a browser (see `packages/core/src/schemas.ts`).
+All types are zod schemas in `packages/core/src/model/` and exported from `@orrery/core`, and
+from `@orrery/core/schemas` for code that has to run in a browser (see `packages/core/src/schemas.ts`).
 Generated temporal identifiers are prefixed ULIDs (`req_…`, `wi_…`, `run_…`, `step_…`, `art_…`, `evt_…`, `sess_…`,
 `plan_…`, `dep_…`, `risk_…`, `dec_…`, `pev_…`, `hi_…` for human‑input requests).
 Keyed planning entities also use deterministic IDs from `keyedId` in
@@ -11,7 +11,7 @@ Keyed planning entities also use deterministic IDs from `keyedId` in
 Plan 1──* Request 1──* WorkItem 1──? Run 1──* StepRun 1──* Artifact
  │                      │  ▲          │          │
  │                      │  │          │          └──* child Run (loop / parallel / subworkflow / dispatch)
- │                      │  │          └──* OrcaEvent (the source of truth for runs)
+ │                      │  │          └──* OrreryEvent (the source of truth for runs)
  ├──* Dependency ───────┘──┘ (from item → item@stage | decision | external)
  ├──* Risk (affects / mitigatedBy items)
  ├──* Decision (matrix; blocks items)
@@ -58,7 +58,7 @@ path runs it and reports failures. Agent‑facing input shapes are
 
 A plan key (`PlanKeySchema`) is kebab‑case, at most 48 characters (`SLUG_MAX_LENGTH`, kept
 beside the schema so `slugify` cannot drift from it) and never starts or ends with `-` —
-the same shape whether ORCA generated it or an agent wrote it in front matter (#117).
+the same shape whether Orrery generated it or an agent wrote it in front matter (#117).
 
 ## Plan journal (`model/plan-events.ts`)
 
@@ -98,7 +98,7 @@ Incubating behind the `project-memory` flag (#1387); see [PROJECT-MEMORY.md](PRO
 | `parents` | ids of the input artifacts the producing step saw |
 
 A body is bytes in the store (#226): `ArtifactStore.put` takes a `string` or a `Uint8Array`,
-`content(id)` decodes UTF‑8 for the text callers that are all of ORCA today, and `bytes(id)`
+`content(id)` decodes UTF‑8 for the text callers that are all of Orrery today, and `bytes(id)`
 returns the blob untouched, so a PNG or a PDF round‑trips. `mediaType` is what says which of
 the two views is meaningful — the index records nothing else about it.
 
@@ -124,9 +124,9 @@ authoring guide.
 ## Run / StepRun / RunState (`model/run.ts`)
 
 `Run` carries workflow id+version, status (`created → running ⇄ waiting → completed | failed | cancelled`,
-plus `paused` while parked at a human gate awaiting `orca answer`),
+plus `paused` while parked at a human gate awaiting `orrery answer`),
 outcome, `workspace` (host id + cwd + repo/branch, plus `previousBranch` when the `local`
-provider switched a shared checkout to the work item's `orca/<slug>` branch), `vars`,
+provider switched a shared checkout to the work item's `orrery/<slug>` branch), `vars`,
 parent links, and `overrides` — the run's selection record (`RunOverrides`: `roles`,
 `model`, `itemWorkflow`, `templatePack`), present only on runs started with one.
 `StepRun` is one execution attempt of one node: attempt number, iteration, agent session id,
@@ -248,7 +248,7 @@ when versioning. In a plan, context from the items a work item depends on is
 
 ## Config (`config.ts`)
 
-`orca.config.yaml`: `storeDir`, `limits{maxAgentSessions}`, `capabilities{mcpServers, skills,
+`orrery.config.yaml`: `storeDir`, `limits{maxAgentSessions}`, `capabilities{mcpServers, skills,
 workspace}` (the MCP server and skill catalog and the workspace scope, #335), `hosts[]` (`local` | `ssh`, each
 with an optional `maxSessions`), `agents[]` (command, args, env,
 hostId, roles, permissions, mcpServers, capabilities, sessionMode, turnTimeoutMs, cancelGraceMs, maxSessions, and the

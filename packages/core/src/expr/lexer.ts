@@ -1,5 +1,5 @@
-/** Tokenizer for ORCA's condition/expression language (see README in this folder). */
-import { OrcaError } from "../errors.js";
+/** Tokenizer for Orrery's condition/expression language (see README in this folder). */
+import { OrreryError } from "../errors.js";
 
 export type Token =
   | { kind: "num"; value: number; pos: number }
@@ -59,7 +59,7 @@ export function tokenize(src: string): Token[] {
         } else s += src[j];
         j++;
       }
-      if (j >= src.length) throw new OrcaError("EXPRESSION_SYNTAX", `unterminated string at ${i}`, { src });
+      if (j >= src.length) throw new OrreryError("EXPRESSION_SYNTAX", `unterminated string at ${i}`, { src });
       out.push({ kind: "str", value: s, pos: i });
       i = j + 1;
       continue;
@@ -73,7 +73,7 @@ export function tokenize(src: string): Token[] {
       continue;
     }
     const op = OPS.find((o) => src.startsWith(o, i));
-    if (!op) throw new OrcaError("EXPRESSION_SYNTAX", `unexpected character '${c}' at ${i}`, { src });
+    if (!op) throw new OrreryError("EXPRESSION_SYNTAX", `unexpected character '${c}' at ${i}`, { src });
     out.push({ kind: "op", value: op, pos: i });
     i += op.length;
   }

@@ -1,5 +1,5 @@
 /**
- * The experimental edit class end to end (#701 per-kind switches): a real ACP agent over stdio asks ORCA to write a
+ * The experimental edit class end to end (#701 per-kind switches): a real ACP agent over stdio asks Orrery to write a
  * file, the typed rules ask, and a judged rule naming `edit` gets the judge's recommendation recorded with the ask.
  * It allows nothing (#701 review: a path does not show what a write changes): the person answers every time.
  * A fake judge stands in for #701's.
@@ -9,11 +9,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, type JudgedDecision } from "@orca/core";
-import { LocalHost, openAcpSession, type PermissionRuleRecord } from "@orca/agents";
+import { AgentSpecSchema, type JudgedDecision } from "@orrery/core";
+import { LocalHost, openAcpSession, type PermissionRuleRecord } from "@orrery/agents";
 import type { JudgePermission, PlainRuleJudgeOutcome } from "../src/review-judge/plain-rule.js";
 
-/** An ACP agent that asks ORCA to write each file in `WRITES` during its turn, and logs what came back. */
+/** An ACP agent that asks Orrery to write each file in `WRITES` during its turn, and logs what came back. */
 const writingAgent = `
 const rl = require("node:readline").createInterface({ input: process.stdin });
 const send = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
@@ -71,10 +71,10 @@ function fakeJudge(answer?: Partial<PlainRuleJudgeOutcome>) {
 const EDIT_RULE = { match: { kind: "edit", pathPrefix: "docs" }, judge: { criterion: "Editing the docs." } };
 
 async function turn(opts: { edit?: JudgePermission; read?: JudgePermission; answer?: string }) {
-  const dir = await temp("orca-judged-edit-");
+  const dir = await temp("orrery-judged-edit-");
   await mkdir(join(dir, "docs"));
   await writeFile(join(dir, "docs", "a.md"), "before\n");
-  const log = join(await temp("orca-judged-edit-log-"), "results.json");
+  const log = join(await temp("orrery-judged-edit-log-"), "results.json");
   const agent = AgentSpecSchema.parse({
     id: "writer",
     command: process.execPath,
@@ -112,7 +112,7 @@ async function turn(opts: { edit?: JudgePermission; read?: JudgePermission; answ
   return { outcomes, decisions, rules, asked, advice, content: await readFile(join(dir, "docs", "a.md"), "utf8") };
 }
 
-describe("ORCA's own write, with a judge's advice (#701 edit class)", () => {
+describe("Orrery's own write, with a judge's advice (#701 edit class)", () => {
   it("records the judge's covered verdict as advice, and the person still answers", async () => {
     const edit = fakeJudge();
     const rejected = await turn({ read: fakeJudge(), edit, answer: "reject" });

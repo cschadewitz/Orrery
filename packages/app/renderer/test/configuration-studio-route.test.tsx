@@ -3,9 +3,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { THEMES } from "@orca/design";
-import type { ConfigDocument, ConfigGetResult, ConfigSetParams } from "@orca/protocol";
-import type { OrcaBridge } from "../../src/bridge.js";
+import { THEMES } from "@orrery/design";
+import type { ConfigDocument, ConfigGetResult, ConfigSetParams } from "@orrery/protocol";
+import type { OrreryBridge } from "../../src/bridge.js";
 import type { FirstRunBridge, FirstRunStatus } from "../../src/first-run-contract.js";
 import { FIRST_RUN_SAMPLE } from "../../src/first-run-sample.js";
 import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
@@ -34,7 +34,7 @@ it("withholds current config source after read authority is withdrawn while reta
   act(() => f.fake.connect({ ...f.fake.connection, methods: [] }));
   await screen.findByText("Configuration source withheld");
   expect(screen.queryByDisplayValue("private-retained-command")).toBeNull();
-  expect(screen.queryByLabelText("orca.permissions.json")).toBeNull();
+  expect(screen.queryByLabelText("orrery.permissions.json")).toBeNull();
   act(() => f.fake.connect({ ...f.fake.connection, methods: ["config.get", "config.set", "config.apply"] }));
   await waitFor(() => expect(command().value).toBe("private-retained-command"));
   expect(f.writes).toHaveLength(0);
@@ -63,14 +63,14 @@ it("shows the judge's setup on the connected Config route, only from a daemon th
     f.fake.connect({ ...f.fake.connection, methods: ["config.get", "config.set", "config.apply", "judge.status"] }),
   );
   const section = await screen.findByLabelText("Plain-language rule judge");
-  await waitFor(() => expect(section.textContent).toContain("orca judge budget init"));
+  await waitFor(() => expect(section.textContent).toContain("orrery judge budget init"));
   expect(reads).toBeGreaterThan(0);
   // Another daemon: what was shown goes, and is read again for that one.
   const before = reads;
   act(() => f.changeTarget());
   await waitFor(() => expect(reads).toBeGreaterThan(before));
 });
-it("lands orca://config/agents/<id> on that agent's command in the mounted form (#1369)", async () => {
+it("lands orrery://config/agents/<id> on that agent's command in the mounted form (#1369)", async () => {
   const route = resolveRoute(agentSettingsUrl("codex"));
   if (route?.kind !== "agent-settings") throw new Error("Expected the agent-settings route.");
   const f = setup({ agentEntry: route });
@@ -129,14 +129,14 @@ function setup({
   unreadable?: boolean;
   /** Also mount the Agents permissions panel for `claude`, over the same drafts (#1365). */
   policy?: boolean;
-  /** Open on `orca://config/agents/<id>` (#1369): two agents, with an id field per entry. */
+  /** Open on `orrery://config/agents/<id>` (#1369): two agents, with an id field per entry. */
   agentEntry?: { agentId: string };
   /** What the daemon parses a reviewed candidate to. */
   candidate?: Record<string, unknown>;
 } = {}) {
   stubMatchMedia(width);
   const fake = fakeBridge();
-  const bridge: OrcaBridge = fake.bridge;
+  const bridge: OrreryBridge = fake.bridge;
   if (firstRun) Object.assign(bridge, { firstRun });
   let target: DaemonTargetSnapshot = {
     epoch: 1,
@@ -420,7 +420,7 @@ describe.each(THEMES)("wired configuration route in %s", (theme) => {
     setTheme(theme);
     await screen.findByRole("group", { name: "Configuration" });
     expect(command().closest("[data-config-layout]")?.getAttribute("data-config-layout")).toBe("stacked");
-    expect(resolved(command().closest(".orca-field")!, "grid-template-columns")).toBe("minmax(0, 1fr)");
+    expect(resolved(command().closest(".orrery-field")!, "grid-template-columns")).toBe("minmax(0, 1fr)");
     const action = screen.getByRole("button", { name: "Read current configuration" });
     expect(resolved(action, "white-space")).toBe("normal");
     expect(resolved(action, "overflow-wrap")).toBe("anywhere");
@@ -532,21 +532,21 @@ it("keeps the draft across surface navigation and asks before replacing it with 
   expect(command().value).toBe("retained-command");
   fireEvent.click(screen.getByRole("button", { name: "Edit YAML" }));
   fireEvent.click(screen.getByRole("button", { name: "Discard draft and switch" }));
-  expect(screen.getByLabelText<HTMLTextAreaElement>("orca.config.yaml").value).toBe(CONFIG_TEXT);
+  expect(screen.getByLabelText<HTMLTextAreaElement>("orrery.config.yaml").value).toBe(CONFIG_TEXT);
   expect(f.writes).toHaveLength(0);
 });
 it("shows structured metadata absence honestly and keeps raw writes authority-gated", async () => {
   const f = setup({ metadata: false, writable: false });
   await screen.findByText("Structured metadata unavailable");
   fireEvent.click(screen.getByRole("button", { name: "Edit YAML" }));
-  expect(screen.getByLabelText<HTMLTextAreaElement>("orca.config.yaml").readOnly).toBe(true);
+  expect(screen.getByLabelText<HTMLTextAreaElement>("orrery.config.yaml").readOnly).toBe(true);
   expect(f.writes).toHaveLength(0);
 });
 it("keeps the independent permission sidecar current without replacing a config draft", async () => {
   const f = setup();
   await screen.findByRole("group", { name: "Configuration" });
   fireEvent.change(command(), { target: { value: "retained-command" } });
-  fireEvent.click(screen.getByRole("button", { name: "Show orca.permissions.json" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show orrery.permissions.json" }));
   f.fake.script({
     "config.get": () => ({
       ok: true,
@@ -570,7 +570,7 @@ it("keeps the independent permission sidecar current without replacing a config 
     }),
   );
   await waitFor(() =>
-    expect(screen.getByLabelText<HTMLTextAreaElement>("orca.permissions.json").value).toBe("new sidecar bytes"),
+    expect(screen.getByLabelText<HTMLTextAreaElement>("orrery.permissions.json").value).toBe("new sidecar bytes"),
   );
   expect(command().value).toBe("retained-command");
   expect(f.writes).toHaveLength(0);
@@ -726,7 +726,7 @@ describe("one Save and apply (#1363)", () => {
     expect(screen.queryByRole("button", { name: "Save and apply" })).toBeNull();
   });
 
-  it("names the step a restart-required change needs, for the app's own daemon and for orca serve (#1358)", async () => {
+  it("names the step a restart-required change needs, for the app's own daemon and for orrery serve (#1358)", async () => {
     setup({ applyOutcome: "restart-required" });
     await saveAndApply();
     await screen.findByText("Applied. Quit and reopen the app to restart its daemon, and the change takes effect.");
@@ -738,7 +738,7 @@ describe("one Save and apply (#1363)", () => {
     cleanup();
     setup({ applyOutcome: "restart-required", source: "saved" });
     await saveAndApply();
-    await screen.findByText("Applied. Restart orca serve where this daemon runs, and the change takes effect.");
+    await screen.findByText("Applied. Restart orrery serve where this daemon runs, and the change takes effect.");
     expect(document.body.textContent).not.toContain("restart-required");
   });
 
@@ -832,7 +832,7 @@ describe("the settings form comes first on Config (#1356)", () => {
     setup({ firstRun: firstRun() });
     const form = await screen.findByRole("group", { name: "Configuration" });
     const setupRegion = await screen.findByRole("region", { name: "First-run project setup" });
-    const body = form.closest(".orca-config__body")!;
+    const body = form.closest(".orrery-config__body")!;
     const first = body.querySelector("section, [role='group']");
     expect(first === form || first?.contains(form) || form.contains(first)).toBe(true);
     expect(precedes(form, setupRegion)).toBe(true);
@@ -873,19 +873,19 @@ describe("the settings form comes first on Config (#1356)", () => {
     expect(within(setupRegion).getByRole("button", { name: "Choose project and empty workspace" })).toBeTruthy();
   });
 
-  it("folds the raw permissions file until asked for, and opens it for orca://config/permissions", async () => {
+  it("folds the raw permissions file until asked for, and opens it for orrery://config/permissions", async () => {
     setup();
     await screen.findByRole("group", { name: "Configuration" });
-    expect(screen.queryByLabelText("orca.permissions.json")).toBeNull();
-    const show = screen.getByRole("button", { name: "Show orca.permissions.json" });
+    expect(screen.queryByLabelText("orrery.permissions.json")).toBeNull();
+    const show = screen.getByRole("button", { name: "Show orrery.permissions.json" });
     expect(show.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(show);
-    expect(screen.getByLabelText("orca.permissions.json")).toBeTruthy();
+    expect(screen.getByLabelText("orrery.permissions.json")).toBeTruthy();
     cleanup();
     setup({ open: "permissions" });
-    const file = await screen.findByLabelText<HTMLTextAreaElement>("orca.permissions.json");
+    const file = await screen.findByLabelText<HTMLTextAreaElement>("orrery.permissions.json");
     await waitFor(() => expect(document.activeElement).toBe(file));
-    expect(screen.getByRole("button", { name: "Hide orca.permissions.json" }).getAttribute("aria-expanded")).toBe(
+    expect(screen.getByRole("button", { name: "Hide orrery.permissions.json" }).getAttribute("aria-expanded")).toBe(
       "true",
     );
   });
@@ -894,13 +894,13 @@ describe("the settings form comes first on Config (#1356)", () => {
     const f = setup();
     await screen.findByRole("group", { name: "Configuration" });
     f.route({ open: "permissions" });
-    const file = await screen.findByLabelText<HTMLTextAreaElement>("orca.permissions.json");
+    const file = await screen.findByLabelText<HTMLTextAreaElement>("orrery.permissions.json");
     await waitFor(() => expect(document.activeElement).toBe(file));
     // Again after folding it by hand.
-    fireEvent.click(screen.getByRole("button", { name: "Hide orca.permissions.json" }));
-    expect(screen.queryByLabelText("orca.permissions.json")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Hide orrery.permissions.json" }));
+    expect(screen.queryByLabelText("orrery.permissions.json")).toBeNull();
     f.route({ open: "permissions" });
-    expect(await screen.findByLabelText("orca.permissions.json")).toBeTruthy();
+    expect(await screen.findByLabelText("orrery.permissions.json")).toBeTruthy();
   });
 });
 
@@ -915,14 +915,14 @@ describe("permissions edited in one place (#1365)", () => {
     fireEvent.click(within(configured).getByRole("button", { name: "Decision, currently deny" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "ask" }));
     fireEvent.click(within(configured).getByRole("button", { name: "When no rule matches, currently ask" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "ORCA's defaults" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Orrery's defaults" }));
     fireEvent.click(within(configured).getByRole("button", { name: "Add a rule" }));
     expect(within(configured).getAllByRole("button", { name: /^Remove configured rule/ })).toHaveLength(2);
     fireEvent.click(within(configured).getByRole("button", { name: "Remove configured rule 2" }));
     // Nothing is written from Agents: the settings draft holds it, saved through Configuration's review.
     expect(f.writes).toHaveLength(0);
     fireEvent.click(within(configured).getByRole("button", { name: "Review and save in Settings" }));
-    expect(f.opened.at(-1)).toBe("orca://config/settings");
+    expect(f.opened.at(-1)).toBe("orrery://config/settings");
 
     // The route lands on Configuration with the edit still in its draft.
     fireEvent.click(screen.getByRole("button", { name: "Back to Config" }));
@@ -966,6 +966,6 @@ describe("permissions edited in one place (#1365)", () => {
     const section = await screen.findByRole("region", { name: "Permissions" });
     expect(within(section).queryByRole("listitem", { name: /Remove/ })).toBeNull();
     fireEvent.click(within(section).getByRole("button", { name: "Edit permissions for claude" }));
-    expect(f.opened.at(-1)).toBe("orca://agent/claude/permissions");
+    expect(f.opened.at(-1)).toBe("orrery://agent/claude/permissions");
   });
 });

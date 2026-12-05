@@ -6,9 +6,9 @@
  * have fetched (the release's three bundle files, the pinned cosign for the host, and Sigstore's
  * trusted root), checks what it can (the release record's digests, cosign's pinned digest, the
  * trusted root's digest from Sigstore's TUF targets), caches them, and sends them over the
- * profile's pinned ssh into a scratch directory. `orca-server-setup.py --bundle <dir>` then
+ * profile's pinned ssh into a scratch directory. `orrery-server-setup.py --bundle <dir>` then
  * verifies the signature on the host as it always does, with the pushed cosign (checked against
- * the same pin) and the pushed trusted root (`tools/deploy/orca-release.py`, `PUSHED_TRUSTED_ROOT`).
+ * the same pin) and the pushed trusted root (`tools/deploy/orrery-release.py`, `PUSHED_TRUSTED_ROOT`).
  *
  * The trusted root is the one thing the host takes on the client's word: the TUF metadata that
  * names it is read over TLS but its signatures are not checked here. That is no more than the
@@ -30,19 +30,19 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-/** Must match `BUNDLE_REPOSITORY` in tools/deploy/orca-release.py (a test reads it). */
-export const BUNDLE_REPOSITORY = "cschadewitz/Project_Orca";
-/** Must match `COSIGN_VERSION` and `COSIGN_SHA256` in tools/deploy/orca-release.py. */
+/** Must match `BUNDLE_REPOSITORY` in tools/deploy/orrery-release.py (a test reads it). */
+export const BUNDLE_REPOSITORY = "cschadewitz/Orrery";
+/** Must match `COSIGN_VERSION` and `COSIGN_SHA256` in tools/deploy/orrery-release.py. */
 export const COSIGN_VERSION = "v3.1.4";
 export const COSIGN_PINS: Readonly<Record<string, { name: string; sha256: string }>> = {
   x86_64: { name: "cosign-linux-amd64", sha256: "424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa" },
   aarch64: { name: "cosign-linux-arm64", sha256: "ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2" },
 };
-/** Must match `PUSHED_TRUSTED_ROOT` in tools/deploy/orca-release.py. */
+/** Must match `PUSHED_TRUSTED_ROOT` in tools/deploy/orrery-release.py. */
 export const TRUSTED_ROOT_FILE = "trusted_root.json";
 /**
  * The Sigstore trusted roots this release carries, by sha256: the host trusts a carried root only
- * by this pin (`TRUSTED_ROOT_SHA256` in tools/deploy/orca-release.py, which must match), so the
+ * by this pin (`TRUSTED_ROOT_SHA256` in tools/deploy/orrery-release.py, which must match), so the
  * client refuses to carry any other. A release adds the digest of a new root Sigstore publishes.
  */
 export const TRUSTED_ROOT_PINS: readonly string[] = [
@@ -53,7 +53,7 @@ export const SIGSTORE_TUF = "https://tuf-repo-cdn.sigstore.dev";
 
 const VERSION = /^\d+\.\d+\.\d+(?:-(?:rc|beta|alpha)\.\d+)?$/;
 const SHA256 = /^[0-9a-f]{64}$/;
-const RECORD = /<!-- orca-server-run: [0-9]+ sha256:([0-9a-f]{64}) sha256:([0-9a-f]{64}) sha256:([0-9a-f]{64}) -->/g;
+const RECORD = /<!-- orrery-server-run: [0-9]+ sha256:([0-9a-f]{64}) sha256:([0-9a-f]{64}) sha256:([0-9a-f]{64}) -->/g;
 
 const LIMITS = {
   json: 4 << 20,
@@ -86,16 +86,16 @@ export class CourierRefused extends Error {
   override readonly name = "CourierRefused";
 }
 
-/** The release's three server bundle file names (`bundle_names` in orca-release.py). */
+/** The release's three server bundle file names (`bundle_names` in orrery-release.py). */
 export function bundleFileNames(version: string): [archive: string, manifest: string, signature: string] {
-  const stem = `orca-server-${version}-linux-x64`;
+  const stem = `orrery-server-${version}-linux-x64`;
   return [`${stem}.tar.xz`, `${stem}.manifest.json`, `${stem}.manifest.json.sigstore.json`];
 }
 
 export const httpsFetch: CourierFetch = async (url, limit, accept) => {
   if (!url.startsWith("https://")) throw new CourierRefused("Downloads must use HTTPS");
   const response = await fetch(url, {
-    headers: { "user-agent": "orca-courier", ...(accept ? { accept } : {}) },
+    headers: { "user-agent": "orrery-courier", ...(accept ? { accept } : {}) },
     redirect: "follow",
     signal: AbortSignal.timeout(10 * 60_000),
   });
@@ -184,7 +184,7 @@ async function bundleFiles(version: string, cacheDir: string, get: CourierFetch)
     throw new CourierRefused("Target is not a published release of that version");
   const body = typeof record.body === "string" ? record.body : "";
   const records = [...body.matchAll(RECORD)];
-  if (records.length !== 1 || body.split("orca-server-run").length !== 2)
+  if (records.length !== 1 || body.split("orrery-server-run").length !== 2)
     throw new CourierRefused(`Release v${version} has no complete server bundle yet; retry later`);
   const recorded = records[0]!.slice(1, 4);
   const assets = new Map(
@@ -240,7 +240,7 @@ async function trustedRootFile(cacheDir: string, get: CourierFetch): Promise<Cou
   // The host would refuse any other: say so here, before anything is carried.
   if (!TRUSTED_ROOT_PINS.includes(digest))
     throw new CourierRefused(
-      "Sigstore lists a trusted root this version of ORCA does not pin yet, so the bundle cannot be carried. Update ORCA, or set the machine up so that it downloads the bundle itself (it needs internet access).",
+      "Sigstore lists a trusted root this version of Orrery does not pin yet, so the bundle cannot be carried. Update Orrery, or set the machine up so that it downloads the bundle itself (it needs internet access).",
     );
   const file = await cached(join(cacheDir, "sigstore"), TRUSTED_ROOT_FILE, digest, async () => {
     const data = await get(`${SIGSTORE_TUF}/targets/${digest}.${TRUSTED_ROOT_FILE}`, LIMITS.trustedRoot);
@@ -279,15 +279,15 @@ export async function prepareCourier(options: PrepareCourierOptions): Promise<Co
  * (ssh runs remote commands there). Each push makes a new child with a name only this computer
  * chose, so the courier only ever writes into, and removes, a directory it created.
  */
-export const COURIER_PARENT = ".cache/orca-courier";
+export const COURIER_PARENT = ".cache/orrery-courier";
 /** An absolute path on the host, as `realpath` prints one, in characters that are one remote word. */
 const ABSOLUTE = /^\/[A-Za-z0-9._/-]{1,400}$/;
 
 /** A directory a push made on the host: its path from the home, and the same path resolved. */
 export interface CourierScratch {
-  /** `.cache/orca-courier/<random>`: chosen here, never read back from the host. */
+  /** `.cache/orrery-courier/<random>`: chosen here, never read back from the host. */
   relative: string;
-  /** Its absolute path, for `orca-server-setup.py --bundle`, checked to end with `relative`. */
+  /** Its absolute path, for `orrery-server-setup.py --bundle`, checked to end with `relative`. */
   path: string;
 }
 
@@ -341,7 +341,7 @@ export async function pushCourier(transport: CourierTransport, pkg: CourierPacka
 
 /** Remove a directory `pushCourier` made, by the path this computer chose. Best effort. */
 export async function dropCourier(transport: CourierTransport, scratch: CourierScratch): Promise<void> {
-  if (!/^\.cache\/orca-courier\/[0-9a-f]{32}$/.test(scratch.relative)) return;
+  if (!/^\.cache\/orrery-courier\/[0-9a-f]{32}$/.test(scratch.relative)) return;
   try {
     await transport.exec(["rm", "-r", "-f", "--", scratch.relative]);
   } catch {

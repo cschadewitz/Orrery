@@ -65,7 +65,7 @@ export const ClaimsReleaseParamsSchema = z.object({
   /**
    * Release even though the owning run could still resume. Without it a live, paused or
    * waiting owner is refused with `RUN_STATE` and that run's status, which is the same
-   * refusal `orca claims release` gives and the same one `ClaimView.owner.releasable`
+   * refusal `orrery claims release` gives and the same one `ClaimView.owner.releasable`
    * predicts - so a client can grey the action out rather than call it and be told.
    */
   force: z.boolean().default(false),
@@ -79,7 +79,7 @@ export const ClaimsReleaseResultSchema = z.object({
    * What releasing did *not* fix, in words, when there is something. The claim decides who
    * may launch the item; the item's own status is projected from the owning run's log, and a
    * dead run's log never moves on - so an item left `in-progress` is still treated as running
-   * by the scheduler. `orca claims release` prints exactly this to stderr; a client shows it
+   * by the scheduler. `orrery claims release` prints exactly this to stderr; a client shows it
    * rather than letting a person wonder why the item did not become ready.
    */
   note: z.string().optional(),

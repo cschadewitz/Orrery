@@ -1,14 +1,14 @@
 /**
- * The model and effort choices of a Claude Agent SDK session (#1120), as ORCA session config
+ * The model and effort choices of a Claude Agent SDK session (#1120), as Orrery session config
  * options: one `model` select (`category: "model"`, which a run's model selection sets, #187)
  * and, for a model that takes one, an `effort` select (`category: "thought_level"`).
  *
  * The models are the ones Claude Code itself lists at `initialize`. Their names and
  * descriptions are the CLI's text, shown to people as the choices' labels only: they are cut
  * to a short length, control characters are taken out, and a row without a usable id is left
- * out. Nothing here reaches an error message except the ids ORCA was asked for.
+ * out. Nothing here reaches an error message except the ids Orrery was asked for.
  */
-import type { SessionConfigOption, SessionConfigSelectOption } from "@orca/core";
+import type { SessionConfigOption, SessionConfigSelectOption } from "@orrery/core";
 
 export const CLAUDE_SDK_MODEL_OPTION = "model";
 export const CLAUDE_SDK_EFFORT_OPTION = "effort";

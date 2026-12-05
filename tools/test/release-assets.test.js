@@ -15,12 +15,12 @@ const sha512 = (data) => createHash("sha512").update(data).digest("base64");
 
 /** A builder-shaped artifact set; `edit(arch, fields)` may change what each yml says. */
 function fixture(edit = () => {}) {
-  const root = mkdtempSync(join(tmpdir(), "orca-release-assets-"));
+  const root = mkdtempSync(join(tmpdir(), "orrery-release-assets-"));
   dirs.push(root);
   for (const arch of ["x64", "arm64"]) {
     const dir = join(root, arch);
     mkdirSync(dir);
-    const name = `ORCA-${VERSION}-win-${arch}.exe`;
+    const name = `Orrery-${VERSION}-win-${arch}.exe`;
     const body = Buffer.from(`signed installer ${arch}`);
     writeFileSync(join(dir, name), body);
     writeFileSync(join(dir, `${name}.blockmap`), "map");
@@ -55,12 +55,12 @@ describe("release-assets.py update metadata", () => {
   });
 
   it.each([
-    ["a files[] url naming another installer", (f) => (f.url = `ORCA-${VERSION}-win-arm64.exe`)],
-    ["a files[] url with a directory", (f) => (f.url = `../ORCA-${VERSION}-win-x64.exe`)],
+    ["a files[] url naming another installer", (f) => (f.url = `Orrery-${VERSION}-win-arm64.exe`)],
+    ["a files[] url with a directory", (f) => (f.url = `../Orrery-${VERSION}-win-x64.exe`)],
     ["a files[] sha512 for other bytes", (f) => ((f.entrySha = sha512("other")), (f.sha = f.entrySha))],
     ["a files[] size that does not match", (f) => (f.size = "1")],
     ["a non-numeric size", (f) => (f.size = "ten")],
-    ["legacy path disagreeing with files[]", (f) => (f.path = "ORCA-old-win-x64.exe")],
+    ["legacy path disagreeing with files[]", (f) => (f.path = "Orrery-old-win-x64.exe")],
     ["legacy sha512 disagreeing with files[]", (f) => (f.sha = sha512("legacy"))],
     [
       "two installer entries",
@@ -91,7 +91,7 @@ describe("release-assets.py update metadata", () => {
     const { serializeToYaml } = libRequire("builder-util");
     const root = fixture();
     for (const arch of ["x64", "arm64"]) {
-      const name = `ORCA-${VERSION}-win-${arch}.exe`;
+      const name = `Orrery-${VERSION}-win-${arch}.exe`;
       const body = Buffer.from(`signed installer ${arch}`);
       const files = [{ url: name, sha512: sha512(body), size: body.length }];
       const info = {
@@ -109,11 +109,11 @@ describe("release-assets.py update metadata", () => {
 
   it("refuses metadata with no files[] at all, and a missing blockmap", () => {
     const legacyOnly = fixture();
-    const name = `ORCA-${VERSION}-win-x64.exe`;
+    const name = `Orrery-${VERSION}-win-x64.exe`;
     writeFileSync(join(legacyOnly, "x64", "prerelease-x64.yml"), `version: ${VERSION}\npath: ${name}\nsha512: x\n`);
     expect(verify(legacyOnly).stderr).toMatch(/exactly one installer/);
     const noMap = fixture();
-    rmSync(join(noMap, "arm64", `ORCA-${VERSION}-win-arm64.exe.blockmap`));
+    rmSync(join(noMap, "arm64", `Orrery-${VERSION}-win-arm64.exe.blockmap`));
     expect(verify(noMap).stderr).toMatch(/Incomplete or corrupt/);
   });
 

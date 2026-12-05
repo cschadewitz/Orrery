@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, type AgentSpec, type SessionConfigOption } from "@orca/core";
+import { AgentSpecSchema, type AgentSpec, type SessionConfigOption } from "@orrery/core";
 import {
   COPILOT_CLI_VERIFIED_BUILDS,
   COPILOT_CLI_VERIFIED_VERSIONS,
@@ -28,7 +28,7 @@ import {
   type AgentSession,
   type OpenSessionOptions,
   type SessionUpdateEvent,
-} from "@orca/agents";
+} from "@orrery/agents";
 
 /** The temporary directory without links (macOS reaches it through /var -> /private/var). */
 const TMP = realpathSync(tmpdir());
@@ -97,11 +97,11 @@ describe("launch profile", () => {
   });
   it("refuses allow-all and autopilot variables, configured or inherited", () => {
     expect(copilotCliProfileProblems(good({ env: { ...good().env, COPILOT_ALLOW_ALL: "true" } }), {}, "local")).toEqual(
-      ["env: COPILOT_ALLOW_ALL approves tools without asking ORCA"],
+      ["env: COPILOT_ALLOW_ALL approves tools without asking Orrery"],
     );
     const { COPILOT_ALLOW_ALL: _, ...withoutAllowAll } = good().env;
     expect(copilotCliProfileProblems(good({ env: withoutAllowAll }), { COPILOT_ALLOW_ALL: "yes" }, "local")).toEqual([
-      "env: COPILOT_ALLOW_ALL approves tools without asking ORCA (inherited from the daemon's environment)",
+      "env: COPILOT_ALLOW_ALL approves tools without asking Orrery (inherited from the daemon's environment)",
     ]);
     expect(copilotCliProfileProblems(good(), { COPILOT_PLAN_THEN_AUTOPILOT: "1" }, "local")[0]).toMatch(/AUTOPILOT/);
     expect(copilotCliProfileProblems(good(), { COPILOT_ALLOW_ALL: "true" }, "local")).toEqual([]);
@@ -116,7 +116,7 @@ describe("launch profile", () => {
   });
   it("refuses tokens written into the config or inherited, and accepts secret references", () => {
     expect(copilotCliProfileProblems(good({ env: { ...good().env, GH_TOKEN: "ghp_x" } }), {}, "local")[0]).toMatch(
-      /GH_TOKEN is written into ORCA's config/,
+      /GH_TOKEN is written into Orrery's config/,
     );
     expect(copilotCliProfileProblems(good(), { GITHUB_TOKEN: "ghp_y" }, "local")[0]).toMatch(
       /GITHUB_TOKEN is inherited/,
@@ -154,7 +154,7 @@ describe("executable identity and Copilot's profile", () => {
   });
 
   async function options(command: string, home?: string): Promise<OpenSessionOptions> {
-    home ??= join(await mkdtemp(join(TMP, "orca-copilot-home-")), "profile");
+    home ??= join(await mkdtemp(join(TMP, "orrery-copilot-home-")), "profile");
     return {
       host: new LocalHost({ id: "local", type: "local" }),
       agent: good({ command, env: { ...good().env, COPILOT_HOME: home } }),
@@ -162,7 +162,7 @@ describe("executable identity and Copilot's profile", () => {
     };
   }
   async function executable(): Promise<string> {
-    const dir = await mkdtemp(join(TMP, "orca-copilot-exe-"));
+    const dir = await mkdtemp(join(TMP, "orrery-copilot-exe-"));
     const path = join(dir, "copilot");
     await writeFile(path, "x");
     return path;
@@ -205,7 +205,7 @@ describe("executable identity and Copilot's profile", () => {
   });
 
   async function home(files: Record<string, string>, dirs: Record<string, string[]> = {}): Promise<string> {
-    const root = await mkdtemp(join(TMP, "orca-copilot-home-"));
+    const root = await mkdtemp(join(TMP, "orrery-copilot-home-"));
     await chmod(root, 0o700);
     for (const [name, text] of Object.entries(files)) await writeFile(join(root, name), text);
     for (const [name, children] of Object.entries(dirs)) {
@@ -222,8 +222,8 @@ describe("executable identity and Copilot's profile", () => {
       2,
     )}\n`;
 
-  it("accepts a fresh or signed-in profile and the state Copilot writes during ORCA's sessions", async () => {
-    const fresh = await mkdtemp(join(TMP, "orca-copilot-fresh-"));
+  it("accepts a fresh or signed-in profile and the state Copilot writes during Orrery's sessions", async () => {
+    const fresh = await mkdtemp(join(TMP, "orrery-copilot-fresh-"));
     await chmod(fresh, 0o700);
     expect(await copilotHomeProblems(join(fresh, "copilot-profile"))).toEqual([]);
     const dir = await home(
@@ -258,8 +258,8 @@ describe("executable identity and Copilot's profile", () => {
         "COPILOT_HOME settings.json sets allowedUrls",
         "COPILOT_HOME settings.json sets defaultPermissionMode",
         "COPILOT_HOME permissions-config.json holds saved approvals",
-        "COPILOT_HOME holds mcp-config.json, which ORCA cannot tell is harmless",
-        "COPILOT_HOME holds hooks, which ORCA cannot tell is harmless",
+        "COPILOT_HOME holds mcp-config.json, which Orrery cannot tell is harmless",
+        "COPILOT_HOME holds hooks, which Orrery cannot tell is harmless",
         "COPILOT_HOME has installed plugins",
       ].sort(),
     );
@@ -311,7 +311,7 @@ describe("answers", () => {
       seen = o;
       return fakeSession();
     };
-    const dir = await mkdtemp(join(TMP, "orca-copilot-ask-"));
+    const dir = await mkdtemp(join(TMP, "orrery-copilot-ask-"));
     await writeFile(join(dir, "copilot"), "x");
     await withProviderGuards(open, [
       copilotCliGuard({
@@ -423,7 +423,7 @@ describe("the environment Copilot actually receives (#709 review)", () => {
   const guard = (environment: Record<string, string> = {}) =>
     copilotCliGuard({ digest: async () => LINUX.sha256, platform: "linux-x64", environment: () => environment });
   async function exe(): Promise<string> {
-    const dir = await mkdtemp(join(TMP, "orca-copilot-env-"));
+    const dir = await mkdtemp(join(TMP, "orrery-copilot-env-"));
     await writeFile(join(dir, "copilot"), "x");
     return join(dir, "copilot");
   }
@@ -431,7 +431,7 @@ describe("the environment Copilot actually receives (#709 review)", () => {
     host: new LocalHost({ id: "local", type: "local" }),
     agent: good({
       command: await exe(),
-      env: { ...good().env, COPILOT_HOME: join(await mkdtemp(join(TMP, "orca-copilot-home-")), "profile") },
+      env: { ...good().env, COPILOT_HOME: join(await mkdtemp(join(TMP, "orrery-copilot-home-")), "profile") },
       ...agent,
     }),
     cwd: tmpdir(),
@@ -453,7 +453,7 @@ describe("the environment Copilot actually receives (#709 review)", () => {
   });
 
   it("inspects the COPILOT_HOME a session override points at", async () => {
-    const dirty = await mkdtemp(join(TMP, "orca-copilot-dirty-"));
+    const dirty = await mkdtemp(join(TMP, "orrery-copilot-dirty-"));
     await chmod(dirty, 0o700);
     await writeFile(join(dirty, "settings.json"), JSON.stringify({ allowedUrls: ["example.com"] }));
     const open = vi.fn(async () => fakeSession());
@@ -509,26 +509,26 @@ describe("the environment Copilot actually receives (#709 review)", () => {
     await expect(
       start({ secrets: [{ id: "s", source: { provider: "env", name: "X" }, env: ["COPILOT_AUTO_UPDATE"] }] }),
     ).rejects.toMatchObject({ message: expect.stringContaining("COPILOT_AUTO_UPDATE comes from a secret") });
-    const other = join(await mkdtemp(join(TMP, "orca-copilot-home-")), "profile");
+    const other = join(await mkdtemp(join(TMP, "orrery-copilot-home-")), "profile");
     await expect(start({ env: { COPILOT_HOME: other } })).rejects.toMatchObject({
       message: expect.stringContaining("COPILOT_HOME changed"),
     });
     expect(spawned).not.toHaveBeenCalled();
 
-    // The start ORCA checked goes through to the host unchanged.
+    // The start Orrery checked goes through to the host unchanged.
     await expect(start({})).rejects.toThrow("spawned");
     expect(spawned).toHaveBeenCalledOnce();
   });
 
   it("refuses a COPILOT_HOME spelled other than canonically, existing or not (#709 review 6)", async () => {
-    const root = await mkdtemp(join(TMP, "orca-copilot-home-"));
+    const root = await mkdtemp(join(TMP, "orrery-copilot-home-"));
     await chmod(root, 0o700);
     await mkdir(join(root, "made"), { mode: 0o700 });
     for (const leaf of ["made", "missing"])
       for (const spelling of [`${root}/${leaf}/`, `${root}//${leaf}`, `${root}/./${leaf}`, `${root}/x/../${leaf}`]) {
         expect(
           copilotCliProfileProblems(good({ env: { ...good().env, COPILOT_HOME: spelling } }), {}, "local"),
-        ).toEqual([`env: write COPILOT_HOME as ${join(root, leaf)}, the path ORCA checks and Copilot opens`]);
+        ).toEqual([`env: write COPILOT_HOME as ${join(root, leaf)}, the path Orrery checks and Copilot opens`]);
         expect(await copilotHomeProblems(spelling)).toEqual([
           `COPILOT_HOME ${spelling} is not a canonical path; write it as ${join(root, leaf)}`,
         ]);
@@ -543,7 +543,7 @@ describe("the environment Copilot actually receives (#709 review)", () => {
   it.skipIf(process.platform === "win32")(
     "launches Copilot with exactly the COPILOT_HOME it checked (#709 review 6)",
     async () => {
-      const dir = await mkdtemp(join(TMP, "orca-copilot-launch-"));
+      const dir = await mkdtemp(join(TMP, "orrery-copilot-launch-"));
       await chmod(dir, 0o700);
       const out = join(dir, "seen");
       const command = join(dir, "copilot");
@@ -576,7 +576,7 @@ describe("the environment Copilot actually receives (#709 review)", () => {
 
 describe("profile entries are checked for type, ownership and permissions (#709 review)", () => {
   async function profile(): Promise<string> {
-    const root = await mkdtemp(join(TMP, "orca-copilot-entries-"));
+    const root = await mkdtemp(join(TMP, "orrery-copilot-entries-"));
     await chmod(root, 0o700);
     return root;
   }

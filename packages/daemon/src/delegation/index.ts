@@ -1,16 +1,16 @@
 /**
- * Delegating steps to another ORCA daemon (#883): the session factory that routes a
- * `type: orca-daemon` agent to its remote, and everything about a remote that lives beside
+ * Delegating steps to another Orrery daemon (#883): the session factory that routes a
+ * `type: orrery-daemon` agent to its remote, and everything about a remote that lives beside
  * this daemon's config.
  *
- * Per remote, beside the config file (all under `auth/`, which ORCA refuses to its agents):
+ * Per remote, beside the config file (all under `auth/`, which Orrery refuses to its agents):
  *
  * - `auth/remotes/<id>.token`: the bearer credential the remote daemon issued for this daemon
- *   (`orca auth issue <principal> --json` there). Read at every session open, never logged.
+ *   (`orrery auth issue <principal> --json` there). Read at every session open, never logged.
  *   `credentialFile` moves it. A credential enrollment issued itself lives in its own
  *   generation file instead, `auth/remotes/<id>.<credential id>.token`, named by the record.
  * - `auth/remotes/<id>.known_hosts`: the remote's SSH host keys (and its jump host's), pinned
- *   only by `orca remote enroll <id>`.
+ *   only by `orrery remote enroll <id>`.
  * - `auth/remotes/<id>.json`: the enrollment record (`enrollment.ts`): the sealed keys, the
  *   workspace and principal the daemon there named, and the enrolled credential's id.
  *
@@ -22,22 +22,22 @@
 import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { createHash } from "node:crypto";
-import { OrcaError, type AgentSpec, type OrcaConfig, type RemoteDaemonSpec } from "@orca/core";
-import { TAILNET_TURN_ON, tailnetEnabled } from "@orca/protocol/tailnet";
+import { OrreryError, type AgentSpec, type OrreryConfig, type RemoteDaemonSpec } from "@orrery/core";
+import { TAILNET_TURN_ON, tailnetEnabled } from "@orrery/protocol/tailnet";
 import {
   codexAppServerRefused,
   codexExecGateRefused,
   nativeToolHookRefused,
   type AgentSession,
   type OpenSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   ConnectionProfileSchema,
   SshTunnel,
   TunnelRefusal,
   type ConnectionProfile,
   type TunnelRefusalCode,
-} from "@orca/protocol/remote-access";
+} from "@orrery/protocol/remote-access";
 import { delegationRefusal, openDaemonSession, type DelegationTransport } from "./daemon-session.js";
 import {
   credentialIdOf,
@@ -139,7 +139,7 @@ export function remoteProfile(remote: RemoteDaemonSpec): ConnectionProfile {
 }
 
 /** Problems with the configured remotes, as `path: message` lines for config validation. */
-export function validateRemotes(config: Pick<OrcaConfig, "remotes">): string[] {
+export function validateRemotes(config: Pick<OrreryConfig, "remotes">): string[] {
   const problems: string[] = [];
   for (const remote of config.remotes)
     try {
@@ -174,7 +174,7 @@ export function readRemoteCredential(remote: RemoteDaemonSpec, file: string): st
     delegationRefusal(
       remote.id,
       "credential-missing",
-      `No usable credential for remote ${remote.id} (${detail}). Run \`orca remote enroll ${remote.id} --issue\` here to have the remote issue one over ssh, or on the remote run \`orca auth issue <name> --preset client --json\` and save its token to ${file}, readable only by this user.`,
+      `No usable credential for remote ${remote.id} (${detail}). Run \`orrery remote enroll ${remote.id} --issue\` here to have the remote issue one over ssh, or on the remote run \`orrery auth issue <name> --preset client --json\` and save its token to ${file}, readable only by this user.`,
     );
   let text: string;
   try {
@@ -182,16 +182,16 @@ export function readRemoteCredential(remote: RemoteDaemonSpec, file: string): st
       throw missing("the file is readable by other users");
     text = readFileSync(file, "utf8");
   } catch (error) {
-    if (error instanceof OrcaError) throw error;
+    if (error instanceof OrreryError) throw error;
     throw missing("the file cannot be read");
   }
   const token = parseRemoteCredential(text);
-  if (token === undefined) throw missing("it does not hold an ORCA token");
+  if (token === undefined) throw missing("it does not hold an Orrery token");
   return token;
 }
 
 /**
- * The ORCA token in a saved credential: a bare token, or `orca auth issue --json`'s output
+ * The Orrery token in a saved credential: a bare token, or `orrery auth issue --json`'s output
  * saved as is. Undefined when there is none. Never echoes the text.
  */
 export function parseRemoteCredential(text: string): string | undefined {
@@ -255,14 +255,14 @@ export function enrolled(remote: RemoteDaemonSpec, files: RemoteFiles): Enrollme
     throw delegationRefusal(
       remote.id,
       "not-enrolled",
-      `The enrollment record for remote ${remote.id} (${files.enrollmentFile}) cannot be read. Run \`orca remote enroll ${remote.id}\` again.`,
+      `The enrollment record for remote ${remote.id} (${files.enrollmentFile}) cannot be read. Run \`orrery remote enroll ${remote.id}\` again.`,
     );
   }
   if (!record || record.profile !== remote.id)
     throw delegationRefusal(
       remote.id,
       "not-enrolled",
-      `Remote ${remote.id} is not enrolled, so this daemon does not send it a credential. Run \`orca remote enroll ${remote.id}\` once to pin its host keys and check its credential.`,
+      `Remote ${remote.id} is not enrolled, so this daemon does not send it a credential. Run \`orrery remote enroll ${remote.id}\` once to pin its host keys and check its credential.`,
     );
   return record;
 }
@@ -306,7 +306,7 @@ export interface DelegationOptions {
   capacity?: RemoteCapacity;
 }
 
-/** What the engine says a session is opened for (`SessionOrigin` in `@orca/engine`). */
+/** What the engine says a session is opened for (`SessionOrigin` in `@orrery/engine`). */
 export interface DelegationOrigin {
   runId: string;
   generationId?: string;
@@ -329,13 +329,13 @@ export function receiptMember(receiptsDir: string): (runId: string, delegationId
 }
 
 /**
- * Wrap a session factory so `type: orca-daemon` agents open a session on their remote daemon
+ * Wrap a session factory so `type: orrery-daemon` agents open a session on their remote daemon
  * and every other agent goes to `base` unchanged.
  */
 export function delegatingSessionFactory(base: SessionFactoryLike, options: DelegationOptions): SessionFactoryLike {
   const receipts = new DelegationReceipts(options.receiptsDir);
   return async (open) => {
-    if (open.agent.type !== "orca-daemon") return base(open);
+    if (open.agent.type !== "orrery-daemon") return base(open);
     // Config refuses this combination; a spec built another way is refused before any dispatch.
     const refused =
       nativeToolHookRefused(open.agent, "remote-delegation") ??
@@ -378,13 +378,13 @@ export function delegatingSessionFactory(base: SessionFactoryLike, options: Dele
       throw delegationRefusal(
         id,
         "not-enrolled",
-        `Remote ${id} is configured to a different address, port or jump host than it was enrolled over. Nothing was sent. Run \`orca remote enroll ${id}\` to enroll the new route.`,
+        `Remote ${id} is configured to a different address, port or jump host than it was enrolled over. Nothing was sent. Run \`orrery remote enroll ${id}\` to enroll the new route.`,
       );
     if (credentialIdOf(token) !== enrollment.credentialId)
       throw delegationRefusal(
         id,
         "not-enrolled",
-        `The credential for remote ${id} is not the one it was enrolled with. Run \`orca remote enroll ${id}\` to enroll it.`,
+        `The credential for remote ${id} is not the one it was enrolled with. Run \`orrery remote enroll ${id}\` to enroll it.`,
       );
     const tunnel =
       options.tunnel?.(profile, files, enrollment) ??
@@ -404,7 +404,7 @@ export function delegatingSessionFactory(base: SessionFactoryLike, options: Dele
         throw delegationRefusal(id, "tunnel", `SSH to remote ${id} was refused: ${(error as Error).message}`, {
           tunnel: code,
         });
-      throw new OrcaError("AGENT_TRANSPORT", `SSH to remote ${id} failed: ${(error as Error).message}`, {
+      throw new OrreryError("AGENT_TRANSPORT", `SSH to remote ${id} failed: ${(error as Error).message}`, {
         profile: id,
         tunnel: code,
       });

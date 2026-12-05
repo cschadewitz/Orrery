@@ -6,7 +6,7 @@
  * - **Layout is `layoutGraph`**, the workflow layout generalised to a plain graph with many
  *   roots. No dagre, no ELK: the app's dependencies stay what they were (ADR 0008).
  * - **Edges are SVG, nodes are HTML**, as on the workflow canvas. An edge's kind is its stroke
- *   and its state its colour (`.orca-dep-edge--*`); an edge on a `blocks` cycle is heavier
+ *   and its state its colour (`.orrery-dep-edge--*`); an edge on a `blocks` cycle is heavier
  *   and coloured as a failure, since nothing on it can ever start.
  * - **One tab stop, `aria-activedescendant`**, and the keys in their own `plan-graph` scope:
  *   the arrows along a layer and across layers (pointing the way the graph is laid out),
@@ -17,7 +17,7 @@
  *   minimap the person chooses for this canvas (`plan-graph`) apart from the workflow's.
  */
 import { useCallback, useEffect, useMemo, useRef, type JSX, type PointerEvent as ReactPointerEvent } from "react";
-import { GRAPH_GEOMETRY } from "@orca/design";
+import { GRAPH_GEOMETRY } from "@orrery/design";
 import { useKeyboard } from "../keyboard-context.js";
 import { scopeProps } from "../keyboard-map.js";
 import {
@@ -50,7 +50,7 @@ const METRICS: GraphMetrics = {
 const PAD = METRICS.rankGap;
 const PAN_STEP = METRICS.nodeW + METRICS.layerGap;
 
-export const depNodeDomId = (id: string): string => `orca-depnode-${id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+export const depNodeDomId = (id: string): string => `orrery-depnode-${id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
 
 export interface DependencyGraphProps {
   nodes: readonly DepNode[];
@@ -183,11 +183,11 @@ export function DependencyGraph({
   const height = content.height;
 
   return (
-    <div className="orca-wfcanvas orca-plan__canvas" data-direction={direction}>
-      <div className="orca-wfcanvas__stage">
+    <div className="orrery-wfcanvas orrery-plan__canvas" data-direction={direction}>
+      <div className="orrery-wfcanvas__stage">
         <div
           ref={canvas.ref}
-          className="orca-wfcanvas__viewport"
+          className="orrery-wfcanvas__viewport"
           {...scopeProps("plan-graph")}
           role="listbox"
           aria-label="Dependency graph"
@@ -201,17 +201,17 @@ export function DependencyGraph({
           onPointerCancel={onPointerUp}
         >
           <div
-            className={`orca-wfcanvas__scene${canvas.eased ? " orca-wfcanvas__scene--eased" : ""}`}
+            className={`orrery-wfcanvas__scene${canvas.eased ? " orrery-wfcanvas__scene--eased" : ""}`}
             role="presentation"
             style={{ transform: canvas.transform }}
           >
             <div
-              className="orca-wfcanvas__plane"
+              className="orrery-wfcanvas__plane"
               role="presentation"
               style={{ width: `${width}px`, height: `${height}px` }}
             >
               <svg
-                className="orca-wfcanvas__edges"
+                className="orrery-wfcanvas__edges"
                 viewBox={`${-PAD} ${-PAD} ${width} ${height}`}
                 width={width}
                 height={height}
@@ -220,15 +220,15 @@ export function DependencyGraph({
               >
                 {layout.edges.map((placed) => {
                   const d = placed.edge.dependency;
-                  const classes = ["orca-edge", `orca-dep-edge--${d.type}`, `orca-dep-edge--${edgeState(d)}`];
-                  if (cycle.has(d.id)) classes.push("orca-dep-edge--cycle");
-                  if (placed.isBack) classes.push("orca-edge--back");
+                  const classes = ["orrery-edge", `orrery-dep-edge--${d.type}`, `orrery-dep-edge--${edgeState(d)}`];
+                  if (cycle.has(d.id)) classes.push("orrery-dep-edge--cycle");
+                  if (placed.isBack) classes.push("orrery-edge--back");
                   return (
                     <g key={placed.key} data-dependency={d.id}>
                       <path className={classes.join(" ")} d={placed.path} />
                       {d.target.kind === "work-item" && d.target.stage !== undefined && (
                         <text
-                          className={`orca-edge__label ${textClass("mono-id")}`}
+                          className={`orrery-edge__label ${textClass("mono-id")}`}
                           x={placed.labelX}
                           y={placed.labelY}
                           transform={labelTransform(placed)}
@@ -244,7 +244,7 @@ export function DependencyGraph({
               {layout.nodes.map((placed) => (
                 <div
                   key={placed.node.id}
-                  className="orca-wfcanvas__box"
+                  className="orrery-wfcanvas__box"
                   role="presentation"
                   style={{ left: `${placed.x + PAD}px`, top: `${placed.y + PAD}px` }}
                 >
@@ -263,7 +263,7 @@ export function DependencyGraph({
             </div>
           </div>
         </div>
-        <div className="orca-wfcanvas__corner">
+        <div className="orrery-wfcanvas__corner">
           {graphView.minimap && (
             <GraphMinimap
               content={content}
@@ -292,7 +292,7 @@ export function DependencyGraph({
 }
 
 /**
- * A dependency node's tone in the minimap: its state's colour, as `.orca-dep--<state>` draws
+ * A dependency node's tone in the minimap: its state's colour, as `.orrery-dep--<state>` draws
  * its border. A node on a `blocks` cycle is failed whatever its state, as on the canvas.
  */
 const DEPENDENCY_TONE: Record<DepNode["state"], MinimapTone> = {

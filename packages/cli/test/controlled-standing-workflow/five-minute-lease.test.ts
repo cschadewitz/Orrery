@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { fileStores } from "@orca/store";
+import { fileStores } from "@orrery/store";
 import { runControlledOwnedReadTest } from "../controlled-owned-read/producer-expanded.js";
 import { bootstrap, supervisor } from "./fixture.js";
 
@@ -36,7 +36,7 @@ it("uses a five-minute real lease with a distinct post-approval human action and
     { phase: "human-read", bytes: "spos" },
     { phase: "rule-read", bytes: "spos" },
   ]);
-  const stores = fileStores(join(c.base, "workspace/.orca"));
+  const stores = fileStores(join(c.base, "workspace/.orrery"));
   const records = await Promise.all(
     result.semanticRefs.map(async (ref) => {
       const payload = (await stores.execution.getPayload("controlled", ref, "agent.update")) as {
@@ -82,7 +82,7 @@ it("uses a five-minute real lease with a distinct post-approval human action and
   expect(answers).toHaveLength(1);
   if (answers[0]?.type === "human.answered" && questions[1]?.type === "human.requested")
     expect(answers[0].payload.requestId).toBe(questions[1].payload.requestId);
-  const sidecar = JSON.parse(fs.readFileSync(join(c.base, "workspace/orca.permissions.json"), "utf8")) as {
+  const sidecar = JSON.parse(fs.readFileSync(join(c.base, "workspace/orrery.permissions.json"), "utf8")) as {
     scopedRules: { records: { rule: { version: number; expiresAt: null } }[] };
   };
   expect(sidecar.scopedRules.records).toHaveLength(1);

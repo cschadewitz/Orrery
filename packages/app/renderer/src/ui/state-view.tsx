@@ -12,7 +12,7 @@
  * what is coming.
  */
 import type { JSX } from "react";
-import { STATE_VIEW_PRESENTATION, type StateViewKind } from "@orca/design";
+import { STATE_VIEW_PRESENTATION, type StateViewKind } from "@orrery/design";
 import { Button } from "./button.js";
 import { textClass } from "./text.js";
 
@@ -38,23 +38,23 @@ export function StateView(props: StateViewProps): JSX.Element {
 
   return (
     <div
-      className={["orca-state", `orca-state--${kind}`, className].filter(Boolean).join(" ")}
+      className={["orrery-state", `orrery-state--${kind}`, className].filter(Boolean).join(" ")}
       role="status"
       aria-label={word}
     >
       {props.kind === "loading" ? (
-        <div className="orca-state__skeleton" aria-hidden="true">
-          <span className="orca-skeleton" />
-          <span className="orca-skeleton" />
-          <span className="orca-skeleton" />
+        <div className="orrery-state__skeleton" aria-hidden="true">
+          <span className="orrery-skeleton" />
+          <span className="orrery-skeleton" />
+          <span className="orrery-skeleton" />
         </div>
       ) : (
-        <span className="orca-state__glyph" aria-hidden="true">
+        <span className="orrery-state__glyph" aria-hidden="true">
           {glyph}
         </span>
       )}
-      <span className={`orca-state__title ${textClass("heading")}`}>{title}</span>
-      {props.kind !== "loading" && <span className={`orca-state__body ${textClass("label")}`}>{props.body}</span>}
+      <span className={`orrery-state__title ${textClass("heading")}`}>{title}</span>
+      {props.kind !== "loading" && <span className={`orrery-state__body ${textClass("label")}`}>{props.body}</span>}
       {props.kind !== "loading" && props.action !== undefined && (
         <Button tone="primary" onClick={props.action.onClick}>
           {props.action.label}

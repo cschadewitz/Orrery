@@ -18,7 +18,7 @@
  * daemon retires the confirmation. Electron-free: tests drive it with fakes.
  */
 import { randomUUID } from "node:crypto";
-import type { InputsListParams, InputsListResult, RunsListParams, RunsListResult } from "@orca/protocol";
+import type { InputsListParams, InputsListResult, RunsListParams, RunsListResult } from "@orrery/protocol";
 import type { DaemonRestartState, DaemonRestartWork } from "../daemon-restart-contract.js";
 import { UpdatePreflightRefusal, type UpdateGuards } from "./updates.js";
 
@@ -143,7 +143,7 @@ class TargetChanged extends Error {}
 export class DaemonRestart {
   state: DaemonRestartState = { phase: "unavailable" };
   private busy = false;
-  /** After a stop whose daemon did not come back: admission stays closed until ORCA is reopened. */
+  /** After a stop whose daemon did not come back: admission stays closed until Orrery is reopened. */
   private stranded = false;
   /** How the last restart ended, shown while the same kind of daemon is connected. */
   private outcome: Pick<DaemonRestartState, "phase" | "message"> | undefined;
@@ -267,7 +267,7 @@ export class DaemonRestart {
     } catch (error) {
       if (stopping) {
         // The stop was attempted: the old daemon is not coming back on its own, and admission
-        // stays closed. Reopening ORCA starts the workspace again from its saved setup. Drafts
+        // stays closed. Reopening Orrery starts the workspace again from its saved setup. Drafts
         // are released so they can still be copied out before quitting.
         this.stranded = true;
         try {
@@ -279,7 +279,7 @@ export class DaemonRestart {
           phase: "error",
           held: true,
           message:
-            "The daemon stopped but did not come back. Quit and reopen ORCA to start it again; your saved configuration is kept.",
+            "The daemon stopped but did not come back. Quit and reopen Orrery to start it again; your saved configuration is kept.",
         });
         return this.state;
       }
@@ -295,7 +295,7 @@ export class DaemonRestart {
         this.set({
           phase: "error",
           held: true,
-          message: "The daemon could not be resumed with certainty. Quit and reopen ORCA to continue.",
+          message: "The daemon could not be resumed with certainty. Quit and reopen Orrery to continue.",
         });
         return this.state;
       }

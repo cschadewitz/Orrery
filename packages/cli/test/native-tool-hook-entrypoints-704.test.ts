@@ -2,7 +2,7 @@
  * `nativeToolHook: experimental` (#704) is installed only by the session factory the daemon and runs
  * use, which shipped builds build with no extra option. Every other entry point that starts
  * agent work refuses such an agent before anything starts, rather than run it unhooked:
- * `openAcpSession` called directly (as `orca ping` does with no daemon answering) and remote
+ * `openAcpSession` called directly (as `orrery ping` does with no daemon answering) and remote
  * delegation. Each refusal case watches for the work itself: a spawned process writing a
  * marker, a host asked to spawn, a remote looked up.
  */
@@ -11,9 +11,9 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, type AgentSpec } from "@orca/core";
-import { LocalHost, openAcpSession, type AgentHost, type OpenSessionOptions } from "@orca/agents";
-import { delegatingSessionFactory } from "@orca/daemon";
+import { AgentSpecSchema, type AgentSpec } from "@orrery/core";
+import { LocalHost, openAcpSession, type AgentHost, type OpenSessionOptions } from "@orrery/agents";
+import { delegatingSessionFactory } from "@orrery/daemon";
 import { commands, type CommandContext } from "../src/commands/index.js";
 import { makeSessionFactory } from "../src/bootstrap.js";
 
@@ -23,12 +23,12 @@ afterEach(async () => {
 });
 
 const tempDir = async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-704-entry-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-704-entry-"));
   dirs.push(dir);
   return dir;
 };
 
-/** A port nothing listens on, so `orca ping` finds no daemon and works in its own process. */
+/** A port nothing listens on, so `orrery ping` finds no daemon and works in its own process. */
 async function closedPort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -40,13 +40,13 @@ async function closedPort(): Promise<number> {
 const refusal = {
   code: "NOT_SUPPORTED",
   message: expect.stringMatching(
-    /nativeToolHook: experimental, but ORCA installs its hook only in sessions its daemon or a workflow run opens[\s\S]*ping it through a running daemon/,
+    /nativeToolHook: experimental, but Orrery installs its hook only in sessions its daemon or a workflow run opens[\s\S]*ping it through a running daemon/,
   ),
 };
 const delegationRefusal = {
   code: "NOT_SUPPORTED",
   message: expect.stringMatching(
-    /nativeToolHook: experimental, but it is an orca-daemon agent[\s\S]*remove nativeToolHook/,
+    /nativeToolHook: experimental, but it is an orrery-daemon agent[\s\S]*remove nativeToolHook/,
   ),
 };
 
@@ -61,7 +61,7 @@ function watchedHost(): { host: AgentHost; spawned: ReturnType<typeof vi.fn> } {
 }
 
 describe("nativeToolHook: experimental is installed by the session factory and refused everywhere else (#704)", () => {
-  it("orca ping: refused, and the agent's program never runs", async () => {
+  it("orrery ping: refused, and the agent's program never runs", async () => {
     const dir = await tempDir();
     const marker = join(dir, "started");
     // The agent's "program" only leaves a marker: if it runs at all, the refusal came too late.
@@ -70,7 +70,7 @@ describe("nativeToolHook: experimental is installed by the session factory and r
       `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(marker)}, "x");`,
     );
     await writeFile(
-      join(dir, "orca.config.yaml"),
+      join(dir, "orrery.config.yaml"),
       [
         "version: 1",
         "workflows: []",
@@ -109,7 +109,7 @@ describe("nativeToolHook: experimental is installed by the session factory and r
     });
     // The hook options bootstrap passes, with no switch beyond them: only the program path is a
     // stand-in, since tests run from source and the built hook sits beside the daemon bundle.
-    const factory = makeSessionFactory({ configDir: dir, storeDir: ".orca" }, open, {
+    const factory = makeSessionFactory({ configDir: dir, storeDir: ".orrery" }, open, {
       runtime: process.execPath,
       script: join(dir, "claude-pre-tool-hook.mjs"),
     });
@@ -124,7 +124,7 @@ describe("nativeToolHook: experimental is installed by the session factory and r
   });
 
   it("remote delegation: config refuses it, and a spec built another way is refused before any dispatch", async () => {
-    const remote = { id: "box", type: "orca-daemon", profile: "box", workflow: "w", nativeToolHook: "experimental" };
+    const remote = { id: "box", type: "orrery-daemon", profile: "box", workflow: "w", nativeToolHook: "experimental" };
     expect(AgentSpecSchema.safeParse(remote).success).toBe(false);
     expect(AgentSpecSchema.safeParse({ ...remote, nativeToolHook: "on" }).success).toBe(false);
     const base = vi.fn();

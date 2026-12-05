@@ -10,9 +10,9 @@ import {
   type JSX,
   type ReactNode,
 } from "react";
-import { CHROME_GLYPHS } from "@orca/design";
-import { featureWarning } from "@orca/protocol";
-import type { OrcaBridge, WorkspaceSnapshot } from "../../../src/bridge.js";
+import { CHROME_GLYPHS } from "@orrery/design";
+import { featureWarning } from "@orrery/protocol";
+import type { OrreryBridge, WorkspaceSnapshot } from "../../../src/bridge.js";
 import type { FirstRunAgentChoice, FirstRunBridge, FirstRunStatus } from "../../../src/first-run-contract.js";
 import { AgentPreflightReview } from "./agent-preflight-review.js";
 import { useAnnounce } from "../a11y/announce-context.js";
@@ -22,7 +22,7 @@ import { textClass } from "../ui/text.js";
 import "./first-run.css";
 
 /** Optional for clients whose native build does not provide setup. */
-export function firstRunBridge(bridge: OrcaBridge): FirstRunBridge | undefined {
+export function firstRunBridge(bridge: OrreryBridge): FirstRunBridge | undefined {
   return bridge.firstRun;
 }
 
@@ -57,7 +57,7 @@ export function FirstRunSection({
   collapsed = false,
   onDone,
 }: { collapsed?: boolean; onDone?: (done: boolean) => void } = {}): JSX.Element | null {
-  const bridge = firstRunBridge(window.orca);
+  const bridge = firstRunBridge(window.orrery);
   const [expanded, setExpanded] = useState(false);
   const bodyId = useId();
   const announce = useAnnounce();
@@ -112,14 +112,14 @@ export function FirstRunSection({
         });
     };
     read();
-    const unsubscribe = window.orca.workspace.subscribe(read);
+    const unsubscribe = window.orrery.workspace.subscribe(read);
     return () => {
       alive.current = false;
       revision.current++;
       unsubscribe();
     };
   }, [bridge]);
-  const done = bridge !== undefined && setupDone(state, window.orca.workspace.read().source);
+  const done = bridge !== undefined && setupDone(state, window.orrery.workspace.read().source);
   useEffect(() => {
     onDone?.(done);
   }, [done, onDone]);
@@ -186,11 +186,11 @@ export function FirstRunSection({
     /* Focusable from script and never a Tab stop: where focus goes when the control holding it leaves. */
     <section
       ref={section}
-      className="orca-first-run orca-config__section"
+      className="orrery-first-run orrery-config__section"
       aria-label="First-run project setup"
       tabIndex={-1}
     >
-      <header className="orca-first-run__header">
+      <header className="orrery-first-run__header">
         <Text style="heading" as="h2">
           Dedicated project setup
         </Text>
@@ -198,7 +198,7 @@ export function FirstRunSection({
           <Button
             tone="ghost"
             size="sm"
-            className="orca-first-run__toggle"
+            className="orrery-first-run__toggle"
             aria-expanded={open}
             aria-controls={bodyId}
             onClick={() => setExpanded((was) => !was)}
@@ -213,7 +213,7 @@ export function FirstRunSection({
           </Text>
         )}
       </header>
-      <div id={bodyId} className="orca-first-run__body" hidden={!open}>
+      <div id={bodyId} className="orrery-first-run__body" hidden={!open}>
         {state?.state === "selection-required" && (
           <Text style="body" as="p">
             {state.reason}
@@ -449,7 +449,7 @@ export function FirstRunSection({
           )}
         </Step>
 
-        <footer className="orca-first-run__notes">
+        <footer className="orrery-first-run__notes">
           <Text style="caption" as="p">
             On Windows, setup creates a new private child folder inside the folder you choose, after review. Open a
             store stays read-only.
@@ -469,7 +469,7 @@ export function FirstRunSection({
 function Step({ title, children }: { title: string; children: ReactNode }): JSX.Element {
   const id = useId();
   return (
-    <section className="orca-first-run__step" aria-labelledby={id}>
+    <section className="orrery-first-run__step" aria-labelledby={id}>
       <Text style="label-strong" as="h3" id={id}>
         {title}
       </Text>
@@ -485,7 +485,7 @@ const AGENT_CHOICES: Record<FirstRunAgentChoice, { label: string; note: string }
   },
   "claude-sdk": {
     label: "Claude through the Claude Agent SDK (experimental)",
-    note: `${featureWarning("claude-agent-sdk")} Choosing it turns on the experimental claude-agent-sdk feature. Runs your own claude, found on PATH here, with your own sign-in: bring your own Claude subscription or API key, one subscription per person. ORCA never signs you in and does not check the sign-in now; a session refuses a claude that is not signed in. Work through the SDK draws from your plan's usage limits.`,
+    note: `${featureWarning("claude-agent-sdk")} Choosing it turns on the experimental claude-agent-sdk feature. Runs your own claude, found on PATH here, with your own sign-in: bring your own Claude subscription or API key, one subscription per person. Orrery never signs you in and does not check the sign-in now; a session refuses a claude that is not signed in. Work through the SDK draws from your plan's usage limits.`,
   },
   none: {
     label: "No agent yet",
@@ -510,10 +510,10 @@ function AgentChoice({
 }): JSX.Element {
   const name = useId();
   return (
-    <fieldset className="orca-first-run__choice" disabled={disabled}>
+    <fieldset className="orrery-first-run__choice" disabled={disabled}>
       <legend className={textClass("label-strong")}>Agent</legend>
       {choices.map((choice) => (
-        <label key={choice} className="orca-first-run__option">
+        <label key={choice} className="orrery-first-run__option">
           <input
             type="radio"
             name={name}
@@ -522,7 +522,7 @@ function AgentChoice({
             onChange={() => onChange(choice)}
             aria-describedby={`${name}-${choice}`}
           />
-          <span className="orca-first-run__option-text">
+          <span className="orrery-first-run__option-text">
             <span className={textClass("body")}>{AGENT_CHOICES[choice].label}</span>
             <span id={`${name}-${choice}`} className={textClass("caption")}>
               {AGENT_CHOICES[choice].note}
@@ -536,18 +536,18 @@ function AgentChoice({
 
 /** The buttons of a step, on one wrapping line in reading order: the step's next act first. */
 function Actions({ children }: { children: ReactNode }): JSX.Element {
-  return <div className="orca-first-run__actions">{children}</div>;
+  return <div className="orrery-first-run__actions">{children}</div>;
 }
 
 /**
- * Directories and identities setup observed, a name in sans beside the value ORCA holds in mono (rule 8). A path
+ * Directories and identities setup observed, a name in sans beside the value Orrery holds in mono (rule 8). A path
  * breaks anywhere rather than holding the pane open, and it is never cut, because the person reviews it whole.
  */
 function Facts({ label, rows }: { label: string; rows: readonly (readonly [string, string])[] }): JSX.Element {
   return (
-    <dl className="orca-first-run__facts" aria-label={label}>
+    <dl className="orrery-first-run__facts" aria-label={label}>
       {rows.map(([name, value]) => (
-        <div key={name} className="orca-first-run__fact">
+        <div key={name} className="orrery-first-run__fact">
           <dt className={textClass("caption")}>{name}</dt>
           <dd className={textClass("mono-id")}>{value}</dd>
         </div>
@@ -564,13 +564,13 @@ function Facts({ label, rows }: { label: string; rows: readonly (readonly [strin
 function OutcomeNote({ outcome }: { outcome: Outcome }): JSX.Element {
   if (outcome.kind === "done")
     return (
-      <Text style="caption" as="p" className="orca-first-run__done">
+      <Text style="caption" as="p" className="orrery-first-run__done">
         {outcome.text}
       </Text>
     );
   if (outcome.kind === "unavailable")
     return (
-      <div className="orca-first-run__refusal">
+      <div className="orrery-first-run__refusal">
         <Text style="body" as="p">
           {outcome.text}
         </Text>
@@ -578,7 +578,7 @@ function OutcomeNote({ outcome }: { outcome: Outcome }): JSX.Element {
     );
   const said = `${outcome.reason} ${outcome.guidance ?? ""}`;
   return (
-    <div className="orca-first-run__refusal">
+    <div className="orrery-first-run__refusal">
       <Text style="label-strong" as="p">
         Setup was refused
       </Text>

@@ -3,7 +3,7 @@
  * strict reader of the lines the exporters write, and must give the same nodes, edges and texts it was made from.
  */
 import { describe, expect, it } from "vitest";
-import { planToMermaid, toMermaid, type WorkflowGraph } from "@orca/core";
+import { planToMermaid, toMermaid, type WorkflowGraph } from "@orrery/core";
 
 /** What a Mermaid renderer shows for a quoted string's inside: entity codes decoded, `<br/>` a line break. */
 function decode(inside: string): string {

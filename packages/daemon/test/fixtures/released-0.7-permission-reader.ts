@@ -12,13 +12,13 @@ import { z } from "zod";
 import {
   effectivePermissionPolicy,
   isWildcardPermissionRule,
-  OrcaError,
+  OrreryError,
   PermissionRuleSchema,
   type ConfiguredPermissionPolicy,
   type PermissionDecision,
   type PermissionPolicy,
   type PermissionRule,
-} from "@orca/core";
+} from "@orrery/core";
 
 const RecordedPermissionRuleSchema = PermissionRuleSchema.extend({
   addedAt: z.string().optional(),
@@ -44,11 +44,11 @@ export async function releasedReadPermissionPolicyFile(file: string): Promise<Pe
   try {
     raw = JSON.parse(text);
   } catch (e) {
-    throw new OrcaError("CONFIG_INVALID", `${file}: ${(e as Error).message}`, {}, { cause: e });
+    throw new OrreryError("CONFIG_INVALID", `${file}: ${(e as Error).message}`, {}, { cause: e });
   }
   const parsed = PermissionPolicyFileSchema.safeParse(raw);
   if (!parsed.success)
-    throw new OrcaError("CONFIG_INVALID", `${file}: ${parsed.error.issues[0]?.message ?? "invalid"}`);
+    throw new OrreryError("CONFIG_INVALID", `${file}: ${parsed.error.issues[0]?.message ?? "invalid"}`);
   return parsed.data;
 }
 
@@ -113,5 +113,5 @@ export async function releasedRefuseUnsupportedPolicyReplacement(file: string): 
     return;
   }
   if (typeof raw === "object" && raw !== null && !Array.isArray(raw) && "version" in raw && raw.version !== 1)
-    throw new OrcaError("CONFIG_INVALID", `${file}: refusing to replace an unsupported permission document version`);
+    throw new OrreryError("CONFIG_INVALID", `${file}: refusing to replace an unsupported permission document version`);
 }

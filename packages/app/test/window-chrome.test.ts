@@ -4,7 +4,7 @@
  * same tokens as `var()`, so these are the two halves of one measurement.
  */
 import { describe, expect, it } from "vitest";
-import { rawTokens, THEMES, TITLEBAR_GEOMETRY } from "@orca/design";
+import { rawTokens, THEMES, TITLEBAR_GEOMETRY } from "@orrery/design";
 import {
   hasTitleBarOverlay,
   MAC_WINDOW_BUTTONS,

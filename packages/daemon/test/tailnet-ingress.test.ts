@@ -11,7 +11,7 @@ import { chmod, lstat, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/pr
 import { createConnection, createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PROTOCOL_VERSION } from "@orca/protocol";
+import { PROTOCOL_VERSION } from "@orrery/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // A seam for the startup-failure test: chmod of the ingress socket can be made to fail once.
@@ -27,7 +27,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     },
   };
 });
-import { prepareIngressSocket, startDaemon, type DaemonHandle } from "@orca/daemon";
+import { prepareIngressSocket, startDaemon, type DaemonHandle } from "@orrery/daemon";
 import {
   CredentialStore,
   DaemonSecurityError,
@@ -73,7 +73,7 @@ function overSocket(socketPath: string, headers: Record<string, string>): Promis
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "orca-ingress-"));
+  dir = await mkdtemp(join(tmpdir(), "orrery-ingress-"));
   await chmod(dir, 0o700);
 });
 afterEach(async () => {
@@ -92,7 +92,7 @@ describe("validateIngress", () => {
   it("refuses to start an unauthenticated daemon with an ingress", async () => {
     await expect(
       startDaemon({
-        orcaVersion: "0",
+        orreryVersion: "0",
         capabilities: [],
         auth: { mode: "loopback-unauthenticated" },
         tailnetIngress: { socketPath: join(dir, "ingress.sock") },
@@ -191,7 +191,7 @@ describe.runIf(linux)("the ingress listener", () => {
     const audit = new MemoryAuditSink();
     const { token } = await credentials.issue({ principal: "phone", preset: "client" });
     daemon = await startDaemon({
-      orcaVersion: "0",
+      orreryVersion: "0",
       capabilities: [],
       auth: tokenAuth({ credentials, audit }),
       tailnetIngress: { socketPath: join(dir, "ingress.sock"), ...extra },
@@ -274,7 +274,7 @@ describe.runIf(linux)("the ingress listener", () => {
     failIngressChmod.on = true;
     try {
       await expect(
-        startDaemon({ orcaVersion: "0", capabilities: [], auth: tokenAuth(), port, tailnetIngress: { socketPath } }),
+        startDaemon({ orreryVersion: "0", capabilities: [], auth: tokenAuth(), port, tailnetIngress: { socketPath } }),
       ).rejects.toThrow(/EPERM/);
     } finally {
       failIngressChmod.on = false;
@@ -296,7 +296,7 @@ describe.runIf(linux)("the ingress listener", () => {
     await writeFile(join(dir, "ingress.sock"), "");
     await expect(
       startDaemon({
-        orcaVersion: "0",
+        orreryVersion: "0",
         capabilities: [],
         auth: tokenAuth(),
         tailnetIngress: { socketPath: join(dir, "ingress.sock") },

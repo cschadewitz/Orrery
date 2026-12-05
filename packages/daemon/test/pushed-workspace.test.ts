@@ -10,24 +10,24 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { LocalHost } from "@orca/agents";
-import type { WorkItem } from "@orca/core";
-import { GitWorktreeProvider } from "@orca/engine";
-import type { CourierTransport } from "@orca/protocol/server-courier";
+import { LocalHost } from "@orrery/agents";
+import type { WorkItem } from "@orrery/core";
+import { GitWorktreeProvider } from "@orrery/engine";
+import type { CourierTransport } from "@orrery/protocol/server-courier";
 import {
   bundleRepository,
   hostRepositories,
   localGit,
   pushRepository,
   refsToPush,
-} from "@orca/protocol/server-repository";
+} from "@orrery/protocol/server-repository";
 
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const tmp = () => {
-  const dir = mkdtempSync(join(tmpdir(), "orca-pushed-workspace-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-pushed-workspace-"));
   dirs.push(dir);
   return dir;
 };
@@ -42,7 +42,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd,
 
 function server() {
   const home = tmp();
-  mkdirSync(join(home, ".local/share/orca-server"), { recursive: true });
+  mkdirSync(join(home, ".local/share/orrery-server"), { recursive: true });
   const transport: CourierTransport = {
     exec: (command) => {
       const result = spawnSync(command[0]!, command.slice(1), { cwd: home, env, encoding: "utf8" });

@@ -16,10 +16,10 @@
  *   it, or not now (declined: it is not suggested again until later work confirms it once more).
  *   Both can be taken back, so neither asks to confirm.
  *
- * ORCA has no schedule of its own yet: the digest is read when this surface opens, and again when
+ * Orrery has no schedule of its own yet: the digest is read when this surface opens, and again when
  * memory changes. The surface says so rather than calling it weekly.
  */
-import type { MemoryDigestResult, MemoryEntryView } from "@orca/protocol";
+import type { MemoryDigestResult, MemoryEntryView } from "@orrery/protocol";
 
 export const MEMORY_DIGEST_METHOD = "memory.digest";
 export const MEMORY_ANSWER_METHODS = ["memory.accept", "memory.reject", "memory.undo"] as const;
@@ -28,7 +28,7 @@ export const MEMORY_PIN_ANSWER_METHODS = ["memory.pin", "memory.declinePin"] as 
 
 /** Said under the section, every time: the digest is made on open, not on a schedule. */
 export const DIGEST_NOTE =
-  "ORCA makes this digest when you open Attention and when memory changes. It has no weekly schedule yet.";
+  "Orrery makes this digest when you open Attention and when memory changes. It has no weekly schedule yet.";
 
 /** Whether the daemon offers the digest, and whether it takes answers to it. */
 export function memoryReviewSupport(methods: readonly string[]): { read: boolean; answer: boolean; pin: boolean } {
@@ -77,7 +77,7 @@ export function proposedBy(entry: Pick<MemoryEntryView, "origin" | "trust">): st
     case "policy":
       return "Proposed by a policy.";
     default:
-      return "Proposed by ORCA.";
+      return "Proposed by Orrery.";
   }
 }
 

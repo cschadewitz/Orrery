@@ -10,7 +10,7 @@ import {
   type StrictPermissionRule,
   type StrictPermissionSource,
   type StrictPermissionState,
-} from "@orca/core";
+} from "@orrery/core";
 
 export type StrictRuleRead =
   | { readonly state: "unavailable" | "malformed" | "unsupported"; readonly reason: string }

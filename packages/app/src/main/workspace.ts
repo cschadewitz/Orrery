@@ -14,11 +14,11 @@ import { UpdatePreflightRefusal } from "./updates.js";
 import { daemonEndpoint, type DaemonConnectionRequest, type DaemonTargetSnapshot } from "../daemon-connection.js";
 import type { ProfileLease } from "./remote-profiles.js";
 import { serverKey } from "./remote-credentials.js";
-import type { RemoteCommand } from "@orca/protocol/remote-access";
+import type { RemoteCommand } from "@orrery/protocol/remote-access";
 import { ConnectionRefusal, type ConnectionCandidate } from "./connection-target.js";
 import { FirstRunRefusal } from "./first-run/refusal.js";
 import { handOffStoreForUpdate, type StoppedReservation } from "./first-run/update-handoff.js";
-import type { UpdateHandoff } from "@orca/protocol/update-handoff";
+import type { UpdateHandoff } from "@orrery/protocol/update-handoff";
 import {
   MAINTENANCE_RUNTIME_METHOD,
   RuntimeMaintenanceResultSchema,
@@ -26,7 +26,7 @@ import {
   type RuntimeDrainResult,
   type RuntimeMaintenanceResult,
   type HelloResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { resolve, join } from "node:path";
 import { DaemonClient as AuthenticatedClient } from "../client/daemon-client.js";
 import { isLoopbackDaemon, LocalDaemonToken, type DaemonTokenSource } from "../client/auth.js";
@@ -55,7 +55,7 @@ export interface ParkedBundled {
 
 /** Where a workspace to serve comes from, and whether it is read-only. */
 export interface WorkspaceTarget {
-  /** The directory `orca serve --cwd` is given; it reads `<path>/.orca`. */
+  /** The directory `orrery serve --cwd` is given; it reads `<path>/.orrery`. */
   path: string;
   readOnly: boolean;
   source: WorkspaceSource;
@@ -93,7 +93,7 @@ export interface WorkspaceDeps {
   updateBootstrap?: { readonly ordinaryAllowed: boolean; readonly existingWorkAllowed?: boolean };
   /** The bundled daemon's entry point, or undefined in a development build. */
   findEntry: () => string | undefined;
-  /** Start `orca serve` on a workspace. `readOnly` becomes the `--read-only` flag. */
+  /** Start `orrery serve` on a workspace. `readOnly` becomes the `--read-only` flag. */
   start: (options: {
     entry: string;
     cwd: string;
@@ -136,7 +136,7 @@ export interface WorkspaceDeps {
   /** A daemon that would not start, for the console. */
   onError?: (message: string, cause: unknown) => void;
   /**
-   * `ORCA_DAEMON_URL`. It wins outright for the default connection — someone who points the
+   * `ORRERY_DAEMON_URL`. It wins outright for the default connection — someone who points the
    * app at a daemon on another machine has said what they want, and starting a second one
    * beside it would only confuse which store is on screen.
    */
@@ -177,14 +177,14 @@ export interface WorkspaceDeps {
 }
 
 /**
- * The workspace above a chosen directory. Choosing `.orca` itself is the obvious mistake —
+ * The workspace above a chosen directory. Choosing `.orrery` itself is the obvious mistake —
  * it is the directory a person sees when they go looking for a store — and pointing the
- * daemon at it would have it read `<chosen>/.orca/.orca` and find nothing there. Both
+ * daemon at it would have it read `<chosen>/.orrery/.orrery` and find nothing there. Both
  * separators are checked because a store copied from another machine keeps its path.
  */
 export function storeRoot(chosen: string): string {
   const trimmed = chosen.replace(/[/\\]$/, "");
-  return /[/\\]\.orca$/.test(trimmed) ? trimmed.slice(0, trimmed.length - ".orca".length - 1) : trimmed;
+  return /[/\\]\.orrery$/.test(trimmed) ? trimmed.slice(0, trimmed.length - ".orrery".length - 1) : trimmed;
 }
 
 /** Nothing bundled means nothing to start; the message says what to do instead. */
@@ -192,7 +192,7 @@ export class NoBundledDaemonError extends Error {
   override readonly name = "NoBundledDaemonError";
   constructor(path: string) {
     super(
-      `this build has no bundled daemon to open a store with; run 'orca serve --read-only --cwd ${path}' and set ORCA_DAEMON_URL to it`,
+      `this build has no bundled daemon to open a store with; run 'orrery serve --read-only --cwd ${path}' and set ORRERY_DAEMON_URL to it`,
     );
   }
 }
@@ -277,7 +277,7 @@ export class Workspace {
       appSpeaks(hello.protocol) &&
       hello?.identity?.workspaceId === expected.workspaceId &&
       hello.identity.instanceId === expected.instanceId &&
-      hello.storeDir === join(directory, ".orca");
+      hello.storeDir === join(directory, ".orrery");
     if (!daemon || !hello || !Number.isSafeInteger(daemon.pid) || !daemon.pid || !current()) return undefined;
     return Object.freeze({
       target: Object.freeze({ ...expected }),
@@ -437,14 +437,14 @@ export class Workspace {
         auth: new LocalDaemonToken({ url: daemon.url, tokenFile: daemon.tokenFile, env: {} }),
         requireAuthentication: true,
       });
-      const hello = await authenticated.hello("orca-app/mac-update-guard", false);
+      const hello = await authenticated.hello("orrery-app/mac-update-guard", false);
       if (
         !check() ||
         hello.processId !== processId ||
         hello.identity?.workspaceId !== target.workspaceId ||
         hello.identity.instanceId !== target.instanceId ||
         !appSpeaks(hello.protocol) ||
-        hello.storeDir !== join(resolve(this.target.path), ".orca")
+        hello.storeDir !== join(resolve(this.target.path), ".orrery")
       )
         return undefined;
       captured = true;
@@ -706,7 +706,7 @@ export class Workspace {
       this.verifiedHello &&
       appSpeaks(this.verifiedHello.protocol) &&
       this.verifiedHello.processId === this.daemon?.pid &&
-      this.verifiedHello.storeDir === join(path, ".orca") &&
+      this.verifiedHello.storeDir === join(path, ".orrery") &&
       (["runs.read", "runs.control", "runs.subscribe"] as const).every((capability) =>
         this.verifiedHello?.capabilities.includes(capability),
       ) &&
@@ -737,7 +737,7 @@ export class Workspace {
     // no hint that an environment variable, not their folders, is what stopped Connect.
     if (this.deps.explicitUrl)
       throw new FirstRunRefusal(
-        "ORCA_DAEMON_URL is set, so this launch uses that daemon and setup cannot start its own. Unset ORCA_DAEMON_URL, restart ORCA, then connect again.",
+        "ORRERY_DAEMON_URL is set, so this launch uses that daemon and setup cannot start its own. Unset ORRERY_DAEMON_URL, restart Orrery, then connect again.",
       );
     if (
       this.closed ||
@@ -791,7 +791,7 @@ export class Workspace {
           entry,
           cwd: path,
           readOnly: false,
-          configPath: join(path, "orca.config.yaml"),
+          configPath: join(path, "orrery.config.yaml"),
           ...(ownership.launchToken ? { firstRunToken: ownership.launchToken() } : {}),
           ...(storeSwitch ? { storeSwitch } : {}),
           onExit: () => {
@@ -836,7 +836,7 @@ export class Workspace {
       check();
       const validateActivation = (hello: HelloResult) => {
         check();
-        if (!hello.identity || hello.processId !== processId || hello.storeDir !== join(path, ".orca"))
+        if (!hello.identity || hello.processId !== processId || hello.storeDir !== join(path, ".orrery"))
           throw new ConnectionRefusal("Owned first-run identity changed.");
         if (recovery && hello.identity.workspaceId !== recovery.firstRun?.identity.workspaceId)
           throw new FirstRunOwnershipRefusal();
@@ -1237,7 +1237,7 @@ export class Workspace {
    * first-run workspace, whose bundled daemon this app started from its saved setup and can start
    * again the same way (`cancelUpdate` after the exact stop). Anything else is not the app's to
    * restart in place: `relaunch` for a bundled daemon started without a saved setup (quitting and
-   * reopening ORCA starts it again), `external` for a daemon it did not start, `undefined` for no
+   * reopening Orrery starts it again), `external` for a daemon it did not start, `undefined` for no
    * daemon, a read-only store, or a restart or update already holding it.
    */
   get restartTarget(): "owned" | "relaunch" | "external" | undefined {
@@ -1698,7 +1698,7 @@ export class Workspace {
     this.deps.onTarget?.(this.connectionTarget);
     if (!this.endpoint()) {
       const reason =
-        "Invalid daemon URL. Set ORCA_DAEMON_URL to an HTTP or HTTPS URL without credentials, query parameters or fragments and restart.";
+        "Invalid daemon URL. Set ORRERY_DAEMON_URL to an HTTP or HTTPS URL without credentials, query parameters or fragments and restart.";
       this.deps.onError?.(reason, undefined);
       this.deps.onDaemonGone(reason);
       this.deps.onSnapshot(this.snapshot);
@@ -1725,7 +1725,7 @@ export class Workspace {
 
 /** A failed probe through a working tunnel: ssh is fine, the daemon is not there. */
 function remoteDaemonMissing(lease: ProfileLease): string {
-  return `SSH to ${lease.profile.destination} works, but no ORCA daemon is listening on its port ${lease.profile.remotePort}. Start it there with \`orca serve\` and try again.`;
+  return `SSH to ${lease.profile.destination} works, but no Orrery daemon is listening on its port ${lease.profile.remotePort}. Start it there with \`orrery serve\` and try again.`;
 }
 
 function sameRuntimeTarget(

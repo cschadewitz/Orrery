@@ -1,6 +1,6 @@
 /** Authenticated scoped permission adapter; private command authority stays in the daemon. */
 import type { z } from "zod";
-import type { SCOPED_PERMISSION_CONTRACTS, ScopedPermissionMethod } from "@orca/protocol";
+import type { SCOPED_PERMISSION_CONTRACTS, ScopedPermissionMethod } from "@orrery/protocol";
 import type { BridgeResult } from "./bridge.js";
 export interface ScopedPermissionBridge {
   call<M extends ScopedPermissionMethod>(

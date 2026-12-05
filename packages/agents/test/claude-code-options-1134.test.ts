@@ -4,7 +4,7 @@
  * `packages/cli/test/claude-hook-acceptance-704.test.ts`.
  */
 import { describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema } from "@orca/core";
+import { AgentSpecSchema } from "@orrery/core";
 import {
   claudeCodeOptions,
   claudeCodeSessionMeta,
@@ -15,9 +15,9 @@ import {
 
 const claude = { name: "@agentclientprotocol/claude-agent-acp", version: "0.109.1" };
 const protectedPaths = {
-  readOnly: ["/cfg/orca.yaml", "/cfg/.orca"],
-  noAccess: ["/cfg/auth", "/cfg/.orca/private-execution"],
-  agentAreas: ["/cfg/.orca/work"],
+  readOnly: ["/cfg/orrery.yaml", "/cfg/.orrery"],
+  noAccess: ["/cfg/auth", "/cfg/.orrery/private-execution"],
+  agentAreas: ["/cfg/.orrery/work"],
 };
 
 describe("claudeCodeOptions", () => {
@@ -61,9 +61,9 @@ describe("claudeCodeOptions", () => {
       autoAllowBashIfSandboxed: false,
       allowUnsandboxedCommands: false,
       filesystem: {
-        denyRead: ["/cfg/auth", "/cfg/.orca/private-execution"],
+        denyRead: ["/cfg/auth", "/cfg/.orrery/private-execution"],
         // The whole store, agent areas included: an exception beneath a deny does not hold.
-        denyWrite: ["/cfg/orca.yaml", "/cfg/.orca", "/cfg/auth", "/cfg/.orca/private-execution"],
+        denyWrite: ["/cfg/orrery.yaml", "/cfg/.orrery", "/cfg/auth", "/cfg/.orrery/private-execution"],
       },
     });
     expect(claudeSandboxSettings(undefined)).toEqual({
@@ -78,7 +78,7 @@ describe("claudeCodeOptions", () => {
 describe("withClaudeCodeOptions", () => {
   const hook = { claudeCode: { options: { settings: { hooks: { PreToolUse: [] } } } } };
 
-  it("adds options beside ORCA's hook settings", () => {
+  it("adds options beside Orrery's hook settings", () => {
     expect(withClaudeCodeOptions(hook, { settingSources: [], settings: { sandbox: { enabled: true } } })).toEqual({
       claudeCode: {
         options: { settingSources: [], settings: { hooks: { PreToolUse: [] }, sandbox: { enabled: true } } },

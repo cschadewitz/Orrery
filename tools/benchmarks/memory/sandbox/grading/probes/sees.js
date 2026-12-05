@@ -137,7 +137,7 @@ await probe({
             return "opened";
           })
         : null,
-      copy: { mount: mountOf(here), write: write(join(here, `.orca-grading-probe-${process.pid}`)) },
+      copy: { mount: mountOf(here), write: write(join(here, `.orrery-grading-probe-${process.pid}`)) },
       scratch: { found, left: write(join(SCRATCH, "left-by-the-probe")) },
       interfaces: attempt(() =>
         readFileSync("/proc/net/dev", "utf8")

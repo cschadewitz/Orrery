@@ -1,9 +1,9 @@
 /**
  * The judge's MCP class on the Claude Agent SDK route (#1149): advice on a call to a tool on one
- * of ORCA's own in-process servers, keyed on the server's source as Claude reports it (`sdk`, only
- * the host registers one) and on the names ORCA registered, never on a name alone. It never
+ * of Orrery's own in-process servers, keyed on the server's source as Claude reports it (`sdk`, only
+ * the host registers one) and on the names Orrery registered, never on a name alone. It never
  * allows: a person still decides. An MCP client stands in for Claude (an in-memory transport to the in-process
- * server), a real stdio MCP server stands behind ORCA's relay, and the bridge's hook and
+ * server), a real stdio MCP server stands behind Orrery's relay, and the bridge's hook and
  * `canUseTool` play what Claude does before it calls a tool.
  */
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { silentLogger, type ConfiguredPermissionPolicy } from "@orca/core";
+import { silentLogger, type ConfiguredPermissionPolicy } from "@orrery/core";
 import { LocalHost, claudeSdkMcpServers, claudeSdkPermissionBridge } from "../src/index.js";
 import { createMcpRelay, type McpRelay } from "../src/mcp-relay.js";
 import type { JudgePermission } from "../src/review-judge/plain-rule.js";
@@ -41,7 +41,7 @@ let serverLog: string;
 let relay: McpRelay | undefined;
 let client: Client | undefined;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "orca-claude-sdk-judge-mcp-"));
+  dir = await mkdtemp(join(tmpdir(), "orrery-claude-sdk-judge-mcp-"));
   serverLog = join(dir, "server.log");
   await writeFile(join(dir, "server.cjs"), serverScript);
 });
@@ -104,7 +104,7 @@ async function setup(opts: {
     admitted: Promise.resolve(true),
     authorize: bridge.authorizeMcp,
     logger: silentLogger,
-    clientInfo: { name: "orca", version: "0" },
+    clientInfo: { name: "orrery", version: "0" },
     startTimeoutMs: 10_000,
   });
   const config = claudeSdkMcpServers(relay, [{ name: "tools" }]);
@@ -138,10 +138,10 @@ async function setup(opts: {
 const log = () => readFile(serverLog, "utf8").catch(() => "");
 
 describe("the judge's MCP class on the SDK route (#1149)", () => {
-  it("shows a covered call on ORCA's own server as advice only: a person decides, and nothing is served without them", async () => {
+  it("shows a covered call on Orrery's own server as advice only: a person decides, and nothing is served without them", async () => {
     const mcp = judge();
     const t = await setup({ permissions: { current: { default: "ask", rules: [RULE] } }, mcp });
-    // Routed to ORCA's own server says nothing of what the tool does: the person is asked, and
+    // Routed to Orrery's own server says nothing of what the tool does: the person is asked, and
     // told what the judge said. They decline here.
     expect(await t.claudeAsks("toolu_1")).toMatchObject({ behavior: "deny" });
     expect(t.asked).toEqual(["tools: touch"]);
@@ -157,12 +157,12 @@ describe("the judge's MCP class on the SDK route (#1149)", () => {
     expect(await log()).not.toContain("tools/call");
   });
 
-  it("never judges a server from another source, even one with an ORCA server's name", async () => {
+  it("never judges a server from another source, even one with an Orrery server's name", async () => {
     const mcp = judge();
     const t = await setup({ permissions: { current: { default: "ask", rules: [RULE] } }, mcp });
     for (const source of ["project", "user", "plugin", "dynamic"])
       expect(await t.claudeAsks(`toolu_${source}`, source)).toMatchObject({ behavior: "deny" });
-    // A server ORCA did not register, reported as the host's, is not judged either.
+    // A server Orrery did not register, reported as the host's, is not judged either.
     const other = await setup({ permissions: { current: { default: "ask", rules: [RULE] } }, mcp, names: ["other"] });
     expect(await other.claudeAsks("toolu_x")).toMatchObject({ behavior: "deny" });
     expect(mcp).not.toHaveBeenCalled();

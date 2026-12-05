@@ -4,16 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
 import { expect, it } from "vitest";
-import { parseOrcaConfig } from "@orca/core";
+import { parseOrreryConfig } from "@orrery/core";
 import { ConfigurationGenerations } from "../../engine/src/configuration-generation.js";
-import { ConfigModel, ControlModel, ReadModel, startDaemon } from "@orca/daemon";
+import { ConfigModel, ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
 import { emptyFixture } from "./fixture.js";
-import { PROTOCOL_VERSION } from "@orca/protocol";
+import { PROTOCOL_VERSION } from "@orrery/protocol";
 
 for (const readOnly of [false, true])
   it(`config.apply transport authorization and discovery, readOnly=${readOnly}`, async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-generation-security-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-generation-security-"));
     const { orchestrator: orc, stores } = emptyFixture();
     const generations = new ConfigurationGenerations({
       store: stores.execution,
@@ -24,7 +24,7 @@ for (const readOnly of [false, true])
         startRun: (opts, gen) => orc.startRun(opts, gen),
       },
     });
-    await generations.initialize(parseOrcaConfig({}), "");
+    await generations.initialize(parseOrreryConfig({}), "");
     orc.generations = generations;
     const model = new ConfigModel({ configDir: dir, generations });
     const reads = new ReadModel({ orchestrator: orc });
@@ -33,7 +33,7 @@ for (const readOnly of [false, true])
     const viewer = await credentials.issue({ principal: "viewer", preset: "viewer" });
     const daemon = await startDaemon({
       capabilities: ["runs.read", "runs.subscribe", ...(readOnly ? [] : ["runs.control" as const])],
-      orcaVersion: "test",
+      orreryVersion: "test",
       reads,
       config: model,
       source: orc,
@@ -52,7 +52,7 @@ for (const readOnly of [false, true])
         error?: { code: string };
       }>;
     };
-    const socket = new WebSocket(daemon.socketUrl!, ["orca.v1"], {
+    const socket = new WebSocket(daemon.socketUrl!, ["orrery.v1"], {
       headers: { authorization: `Bearer ${viewer.token}` },
     });
     try {

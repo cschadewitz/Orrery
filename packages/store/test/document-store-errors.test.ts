@@ -17,7 +17,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 const real = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
-const { JsonFileDocumentStore } = await import("@orca/store");
+const { JsonFileDocumentStore } = await import("@orrery/store");
 const DocSchema = z.object({ id: z.string(), n: z.number() });
 type Doc = z.infer<typeof DocSchema>;
 const dirs: string[] = [];
@@ -32,7 +32,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-doc-errors-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-doc-errors-"));
   dirs.push(dir);
   const file = join(dir, "docs.json");
   const store = new JsonFileDocumentStore<Doc>(file, DocSchema);

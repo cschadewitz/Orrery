@@ -22,7 +22,7 @@
  * - `plan_journals`, `plan_events`: the plan journal, the same shape.
  * - `artifacts`: the artifact index. Blob bytes stay content-addressed files on disk: SQLite
  *   holds no blob, so a database backup is small and blob durability is unchanged.
- * - `store_binding` (one row at most): the id `orca store sqlite switch` gave this database when
+ * - `store_binding` (one row at most): the id `orrery store sqlite switch` gave this database when
  *   it made it a store's metadata, also recorded in the store's format marker. A store on SQLite
  *   opens only the database bound to it, so a lost, empty or swapped-in file is refused instead
  *   of becoming the workspace's metadata (store-backend.ts).
@@ -91,10 +91,12 @@ export const SQLITE_MIGRATIONS: readonly string[] = [
 ];
 
 /**
- * `PRAGMA application_id` of every ORCA metadata database: "ORCA" in ASCII. It is what tells an
- * ORCA database from any other healthy SQLite file, which a schema number alone cannot.
+ * `PRAGMA application_id` of every Orrery metadata database. It is what tells an Orrery database from
+ * any other healthy SQLite file, which a schema number alone cannot. The value spells the
+ * product's name before the rename to Orrery and stays: every existing database carries it.
+ * It is "ORCA" in ASCII (rename-keep: the bytes are the old name).
  */
-export const ORCA_SQLITE_APPLICATION_ID = 0x4f524341;
+export const ORRERY_SQLITE_APPLICATION_ID = 0x4f524341;
 
 /** The tables and indexes a database at `version` must have, exactly as the migrations make them. */
 export function expectedSchemaObjects(

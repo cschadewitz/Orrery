@@ -6,8 +6,8 @@ import {
   type ElicitationField,
   type ElicitationForm,
   type ElicitationValue,
-} from "@orca/core";
-import { humanInputCancelled, type HumanInputPort } from "@orca/engine";
+} from "@orrery/core";
+import { humanInputCancelled, type HumanInputPort } from "@orrery/engine";
 
 export function cliHumanInput(
   input: NodeJS.ReadableStream = process.stdin,
@@ -17,15 +17,15 @@ export function cliHumanInput(
     async ask(q) {
       const rl = readline.createInterface({ input, output });
       // Show what the run published, never the authoritative text: a terminal is a reader
-      // like `orca status`. Answers still resolve against the authoritative option ids.
+      // like `orrery status`. Answers still resolve against the authoritative option ids.
       const shown = q.presentation ?? q;
       try {
-        // ORCA's own label first, then what the run or the agent said, quoted and inert: an
+        // Orrery's own label first, then what the run or the agent said, quoted and inert: an
         // agent's text could otherwise move the cursor, recolour or overwrite the label (#1133).
         output.write(
           q.elicitation
-            ? `\n[orca] question from the agent for run ${inline(q.runId)} / step ${inline(q.stepRunId)}. Its words:\n${quoted(shown.question)}\n`
-            : `\n[orca] ${q.kind} for run ${inline(q.runId)} / step ${inline(q.stepRunId)}\n${quoted(shown.question)}\n`,
+            ? `\n[orrery] question from the agent for run ${inline(q.runId)} / step ${inline(q.stepRunId)}. Its words:\n${quoted(shown.question)}\n`
+            : `\n[orrery] ${q.kind} for run ${inline(q.runId)} / step ${inline(q.stepRunId)}\n${quoted(shown.question)}\n`,
         );
         const ask = async (prompt: string): Promise<string> => {
           if (q.signal?.aborted) throw humanInputCancelled(q.signal);
@@ -79,8 +79,8 @@ async function askForm(
   output: NodeJS.WritableStream,
 ): Promise<string> {
   output.write(
-    "[orca] Your answers go to the agent and are recorded in the run's log. Do not type a password, key or other secret, whatever the question says.\n" +
-      `[orca] Answer each field. Leave one empty to skip it if it is optional, or type ${DECLINE_WORD} to decline.\n`,
+    "[orrery] Your answers go to the agent and are recorded in the run's log. Do not type a password, key or other secret, whatever the question says.\n" +
+      `[orrery] Answer each field. Leave one empty to skip it if it is optional, or type ${DECLINE_WORD} to decline.\n`,
   );
   // No prototype: a field name is data (the form already refuses reserved names).
   const content = Object.create(null) as Record<string, ElicitationValue>;
@@ -185,7 +185,7 @@ export function inert(text: string): string {
   );
 }
 
-/** `inert` text, each line indented under ORCA's own label so none of it can pass for one. */
+/** `inert` text, each line indented under Orrery's own label so none of it can pass for one. */
 function quoted(text: string): string {
   return inert(text)
     .split("\n")

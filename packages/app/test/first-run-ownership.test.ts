@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import type { IpcMainInvokeEvent } from "electron";
-import { PROTOCOL_VERSION, type HelloResult } from "@orca/protocol";
+import { PROTOCOL_VERSION, type HelloResult } from "@orrery/protocol";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import type { DaemonSubscription } from "../src/client/subscription.js";
 import type { BundledDaemon } from "../src/main/daemon-process.js";
@@ -47,7 +47,7 @@ it.each([true, false])(
       connect: (check) => setup.connect(check),
     });
     // Exercise the real setup operation wrapper before the IPC error boundary.
-    const result = await handlers.get("orca:workspace.firstRun.choose")!({} as IpcMainInvokeEvent, undefined, 0);
+    const result = await handlers.get("orrery:workspace.firstRun.choose")!({} as IpcMainInvokeEvent, undefined, 0);
     expect(result).toMatchObject({
       ok: false,
       error: {
@@ -64,9 +64,9 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 async function selected() {
-  const path = await mkdtemp(join(tmpdir(), "orca-durable-first-run-"));
+  const path = await mkdtemp(join(tmpdir(), "orrery-durable-first-run-"));
   roots.push(path);
-  await writeFile(join(path, "orca.config.yaml"), "synthetic config\n");
+  await writeFile(join(path, "orrery.config.yaml"), "synthetic config\n");
   return path;
 }
 function child(path: string, pid = 123) {
@@ -93,14 +93,14 @@ function child(path: string, pid = 123) {
 }
 const hello = (path: string): HelloResult => ({
   protocol: PROTOCOL_VERSION,
-  orcaVersion: "test",
+  orreryVersion: "test",
   capabilities: ["runs.read", "runs.control", "runs.subscribe"],
   identity: {
     workspaceId: "11111111-1111-4111-8111-111111111111",
     instanceId: "22222222-2222-4222-8222-222222222222",
   },
   processId: 123,
-  storeDir: join(path, ".orca"),
+  storeDir: join(path, ".orrery"),
 });
 function app(path: string, options: Partial<WorkspaceDeps> = {}) {
   const owned = child(path);
@@ -169,10 +169,10 @@ it.each(["timeout", "throw"])(
     const before = await evidence(path);
     const second = app(path, { defaultPath: () => path });
     await expect(second.workspace.prepareFirstRunConnection(path)).rejects.toThrow("reconciliation");
-    await expect(second.workspace.open(join(path, ".orca"))).rejects.toThrow("reconciliation");
+    await expect(second.workspace.open(join(path, ".orrery"))).rejects.toThrow("reconciliation");
     await expect(second.workspace.prepareConnection(null)).rejects.toThrow("reconciliation");
     await expect(second.workspace.connect()).rejects.toThrow("reconciliation");
-    const storeAlias = app(path, { defaultPath: () => join(path, ".orca") });
+    const storeAlias = app(path, { defaultPath: () => join(path, ".orrery") });
     await expect(storeAlias.workspace.prepareConnection(null)).rejects.toThrow("reconciliation");
     expect(storeAlias.start).not.toHaveBeenCalled();
     const nested = app(path, { defaultPath: () => join(path, "nested") });
@@ -346,7 +346,7 @@ it.each([
       JSON.stringify({ reservationId: "33333333-3333-4333-8333-333333333333", processId: 124 }),
     );
   if (kind === "wrong-identity") await writeFile(join(attempt(path), "identity.json"), "{}");
-  if (kind === "changed-config") await writeFile(join(path, "orca.config.yaml"), "changed\n");
+  if (kind === "changed-config") await writeFile(join(path, "orrery.config.yaml"), "changed\n");
   if (kind === "extra-file") await writeFile(join(attempt(path), "unexpected"), "preserve");
   if (kind === "journal-replaced") {
     await rename(join(path, OWNERSHIP_DIRECTORY), join(path, "preserved-journal"));
@@ -359,7 +359,7 @@ it.each([
   if (terminalBefore !== undefined) expect(await readFile(terminal, "utf8")).toBe(terminalBefore);
 });
 
-it.each([".orca", "auth"])("pre-ledger %s state is preserved and cannot be silently adopted", async (tree) => {
+it.each([".orrery", "auth"])("pre-ledger %s state is preserved and cannot be silently adopted", async (tree) => {
   const path = await selected();
   await mkdir(join(path, tree));
   const next = app(path);
@@ -388,7 +388,7 @@ it("wrong PID/store/instance cannot activate or rewrite the recorded identity", 
   const first = app(path);
   const candidate = await first.workspace.prepareFirstRunConnection(path);
   expect(() => candidate.activate({ ...hello(path), processId: 124 })).toThrow("identity changed");
-  expect(() => candidate.activate({ ...hello(path), storeDir: "/other/.orca" })).toThrow("identity changed");
+  expect(() => candidate.activate({ ...hello(path), storeDir: "/other/.orrery" })).toThrow("identity changed");
   candidate.validateActivation(hello(path));
   const before = await readFile(join(attempt(path), "identity.json"), "utf8");
   expect(() =>
@@ -421,9 +421,9 @@ it("no selection, no bundle and explicit remote precedence start no child and cr
   const noBundle = app(path, { findEntry: () => undefined });
   await expect(noBundle.workspace.prepareFirstRunConnection(path)).rejects.toThrow("no bundled daemon");
   const explicit = app(path, { explicitUrl: "http://remote:6722" });
-  await expect(explicit.workspace.prepareFirstRunConnection(path)).rejects.toThrow("ORCA_DAEMON_URL");
+  await expect(explicit.workspace.prepareFirstRunConnection(path)).rejects.toThrow("ORRERY_DAEMON_URL");
   for (const f of [noSelection, noBundle, explicit]) expect(f.start).not.toHaveBeenCalled();
-  expect(await readdir(path)).toEqual(["orca.config.yaml"]);
+  expect(await readdir(path)).toEqual(["orrery.config.yaml"]);
 });
 
 it("update stop retains the captured attempt until safe abort, then settles exact-child evidence", async () => {

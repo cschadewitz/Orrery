@@ -18,8 +18,8 @@ import {
   type TemplateCatalog,
   type TemplateSourceCandidate,
   type TemplatePublicationParams,
-} from "@orca/protocol";
-import type { OrcaBridge } from "../../../src/bridge.js";
+} from "@orrery/protocol";
+import type { OrreryBridge } from "../../../src/bridge.js";
 import type { TemplateBridge } from "../../../src/template-bridge.js";
 import { currentEditorTarget, sameEditorTarget } from "../config/configuration-adapter.js";
 import {
@@ -49,7 +49,7 @@ export class TemplateAdapter implements AuthoringPorts {
   private readonly renames = new Map<string, Omit<TemplateRenameParams, "validateOnly">>();
   constructor(
     readonly target: AuthoringSnapshot["target"],
-    private readonly bridge: OrcaBridge,
+    private readonly bridge: OrreryBridge,
     private readonly transport: TemplateBridge,
   ) {}
   private assert(method: string): void {

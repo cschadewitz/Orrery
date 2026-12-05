@@ -75,7 +75,7 @@ export function InlineConfirmation({
     element?.querySelector<HTMLElement>("[data-plan-confirm-keep]")?.focus();
     return () => {
       if (!element?.contains(document.activeElement)) return;
-      const region = element.closest<HTMLElement>(".orca-plan__inspector");
+      const region = element.closest<HTMLElement>(".orrery-plan__inspector");
       // As in DraftBar: wait for replacement controls, and leave any focus claimed by
       // another control during this commit alone. A later arming invalidates this move.
       queueMicrotask(() => {
@@ -87,7 +87,7 @@ export function InlineConfirmation({
   }, []);
 
   return (
-    <div ref={group} className="orca-plan__confirm" role="group" aria-label={label}>
+    <div ref={group} className="orrery-plan__confirm" role="group" aria-label={label}>
       {children}
     </div>
   );
@@ -106,7 +106,7 @@ export function InlineConfirmationTrigger({
     const element = document.getElementById(id);
     return () => {
       if (element !== document.activeElement || latest.current.isAsking()) return;
-      const region = element?.closest<HTMLElement>(".orca-plan__inspector");
+      const region = element?.closest<HTMLElement>(".orrery-plan__inspector");
       queueMicrotask(() => {
         if (latest.current.isAsking()) return;
         if (document.activeElement === document.body && region?.isConnected) region.focus();

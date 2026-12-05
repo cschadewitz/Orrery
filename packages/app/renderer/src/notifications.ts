@@ -14,8 +14,8 @@
  * - **Unsubscribe once.** The bridge subscription is opened on the first listener and closed
  *   when the last one goes, so a screen that mounts and unmounts leaves nothing behind.
  *
- * This module imports `@orca/protocol` and nothing else — no React, no bridge module, no
- * daemon. The source is stated structurally, so `window.orca.notifications` satisfies it and
+ * This module imports `@orrery/protocol` and nothing else — no React, no bridge module, no
+ * daemon. The source is stated structurally, so `window.orrery.notifications` satisfies it and
  * so does a test's fake, and ADR 0008's import boundary is kept by construction rather than
  * by the lint rule alone.
  */
@@ -25,9 +25,9 @@ import {
   type NotificationMessage,
   type NotificationMethod,
   type NotificationParamsByMethod,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
-/** What the stream needs of the bridge: `window.orca.notifications` is one of these. */
+/** What the stream needs of the bridge: `window.orrery.notifications` is one of these. */
 export interface NotificationSource {
   subscribe: (listener: (notification: NotificationMessage) => void) => () => void;
 }

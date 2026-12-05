@@ -2,7 +2,7 @@
  * The Agents surface's links (#1369), shared with every card through context so the host
  * sections between the surface and its cards carry nothing new:
  *
- * - `focus`: the `orca://agent/<id>` route that opened the surface. Its card scrolls into view,
+ * - `focus`: the `orrery://agent/<id>` route that opened the surface. Its card scrolls into view,
  *   takes focus and is drawn as selected (`useLandOnCard`). It is the route object, a new one
  *   per navigation, so the same link followed twice lands twice; an id the list does not have
  *   selects nothing.

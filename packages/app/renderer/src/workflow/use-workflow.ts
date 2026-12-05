@@ -15,14 +15,14 @@
  *   no notification carries. So a push means "ask once more", which is the one place this
  *   surface re-reads and is bounded by the pushes for one run.
  * - **The version a run is pinned to is a fact, and the definition drawn is a different
- *   fact.** ORCA records `workflowVersion` on the run but keeps no copy of that definition
+ *   fact.** Orrery records `workflowVersion` on the run but keeps no copy of that definition
  *   (`WorkflowView.versions`), so when they differ the viewer says both: the `◷ pinned` chip
  *   and a caption saying the graph on screen is the current definition rather than the one
  *   that ran. Asking `workflows.get` for the run's version would answer
  *   `WORKFLOW_NOT_FOUND`, and drawing an older graph would be inventing one (rule 12).
  */
 import { useCallback, useEffect, useState } from "react";
-import type { ProtocolError, RunSummaryView, RunTraversalView, WorkflowView } from "@orca/protocol";
+import type { ProtocolError, RunSummaryView, RunTraversalView, WorkflowView } from "@orrery/protocol";
 import { useNotifications } from "../notifications-context.js";
 
 export type WorkflowState =
@@ -81,7 +81,7 @@ export function useWorkflow(workflowId: string, runId?: string): WorkflowFeed {
     );
     // No `version`: only the version on disk can be returned, so asking for another is the
     // one call guaranteed to fail (`WorkflowsGetParams`).
-    void window.orca.workflows.get({ id: workflowId }).then((result) => {
+    void window.orrery.workflows.get({ id: workflowId }).then((result) => {
       if (!live) return;
       setState((previous) => {
         const retained = previous.phase === "ready" && previous.workflow.id === workflowId ? previous : undefined;
@@ -143,7 +143,7 @@ export function useWorkflow(workflowId: string, runId?: string): WorkflowFeed {
   useEffect(() => {
     if (runId === undefined) return;
     let live = true;
-    void window.orca.runs.get({ runId }).then((result) => {
+    void window.orrery.runs.get({ runId }).then((result) => {
       if (!live) return;
       if (result.ok) {
         setOverlayError(undefined);

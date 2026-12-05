@@ -2,7 +2,7 @@
  * `AgentHealthCard` — one configured agent: who it is, where it runs, and how it is
  * (`component-api.d.ts`, corrected in this change).
  *
- * The card is the design system's `.orca-agent`, so the border, the grid and the three
+ * The card is the design system's `.orrery-agent`, so the border, the grid and the three
  * health modifiers are the component layer's and nothing here restates them. What it adds is
  * the reading of `AgentView`:
  *
@@ -14,7 +14,7 @@
  *   card says "not contacted since the daemon started" rather than leaving a person to read
  *   a blank card as a broken one. It is the honest state, not a missing one.
  * - **Two timestamps, because they answer different questions (#227).** `lastHandshakeAt`
- *   is when ORCA last established a connection — what the state, the round trip and the
+ *   is when Orrery last established a connection — what the state, the round trip and the
  *   failure count are about — and `lastSeenAt` is when the agent last said anything. Both
  *   are the `Time` primitive, and both drop to absolute when the daemon is not answering,
  *   because a relative time read off a stale clock is a lie
@@ -38,8 +38,8 @@
  *   agent's entry, when the surface has somewhere to open it.
  */
 import { useContext, type JSX } from "react";
-import { AGENT_HEALTH_PRESENTATION } from "@orca/design";
-import { agentKindLabel, type AgentView } from "@orca/protocol";
+import { AGENT_HEALTH_PRESENTATION } from "@orrery/design";
+import { agentKindLabel, type AgentView } from "@orrery/protocol";
 import { Button, Chip, Text, Time, textClass } from "../ui/index.js";
 import { transportLabel } from "./agent-groups.js";
 import type { TestReport } from "./use-agents.js";
@@ -113,9 +113,9 @@ export function AgentCard({
     <article
       ref={card}
       className={[
-        "orca-agent",
-        agent.state === "ok" ? "" : `orca-agent--${agent.state}`,
-        selected ? "orca-agent--selected" : "",
+        "orrery-agent",
+        agent.state === "ok" ? "" : `orrery-agent--${agent.state}`,
+        selected ? "orrery-agent--selected" : "",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -124,30 +124,33 @@ export function AgentCard({
          the id rather than replacing it: the id is what a workflow and a role name. */
       aria-label={`${word}, ${named ? `${agent.name} (${agent.id})` : agent.id}${kind ? `, ${kind}` : ""}${agent.commandMissing ? ", command not found" : ""}`}
       data-agent-id={agent.id}
-      /* Focusable by script only, so `orca://agent/<id>` can put focus on it (#1369). */
+      /* Focusable by script only, so `orrery://agent/<id>` can put focus on it (#1369). */
       tabIndex={-1}
     >
-      <span className={`orca-agent__health orca-agent__health--${agent.state} ${textClass("caption")}`}>
+      <span className={`orrery-agent__health orrery-agent__health--${agent.state} ${textClass("caption")}`}>
         <span aria-hidden="true">{glyph}</span>
         <span>{word}</span>
       </span>
       {/* One line each. The name takes the room it needs and the host label gives way, and
           either one that runs out truncates at its end — so each carries its whole value in
-          its title (components.css, `.orca-agent`). */}
+          its title (components.css, `.orrery-agent`). */}
       {named ? (
-        <span className={`orca-agent__name orca-agent__name--display ${textClass("label-strong")}`} title={agent.name}>
+        <span
+          className={`orrery-agent__name orrery-agent__name--display ${textClass("label-strong")}`}
+          title={agent.name}
+        >
           {agent.name}
         </span>
       ) : (
-        <span className={`orca-agent__name ${textClass("mono-strong")}`} title={agent.id}>
+        <span className={`orrery-agent__name ${textClass("mono-strong")}`} title={agent.id}>
           {agent.id}
         </span>
       )}
       <span
-        className={`orca-agent__host ${textClass("caption")}`}
+        className={`orrery-agent__host ${textClass("caption")}`}
         title={transport === undefined ? agent.hostId : `${agent.hostId} · ${transport}`}
       >
-        <span className={`orca-id ${textClass("mono-id")}`}>{agent.hostId}</span>
+        <span className={`orrery-id ${textClass("mono-id")}`}>{agent.hostId}</span>
         {transport !== undefined && <Text style="caption">{` · ${transport}`}</Text>}
       </span>
 
@@ -155,12 +158,12 @@ export function AgentCard({
           model; and on its own line the command, verbatim and mono because it is the
           configuration's (rule 8), truncating at its end with the whole of it in its title. */}
       {about.length > 0 && (
-        <Text style="caption" className="orca-agent__about">
+        <Text style="caption" className="orrery-agent__about">
           {about.join(" · ")}
         </Text>
       )}
       {agent.command !== undefined && (
-        <span className={`orca-agent__command ${textClass("mono-id")}`} title={agent.command}>
+        <span className={`orrery-agent__command ${textClass("mono-id")}`} title={agent.command}>
           {agent.command}
         </span>
       )}
@@ -169,21 +172,21 @@ export function AgentCard({
           that ran out past the card's edge — or hid behind a "+3" — is the one a person
           was looking for. A card is not a row, so it may take the extra line. */}
       {agent.roles.length > 0 && (
-        <span className="orca-agent__roles orca-chips">
+        <span className="orrery-agent__roles orrery-chips">
           {agent.roles.map((role) => (
             <Chip key={role}>{role}</Chip>
           ))}
         </span>
       )}
 
-      <div className="orca-agents__meta">
+      <div className="orrery-agents__meta">
         {agent.commandMissing ? (
           /* The daemon looked for the command on its own host and it is not there (#1200), so
              this agent cannot start, which is not the same as nobody having asked it yet. It
              stays beside the failure a Test connection records (#1361), because it is the
              half of the answer that says what to change. */
-          <span className="orca-agent__missing">
-            <Text style="caption" className="orca-agents__unknown">
+          <span className="orrery-agent__missing">
+            <Text style="caption" className="orrery-agents__unknown">
               Command not found on this host.
             </Text>
             {onOpenSettings !== undefined ? (
@@ -196,7 +199,7 @@ export function AgentCard({
                 Check its command in Settings
               </Button>
             ) : (
-              <Text style="caption" className="orca-agents__unknown">
+              <Text style="caption" className="orrery-agents__unknown">
                 Check the agent&apos;s command in Settings.
               </Text>
             )}
@@ -205,14 +208,14 @@ export function AgentCard({
           /* Not a placeholder and not an error: nothing has asked this agent anything since
              the daemon started, and there is nothing older to fall back on because health
              does not survive a restart (#222). */
-          <Text style="caption" className="orca-agents__unknown">
+          <Text style="caption" className="orrery-agents__unknown">
             Not contacted since the daemon started.
           </Text>
         ) : null}
         {test?.outcome === "not-started" && (
           /* The daemon declined, and learned nothing about the agent, so its health is as it
              was. Said as what happened rather than as a failure (#1361). */
-          <Text style="caption" className="orca-agents__unknown">
+          <Text style="caption" className="orrery-agents__unknown">
             Not tested: this agent uses secret references, which a connection test does not pass to it. Its first run
             contacts it.
           </Text>
@@ -233,12 +236,12 @@ export function AgentCard({
               <Metric label="Time to connect">
                 {/* The last *successful* handshake's, which survives a later failure: a down
                     agent still reports what it cost when it last worked. */}
-                <span className={`orca-agent__metric ${textClass("mono-id")}`}>{`${agent.roundTripMs} ms`}</span>
+                <span className={`orrery-agent__metric ${textClass("mono-id")}`}>{`${agent.roundTripMs} ms`}</span>
               </Metric>
             )}
             {agent.consecutiveFailures > 0 && (
               <Metric label="Failed connections">
-                <span className={`orca-agent__metric ${textClass("mono-id")}`}>{agent.consecutiveFailures}</span>
+                <span className={`orrery-agent__metric ${textClass("mono-id")}`}>{agent.consecutiveFailures}</span>
               </Metric>
             )}
           </>
@@ -246,14 +249,14 @@ export function AgentCard({
         {agent.usageLimits !== undefined && agent.usageLimits.windows.length > 0 && (
           /* The login's usage windows, as the agent's last session reported them (#1179): a
              snapshot, so it says when. A workflow's usage hold reads the same numbers. */
-          <div className="orca-agents__usage" data-usage-limits="">
+          <div className="orrery-agents__usage" data-usage-limits="">
             <Metric label={agent.usageLimits.plan ? `Usage (${agent.usageLimits.plan} plan)` : "Usage"}>
               <Time at={new Date(agent.usageLimits.observedAt)} show={show} />
             </Metric>
             {agent.usageLimits.windows.map((w) => (
               <Metric key={w.name} label={w.name}>
                 <>
-                  <span className={`orca-agent__metric ${textClass("mono-id")}`}>
+                  <span className={`orrery-agent__metric ${textClass("mono-id")}`}>
                     {`${Math.round(w.usedPercent)}% used${w.resetsAt ? ", resets " : ""}`}
                   </span>
                   {w.resetsAt ? <Time at={new Date(w.resetsAt)} show="absolute" /> : <></>}
@@ -263,7 +266,7 @@ export function AgentCard({
           </div>
         )}
         {test?.outcome === "ok" && test.roundTripMs !== undefined && (
-          <Text style="caption" className="orca-agents__unknown">
+          <Text style="caption" className="orrery-agents__unknown">
             {`Connected in ${test.roundTripMs} ms.`}
           </Text>
         )}
@@ -273,14 +276,14 @@ export function AgentCard({
           and it is the whole of why the card is red, so it is on the card and not in a
           tooltip. Mono: the daemon produced it (rule 8). */}
       {agent.lastError !== undefined && (
-        <div className={`orca-agents__error ${textClass("mono-log")}`}>
-          <span className="orca-agents__error-code">{agent.lastError.code}</span>
+        <div className={`orrery-agents__error ${textClass("mono-log")}`}>
+          <span className="orrery-agents__error-code">{agent.lastError.code}</span>
           <span>{agent.lastError.message}</span>
         </div>
       )}
       {testError !== undefined && (
-        <div className={`orca-agents__error ${textClass("mono-log")}`} data-test-error="">
-          <span className="orca-agents__error-code">{`Test connection failed · ${testError.code}`}</span>
+        <div className={`orrery-agents__error ${textClass("mono-log")}`} data-test-error="">
+          <span className="orrery-agents__error-code">{`Test connection failed · ${testError.code}`}</span>
           <span>{testError.message}</span>
         </div>
       )}
@@ -289,7 +292,7 @@ export function AgentCard({
           unambiguous with four cards on screen, and so the palette's keyless entry and this
           button read as the same command. */}
       {(onTest !== undefined || onEditPermissions !== undefined) && (
-        <div className="orca-agents__actions">
+        <div className="orrery-agents__actions">
           {onTest !== undefined && (
             <Button
               size="sm"
@@ -317,8 +320,8 @@ export function AgentCard({
 /** A label and its value, on one line of the card's metric block. */
 function Metric({ label, children }: { label: string; children: JSX.Element }): JSX.Element {
   return (
-    <span className="orca-agents__metric-row">
-      <Text style="caption" className="orca-agents__metric-label">
+    <span className="orrery-agents__metric-row">
+      <Text style="caption" className="orrery-agents__metric-label">
         {label}
       </Text>
       {children}

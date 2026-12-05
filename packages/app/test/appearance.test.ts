@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Window as HappyWindow } from "happy-dom";
-import { rawTokens } from "@orca/design";
+import { rawTokens } from "@orrery/design";
 import { installAppearance, type AppearanceStore } from "../renderer/src/appearance.js";
 import { KeyboardMap, keyOfEvent, normalizeKey, shortcutLabel } from "../renderer/src/keyboard-map.js";
 import { nextTheme, THEME_CYCLE } from "../renderer/src/theme.js";
@@ -27,12 +27,12 @@ const CSS = [
   .replace(/@font-face\s*\{[^}]*\}/g, "");
 
 const PAGE = `
-  <main class="orca-surface" data-surface="runs" tabindex="-1">
-    <div class="orca-tree-row" id="run-row" style="height: var(--row-h)"></div>
-    <span class="orca-dot orca-dot--running" id="dot"></span>
+  <main class="orrery-surface" data-surface="runs" tabindex="-1">
+    <div class="orrery-tree-row" id="run-row" style="height: var(--row-h)"></div>
+    <span class="orrery-dot orrery-dot--running" id="dot"></span>
     <button id="run-button">in runs</button>
   </main>
-  <section class="orca-surface" data-surface="config" tabindex="-1">
+  <section class="orrery-surface" data-surface="config" tabindex="-1">
     <div id="config-row" style="height: var(--row-h)"></div>
   </section>`;
 
@@ -61,7 +61,7 @@ function page(device: Device = {}, initial: Partial<Preferences> = {}) {
   const style = doc.createElement("style");
   style.textContent = CSS;
   doc.head.appendChild(style);
-  doc.body.className = "orca";
+  doc.body.className = "orrery";
   doc.body.innerHTML = PAGE;
 
   let saved: Preferences = { ...DEFAULT_PREFERENCES, ...initial };
@@ -215,7 +215,7 @@ describe("density", () => {
   it("gives a surface mounted later its remembered density on refresh", () => {
     const p = page({}, { density: { plan: "compact" } });
     const appearance = installAppearance(p.win, p.store, new KeyboardMap("linux"));
-    p.doc.body.insertAdjacentHTML("beforeend", `<section class="orca-surface" data-surface="plan"></section>`);
+    p.doc.body.insertAdjacentHTML("beforeend", `<section class="orrery-surface" data-surface="plan"></section>`);
     const plan = p.doc.querySelector("[data-surface=plan]")!;
     expect(plan.hasAttribute("data-density")).toBe(false);
     appearance.refresh();
@@ -227,7 +227,7 @@ describe("motion", () => {
   it("pulses the running dot by default and holds it static under prefers-reduced-motion", () => {
     const moving = page();
     installAppearance(moving.win, moving.store, new KeyboardMap("linux"));
-    expect(moving.computed("#dot").animation).toMatch(/^orca-pulse .*infinite$/);
+    expect(moving.computed("#dot").animation).toMatch(/^orrery-pulse .*infinite$/);
 
     const still = page({ prefersReducedMotion: "reduce" });
     installAppearance(still.win, still.store, new KeyboardMap("linux"));

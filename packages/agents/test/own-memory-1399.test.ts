@@ -1,10 +1,10 @@
 /**
- * Each agent's own memory under project memory (#1399): the switch ORCA sets for Claude Code and
+ * Each agent's own memory under project memory (#1399): the switch Orrery sets for Claude Code and
  * Codex, and what it records. The real agents are in `claude-own-memory-acceptance-1399.test.ts`
  * and `codex-own-memory-acceptance-1399.test.ts` (packages/cli); this is the logic around them.
  */
 import { describe, expect, it } from "vitest";
-import { AgentOwnMemoryRecordSchema, AgentSpecSchema } from "@orca/core";
+import { AgentOwnMemoryRecordSchema, AgentSpecSchema } from "@orrery/core";
 import {
   claudeOwnMemorySettings,
   codexOwnMemoryConfig,
@@ -53,7 +53,7 @@ describe("Claude Code's switch", () => {
     });
   });
 
-  it("refuses the session rather than drop a setting another part of ORCA set", async () => {
+  it("refuses the session rather than drop a setting another part of Orrery set", async () => {
     const launch = ownMemoryLaunch({ agent: agent(), mode: "off", local: true });
     const inner = async () => ({ claudeCode: { options: { settings: { env: { X: "1" } } } } });
     await expect(launch.sessionMeta(inner)(CLAUDE, ext, 1)).rejects.toThrow(/setting env is set twice/);
@@ -131,7 +131,7 @@ describe("Codex's switch", () => {
 });
 
 describe("the record", () => {
-  it("says what ORCA sent, never that it took effect, and names the acceptance coverage apart", async () => {
+  it("says what Orrery sent, never that it took effect, and names the acceptance coverage apart", async () => {
     const launch = ownMemoryLaunch({ agent: agent(), mode: "off", local: true, daemonEnv: {} });
     await launch.sessionMeta(undefined)(CLAUDE, ext, 1);
     expect(launch.record()).toEqual({
@@ -158,7 +158,7 @@ describe("the record", () => {
     });
   });
 
-  it("assumes memory on where ORCA set no switch", () => {
+  it("assumes memory on where Orrery set no switch", () => {
     expect(ownMemoryRecord("off", GEMINI, true)).toEqual({
       asked: "off",
       switch: "none",

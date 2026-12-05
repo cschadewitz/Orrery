@@ -2,11 +2,11 @@
  * ACP client implementation of AgentSession.
  *
  * Lifecycle: spawn process on host -> initialize -> session/new -> N prompt
- * turns -> close. ORCA serves the agent's `fs/*` requests from the host file
+ * turns -> close. Orrery serves the agent's `fs/*` requests from the host file
  * system (scoped to the session cwd) and answers `session/request_permission`
  * through the agent's PermissionPolicy — configured rules, then whatever the
  * permission sidecars say at that moment, then the defaults (ADR 0009, #271).
- * ORCA's own files are refused to both, ahead of any rule (`protectedPaths`, C4-01).
+ * Orrery's own files are refused to both, ahead of any rule (`protectedPaths`, C4-01).
  */
 import type { AgentUsageLimits } from "./hosts/registry.js";
 import { isAbsolute, relative } from "node:path";
@@ -18,7 +18,7 @@ import {
   literalEnv,
   newId,
   redactSecretValues,
-  OrcaError,
+  OrreryError,
   silentLogger,
   systemClock,
   type AgentSpec,
@@ -31,7 +31,7 @@ import {
   type PermissionPolicy,
   type SecretsConfig,
   type SessionConfigOption,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   checkSecretUse,
   ENV_SECRET_DELIVERY,
@@ -63,7 +63,7 @@ import { processCleanup } from "./process-cleanup.js";
 import * as acpUnstable from "@agentclientprotocol/sdk/unstable";
 import {
   createMcpRelay,
-  isOrcaMemoryTool,
+  isOrreryMemoryTool,
   type LocalMcpServer,
   type McpRelay,
   type McpRelayCall,
@@ -94,7 +94,7 @@ import {
   type TurnResult,
 } from "./session.js";
 
-/** An ORCA role given to a session's agent as a subagent (#1141). */
+/** An Orrery role given to a session's agent as a subagent (#1141). */
 export interface OpenSessionSubagent {
   role: string;
   /** The agent that fills the role, whose rules hold the subagent's calls. */
@@ -158,7 +158,7 @@ export interface OpenSessionOptions {
   requireEmbeddedContext?: (() => Error) | undefined;
   /**
    * The `_meta` for `session/new` and `session/load`, decided once the agent has said at
-   * `initialize` who it is (#704). The CLI's session factory uses it to install ORCA's
+   * `initialize` who it is (#704). The CLI's session factory uses it to install Orrery's
    * pre-tool hook in an agent that takes one (`nativeToolHookSession`), and to check through
    * `ext` (one extension request to the agent, bounded by the handshake timeout) that an agent
    * which took it at spawn has it in force (#705); `agentPid` is the agent process's id, so it
@@ -179,15 +179,15 @@ export interface OpenSessionOptions {
       ) => Promise<Record<string, unknown> | undefined>)
     | undefined;
   /**
-   * Settles once the session may use ORCA's host services (#704). Until it fulfils, every
-   * request the agent makes of ORCA (`fs/read_text_file`, `fs/write_text_file`, a permission
+   * Settles once the session may use Orrery's host services (#704). Until it fulfils, every
+   * request the agent makes of Orrery (`fs/read_text_file`, `fs/write_text_file`, a permission
    * ask) waits; if it rejects, each is refused and nothing is read, written or asked. The
-   * CLI's session factory sets it for a session with ORCA's pre-tool hook, and fulfils it only
+   * CLI's session factory sets it for a session with Orrery's pre-tool hook, and fulfils it only
    * once the runtime that session runs has been admitted. Undefined: no wait.
    */
   admission?: Promise<void> | undefined;
   /**
-   * ORCA runs the agent's MCP servers itself and serves them over the ACP connection (#704):
+   * Orrery runs the agent's MCP servers itself and serves them over the ACP connection (#704):
    * the agent is told each server's name and nothing else, and a server is started, with its
    * secrets, only for a request made after `admission`. An agent that does not offer MCP over
    * ACP at `initialize` is refused when it has servers to be given. Off: the agent is handed
@@ -196,11 +196,11 @@ export interface OpenSessionOptions {
    */
   relayMcpServers?: boolean | ((agentInfo: { name: string; version: string } | undefined) => boolean) | undefined;
   /**
-   * ORCA's own tools, served to the agent as MCP servers ORCA answers in its own process (#1398).
+   * Orrery's own tools, served to the agent as MCP servers Orrery answers in its own process (#1398).
    * Only through the relay: an agent that does not take relayed servers (`relayMcpServers` off
    * for it, or no MCP over ACP) is not given them, and that alone never refuses the session. A
-   * call needs the session's live turn and is recorded through `onPermission`; ORCA's tool
-   * policy for agent tools does not decide it, because it is ORCA's, not the agent's.
+   * call needs the session's live turn and is recorded through `onPermission`; Orrery's tool
+   * policy for agent tools does not decide it, because it is Orrery's, not the agent's.
    */
   localMcpServers?: readonly LocalMcpServer[] | undefined;
   /** How long a relayed MCP server has to finish starting (`MCP_RELAY_START_TIMEOUT_MS`). */
@@ -230,7 +230,7 @@ export interface OpenSessionOptions {
    * Puts an agent's question (an ACP form elicitation: Claude's `AskUserQuestion`, Codex's
    * `request_user_input`, an MCP server's form) to a person (#1133, #1169). Given, the session
    * advertises form elicitation at `initialize`; absent, it advertises none and refuses the
-   * method, as before. The form is ORCA's checked subset of the agent's schema
+   * method, as before. The form is Orrery's checked subset of the agent's schema
    * (`elicitationForm`); undefined is no answer (nobody to ask, or the turn ended), which the
    * agent is told as `cancel`. The permission policy, its rules and the judge never answer a
    * question: only this callback does.
@@ -267,20 +267,20 @@ export interface OpenSessionOptions {
       }
     | undefined;
   /**
-   * ORCA roles the session's agent may hand work to as its own subagents (#1141), each with the
+   * Orrery roles the session's agent may hand work to as its own subagents (#1141), each with the
    * rules of the agent that fills it. Only a route that runs subagents takes them; every other
    * one refuses the open with `NOT_SUPPORTED` before anything starts.
    */
   subagents?: readonly OpenSessionSubagent[] | undefined;
   /**
    * Permission sidecars to layer under the agent's configured rules (ADR 0009), in
-   * precedence order: the workspace `orca.permissions.json` first, a user-scoped one after
+   * precedence order: the workspace `orrery.permissions.json` first, a user-scoped one after
    * it. Omitted — an in-memory or test wiring with no config directory — evaluates the
    * configured rules and the defaults alone, which is what this did before #271.
    */
   permissionFiles?: readonly string[];
   /**
-   * ORCA's own files — config, sidecar, store, credentials — which this session refuses to
+   * Orrery's own files — config, sidecar, store, credentials — which this session refuses to
    * the agent whatever its policy says: a permission ask that touches one is denied, and so
    * is an `fs/*` request for one (C4-01). Bound with `permissionFiles` by the CLI's
    * `makeSessionFactory`; omitted, nothing is protected beyond the policy.
@@ -289,20 +289,20 @@ export interface OpenSessionOptions {
   /**
    * The judge for this agent's plain-language rules (#702, #701). Omitted, judged rules are
    * not consulted and the typed rules decide alone; nothing wires one yet, so the lane is off
-   * until a setting turns it on. Only the agent's own permission asks reach it: ORCA's file
+   * until a setting turns it on. Only the agent's own permission asks reach it: Orrery's file
    * callbacks are decided by the typed rules.
    */
   judgePermission?: JudgePermission;
   /**
    * The experimental classes (#701 per-kind switches), each its own judge with its own disclosure
    * grant, and each used only alongside `judgePermission`:
-   * - `edit`: advisory only (#701 review). ORCA's own `fs/writeTextFile` writes the typed rules
+   * - `edit`: advisory only (#701 review). Orrery's own `fs/writeTextFile` writes the typed rules
    *   ask about, to an existing file it resolved: the verdict is recorded and a person answers.
    * - `mcp`: relayed MCP tool calls the typed rules ask about, by a rule naming that exact tool;
    *   a covered verdict allows that one call once, while the call stays eligible.
    * - `command`: advisory only; the verdict is recorded with the ask, and a person answers.
    * - `network`: network access an agent asks for (#1184, #1150), judged from host and protocol and allowed once.
-   *   Not read on this route: ACP asks carry no host ORCA can read as its own fact.
+   *   Not read on this route: ACP asks carry no host Orrery can read as its own fact.
    * - `outsidePath`, `plan`, `elicitation`, `prompt`: the advice kinds (#1151, #1152); a route that
    *   reads one shows or records a recommendation and nothing else.
    */
@@ -328,7 +328,7 @@ export interface OpenSessionOptions {
     subagent?: string;
   }) => void;
   /**
-   * The durable record of ORCA's own file executor (#703): called with each `fs/*`
+   * The durable record of Orrery's own file executor (#703): called with each `fs/*`
    * operation's authorization, and awaited before its I/O can start (a rejection refuses the
    * operation). It must resolve only once the record is durable, and refuse where it cannot
    * be. It returns the one function that records that operation's outcome, so the outcome
@@ -387,7 +387,7 @@ function mcpMessageParams(params: unknown): acpUnstable.McpMessageParams {
   return p as acpUnstable.McpMessageParams;
 }
 
-export const ORCA_CLIENT_INFO = { name: "orca", version: "0.1.0" } as const;
+export const ORRERY_CLIENT_INFO = { name: "orrery", version: "0.1.0" } as const;
 
 /** Provider errors can contain private context; report only the failed recovery boundary. */
 export function contextRecoveryFailure(
@@ -403,11 +403,11 @@ export function contextRecoveryFailure(
     "load-timeout": ["AGENT_TRANSPORT", "Required agent context loading timed out; no fresh session was opened."],
   } as const;
   const [code, message] = failures[reason];
-  return new OrcaError(code, message, { contextRecoveryReason: reason });
+  return new OrreryError(code, message, { contextRecoveryReason: reason });
 }
 
 /**
- * One authorization of ORCA's own file executor (#703). It names the file only by a bounded,
+ * One authorization of Orrery's own file executor (#703). It names the file only by a bounded,
  * root-relative display reference: the path the agent asked for and the physical file it
  * resolved to stay in this process.
  */
@@ -428,7 +428,7 @@ export interface FsAuthorizationRecord {
 }
 
 /**
- * How ORCA carries out an `fs/*` operation (#703): `bound` to the checked file or directory
+ * How Orrery carries out an `fs/*` operation (#703): `bound` to the checked file or directory
  * (local), `compatibility` for a new file the strict path cannot bind (best effort, outside the
  * identity-bound guarantee, #1034), `unbound` on a remote host, whose paths are compared as
  * written (#1032).
@@ -480,7 +480,7 @@ function withinRoots(path: string, roots: string[]): boolean {
 }
 
 export async function openAcpSession(opts: OpenSessionOptions): Promise<AgentSession> {
-  // ORCA's Codex gate route (#1026) admits nothing yet, so no launch takes it, with session
+  // Orrery's Codex gate route (#1026) admits nothing yet, so no launch takes it, with session
   // metadata or without: metadata is not an admission.
   const gateRefused = codexExecGateRefused(opts.agent, "launch");
   if (gateRefused) throw gateRefused;
@@ -489,7 +489,7 @@ export async function openAcpSession(opts: OpenSessionOptions): Promise<AgentSes
   if (claudeSdkRequested(opts.agent)) throw claudeSdkNotAcp(opts.agent.id);
   // ACP has no read-only session (#1176): a code review step never runs on it.
   if (opts.readOnly)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
       `agent ${opts.agent.id}: an ACP session cannot be opened read-only; only the codex-app-server driver runs a code review step`,
       { agentId: opts.agent.id },
@@ -498,7 +498,7 @@ export async function openAcpSession(opts: OpenSessionOptions): Promise<AgentSes
   // ACP agent, so it starts none, whatever the session metadata.
   const driverRefused = codexAppServerRefused(opts.agent, "launch");
   if (driverRefused) throw driverRefused;
-  // An agent that asked for ORCA's tool hook is opened only by the session factory that
+  // An agent that asked for Orrery's tool hook is opened only by the session factory that
   // installs it (`sessionMeta`); any other caller (a probe, a tool) would run it unguarded.
   if (opts.sessionMeta === undefined) {
     const refused = nativeToolHookRefused(opts.agent, "outside-factory");
@@ -585,8 +585,8 @@ async function openPlanned(
     );
   /**
    * The judged lane on the agent's own permission asks (#702): command advice only. The agent carries out what it
-   * asks for itself, so ORCA cannot show the operation is the one the judge was shown, and a read or search it asks
-   * about goes to the person (#701 activation review). Reads a judge may allow are the ones ORCA performs itself,
+   * asks for itself, so Orrery cannot show the operation is the one the judge was shown, and a read or search it asks
+   * about goes to the person (#701 activation review). Reads a judge may allow are the ones Orrery performs itself,
    * through its file gate (`judgedRead`).
    */
   const judged =
@@ -601,8 +601,8 @@ async function openPlanned(
         })
       : undefined;
   /**
-   * The judged lane on a read ORCA performs itself (`fs/read_text_file`, #701): a judged rule may allow that one read,
-   * once, of the file ORCA verified and then reads. Re-reads the policy after a verdict.
+   * The judged lane on a read Orrery performs itself (`fs/read_text_file`, #701): a judged rule may allow that one read,
+   * once, of the file Orrery verified and then reads. Re-reads the policy after a verdict.
    */
   const judgedRead = opts.judgePermission
     ? judgedLane({
@@ -617,7 +617,7 @@ async function openPlanned(
   const judgedEdit = opts.judgePermission && opts.judgeKinds?.edit ? opts.judgeKinds.edit : undefined;
   const judgedMcp = opts.judgePermission && opts.judgeKinds?.mcp ? opts.judgeKinds.mcp : undefined;
 
-  /** Rules ORCA writes are workspace-relative; ORCA's own files go ahead of every rule (C4-01). */
+  /** Rules Orrery writes are workspace-relative; Orrery's own files go ahead of every rule (C4-01). */
   const evalScope = {
     workspaceCwd: opts.cwd,
     ...(opts.protectedPaths ? { protectedPaths: opts.protectedPaths } : {}),
@@ -645,7 +645,7 @@ async function openPlanned(
               const failure =
                 error instanceof Error
                   ? error
-                  : new OrcaError("INTERNAL", "permission callback failed", {}, { cause: error });
+                  : new OrreryError("INTERNAL", "permission callback failed", {}, { cause: error });
               turn.failure = failure;
               turn.fail(failure);
               requestCancel("permission callback failed");
@@ -657,7 +657,7 @@ async function openPlanned(
 
   /**
    * Decide one `fs/*` request by the policy, immediately before its I/O (#703). It proceeds on
-   * a rule's allow, or on a person's one-time allow for this exact operation that ORCA asks
+   * a rule's allow, or on a person's one-time allow for this exact operation that Orrery asks
    * for on the agent's behalf; anything else throws before the I/O. An answer from the
    * agent's own earlier ask is not reused: one answer covers one operation (#703 review).
    *
@@ -698,7 +698,7 @@ async function openPlanned(
     };
     // Outside a live prompt there is nobody to answer and no turn the operation belongs to.
     if (!turn || turn.abort.signal.aborted)
-      return refuse("no-turn", "no live turn: ORCA answers file requests only in one");
+      return refuse("no-turn", "no live turn: Orrery answers file requests only in one");
     const live = () => activeTurn === turn && !turn.abort.signal.aborted;
     /**
      * Returned to the handler, which calls it in the same synchronous step that starts the
@@ -727,7 +727,7 @@ async function openPlanned(
     }
     if (decision !== "ask") return refuse(decision, `not allowed: ${decision}`, rule);
     let advice: JudgedDecision | undefined;
-    // A plain-language rule may allow a read ORCA performs itself (#701): this one read, once. Only for a path that
+    // A plain-language rule may allow a read Orrery performs itself (#701): this one read, once. Only for a path that
     // is the file it reaches (no link), so the file the judge is shown is the one decided and read.
     // The judge is shown the file the I/O is bound to, by identity, and the read opens that file and checks it again
     // on the descriptor (`readBound`): so the file judged and the file read are one (#701 activation review). With
@@ -797,7 +797,7 @@ async function openPlanned(
     const asked = await resolvePermission(policy, {
       request: {
         sessionId: acpSessionId,
-        toolCall: fsToolCall(resolved ?? path, access, `orca-fs-${randomUUID()}`),
+        toolCall: fsToolCall(resolved ?? path, access, `orrery-fs-${randomUUID()}`),
         options: [
           { optionId: "allow", name: "Allow once", kind: "allow_once" },
           { optionId: "reject", name: "Reject", kind: "reject_once" },
@@ -838,7 +838,7 @@ async function openPlanned(
    * still resolves to the same file) then run in the step that starts the I/O, and the
    * outcome is recorded after it: `completed`, `failed`, or `not-dispatched` when a dispatch
    * check refused. A crash between the two records leaves an authorization with no outcome,
-   * which reads as execution-unknown (`ownedFsExecutions` in `@orca/core`): ORCA never
+   * which reads as execution-unknown (`ownedFsExecutions` in `@orrery/core`): Orrery never
    * repeats the operation itself, and the agent decides what to do next.
    */
   const executeOwnedFs = async <T>(
@@ -937,7 +937,7 @@ async function openPlanned(
    *
    * - A listing (`server/discover`, `tools/list`, `ping`) acts on nothing and goes ahead in a
    *   live session, turn or not: an agent lists its tools when the session starts.
-   * - `tools/call` must belong to the session's live prompt turn, and is decided by ORCA's
+   * - `tools/call` must belong to the session's live prompt turn, and is decided by Orrery's
    *   policy, read fresh, as `<server>: <tool>` of kind `other`, the same call the pre-tool
    *   hook decides. An allow proceeds; an ask is put to a person through the host as a
    *   one-time allow for this exact call, and the policy is read again after the answer;
@@ -952,16 +952,16 @@ async function openPlanned(
       logger.debug("mcp permission", { server: call.server, method: call.method, decision });
     };
     if (sessionLive.signal.aborted) throw new Error("the session has ended");
-    if (call.local && call.method === "tools/call" && isOrcaMemoryTool(call.server, call.tool)) {
-      // ORCA's own project memory tools (#1398, #1401), and only those: the owner opted in to each
-      // (`memory.search`, `memory.marks`) before it was offered, so ORCA allows it by default. An
+    if (call.local && call.method === "tools/call" && isOrreryMemoryTool(call.server, call.tool)) {
+      // Orrery's own project memory tools (#1398, #1401), and only those: the owner opted in to each
+      // (`memory.search`, `memory.marks`) before it was offered, so Orrery allows it by default. An
       // explicit deny rule (or a protected location) still refuses it, read now and again at the
       // handoff. Only in the live turn, recorded on the step.
       const title = `${call.server}: ${call.tool}`;
       const turn = activeTurn;
       if (!turn || turn.abort.signal.aborted) {
-        record(title, "orca:no-turn");
-        throw new Error("no live turn: ORCA answers tool calls only in one");
+        record(title, "orrery:no-turn");
+        throw new Error("no live turn: Orrery answers tool calls only in one");
       }
       const live = () => activeTurn === turn && !turn.abort.signal.aborted && !sessionLive.signal.aborted;
       const denied = async () => {
@@ -977,25 +977,25 @@ async function openPlanned(
         return explained.decision === "deny" && explained.basis !== "default";
       };
       if (await denied()) {
-        record(title, "orca:denied");
-        throw new Error("ORCA's policy denies it");
+        record(title, "orrery:denied");
+        throw new Error("Orrery's policy denies it");
       }
       if (!live()) {
-        record(title, "orca:turn-ended");
+        record(title, "orrery:turn-ended");
         throw new Error("the turn ended before the tool call was decided");
       }
       const check = () => {
         if (!live()) throw new Error("the turn ended before the tool call was answered");
       };
-      record(title, "orca");
+      record(title, "orrery");
       return {
         signal: turn.abort.signal,
         turnId: turn.id,
         dispatch: check,
         recheck: async () => {
           if (await denied()) {
-            record(title, "orca:recheck:denied-since");
-            throw new Error("ORCA's policy denies it now");
+            record(title, "orrery:recheck:denied-since");
+            throw new Error("Orrery's policy denies it now");
           }
           check();
         },
@@ -1014,7 +1014,7 @@ async function openPlanned(
     };
     const turn = activeTurn;
     if (!turn || turn.abort.signal.aborted)
-      return refuse("no-turn", "no live turn: ORCA relays tool calls only in one");
+      return refuse("no-turn", "no live turn: Orrery relays tool calls only in one");
     const live = () =>
       activeTurn === turn && !turn.abort.signal.aborted && !sessionLive.signal.aborted && !request.aborted;
     /** How the call was allowed: a person's one-time allow stands until a deny appears. */
@@ -1032,14 +1032,14 @@ async function openPlanned(
       recheck: async () => {
         const latest = await policyForAsk();
         const now = decide(latest);
-        if (now === "deny") return refuse("recheck:denied-since", "ORCA's policy denies it now");
+        if (now === "deny") return refuse("recheck:denied-since", "Orrery's policy denies it now");
         // A judged allow holds only while the call passes the judged lane's whole first check again
         // (#701 review): the typed answer still ask, no restriction since, the same rule. A typed allow
         // since needs no judge.
         if (grantedBy === "judged" && now !== "allow" && !(stillCovered?.(latest) ?? false))
           return refuse("recheck:judged-not-eligible", "the call is no longer one a plain-language rule may allow");
         if (now === "ask" && grantedBy === "allow")
-          return refuse("recheck:asks-since", "ORCA's policy asks for it now, and nobody was asked");
+          return refuse("recheck:asks-since", "Orrery's policy asks for it now, and nobody was asked");
         if (!live()) return refuse("recheck:turn-ended", "the turn ended while the server started");
       },
     };
@@ -1059,7 +1059,7 @@ async function openPlanned(
       record(title, "allow");
       return gate;
     }
-    if (decision !== "ask") return refuse(decision, `ORCA's policy says ${decision}`);
+    if (decision !== "ask") return refuse(decision, `Orrery's policy says ${decision}`);
     // The experimental MCP class (#701): a judged rule naming this exact tool may allow this one call, once.
     let notAllowed: JudgedDecision | undefined;
     if (judgedMcp) {
@@ -1101,7 +1101,7 @@ async function openPlanned(
     const asked = await resolvePermission(policy, {
       request: {
         sessionId: acpSessionId,
-        toolCall: toolCall(`orca-mcp-${randomUUID()}`),
+        toolCall: toolCall(`orrery-mcp-${randomUUID()}`),
         options: [
           { optionId: "allow", name: "Allow once", kind: "allow_once" },
           { optionId: "reject", name: "Reject", kind: "reject_once" },
@@ -1114,7 +1114,7 @@ async function openPlanned(
     });
     if (asked.decision !== "ask:allow_once") return refuse(asked.decision, `not allowed: ${asked.decision}`);
     if (decide(await policyForAsk()) === "deny")
-      return refuse("ask:allow_once:denied-since", "ORCA's policy denies it now");
+      return refuse("ask:allow_once:denied-since", "Orrery's policy denies it now");
     if (!live()) return refuse("ask:allow_once:turn-ended", "the turn ended while the tool call was asked");
     record(title, "ask:allow_once");
     grantedBy = "ask:allow_once";
@@ -1122,8 +1122,8 @@ async function openPlanned(
   };
 
   /**
-   * Refuse an `fs/*` request for one of ORCA's own files. These handlers read and write with
-   * no permission ask at all, so this is the only check ORCA makes on them.
+   * Refuse an `fs/*` request for one of Orrery's own files. These handlers read and write with
+   * no permission ask at all, so this is the only check Orrery makes on them.
    */
   // Settled once, observed by every request: a rejection is an answer here, never unhandled.
   const admitted: Promise<boolean> = opts.admission
@@ -1199,8 +1199,8 @@ async function openPlanned(
 
   const refuseProtected = (path: string, access: "read" | "write"): void => {
     if (protectedPathFor(path, access, opts.protectedPaths) === undefined) return;
-    logger.warn("agent file request refused: the path is ORCA's own", { path, access });
-    throw acp.RequestError.invalidParams({ path, reason: "protected: ORCA's own files are not open to agents" });
+    logger.warn("agent file request refused: the path is Orrery's own", { path, access });
+    throw acp.RequestError.invalidParams({ path, reason: "protected: Orrery's own files are not open to agents" });
   };
 
   const proc: AgentProcessHandle = await opts.host.spawnAgent(secretPlan.agent, {
@@ -1226,7 +1226,7 @@ async function openPlanned(
           admitted,
           authorize: authorizeMcp,
           logger,
-          clientInfo: { ...ORCA_CLIENT_INFO },
+          clientInfo: { ...ORRERY_CLIENT_INFO },
           ...(opts.mcpStartTimeoutMs !== undefined ? { startTimeoutMs: opts.mcpStartTimeoutMs } : {}),
           ...(opts.mcpRequestTimeoutMs !== undefined ? { requestTimeoutMs: opts.mcpRequestTimeoutMs } : {}),
           exitGraceMs: opts.exitGraceMs,
@@ -1234,7 +1234,7 @@ async function openPlanned(
       : undefined;
 
   const app = acp
-    .client({ name: ORCA_CLIENT_INFO.name })
+    .client({ name: ORRERY_CLIENT_INFO.name })
     .onNotification(acp.methods.client.session.update, (ctx) => {
       const p = ctx.params;
       if (p.sessionId !== acpSessionId && acpSessionId !== "") return;
@@ -1266,10 +1266,10 @@ async function openPlanned(
         request: ctx.params,
         signal: invocation.signal,
         ...askThrough(turn, invocation),
-        // Rules ORCA writes are workspace-relative, so that a grant made in one git worktree
+        // Rules Orrery writes are workspace-relative, so that a grant made in one git worktree
         // still fires in the next one; without the workspace to resolve them against, none
         // of them could ever match the absolute paths an agent reports (ADR 0009).
-        // ORCA's own files go ahead of every rule, so no policy can open them (C4-01).
+        // Orrery's own files go ahead of every rule, so no policy can open them (C4-01).
         scope: evalScope,
         ...(judged ? { judged } : {}),
       });
@@ -1285,7 +1285,7 @@ async function openPlanned(
     .onRequest(acp.methods.client.fs.readTextFile, async (ctx) => {
       const { path, line, limit } = ctx.params;
       await refuseUnadmitted(path);
-      // Only this session's own agent session may ask ORCA for file I/O (#703 review).
+      // Only this session's own agent session may ask Orrery for file I/O (#703 review).
       if (ctx.params.sessionId !== acpSessionId)
         throw acp.RequestError.invalidParams({ path, reason: "not this session" });
       if (!withinRoots(path, roots)) throw acp.RequestError.invalidParams({ path, reason: "outside session roots" });
@@ -1349,7 +1349,7 @@ async function openPlanned(
       const turn = activeTurn;
       // Only this session's live prompt may ask; a request-scoped or stale question is not one.
       if (!turn || turn.abort.signal.aborted || p.sessionId !== acpSessionId) return { action: "cancel" };
-      // URL elicitation is not advertised: a page ORCA would send a person to is not shown.
+      // URL elicitation is not advertised: a page Orrery would send a person to is not shown.
       if (p.mode !== "form" || !("requestedSchema" in p)) {
         logger.debug("elicitation declined", { mode: p.mode, reason: "not a form" });
         return { action: "decline" };
@@ -1377,7 +1377,9 @@ async function openPlanned(
         // As for a permission ask: a late rejection of a retired question fails nothing.
         if (activeTurn !== turn || invocation.signal.aborted) return { action: "cancel" };
         const failure =
-          error instanceof Error ? error : new OrcaError("INTERNAL", "question callback failed", {}, { cause: error });
+          error instanceof Error
+            ? error
+            : new OrreryError("INTERNAL", "question callback failed", {}, { cause: error });
         turn.failure = failure;
         turn.fail(failure);
         requestCancel("question callback failed");
@@ -1440,7 +1442,7 @@ async function openPlanned(
         () =>
           reject(
             timeoutFailure ??
-              new OrcaError("AGENT_TRANSPORT", `${what} timed out after ${ms}ms`, { stderr: proc.stderrTail() }),
+              new OrreryError("AGENT_TRANSPORT", `${what} timed out after ${ms}ms`, { stderr: proc.stderrTail() }),
           ),
         ms,
       );
@@ -1466,12 +1468,12 @@ async function openPlanned(
           fs: { readTextFile: true, writeTextFile: true },
           terminal: false,
           // Form questions only, and only where somebody can be asked (#1133, #1169). URL
-          // elicitation would have ORCA send a person to a page; it is not offered.
+          // elicitation would have Orrery send a person to a page; it is not offered.
           ...(opts.askElicitation ? { elicitation: { form: {} } } : {}),
-          // ORCA can set boolean config options as well as selects.
+          // Orrery can set boolean config options as well as selects.
           session: { configOptions: { boolean: {} } },
         },
-        clientInfo: { ...ORCA_CLIENT_INFO },
+        clientInfo: { ...ORRERY_CLIENT_INFO },
       }),
       handshakeTimeout,
       "initialize",
@@ -1484,12 +1486,12 @@ async function openPlanned(
     const relayed =
       relay !== undefined &&
       (typeof opts.relayMcpServers === "function" ? opts.relayMcpServers(agentInfo) : true) &&
-      // With only ORCA's own tools to give, an agent without MCP over ACP just goes without them.
+      // With only Orrery's own tools to give, an agent without MCP over ACP just goes without them.
       (mcpOverAcp || mcpServers.length > 0);
     if (relayed && !mcpOverAcp)
-      throw new OrcaError(
+      throw new OrreryError(
         "AGENT_PROTOCOL",
-        "the agent cannot be given its MCP servers through ORCA: it does not offer MCP over ACP",
+        "the agent cannot be given its MCP servers through Orrery: it does not offer MCP over ACP",
         { agent: opts.agent.id },
       );
     const newSession: acp.NewSessionRequest = {
@@ -1555,9 +1557,9 @@ async function openPlanned(
     opts.onSessionContinuity?.(continuity);
   } catch (e) {
     const failure =
-      e instanceof OrcaError
+      e instanceof OrreryError
         ? e
-        : new OrcaError(
+        : new OrreryError(
             "AGENT_PROTOCOL",
             `ACP handshake with '${opts.agent.id}' failed: ${(e as Error).message}`,
             { stderr: proc.stderrTail() },
@@ -1569,7 +1571,7 @@ async function openPlanned(
       // Keep the handshake as the primary failure and retain it as the cause. The process may
       // still be alive: carry its exit so a caller counting live processes can wait for it.
       throw withStartupTermination(
-        new OrcaError(
+        new OrreryError(
           failure.code,
           failure.message,
           {
@@ -1615,7 +1617,7 @@ async function openPlanned(
       .notify(acp.methods.agent.session.cancel, { sessionId: acpSessionId })
       .catch(() => undefined /* connection may already be gone */);
     turn.grace = setTimeout(() => {
-      const err = new OrcaError(
+      const err = new OrreryError(
         "AGENT_TRANSPORT",
         `agent '${opts.agent.id}' did not end its turn within ${cancelGraceMs}ms of session/cancel (${reason}); killing it`,
         { reason, stderr: proc.stderrTail() },
@@ -1637,8 +1639,8 @@ async function openPlanned(
     promptCapabilities: { embeddedContext },
 
     async prompt(input, options: PromptOptions = {}): Promise<TurnResult> {
-      if (activeTurn) throw new OrcaError("RUN_STATE", "a prompt turn is already active on this session");
-      if (options.signal?.aborted) throw new OrcaError("CANCELLED", String(options.signal.reason ?? "cancelled"));
+      if (activeTurn) throw new OrreryError("RUN_STATE", "a prompt turn is already active on this session");
+      if (options.signal?.aborted) throw new OrreryError("CANCELLED", String(options.signal.reason ?? "cancelled"));
       const blocks: acp.ContentBlock[] = typeof input === "string" ? [{ type: "text", text: input }] : input;
       const started = clock.now();
       // Settles the turn when the agent is wedged and the ACP request itself will never answer.
@@ -1666,7 +1668,7 @@ async function openPlanned(
       } catch (e) {
         if (turn.failure) throw turn.failure;
         if (wedged) throw wedged;
-        throw new OrcaError(
+        throw new OrreryError(
           "AGENT_PROTOCOL",
           `prompt failed: ${(e as Error).message}`,
           { stderr: proc.stderrTail() },
@@ -1699,7 +1701,7 @@ async function openPlanned(
       try {
         res = await conn.agent.request(acp.methods.agent.session.setConfigOption, params);
       } catch (e) {
-        throw new OrcaError(
+        throw new OrreryError(
           "AGENT_PROTOCOL",
           `agent '${opts.agent.id}' rejected session/set_config_option ${configId}=${String(value)}: ${(e as Error).message}`,
           { configId, value },

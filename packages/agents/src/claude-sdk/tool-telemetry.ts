@@ -14,7 +14,7 @@
  * is handed to the consumer, so no later write reaches a closed scope; what was still waiting
  * is counted as dropped. A consumer call already under way when it settles is its own.
  */
-import { HookTelemetryLineSchema, type HookTelemetryLine } from "@orca/core";
+import { HookTelemetryLineSchema, type HookTelemetryLine } from "@orrery/core";
 import {
   HOOK_TELEMETRY_SESSION_LINES,
   fitHookTelemetryLine,

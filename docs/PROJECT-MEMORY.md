@@ -1,14 +1,14 @@
 # Project memory (incubating)
 
-Project memory is what ORCA remembers for agent sessions in a workspace: conventions,
+Project memory is what Orrery remembers for agent sessions in a workspace: conventions,
 preferences, lessons. It is **incubating**: everything here is off unless both the CLI and the
-daemon run with `ORCA_INCUBATING=project-memory`, and it may change before it is stable. The
+daemon run with `ORRERY_INCUBATING=project-memory`, and it may change before it is stable. The
 design is [ADR 0012](adr/0012-project-memory.md); the entry model is in
 [DATA-MODEL.md](DATA-MODEL.md#memory-entry-and-journal-modelmemoryts-modelmemory-eventsts).
 
 ## Who you are to memory
 
-The running daemon (`orca serve`) is the only writer. It decides who a caller is from the exact
+The running daemon (`orrery serve`) is the only writer. It decides who a caller is from the exact
 credential the call presents: the daemon owner (an owner credential, or the local bootstrap
 token the CLI reads beside the workspace) has their own entries and states entries that are
 active at once. Anyone else (an operator, a viewer, a bot's bounded credential) sees shared
@@ -18,26 +18,26 @@ entries only and may only propose a shared entry. Reading needs `memory.read` an
 
 ## Commands
 
-Every `orca memory` command goes through the daemon at `--host`/`--port` (or
-`ORCA_DAEMON_URL`; default `127.0.0.1:6722`). Without a daemon that keeps project memory they
+Every `orrery memory` command goes through the daemon at `--host`/`--port` (or
+`ORRERY_DAEMON_URL`; default `127.0.0.1:6722`). Without a daemon that keeps project memory they
 say so and change nothing.
 
 | Command | What it does |
 | --- | --- |
-| `orca memory list [--status proposed,active,stale,superseded] [--json]` | The entries you may see: shared ones and your own. |
-| `orca memory show <id> [--json]` | One entry with its sources, owner, place, trust, level and status. |
-| `orca memory add <text> --kind <kind> [--why text] [--topic t] [--mine] [--place everywhere\|project\|repo] [--shareable]` | Remember something. `--mine` makes it your own (owner only); the place defaults to this workspace; `repo` needs `memory.repo` in the workspace config. |
-| `orca memory supersede <id> <text> --kind <kind> [...]` | Replace an entry with a new one in the same owner and place kind. |
-| `orca memory pin <id> [--reason text]` / `unpin` | Move an entry into or out of the pinned core every brief starts with. |
-| `orca memory forget <id> [--yes]` | Forget an entry and purge its text from ORCA's store. Asks first; says where copies may remain (agent transcripts, backups). |
-| `orca memory digest [--since t] [--until t] [--json]` | What ORCA made active on its own in a period (default the last seven days), each with whether it can still be undone, and the proposals waiting for you. |
-| `orca memory accept <id> [<your wording>]` | Accept a proposal: it becomes active with trust `confirmed`. With your own wording, the accepted note is replaced by it (trust `stated`). |
-| `orca memory reject <id>` | Reject a proposal: it is forgotten and its text purged. |
-| `orca memory undo <id>` | Undo a note the admission policy made active: it is forgotten and its text purged. |
+| `orrery memory list [--status proposed,active,stale,superseded] [--json]` | The entries you may see: shared ones and your own. |
+| `orrery memory show <id> [--json]` | One entry with its sources, owner, place, trust, level and status. |
+| `orrery memory add <text> --kind <kind> [--why text] [--topic t] [--mine] [--place everywhere\|project\|repo] [--shareable]` | Remember something. `--mine` makes it your own (owner only); the place defaults to this workspace; `repo` needs `memory.repo` in the workspace config. |
+| `orrery memory supersede <id> <text> --kind <kind> [...]` | Replace an entry with a new one in the same owner and place kind. |
+| `orrery memory pin <id> [--reason text]` / `unpin` | Move an entry into or out of the pinned core every brief starts with. |
+| `orrery memory forget <id> [--yes]` | Forget an entry and purge its text from Orrery's store. Asks first; says where copies may remain (agent transcripts, backups). |
+| `orrery memory digest [--since t] [--until t] [--json]` | What Orrery made active on its own in a period (default the last seven days), each with whether it can still be undone, and the proposals waiting for you. |
+| `orrery memory accept <id> [<your wording>]` | Accept a proposal: it becomes active with trust `confirmed`. With your own wording, the accepted note is replaced by it (trust `stated`). |
+| `orrery memory reject <id>` | Reject a proposal: it is forgotten and its text purged. |
+| `orrery memory undo <id>` | Undo a note the admission policy made active: it is forgotten and its text purged. |
 
 Kinds: `preference`, `convention`, `lesson`, `person`, `rationale`, `context`.
 
-Entries are `private` unless `--shareable`. ORCA does not know whether a repository is public,
+Entries are `private` unless `--shareable`. Orrery does not know whether a repository is public,
 so a private entry is told to agent sessions only where the workspace sets
 `memory.privateEntries: true`.
 
@@ -53,8 +53,8 @@ its text.
 Searching is a separate way for memory to reach an agent, so it is off until the owner sets
 `memory.search: true`. A run gets it only when the settings it was admitted under and the live
 ones both turn it on, and each call checks again: turned off since, a call answers that search
-is off. With it on, an agent that takes the MCP servers ORCA relays to it (Claude Code today) is
-given ORCA's own `memory_search` tool, on a server named `orca-memory`. It takes `query` (1 to 500
+is off. With it on, an agent that takes the MCP servers Orrery relays to it (Claude Code today) is
+given Orrery's own `memory_search` tool, on a server named `orrery-memory`. It takes `query` (1 to 500
 characters) and an optional `limit` (1 to 20, 8 by default). It searches exactly what the step's
 brief could draw on: the same run, the same place, active entries, private ones only where
 `memory.privateEntries` allows them in a brief. Results are ranked by how many of the query's
@@ -64,15 +64,15 @@ holds at most 4,000 characters, the note about what was left out included, and a
 seconds.
 
 - A call is answered only in the session's live turn, and each call is recorded on the step as
-  an `agent.permission` event titled `orca-memory: memory_search`.
+  an `agent.permission` event titled `orrery-memory: memory_search`.
 - Opting in is what allows it: a default of `ask` or `deny` in the agent's permission policy
-  does not stop it. An explicit rule that denies `orca-memory: memory_search` does, read at the
+  does not stop it. An explicit rule that denies `orrery-memory: memory_search` does, read at the
   call and again just before it is answered. This exception is for exactly that server and tool;
-  any other tool ORCA serves itself is decided by the policy like a configured server's.
+  any other tool Orrery serves itself is decided by the policy like a configured server's.
 - A search that fails or runs out of time answers a tool error. The turn goes on.
-- Codex, Gemini and other agents ORCA does not relay MCP servers for are not given the tool, and
-  neither is a delegated worker (`orca-daemon`). A configured MCP server named `orca-memory`
-  keeps its name; ORCA's tool is then left out.
+- Codex, Gemini and other agents Orrery does not relay MCP servers for are not given the tool, and
+  neither is a delegated worker (`orrery-daemon`). A configured MCP server named `orrery-memory`
+  keeps its name; Orrery's tool is then left out.
 
 ### Marks and proposals
 
@@ -114,7 +114,7 @@ proposes notes (#1402). It is off by default (`memory.consolidate.enabled`).
   below it, what people answered and wrote in review notes, the questions they were asked, what
   agents marked, which steps failed, and which decisions, deliverables and plan signals were made
   or refused. Each item carries the id it can be cited by and whose words it holds: a person's, an
-  agent's, ORCA's, or text from elsewhere (a request taken from an issue). Words count as a
+  agent's, Orrery's, or text from elsewhere (a request taken from an issue). Words count as a
   person's only with verified provenance: an answer or review that records the verified actor
   who gave it (and, for an answer, the question it answers), or a request written by hand whose
   run a verified person started. An unattended default, a legacy answer with no actor, or an
@@ -193,7 +193,7 @@ How a learned note becomes active is yours to choose, with `memory.admission` (#
 - `auto`: the admission policy (`admission-v1`) makes active the narrowest notes, those you said as
   worded at least twice, right after the consolidation that learned them. You can undo each from
   the digest. Every rule must hold:
-  - it is a proposal that ORCA learned (trust `inferred`), at L1;
+  - it is a proposal that Orrery learned (trust `inferred`), at L1;
   - it is one person's own note, private, kept at the narrowest place it was learned at (the
     repository when memory knows one, else the workspace);
   - it changes no other note: it names none it would replace, copies none, supersedes none;
@@ -203,10 +203,10 @@ How a learned note becomes active is yours to choose, with `memory.admission` (#
     answer is never taken as the owner's), and what they typed in each is the note's text itself:
     only case, spacing and a final full stop may differ. Nothing is stripped to make it match, so
     a question ("Use pnpm, not npm?"), a negation ("No. Use pnpm, not npm."), wording they quoted
-    rather than said, a qualifier ("…, except on Windows") or a note ORCA worded itself waits. A
+    rather than said, a qualifier ("…, except on Windows") or a note Orrery worded itself waits. A
     choice among a gate's options with no words of your own holds none.
 
-  A note that cites an agent's mark, a failure ORCA recorded or a request taken from an issue
+  A note that cites an agent's mark, a failure Orrery recorded or a request taken from an issue
   always waits, so text planted in a repository file or a web page can never become active without
   a person.
 
@@ -223,8 +223,8 @@ fails is the reason the note waits. Everything else waits for a person, and some
 policy's: pinning, sharing and changing a note's owner. An admission is recorded with the policy's
 name and the consolidation run that made it.
 
-- **The digest.** `orca memory digest` lists what the policy made active in the period, and the
-  proposals waiting for you. You see shared notes and your own only. ORCA has no schedule of its
+- **The digest.** `orrery memory digest` lists what the policy made active in the period, and the
+  proposals waiting for you. You see shared notes and your own only. Orrery has no schedule of its
   own for it yet: the digest is made when you ask for it.
 - **In the app.** Attention has a Memory section, below the waits and out of the count (a note
   blocks no run). Each waiting note has Accept, Edit (accept in your own words) and Reject; each
@@ -234,7 +234,7 @@ name and the consolidation run that made it.
   the digest but not the answers shows it with the controls disabled. Notes suggested for the
   pinned core (see Promotion) are listed below with their counts, each with Pin and Not now;
   both can be taken back, so neither asks to confirm.
-- **Undo.** `orca memory undo <id>` forgets a note the policy admitted, while it is still active
+- **Undo.** `orrery memory undo <id>` forgets a note the policy admitted, while it is still active
   as the policy admitted it (not since replaced or forgotten). Once undone, the digest still
   lists it, without its text, to whoever it was shown to before. A note a person made active
   cannot be undone this way; forget it instead.
@@ -284,11 +284,11 @@ The rules, in order:
    person. Any other note that qualifies is a suggestion, for a person to pin. Pinning never
    unpins another note.
 
-**Suggestions.** The digest (`orca memory digest`, and Attention's Memory section in the app)
+**Suggestions.** The digest (`orrery memory digest`, and Attention's Memory section in the app)
 lists the notes suggested for the pinned core, each with why and its counts, worked out when the
 digest is read with the live rules: the same two passes, planned and not applied. Only a person
-is offered any, since only a person pins. Answer one with **Pin** (`orca memory pin <id>`) or
-**Not now** (`orca memory decline-pin <id>`). A declined note is neither suggested nor pinned by
+is offered any, since only a person pins. Answer one with **Pin** (`orrery memory pin <id>`) or
+**Not now** (`orrery memory decline-pin <id>`). A declined note is neither suggested nor pinned by
 the policy again until later work confirms it once more. The decline is kept beside the journal
 with the read counters (when, and the note's confirmations then), never in the journal, so no
 entry changes; forgetting the note drops it. When the counters cannot be read the digest says

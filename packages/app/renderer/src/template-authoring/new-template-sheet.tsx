@@ -125,9 +125,9 @@ export function NewTemplateSheet({ studio, from, onCreated, onClose }: NewTempla
   };
 
   return (
-    <div className="orca-dialog-layer">
+    <div className="orrery-dialog-layer">
       <form
-        className="orca-dialog orca-newwf"
+        className="orrery-dialog orrery-newwf"
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-template-title"
@@ -136,7 +136,7 @@ export function NewTemplateSheet({ studio, from, onCreated, onClose }: NewTempla
           void create();
         }}
       >
-        <h2 id="new-template-title" className={`orca-dialog__title ${textClass("title")}`}>
+        <h2 id="new-template-title" className={`orrery-dialog__title ${textClass("title")}`}>
           New prompt template
         </h2>
         <ConfigField label="Name" path="name" {...(touched && nameProblem ? { error: nameProblem } : {})}>
@@ -144,7 +144,7 @@ export function NewTemplateSheet({ studio, from, onCreated, onClose }: NewTempla
             <input
               {...control}
               ref={input}
-              className={`orca-input ${textClass("body")}`}
+              className={`orrery-input ${textClass("body")}`}
               value={name}
               disabled={busy}
               onChange={(event) => {
@@ -163,7 +163,7 @@ export function NewTemplateSheet({ studio, from, onCreated, onClose }: NewTempla
           {(control) => (
             <input
               {...control}
-              className={`orca-input ${textClass("mono-id")}`}
+              className={`orrery-input ${textClass("mono-id")}`}
               value={id}
               disabled={busy}
               spellCheck={false}
@@ -178,7 +178,7 @@ export function NewTemplateSheet({ studio, from, onCreated, onClose }: NewTempla
           {(control) => (
             <select
               {...control}
-              className={`orca-input ${textClass("body")}`}
+              className={`orrery-input ${textClass("body")}`}
               value={source}
               disabled={busy}
               onChange={(event) => setSource(event.target.value)}
@@ -197,8 +197,8 @@ export function NewTemplateSheet({ studio, from, onCreated, onClose }: NewTempla
           this window.
         </Text>
         {target !== undefined && !target.covered && target.pattern !== undefined && (
-          <div className="orca-newwf__register">
-            <label className={`orca-newwf__check ${textClass("body")}`}>
+          <div className="orrery-newwf__register">
+            <label className={`orrery-newwf__check ${textClass("body")}`}>
               <input
                 type="checkbox"
                 checked={addFolder}
@@ -220,7 +220,7 @@ export function NewTemplateSheet({ studio, from, onCreated, onClose }: NewTempla
             {error}
           </Text>
         )}
-        <div className="orca-dialog__actions">
+        <div className="orrery-dialog__actions">
           <Button onClick={onClose} disabled={busy} disabledReason="Creating the template">
             Cancel
           </Button>

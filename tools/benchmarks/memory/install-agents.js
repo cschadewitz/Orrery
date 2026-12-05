@@ -6,7 +6,7 @@
  *
  * `<dir>` is then what `run.js --agents <dir>` takes, and what `{agents}` stands for in a
  * definition. The packages are installed with npm and without their install scripts, outside
- * the repository's workspace, so they never become dependencies of ORCA. A package two
+ * the repository's workspace, so they never become dependencies of Orrery. A package two
  * definitions pin to different versions is an error: one directory holds one version of it.
  *
  * `<dir>` has to be a directory this script made, or one that is empty or not there yet: it
@@ -47,7 +47,7 @@
  *
  * The lock's two files are not named `package.json` and `package-lock.json` where they are
  * committed, because they are not a package of this repository and what they list are not
- * dependencies of ORCA. They are given those names in the directory they are installed in.
+ * dependencies of Orrery. They are given those names in the directory they are installed in.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -78,7 +78,7 @@ export function packagesOf(definitions) {
 }
 
 /** The name in the manifest this script writes, by which it knows a directory as its own. */
-export const AGENTS_PACKAGE = "orca-memory-benchmark-agents";
+export const AGENTS_PACKAGE = "orrery-memory-benchmark-agents";
 
 /**
  * Make `dir` a directory to install agents in, or find it to be one already. It is created
@@ -204,7 +204,7 @@ const npm = (args, cwd) => execFileSync("npm", args, { cwd, stdio: "inherit", sh
 
 /** Write the lock again, for `packages`: npm resolves the graph and installs nothing. */
 function updateLock(packages) {
-  const work = mkdtempSync(join(tmpdir(), "orca-memory-benchmark-lock-"));
+  const work = mkdtempSync(join(tmpdir(), "orrery-memory-benchmark-lock-"));
   try {
     writeFileSync(join(work, "package.json"), `${JSON.stringify(manifestOf(packages), null, 2)}\n`);
     npm(

@@ -4,7 +4,7 @@
  * (cli/src/desktop-sqlite-switch.ts). This is the asking: the restart goes through the same
  * guards as an update (drafts prepared, bundled daemon admission closed and drained, the exact
  * daemon stopped and its exit observed, its reservation settled), then a request naming the
- * workspace, its directories' identity and the stopped claim is written, and ORCA starts again.
+ * workspace, its directories' identity and the stopped claim is written, and Orrery starts again.
  * The next owned launch spends the request: only while the switch is enabled, for that same
  * workspace and store, and with a reservation that directly follows the stopped claim, is its
  * daemon launched with the switch, which the daemon checks again under its own fence.
@@ -13,15 +13,15 @@
  * switch available (on files, its fence held, not Windows), and only in a build that enables it:
  * the switch reaches people only after its native signed/installed acceptance. A failure before
  * the stop reopens admission on the running daemon; after it nothing restarts the old daemon
- * here, and quitting and reopening ORCA starts it normally (without the switch unless the
+ * here, and quitting and reopening Orrery starts it normally (without the switch unless the
  * request was written). Electron-free: tests drive it with fakes.
  */
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import type { StoreStatus } from "@orca/protocol";
-import { fenceDirectory } from "@orca/protocol/first-run-fence";
+import type { StoreStatus } from "@orrery/protocol";
+import { fenceDirectory } from "@orrery/protocol/first-run-fence";
 import type { StoreSwitchState } from "../store-switch-contract.js";
 import { UpdatePreflightRefusal, type UpdateGuards } from "./updates.js";
 
@@ -46,7 +46,7 @@ export type StoreSwitchTo = "sqlite" | "files";
 export type StoreSwitchDirectories = (workspace: string) => { workspace: Directory; store: Directory };
 export const fenceDirectories: StoreSwitchDirectories = (workspace) => ({
   workspace: fenceDirectory(workspace),
-  store: fenceDirectory(join(workspace, ".orca")),
+  store: fenceDirectory(join(workspace, ".orrery")),
 });
 
 /**
@@ -116,7 +116,7 @@ export interface StoreSwitchRestartOptions {
   settle: (token: string) => Promise<{ path: string; claimHash: string }>;
   /** Record the request for the launch after the stopped claim `after`, of exactly this workspace. */
   request: (workspace: string, after: string, to: StoreSwitchTo) => void;
-  /** Start ORCA again once this process exits, then quit. */
+  /** Start Orrery again once this process exits, then quit. */
   relaunch: () => void;
   changed: (state: StoreSwitchState) => void;
   /** This build offers the switch (after its native acceptance); off by default. */
@@ -188,7 +188,7 @@ export class StoreSwitchRestart {
       stopping = true;
       await guards.stopDaemon(token);
       // From here the daemon is gone. Nothing below resumes it: every failure stops with
-      // admission closed, and reopening ORCA starts the workspace again.
+      // admission closed, and reopening Orrery starts the workspace again.
       let settled: { path: string; claimHash: string };
       try {
         settled = await this.options.settle(token);
@@ -202,7 +202,7 @@ export class StoreSwitchRestart {
       } catch {
         return this.stranded("The switch could not be recorded for the next start.");
       }
-      this.set({ ...base, phase: "restarting", message: `Restarting ORCA to switch to ${targetName}` });
+      this.set({ ...base, phase: "restarting", message: `Restarting Orrery to switch to ${targetName}` });
       this.options.relaunch();
       return this.state;
     } catch (error) {
@@ -229,14 +229,14 @@ export class StoreSwitchRestart {
     }
   }
 
-  /** After the stop: held, with admission closed. Quitting and reopening ORCA starts it again. */
+  /** After the stop: held, with admission closed. Quitting and reopening Orrery starts it again. */
   private stranded(cause: string): StoreSwitchState {
     const stays = this.state.to === "files" ? "SQLite" : "files";
     this.set({
       phase: "error",
       backend: this.state.backend ?? (stays === "SQLite" ? "sqlite" : "file"),
       ...(this.state.to ? { to: this.state.to } : {}),
-      message: `${cause} The store was not switched. Quit and reopen ORCA to continue on ${stays}.`,
+      message: `${cause} The store was not switched. Quit and reopen Orrery to continue on ${stays}.`,
     });
     return this.state;
   }

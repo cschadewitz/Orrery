@@ -1,6 +1,6 @@
 /**
  * App-managed SSH tunnels and per-profile credential slots (#874). The unit half drives a
- * fake ssh; the live half runs against a real sshd when `ORCA_SSH_TUNNEL_TEST` names one
+ * fake ssh; the live half runs against a real sshd when `ORRERY_SSH_TUNNEL_TEST` names one
  * (`{"destination":"user@127.0.0.1","sshPort":2222,"identity":"/path/key"}`), which the
  * ssh-tunnel workflow sets up on Linux and Windows runners.
  */
@@ -42,12 +42,14 @@ import {
   commandArgs,
   RemoteCommandRefused,
   runRemote,
+  withLegacyServerCommand,
   type RemoteCommandExit,
+  type RemoteResult,
   type SecretCipher,
   type TunnelState,
-} from "@orca/protocol/remote-access";
+} from "@orrery/protocol/remote-access";
 
-const dir = () => mkdtempSync(join(tmpdir(), "orca-remote-"));
+const dir = () => mkdtempSync(join(tmpdir(), "orrery-remote-"));
 const profile = (extra: Record<string, unknown> = {}) =>
   ConnectionProfileSchema.parse({ id: "lab", name: "Lab", destination: "casey@lab.example", ...extra });
 
@@ -114,7 +116,7 @@ describe("tunnel arguments", () => {
         "StrictHostKeyChecking=accept-new",
         `UserKnownHostsFile=${quoted}`,
         `GlobalKnownHostsFile=${quoted}`,
-        "HostKeyAlias=orca-lab",
+        "HostKeyAlias=orca-lab", // rename-keep: the ssh alias existing pins use
         "CheckHostIP=no",
         "UpdateHostKeys=no",
         "ProxyCommand=none",
@@ -132,7 +134,7 @@ describe("tunnel arguments", () => {
     expect(args[args.indexOf("-W") + 1]).toBe("127.0.0.1:6722");
     expect(args[args.indexOf("-i") + 1]).toBe("/k/100%%");
     expect(args.slice(-2)).toEqual(["--", "casey@lab.example"]);
-    writeFileSync(pins, "orca-lab ssh-ed25519 AAAA\n");
+    writeFileSync(pins, "orca-lab ssh-ed25519 AAAA\n"); // rename-keep: the ssh alias existing pins use
     expect(options(hopArgs(tunnelHops(profile(), pins).daemon))).toContain("StrictHostKeyChecking=yes");
   });
   it("chains a jump host as its own pinned ssh, then reaches the server through a private port", () => {
@@ -143,14 +145,14 @@ describe("tunnel arguments", () => {
         target: "j@bastion",
         port: 2022,
         knownHostsFile: `${pins}.jump`,
-        hostKeyAlias: "orca-lab-jump",
+        hostKeyAlias: "orca-lab-jump", // rename-keep: the ssh alias existing pins use
         forward: "127.0.0.1:41999:lab.example:2200",
       }),
       daemon: expect.objectContaining({
         target: "casey@127.0.0.1",
         port: 41999,
         knownHostsFile: pins,
-        hostKeyAlias: "orca-lab",
+        hostKeyAlias: "orca-lab", // rename-keep: the ssh alias existing pins use
         stdio: "127.0.0.1:6722",
       }),
     });
@@ -431,7 +433,7 @@ describe("SshTunnel with a fake ssh", () => {
       if (n === 1) {
         expect(args).toContain("StrictHostKeyChecking=accept-new");
         // ssh's accept-new writes the key; the tunnel records the enrollment once authenticated.
-        writeFileSync(pins, "orca-lab ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6\n");
+        writeFileSync(pins, "orca-lab ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6\n"); // rename-keep: the ssh alias existing pins use
       } else expect(args).toContain("StrictHostKeyChecking=yes");
       ssh.say(authed);
     });
@@ -462,7 +464,7 @@ describe("SshTunnel with a fake ssh", () => {
       () => mkdirSync(pins),
     ]) {
       forgetPin(pins);
-      writeFileSync(pins, "orca-lab ssh-ed25519 AAAA\n");
+      writeFileSync(pins, "orca-lab ssh-ed25519 AAAA\n"); // rename-keep: the ssh alias existing pins use
       markPinEnrolled(pins);
       rmSync(pins, { recursive: true, force: true });
       damage();
@@ -602,14 +604,14 @@ describe("commands on the server (#875)", () => {
   /** A pin file holding a key, as an earlier connect left it. */
   const pinned = (name = "lab.known_hosts") => {
     const pins = join(dir(), name);
-    writeFileSync(pins, "orca-lab ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6\n");
+    writeFileSync(pins, "orca-lab ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6\n"); // rename-keep: the ssh alias existing pins use
     return pins;
   };
 
   it("runs a command instead of forwarding, with the same pinned, config-free ssh", () => {
     const hops = tunnelHops(profile(), join(dir(), "lab.known_hosts"));
     const args = commandArgs(hops.daemon, [
-      "orca",
+      "orrery",
       "auth",
       "issue",
       "desktop-pc",
@@ -618,11 +620,11 @@ describe("commands on the server (#875)", () => {
     ]);
     expect(args.slice(0, 2)).toEqual(["-F", "none"]);
     expect(args).not.toContain("-W");
-    expect(args).toContain("HostKeyAlias=orca-lab");
+    expect(args).toContain("HostKeyAlias=orca-lab"); // rename-keep: the ssh alias existing pins use
     expect(args.slice(-8)).toEqual([
       "--",
       "casey@lab.example",
-      "orca",
+      "orrery",
       "auth",
       "issue",
       "desktop-pc",
@@ -630,7 +632,7 @@ describe("commands on the server (#875)", () => {
       "2027-01-01T00:00:00.000Z",
     ]);
     // Windows paths (written with `/`) and credential ids pass as they are.
-    expect(commandArgs(hops.daemon, ["C:/Orca/orca.cmd", "auth", "revoke", "AbC_dEf-1234"]).at(-1)).toBe(
+    expect(commandArgs(hops.daemon, ["C:/Orrery/orrery.cmd", "auth", "revoke", "AbC_dEf-1234"]).at(-1)).toBe(
       "AbC_dEf-1234",
     );
   });
@@ -653,10 +655,10 @@ describe("commands on the server (#875)", () => {
     await tunnel.open();
     expect(tunnel.pinnedKeys).toBe(keys);
     // The live pin now vouches for another key: what the tunnel carries does not change.
-    writeFileSync(pins, "orca-lab ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5\n");
+    writeFileSync(pins, "orca-lab ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5\n"); // rename-keep: the ssh alias existing pins use
     tunnel.connect();
     await until(() => spawned.length === 2);
-    await expect(tunnel.exec(["orca", "auth", "list"])).resolves.toMatchObject({ code: 0 });
+    await expect(tunnel.exec(["orrery", "auth", "list"])).resolves.toMatchObject({ code: 0 });
     expect(tunnel.pinnedKeys).toBe(keys);
     const sessions = () => readdirSync(dirname(pins)).filter((name) => name.includes(".session-"));
     expect(sessions()).toHaveLength(1);
@@ -667,7 +669,7 @@ describe("commands on the server (#875)", () => {
     const other = fakeTunnel(() => {}, { knownHostsFile: pins, expectKeys: keys });
     await expect(other.tunnel.open()).rejects.toMatchObject({ code: "host-key-changed" });
     const once = fakeTunnel(() => {}, { knownHostsFile: pins, expectKeys: keys });
-    await expect(once.tunnel.runOnce(["orca", "auth", "list"])).rejects.toMatchObject({ code: "host-key-changed" });
+    await expect(once.tunnel.runOnce(["orrery", "auth", "list"])).rejects.toMatchObject({ code: "host-key-changed" });
     expect([...other.spawned, ...once.spawned]).toEqual([]);
     expect(sessions()).toEqual([]);
   });
@@ -715,9 +717,9 @@ describe("commands on the server (#875)", () => {
         code: 0,
       },
     );
-    await expect(tunnel.exec(["orca", "auth", "list"], 1_000)).resolves.toMatchObject({ code: 0 });
+    await expect(tunnel.exec(["orrery", "auth", "list"], 1_000)).resolves.toMatchObject({ code: 0 });
     expect(spawned.slice(1).map((ssh) => ssh.received)).toEqual(["print('setup')\n", ""]);
-    // Every one of them on a real pipe that ORCA closes, never on "nothing": on Windows that
+    // Every one of them on a real pipe that Orrery closes, never on "nothing": on Windows that
     // is an input that never ends, so `python3 -` waited for its program forever.
     expect(spawned.map((ssh) => ssh.stdinMode)).toEqual(["pipe", "pipe", "pipe"]);
     await tunnel.close();
@@ -725,16 +727,16 @@ describe("commands on the server (#875)", () => {
 
   it.each([
     [[]],
-    [["orca", "a b"]],
-    [["orca;id"]],
+    [["orrery", "a b"]],
+    [["orrery;id"]],
     [["$(id)"]],
-    [["orca", "'x'"]],
-    [["orca", "a&b"]],
-    [["orca", "%PATH%"]],
+    [["orrery", "'x'"]],
+    [["orrery", "a&b"]],
+    [["orrery", "%PATH%"]],
     // A backslash escapes in sh and is literal in cmd: the same word, two meanings.
-    [["C:\\Orca\\orca.cmd"]],
-    [["orca", "a\\nb"]],
-    [["orca", ""]],
+    [["C:\\Orrery\\orrery.cmd"]],
+    [["orrery", "a\\nb"]],
+    [["orrery", ""]],
   ])("refuses %j before ssh starts", (command) => {
     const hops = tunnelHops(profile(), join(dir(), "lab.known_hosts"));
     expect(() => commandArgs(hops.daemon, command)).toThrow(RemoteCommandRefused);
@@ -749,19 +751,19 @@ describe("commands on the server (#875)", () => {
         expect(args).not.toContain("StrictHostKeyChecking=accept-new");
         ssh.say(authed);
         ssh.say("debug1: client_input_channel_req: channel 0 rtype exit-status reply 0");
-        ssh.say("warning: something from orca");
+        ssh.say("warning: something from orrery");
         ssh.stdout.write('{"ok":');
         ssh.stdout.write("true}");
         ssh.exit(3);
       },
       { knownHostsFile: pins },
     );
-    const result = await tunnel.runOnce(["orca", "auth", "list", "--json"]);
-    expect(result).toEqual({ code: 3, stdout: '{"ok":true}', serverLines: ["warning: something from orca"] });
+    const result = await tunnel.runOnce(["orrery", "auth", "list", "--json"]);
+    expect(result).toEqual({ code: 3, stdout: '{"ok":true}', serverLines: ["warning: something from orrery"] });
     expect(pinState(pins)).toBe("pinned");
     expect(spawned).toHaveLength(1);
     expect(tunnel.state.phase).toBe("closed");
-    await expect(tunnel.runOnce(["orca"])).rejects.toThrow();
+    await expect(tunnel.runOnce(["orrery"])).rejects.toThrow();
   });
 
   it("names the key a pin vouches for, so a reset pin reads as another server", () => {
@@ -787,7 +789,7 @@ describe("commands on the server (#875)", () => {
       },
       { knownHostsFile: pinned() },
     );
-    await expect(late.tunnel.runOnce(["orca"])).resolves.toMatchObject({ code: 0, stdout: "{}" });
+    await expect(late.tunnel.runOnce(["orrery"])).resolves.toMatchObject({ code: 0, stdout: "{}" });
 
     const endless = fakeTunnel(
       (ssh) => {
@@ -797,12 +799,12 @@ describe("commands on the server (#875)", () => {
       },
       { knownHostsFile: pinned() },
     );
-    await expect(endless.tunnel.runOnce(["orca"])).rejects.toMatchObject({ code: "ssh-failed" });
+    await expect(endless.tunnel.runOnce(["orrery"])).rejects.toMatchObject({ code: "ssh-failed" });
   });
 
   it("never trusts a key on first use: an unpinned server or jump host is refused before ssh starts", async () => {
     const fresh = fakeTunnel((ssh) => ssh.say(authed));
-    await expect(fresh.tunnel.runOnce(["orca"])).rejects.toMatchObject({ code: "host-key-missing" });
+    await expect(fresh.tunnel.runOnce(["orrery"])).rejects.toMatchObject({ code: "host-key-missing" });
     expect(fresh.spawned).toHaveLength(0);
 
     // Pinned server, unpinned jump host: the jump never starts with accept-new either.
@@ -811,7 +813,7 @@ describe("commands on the server (#875)", () => {
       knownHostsFile: pins,
       profile: profile({ jump: { destination: "casey@jump.example" } }),
     });
-    await expect(jumped.tunnel.runOnce(["orca"])).rejects.toMatchObject({ code: "host-key-missing" });
+    await expect(jumped.tunnel.runOnce(["orrery"])).rejects.toMatchObject({ code: "host-key-missing" });
     expect(jumped.spawned).toHaveLength(0);
     // The static form is the same, whatever options it is given.
     await expect(
@@ -823,7 +825,7 @@ describe("commands on the server (#875)", () => {
             throw new Error("ssh must not start");
           },
         },
-        ["orca"],
+        ["orrery"],
       ),
     ).rejects.toMatchObject({ code: "host-key-missing" });
   });
@@ -836,10 +838,10 @@ describe("commands on the server (#875)", () => {
       },
       { knownHostsFile: pinned() },
     );
-    await expect(denied.tunnel.runOnce(["orca"])).rejects.toMatchObject({ code: "auth-failed" });
+    await expect(denied.tunnel.runOnce(["orrery"])).rejects.toMatchObject({ code: "auth-failed" });
 
     const stuck = fakeTunnel((ssh) => ssh.say(authed), { knownHostsFile: pinned() });
-    await expect(stuck.tunnel.runOnce(["orca"], 30)).rejects.toMatchObject({ code: "timeout" });
+    await expect(stuck.tunnel.runOnce(["orrery"], 30)).rejects.toMatchObject({ code: "timeout" });
     expect(stuck.spawned[0]!.killed).toBe(true);
 
     const loud = fakeTunnel(
@@ -850,19 +852,19 @@ describe("commands on the server (#875)", () => {
       },
       { knownHostsFile: pinned() },
     );
-    await expect(loud.tunnel.runOnce(["orca"])).rejects.toMatchObject({ code: "ssh-failed" });
+    await expect(loud.tunnel.runOnce(["orrery"])).rejects.toMatchObject({ code: "ssh-failed" });
 
     const pins = join(dir(), "gone.known_hosts");
     writeFileSync(pins, "");
     const broken = fakeTunnel((ssh) => ssh.say(authed), { knownHostsFile: pins });
-    await expect(broken.tunnel.runOnce(["orca"])).rejects.toMatchObject({ code: "host-key-missing" });
+    await expect(broken.tunnel.runOnce(["orrery"])).rejects.toMatchObject({ code: "host-key-missing" });
     expect(broken.spawned).toHaveLength(0);
 
     const missing = fakeTunnel(
       (ssh) => ssh.emit("error", Object.assign(new Error("spawn ssh ENOENT"), { code: "ENOENT" })),
       { knownHostsFile: pinned() },
     );
-    await expect(missing.tunnel.runOnce(["orca"])).rejects.toMatchObject({ code: "ssh-missing" });
+    await expect(missing.tunnel.runOnce(["orrery"])).rejects.toMatchObject({ code: "ssh-missing" });
   });
 
   it("runs on an open tunnel's server, and closing the tunnel stops a running command", async () => {
@@ -874,12 +876,12 @@ describe("commands on the server (#875)", () => {
       { knownHostsFile: pinned() },
     );
     await tunnel.open();
-    const running = tunnel.exec(["orca", "auth", "list"]);
+    const running = tunnel.exec(["orrery", "auth", "list"]);
     await until(() => spawned.length === 2);
     await tunnel.close();
     expect(spawned[1]!.killed).toBe(true);
     await expect(running).resolves.toMatchObject({ code: 255 });
-    await expect(tunnel.exec(["orca"])).rejects.toMatchObject({ code: "closed" });
+    await expect(tunnel.exec(["orrery"])).rejects.toMatchObject({ code: "closed" });
   });
 });
 
@@ -911,7 +913,7 @@ describe("following one command on the server (#879)", () => {
     ssh.say("debug1: Entering interactive session.\ndebug1: pledge: filesystem");
     ssh.stdout.write("staging v0.8.0\nhalf");
     await until(() => out.seen.length === 1);
-    ssh.say("orca-release: Busy: update.lock; another update");
+    ssh.say("orrery-release: Busy: update.lock; another update");
     ssh.stdout.write(" a line\r\n");
     ssh.say("debug1: client_input_channel_req: channel 0 rtype exit-status reply 0");
     ssh.say("Transferred: sent 2612, received 2588 bytes, in 0.1 seconds\nBytes per second: sent 33.9, received 33.6");
@@ -919,7 +921,7 @@ describe("following one command on the server (#879)", () => {
     expect(await run.exit).toEqual<RemoteCommandExit>({ kind: "exited", code: 1 });
     expect(out.seen).toEqual([
       "stdout:staging v0.8.0",
-      "stderr:orca-release: Busy: update.lock; another update",
+      "stderr:orrery-release: Busy: update.lock; another update",
       "stdout:half a line",
     ]);
   });
@@ -972,13 +974,13 @@ describe("following one command on the server (#879)", () => {
   it("runs only through the pins an open tunnel sealed, as its own ssh, stopped with the tunnel", async () => {
     const { tunnel, spawned } = fakeTunnel((ssh, n, args) => {
       if (n === 1) {
-        writeFileSync(pins, "orca-lab ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6\n");
+        writeFileSync(pins, "orca-lab ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6\n"); // rename-keep: the ssh alias existing pins use
         ssh.say(authed);
         return;
       }
       expect(args).toContain("StrictHostKeyChecking=yes");
       expect(args).not.toContain("-W");
-      expect(args.slice(-2)).toEqual(["orca", "version"]);
+      expect(args.slice(-2)).toEqual(["orrery", "version"]);
       ssh.say("debug1: Entering interactive session.");
       ssh.stdout.write("done\n");
       if (n === 2) {
@@ -994,11 +996,11 @@ describe("following one command on the server (#879)", () => {
     // The pin file changing afterwards changes nothing the tunnel carries.
     rmSync(pins);
     const seen: string[] = [];
-    const run = tunnel.execStreaming(["orca", "version"], (_stream, line) => seen.push(line));
+    const run = tunnel.execStreaming(["orrery", "version"], (_stream, line) => seen.push(line));
     expect(await run.exit).toEqual({ kind: "exited", code: 0 });
     expect(seen).toEqual(["done"]);
     expect(() => tunnel.execStreaming(["it's"], () => {})).toThrow(RemoteCommandRefused);
-    tunnel.execStreaming(["orca", "version"], () => {});
+    tunnel.execStreaming(["orrery", "version"], () => {});
     await until(() => spawned.length === 3);
     await tunnel.close();
     expect(spawned[2]!.killed).toBe(true);
@@ -1009,7 +1011,7 @@ describe("following one command on the server (#879)", () => {
     const { tunnel } = fakeTunnel((ssh) => ssh.say(authed));
     await tunnel.open();
     expect(tunnel.pinnedKeys).toBeUndefined();
-    expect(() => tunnel.execStreaming(["orca", "version"], () => {})).toThrow(
+    expect(() => tunnel.execStreaming(["orrery", "version"], () => {})).toThrow(
       expect.objectContaining({ code: "host-key-missing" }),
     );
     await tunnel.close();
@@ -1017,7 +1019,7 @@ describe("following one command on the server (#879)", () => {
 });
 
 describe("CredentialSlots", () => {
-  const token = "orca_abcdefghijklmnop.0123456789";
+  const token = "orrery_abcdefghijklmnop.0123456789";
   it("stores sealed, owner-only, and removes", async () => {
     const d = dir();
     const slots = new CredentialSlots(d, cipher(), "darwin");
@@ -1152,8 +1154,8 @@ describe("CredentialSlots", () => {
   });
 });
 
-const live = process.env.ORCA_SSH_TUNNEL_TEST
-  ? (JSON.parse(process.env.ORCA_SSH_TUNNEL_TEST) as { destination: string; sshPort?: number; identity: string })
+const live = process.env.ORRERY_SSH_TUNNEL_TEST
+  ? (JSON.parse(process.env.ORRERY_SSH_TUNNEL_TEST) as { destination: string; sshPort?: number; identity: string })
   : undefined;
 
 describe.skipIf(!live)("SshTunnel against a real sshd", () => {
@@ -1172,7 +1174,8 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
       sockets.push(socket);
       // Windows resets loopback sockets the tunnel tears down; that is not a test failure.
       socket.on("error", () => {});
-      socket.end("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\norca");
+      const body = "orrery";
+      socket.end(`HTTP/1.1 200 OK\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`);
     });
     await new Promise<void>((r) => server.listen(port, "127.0.0.1", r));
     servers.push(server);
@@ -1202,7 +1205,7 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
     const pins = join(dir(), "live.known_hosts");
     const first = open(remote, pins);
     const url = await first.open();
-    expect(await (await fetch(url)).text()).toBe("orca");
+    expect(await (await fetch(url)).text()).toBe("orrery");
     expect(first.hostKeyFingerprint).toMatch(/^SHA256:/);
     expect(statSync(pins).size).toBeGreaterThan(0);
 
@@ -1220,7 +1223,7 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
       req.on("error", reject);
       req.end();
     });
-    expect(viaStream).toBe("orca");
+    expect(viaStream).toBe("orrery");
 
     // Killing one connection's ssh ends that connection only; the next is a fresh stream.
     const streams = (first as unknown as { streams: Set<{ child: { kill(): void }; authenticated: boolean }> }).streams;
@@ -1231,7 +1234,7 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
     for (const stream of streams) stream.child.kill();
     await new Promise<void>((resolve) => (doomed.destroyed ? resolve() : doomed.once("close", () => resolve())));
     expect(first.state.phase).toBe("open");
-    expect(await (await fetch(url)).text()).toBe("orca");
+    expect(await (await fetch(url)).text()).toBe("orrery");
     await first.close();
 
     // The pinned key is now enforced: swap in a different key for the same host entry.
@@ -1248,7 +1251,7 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
     rmSync(pins);
     await expect(open(remote, pins).open()).rejects.toMatchObject({ code: "host-key-missing" });
     forgetPin(pins);
-    expect(await (await fetch(await open(remote, pins).open())).text()).toBe("orca");
+    expect(await (await fetch(await open(remote, pins).open())).text()).toBe("orrery");
   }, 60_000);
 
   it("hands a command its whole standard input through the real ssh (#881)", async () => {
@@ -1289,7 +1292,7 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
     await expect(tunnel.open()).rejects.toMatchObject({ code: "forward-failed" });
   }, 60_000);
 
-  it("ignores every ssh config: the effective settings are ORCA's", async () => {
+  it("ignores every ssh config: the effective settings are Orrery's", async () => {
     const pins = join(dir(), "live.known_hosts");
     const hop = tunnelHops(
       ConnectionProfileSchema.parse({
@@ -1312,7 +1315,7 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
     expect(settings.get("stricthostkeychecking")).toEqual(["accept-new"]);
     expect(settings.get("batchmode")).toEqual(["yes"]);
     expect(settings.get("exitonforwardfailure")).toEqual(["yes"]);
-    expect(settings.get("hostkeyalias")).toEqual(["orca-live"]);
+    expect(settings.get("hostkeyalias")).toEqual(["orca-live"]); // rename-keep: the alias pins were made under, kept
     expect(settings.get("forwardagent")).toEqual(["no"]);
     expect(settings.get("permitlocalcommand")).toEqual(["no"]);
     // A user config's LocalForward would show here: none applies.
@@ -1337,11 +1340,11 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
       },
     });
     const url = await tunnel.open();
-    expect(await (await fetch(url)).text()).toBe("orca");
+    expect(await (await fetch(url)).text()).toBe("orrery");
     expect(statSync(pins).size).toBeGreaterThan(0);
     expect(statSync(`${pins}.jump`).size).toBeGreaterThan(0);
-    expect(readFileSync(pins, "utf8")).toMatch(/^orca-live /);
-    expect(readFileSync(`${pins}.jump`, "utf8")).toMatch(/^orca-live-jump /);
+    expect(readFileSync(pins, "utf8")).toMatch(/^orca-live /); // rename-keep: the alias pins were made under, kept
+    expect(readFileSync(`${pins}.jump`, "utf8")).toMatch(/^orca-live-jump /); // rename-keep: the alias pins were made under, kept
   }, 60_000);
 
   it("tells a missing remote daemon apart from a broken tunnel", async () => {
@@ -1396,6 +1399,43 @@ describe.skipIf(!live)("SshTunnel against a real sshd", () => {
   }, 60_000);
 });
 
+describe("the server CLI across the Orrery rename", () => {
+  const names = { current: "new-cli", legacy: "old-cli" };
+  const fake = (has: string[]) => {
+    const calls: string[][] = [];
+    const run = async (command: string[]): Promise<RemoteResult> => {
+      calls.push(command);
+      return has.includes(command[0]!)
+        ? { code: 0, stdout: "ok", serverLines: [] }
+        : { code: 127, stdout: "", serverLines: [`sh: ${command[0]}: not found`] };
+    };
+    return { calls, run: withLegacyServerCommand(run, names) };
+  };
+
+  it("runs the default CLI, and on a server that has only the old name, that one", async () => {
+    const both = fake(["new-cli", "old-cli"]);
+    expect((await both.run(["new-cli", "auth", "list"])).code).toBe(0);
+    expect(both.calls).toEqual([["new-cli", "auth", "list"]]);
+    const old = fake(["old-cli"]);
+    expect((await old.run(["new-cli", "auth", "list"])).code).toBe(0);
+    expect(old.calls).toEqual([
+      ["new-cli", "auth", "list"],
+      ["old-cli", "auth", "list"],
+    ]);
+    // Which CLI ran is told, so what it issued is revoked through that one.
+    expect((await old.run(["new-cli", "auth", "issue"])).ranAs).toBe("old-cli");
+    expect((await both.run(["new-cli", "auth", "issue"])).ranAs).toBeUndefined();
+  });
+
+  it("never retries a command the profile names, or one that ran", async () => {
+    const none = fake([]);
+    expect((await none.run(["/srv/x/cli", "auth", "list"])).code).toBe(127);
+    expect(none.calls).toHaveLength(1);
+    const failing = withLegacyServerCommand(async () => ({ code: 1, stdout: "", serverLines: ["error"] }), names);
+    expect((await failing(["new-cli", "auth", "issue"])).code).toBe(1);
+  });
+});
+
 describe("tailnet profiles and login approval (#1226, #1228)", () => {
   const tailnet = { node: "nBuild1", name: "build-1.example-tailnet.ts.net" };
 
@@ -1425,7 +1465,7 @@ describe("tailnet profiles and login approval (#1226, #1228)", () => {
     await tunnel.open();
     expect(lookups).toBe(1);
     expect(seen[0]!.at(-1)).toBe("casey@100.101.102.103");
-    expect(seen[0]).toContain("HostKeyAlias=orca-lab");
+    expect(seen[0]).toContain("HostKeyAlias=orca-lab"); // rename-keep: tunnelHops keeps the alias
     await tunnel.close();
   });
 

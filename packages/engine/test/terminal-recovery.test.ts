@@ -1,9 +1,9 @@
 /** A durable terminal result is recovered without invoking the executor again (#290). */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost } from "@orca/agents";
-import { parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { builtinExecutors, completed, LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
+import { parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { builtinExecutors, completed, LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 describe("terminal completion recovery", () => {
   for (const type of ["end", "custom:terminal"] as const) {

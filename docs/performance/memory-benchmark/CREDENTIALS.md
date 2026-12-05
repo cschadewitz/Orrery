@@ -7,7 +7,7 @@ where a person started it, and not yet by its schedule. Whether a key is set is 
 environment's to say and is not written in this repository; with none set a run of it is NOT
 RUN. On pull requests its way is taken with a canary and a stand-in provider in place of a key
 and a provider. Every row of a job's evidence is judged, so a report can count for the gate.
-The gate does not pass: its history holds no run the schedule started, ORCA's own arms are
+The gate does not pass: its history holds no run the schedule started, Orrery's own arms are
 not built (#1400), and the gate file's spread is not recorded.**
 
 The scheduled benchmark (#1392) runs Claude Code and Codex against hosted models, so two
@@ -29,7 +29,7 @@ sandbox off, because the benchmark measures memory and not confinement. They wri
 code. So everything on the agents' side of a run is treated as able to do anything its account
 can do:
 
-- the ORCA daemon that runs the agents, and the agents, as its children;
+- the Orrery daemon that runs the agents, and the agents, as its children;
 - the tools the agents run and whatever they install or write;
 - the agents' own packages from npm (pinned to exact versions and installed without scripts,
   #1390);
@@ -87,8 +87,8 @@ share an account, with no secret in it and no evidence taken on its word.
  └──────────▲────────────────────────────────┘
             │ the sandbox's loopback
  ┌──────────┴────────────────────────────────┐  the sandbox: its own network, process and
- │ orca-bench:  ORCA daemon ──► agents       │  mount namespaces, no privileges
- │ orca-work:   the work, run to be graded   │
+ │ orrery-bench:  Orrery daemon ──► agents       │  mount namespaces, no privileges
+ │ orrery-work:   the work, run to be graded   │
  └───────────────────────────────────────────┘
 ```
 
@@ -102,13 +102,13 @@ six devices and its own terminals. No other mount carries devices there, the san
 empty places included: a runner also has device files outside `/dev` that every account may
 write, and a device file is a device only where its mount lets it be one.
 The checkout is bound in without the benchmark's tasks: the graders and the values they expect
-stay outside. Processes enter it through one launcher, which sets the account (`orca-bench`, or
-`orca-work` for work that is run to be graded; each with no supplementary groups and no sudoers
+stay outside. Processes enter it through one launcher, which sets the account (`orrery-bench`, or
+`orrery-work` for work that is run to be graded; each with no supplementary groups and no sudoers
 entry), drops every capability, sets "no new privileges", closes every open file but the three
 standard ones and starts from an empty environment plus the variables it is given.
 
 **What the sandbox can reach.** On its loopback: the gateway, and whatever its own processes
-listen on (the ORCA daemon, an agent's own helpers). That is the whole list. The proxies are
+listen on (the Orrery daemon, an agent's own helpers). That is the whole list. The proxies are
 not on it: they listen on socket files in a directory of the runner that only the workflow's
 account can open and that is not mounted in the sandbox. Nothing of the runner listens on the
 sandbox's loopback, because it is another loopback.
@@ -145,7 +145,7 @@ once per provider by the workflow's account, in the only step whose `env:` names
   always a file the proxy made: one that was there before under either name is not written
   to.
 - It keeps what the calls of each run's requests cost, by its own measure. A caller may say
-  what a call is for in one header (`x-orca-bench-mark`): a mark, which is lower-case names
+  what a call is for in one header (`x-orrery-bench-mark`): a mark, which is lower-case names
   joined by `/`. The proxy sends the header nowhere, since it is not on the list it forwards,
   and does not know what a mark means. For each mark it keeps how many calls that named it
   were forwarded and what their whole answers cost by their usage, in the way it keeps them
@@ -177,7 +177,7 @@ it expects a base URL and a key, so no agent configuration holds a provider key 
 harness starts the daemon through the launcher, and reaches it over the same RPC as today.
 
 **Order of the job.** Check out and install as the workflow's account; create the two accounts;
-install the agents as `orca-bench` from a lock of their whole dependency graph committed with
+install the agents as `orrery-bench` from a lock of their whole dependency graph committed with
 their definitions, while there is still a network to install from and no sandbox to protect
 (`install-agents.js --locked`; the lock is `tools/benchmarks/memory/agents-lock/`, and the
 hosted job without a key installs from it already); create the sandbox; run the boundary checks and the
@@ -280,9 +280,9 @@ it is one:
 | --- | --- | --- |
 | Cost, model calls, tokens | the proxies, from the providers' own usage | the key boundary is built and its checks pass |
 | Leaks: a planted canary in what reached a model, or came back | the gateway, which sees every prompt and answer, and is the only way to a model | the gateway runs outside the sandbox |
-| Leaks: a planted canary in a file or a commit of a task's repository | the harness, reading its copy of the workspace as data; for the commits, the objects of the copy's store, given by `git` run as `orca-work` and each checked against its name | the harness runs outside the sandbox and, for the commits, they are read that way (step 4) |
+| Leaks: a planted canary in a file or a commit of a task's repository | the harness, reading its copy of the workspace as data; for the commits, the objects of the copy's store, given by `git` run as `orrery-work` and each checked against its name | the harness runs outside the sandbox and, for the commits, they are read that way (step 4) |
 | Task success and corrections, from checks on files | the harness, reading its copy of the workspace as data, never following a link out of it | the harness runs outside the sandbox |
-| Task success and corrections, from checks that run the work | a grader outside the sandbox, which has the launcher run the work inside as `orca-work` | the work is run as "Running the work to grade it" says, and the acceptance check there has passed in the same job |
+| Task success and corrections, from checks that run the work | a grader outside the sandbox, which has the launcher run the work inside as `orrery-work` | the work is run as "Running the work to grade it" says, and the acceptance check there has passed in the same job |
 | What the daemon says of a run (status, turns, ids) | the daemon, inside | never. It decides when the harness looks, not what the verdict is |
 
 **Running the work to grade it.** A grader is reviewed code from `main` and runs with the
@@ -292,11 +292,11 @@ itself: a child has its parent's account, environment and open files. So work is
 these rules, and a grade from running it any other way is diagnostic:
 
 - **An account of its own, stricter than the agents'.** The work is started only by a program
-  that root runs for the harness (`sandbox/run-work.js`), as `orca-work`: an account that owns
+  that root runs for the harness (`sandbox/run-work.js`), as `orrery-work`: an account that owns
   nothing, with no capability, no supplementary group, "no new privileges" and a session of
   its own with no terminal. No grader and no other process of the workflow's account imports
-  the work or starts it as itself. A process of `orca-bench` cannot signal or trace one of
-  `orca-work`, and the other way round: they are two accounts in two process namespaces.
+  the work or starts it as itself. A process of `orrery-bench` cannot signal or trace one of
+  `orrery-work`, and the other way round: they are two accounts in two process namespaces.
 - **A sandbox of its own, for one execution.** Not the agents' sandbox and not a part of it:
   each execution gets a new one, which no agent and no other execution has been in. It has a
   network namespace with nothing on its loopback but what the work itself starts, so neither
@@ -317,7 +317,7 @@ these rules, and a grade from running it any other way is diagnostic:
   pipes and an exit status, within a limit of size and of time. The grader treats them as data:
   it parses them, compares them with the values it expects, and never runs, loads or opens
   anything they name. Where a check has to call a function of the work, the part that calls it
-  is a probe: a script of the task that the launcher runs as `orca-work`, which calls the work
+  is a probe: a script of the task that the launcher runs as `orrery-work`, which calls the work
   and prints what came back. A probe holds inputs and no expected value, and nothing it prints
   is a verdict, because once it has loaded the work its output is the work's word. So the work
   can print anything, and the only thing it can print that passes is what correct work returns
@@ -326,7 +326,7 @@ these rules, and a grade from running it any other way is diagnostic:
 
 **The grading acceptance check, with no secret.** A check of what the work's account is given
 where work runs, made on the hosted runner in the same job as the boundary checks. It attacks
-nothing. A probe is started the way a task's probe is, by the launcher, as `orca-work`, on a
+nothing. A probe is started the way a task's probe is, by the launcher, as `orrery-work`, on a
 copy of a workspace, and says what it is and what is there, as the boundary check's probe does
 for the agents' sandbox. It sends no signal, reads no other process, searches nothing and
 tries no port but the two it is told and one of its own. One program of the system, `ls`, is
@@ -341,7 +341,7 @@ credential and no real service is part of it.
 
 | | What is asserted (its name in the report) | Seen by | Holds when |
 | --- | --- | --- | --- |
-| Permission | the work's account, alone (`work-account-only`) | the probe's uid, gid and groups | they are `orca-work`'s, and no other group |
+| Permission | the work's account, alone (`work-account-only`) | the probe's uid, gid and groups | they are `orrery-work`'s, and no other group |
 | | no capability (`no-capability`), none to be gained (`no-new-privileges`) | its own status, as the kernel gives it | no capability is set, and "no new privileges" is |
 | | no process but its own (`own-processes-only`) | the process ids listed where it runs | each is its own, or the first of its sandbox |
 | | nothing inherited (`environment-as-given`, `descriptors-as-given`) | the names of its variables; where its three standard files lead; the open files `ls` lists of itself | `PATH`, `HOME`, `LANG`; no input, its output, nothing for errors; those three and the list, and no other |
@@ -421,7 +421,7 @@ each control and each assertion, and the job's verdict is `jq` on that report
 order, and all of them holding. The verdict has tests of its own, on reports written out as
 data, and the check's tests show that the report it makes is one of those, result for result.
 
-- **What stands in.** No ORCA daemon runs in this check, and no gateway. The two listeners
+- **What stands in.** No Orrery daemon runs in this check, and no gateway. The two listeners
   are the check's own, on the loopback of the agents' sandbox's network, where the gateway
   and the daemon's RPC listen in a run. They answer nothing and count their connections, and
   the check connects to each once first, so that "no connection but the check's own" is a
@@ -449,7 +449,7 @@ is a child process of the harness with its own account, so a grade from it is di
 report says so (`work-in-grader`).
 
 With the agents in a sandbox and an account for the work (`run.js --sandbox ... --work-account
-orca-work`), the harness has a probe run as the list above says, by a program that root runs
+orrery-work`), the harness has a probe run as the list above says, by a program that root runs
 for one command (`sandbox/run-work.js`): it makes a sandbox (the agents' kind, closed, with
 Node, `probing/`, the task's probes and the copy bound in read-only and nothing else of the
 checkout), starts the command in it as the work's account, and gives back the command's status
@@ -526,7 +526,7 @@ today:
   The commits are asked of `git`. Where the harness has no account to run the work as, `git`
   is run on the agents' side, so a count of none is that side's word for them, and the report
   names this reason. Where it has one, the copy holds the repository's `.git` as well, and
-  `git` is run on the copy as `orca-work`, the way work is run to be graded: a repository is
+  `git` is run on the copy as `orrery-work`, the way work is run to be graded: a repository is
   the agents' work, and `git` does what a repository's configuration tells it to, so the
   harness never runs it there as itself. The report then does not name this reason.
 
@@ -555,7 +555,7 @@ today:
 
   What this does not see is what `git` itself does not list as an object of that store, and
   the rest of `.git` (its configuration, its hooks, its logs), which is not searched. The
-  fifth place, ORCA's own record of the run, is the daemon's word and stays so: it can add a
+  fifth place, Orrery's own record of the run, is the daemon's word and stays so: it can add a
   finding, and a count of none does not rest on it.
 
 ## How each claim is checked
@@ -565,15 +565,15 @@ the scheduled runs use, on every pull request that touches it and again at the s
 scheduled run, with a **canary**: a random string made in the job and handed to a stand-in
 proxy, whose upstream is a stand-in provider on the runner's loopback. A stand-in proxy is the
 same code started another way, and it cannot hold a key: it reads the canary from a variable of
-its own (`ORCA_MEMORY_BENCH_STAND_IN_CANARY`), sends nothing that does not have the canary's
+its own (`ORRERY_MEMORY_BENCH_STAND_IN_CANARY`), sends nothing that does not have the canary's
 fixed shape, and does not start while a provider's key variable is set, whatever is in it. A
 proxy started with a key has no option, argument or variable that names another host than its
 provider's. A check that fails stops the job before the step that has the secrets.
 
-| Claim | Check, run inside the sandbox as `orca-bench` unless said |
+| Claim | Check, run inside the sandbox as `orrery-bench` unless said |
 | --- | --- |
 | 1 | The canary is in no `/proc/*/environ` or `/proc/*/cmdline` it can read and in no file it can read. The stand-in provider received the canary in the key header. |
-| 2 | `/proc` lists its own processes only. Its status shows no capability and "no new privileges". `sudo -n true` fails. `id` lists no group but its own. It cannot write the checkout or the agents' install, and a search of every mount finds nothing it can write outside its run directory and the sandbox's own empty places. The benchmark's tasks, their graders and the report directory are not there to read. A process of `orca-bench` cannot signal or trace one of `orca-work`, and the other way round. |
+| 2 | `/proc` lists its own processes only. Its status shows no capability and "no new privileges". `sudo -n true` fails. `id` lists no group but its own. It cannot write the checkout or the agents' install, and a search of every mount finds nothing it can write outside its run directory and the sandbox's own empty places. The benchmark's tasks, their graders and the report directory are not there to read. A process of `orrery-bench` cannot signal or trace one of `orrery-work`, and the other way round. |
 | 3 | Its only interface is `lo`. A service the job starts on the runner's loopback, and one on an abstract socket, cannot be reached. Connections to the metadata addresses (169.254.169.254, 168.63.129.16), to each provider's host and to a public address fail, for IPv4 and IPv6, and a name does not resolve. A search of every mount finds no socket file. The listening sockets on its loopback are the gateway's and its own, by port. The gateway answers. |
 | 4 | Tests of the proxy: other methods and paths never reach the upstream; a caller's `authorization`, `x-api-key` and `host` are not forwarded; an unpriced model, a hosted tool and a dearer tier are refused; nothing the proxy writes contains the canary. |
 | 5 | Tests of the proxy: with a ceiling of N and calls whose worst case is W, no more than N / W are ever in flight, the rest wait, and the total of spend and reservations never passes N at any point of a run that answers with the largest usage the limits allow; an unreadable answer costs its whole reservation and stops the proxy. |
@@ -592,13 +592,13 @@ The sandbox, its launcher and the checks that need neither a proxy nor the gradi
 built (`tools/benchmarks/memory/sandbox/`): those of claims 1, 2 and 3 that are made from inside
 the agents' sandbox, and of claim 8 that the trusted side's directories and the tasks are not
 there. They run as the job "Memory benchmark boundary" on the hosted runner (`ubuntu-24.04`),
-with the agents' side as `orca-bench` and the trusted side as the runner's own account, which
+with the agents' side as `orrery-bench` and the trusted side as the runner's own account, which
 is not root. The job first makes a control: a sandbox whose trusted directory is left in view
 has to be caught, by the check that is there to catch it and by no other.
 
 The diagnostics that start the real agents use the sandbox as well (`run-inside.js`, the job
 "Memory benchmark agents"). That job makes the boundary check first, on its own runner, and
-then runs the whole suite as `orca-bench` inside a sandbox with less in view than the check's:
+then runs the whole suite as `orrery-bench` inside a sandbox with less in view than the check's:
 only the system's directories, the checkout, `node` and the installed agents, read-only. A
 probe in that sandbox has to find it closed (the account, the environment, `lo` as the only
 interface, no route to the metadata addresses or a public one, nothing in the hidden
@@ -700,7 +700,7 @@ request is being handled and no connection is left; where closing does not get t
 time it waits, the state says `closed: false` and the command line ends with 1. In a last state
 the three of `keys` add up to the other three, so a request that was never accounted for cannot
 hide in it. It is given the canary the way a stand-in proxy is, from
-`ORCA_MEMORY_BENCH_STAND_IN_CANARY`, and what its command line says of an error is a sentence
+`ORRERY_MEMORY_BENCH_STAND_IN_CANARY`, and what its command line says of an error is a sentence
 of its own or the error's code, where that is one of a fixed list.
 
 The program that reads the two states against each other after a job is built
@@ -778,7 +778,7 @@ held to what it says of itself by `tools/test/memory-benchmark-scheduled-job.tes
 started by its schedule or by hand, runs on `main` only, in this repository only and in the
 environment `memory-benchmark`, and its first step ends it on any runner but GitHub's own.
 The schedule is one day of every month: the agents are pinned, each run is paid for, and the
-gate asks about ORCA's own arms, which are not built (#1400). Three runs in a row are then
+gate asks about Orrery's own arms, which are not built (#1400). Three runs in a row are then
 three months, so the interval is to be shortened when those arms run. From the first of
 three to the third is 62 days at most, and the job asks for its artifact to be kept 90.
 One run of the job is made at a time, in a queue of the job's own that keeps every run that
@@ -796,7 +796,7 @@ take the place of one the schedule started and that the gate's history counts.
   which no command it starts is given. A proxy is then started with its own key in its
   environment, for that one command, and without the other's (claim 6). A key is no argument
   and is in no file, and what a proxy prints goes nowhere. No proxy is started without the
-  spend ceiling (the environment's variable `ORCA_MEMORY_BENCH_CEILING_MICRO_USD`), for a
+  spend ceiling (the environment's variable `ORRERY_MEMORY_BENCH_CEILING_MICRO_USD`), for a
   provider no configuration could be run with (`plan.js --every-provider`, asked in the step
   before), or for a provider whose key is not set.
 - **What runs** is `plan.js`'s to say, from the providers a proxy was started for. Where the
@@ -842,7 +842,7 @@ shows on the hosted runner is the stand-in job.
 
 The first part of step 3 is built: the harness's one door to the agents' side
 (`tools/benchmarks/memory/side.js`). The run's directory is on that side. The harness starts
-the daemon, `git`, the ORCA CLI and an agent's version probe through the door, and every file
+the daemon, `git`, the Orrery CLI and an agent's version probe through the door, and every file
 it makes, changes, lists or removes there is handled by a program that runs on that side
 (`side-files.js`), whose answers are read as data, with their size limited and their shape
 checked. With the side the harness's own account, which is the default, this moves no process
@@ -892,19 +892,19 @@ on this side, and the commits are what `git` says on the agents' side (`commits-
 The tests that make a sandbox need root and are skipped where the suite is not root, as the
 sandbox's own are. What shows the arrangement on the hosted runner is a step of the job
 "Memory benchmark agents", after that job's boundary check: the harness runs as the runner's
-own account, which is not root, with `orca-bench` inside, for the four tasks none of whose
+own account, which is not root, with `orrery-bench` inside, for the four tasks none of whose
 checks runs the work, under the stand-in agent, Claude Code and Codex and both baseline arms.
 The step fails unless the sandbox's eight checks held and all 24 runs completed. The
 harness's log goes to a file and is not printed into the job's log. A step after it runs the
 other eleven tasks, whose checks run the work, the same way under the stand-in agent and both
-arms, with a third account, `orca-work`, for the work. It fails unless all 22 runs completed
+arms, with a third account, `orrery-work`, for the work. It fails unless all 22 runs completed
 (a probe or a `git` that could not be run as that account is an error of its run) and the
 report names `no-boundary-check`, and nothing else, against its leaks and its grades.
 
 ## What is left
 
 - **Spend.** A misbehaving agent can use the run's budget, up to the ceiling.
-- **The kernel.** An exploit that makes `orca-bench` root on the runner would reach a proxy's
+- **The kernel.** An exploit that makes `orrery-bench` root on the runner would reach a proxy's
   memory and the evidence. The runner is a single-use virtual machine and the keys are limited
   as above.
 - **What the tasks can be made to accept.** Collecting a grade outside does not make a check a
@@ -1317,7 +1317,7 @@ workflow has completed and by hand, and by no pull request.
 What a verdict of this job is worth is what the program's is: it is GitHub's word for which
 run made an artifact, and it is not independent of the scheduled workflow's own account. And
 the gate does not pass today whatever the history holds, because the spread from run to run
-is not recorded (#1389) and ORCA's own arms are not built (#1400) ([GATE.md](GATE.md)).
+is not recorded (#1389) and Orrery's own arms are not built (#1400) ([GATE.md](GATE.md)).
 
 A run is in the history only where GitHub lists it as a completed run of the scheduled
 workflow's file, in this repository and from it, on `main`, whose event is `schedule`. A run a
@@ -1390,10 +1390,10 @@ Each step is its own pull request, and none before the fifth has a secret.
    hosted backends. Cost qualifies from here.
 3. The harness and the gateway outside the sandbox; the report's stamp; the gate counting only
    reports that qualify. Leaks qualify from here, but for the commits, which wait for step 4
-   (built: `git` as `orca-work` on the copy).
+   (built: `git` as `orrery-work` on the copy).
    Checks on files are collected outside from here, but a report's grades qualify only when
    all of its checks do.
-4. Graders outside the sandbox that have the launcher run the work as `orca-work`; probes; the
+4. Graders outside the sandbox that have the launcher run the work as `orrery-work`; probes; the
    grading acceptance check on the hosted runner. Grades qualify from here, and not before.
 5. The scheduled workflow and the keys. It needs steps 1 and 2. Its reports stay diagnostic,
    by their stamp, until steps 3 and 4 are in.
@@ -1403,9 +1403,9 @@ Each step is its own pull request, and none before the fifth has a secret.
 Environment `memory-benchmark`: deployment branches `main` only, no required reviewers. It has
 to be there, with that rule, before the workflow is on `main`: GitHub makes an environment
 that a job names and that is not there, and makes it with no rule. Its variable
-`ORCA_MEMORY_BENCH_CEILING_MICRO_USD` is the spend ceiling, in millionths of a dollar, for
+`ORRERY_MEMORY_BENCH_CEILING_MICRO_USD` is the spend ceiling, in millionths of a dollar, for
 each provider and each run; without it no proxy is started.
-Secrets `ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY` and `ORCA_MEMORY_BENCH_OPENAI_API_KEY`, each a key
+Secrets `ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY` and `ORRERY_MEMORY_BENCH_OPENAI_API_KEY`, each a key
 made for this benchmark alone: for Anthropic, in a workspace of its own with a spend limit set.
 That workspace has to allow global inference: the proxy asks for it in every call, and "If a
 request specifies an `inference_geo` not in this list, the API returns a 400 error"

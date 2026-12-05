@@ -10,14 +10,14 @@ import type {
 } from "../../../core/src/model/admission-retry.js";
 import { canonicalJson, type RegisteredRetryClaims } from "../admission-retry.js";
 import { randomUUID } from "node:crypto";
-import { redactExecutionValue } from "@orca/store";
+import { redactExecutionValue } from "@orrery/store";
 import {
   newId,
   MutationActorSchema,
   type MutationActor,
-  OrcaError,
-  isOrcaError,
-  OrcaEventSchema,
+  OrreryError,
+  isOrreryError,
+  OrreryEventSchema,
   RequestSchema,
   SubmissionCommandSchema,
   SUBMISSION_CORRELATION_VAR,
@@ -27,7 +27,7 @@ import {
   type SubmissionResult,
   type SubmissionService,
   type Clock,
-} from "@orca/core";
+} from "@orrery/core";
 import type { Orchestrator } from "../orchestrator.js";
 
 /** In-memory Request input shared by preflight and admission; constructing it writes no state. */
@@ -78,7 +78,7 @@ export interface RequestSubmissionOptions {
   retries?: RegisteredRetryClaims;
 }
 
-const unavailable = () => new OrcaError("RUN_STATE", "request admission is unavailable");
+const unavailable = () => new OrreryError("RUN_STATE", "request admission is unavailable");
 const failure = {
   code: "RUN_STATE",
   message: "Request admission is incomplete; reconcile the original admission",
@@ -94,12 +94,12 @@ export class RequestSubmissionService implements SubmissionService {
         kind: "request.submit",
         canonicalize: (input: SubmissionCommand) => {
           const parsed = SubmissionCommandSchema.safeParse(input);
-          if (!parsed.success) throw new OrcaError("WORKFLOW_INPUT_INVALID", "Invalid Request submission");
+          if (!parsed.success) throw new OrreryError("WORKFLOW_INPUT_INVALID", "Invalid Request submission");
           // Detect unknown nested source/override fields stripped by legacy schemas.
           const original = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined));
           const normalized = Object.fromEntries(Object.entries(parsed.data).filter(([, v]) => v !== undefined));
           if (canonicalJson({ ...original, title: parsed.data.title }, false) !== canonicalJson(normalized, false))
-            throw new OrcaError("WORKFLOW_INPUT_INVALID", "Unknown Request submission fields");
+            throw new OrreryError("WORKFLOW_INPUT_INVALID", "Unknown Request submission fields");
           return JSON.parse(
             canonicalJson({ ...normalized, title: input.title, vars: parsed.data.vars ?? {} }, false),
           ) as JsonValue;
@@ -156,7 +156,7 @@ export class RequestSubmissionService implements SubmissionService {
             throw unavailable();
           await this.verifyAccepted(record, this.authority());
         } catch {
-          throw new OrcaError(
+          throw new OrreryError(
             "RUN_STATE",
             "Request admission acceptance is unavailable; inspect the original admission",
             {
@@ -184,7 +184,7 @@ export class RequestSubmissionService implements SubmissionService {
     authority: SubmissionAuthority,
   ): Promise<RetryResult<SubmissionResult>> {
     if (!this.opts.retries || !this.operation)
-      throw new OrcaError("NOT_SUPPORTED", "Retry admission is not configured");
+      throw new OrreryError("NOT_SUPPORTED", "Retry admission is not configured");
     return this.withRetryAuthority(authority, () =>
       this.opts.retries!.execute(this.operation!, command, retry, {
         principalId: authority.actor.principalId,
@@ -226,10 +226,10 @@ export class RequestSubmissionService implements SubmissionService {
     if (this.opts.retries) {
       const response = await this.submitRetry(input, retry, authority);
       if (response.state === "in-progress")
-        throw new OrcaError("RUN_STATE", "Request admission is in progress", { ...response });
+        throw new OrreryError("RUN_STATE", "Request admission is in progress", { ...response });
       return response.result;
     }
-    if (retry.idempotencyKey !== undefined) throw new OrcaError("NOT_SUPPORTED", "Retry admission is not configured");
+    if (retry.idempotencyKey !== undefined) throw new OrreryError("NOT_SUPPORTED", "Retry admission is not configured");
     return this.prepare(input, authority);
   }
   /** In-memory validation only; provisional identities are never reserved or persisted. */
@@ -242,7 +242,7 @@ export class RequestSubmissionService implements SubmissionService {
     await authority.authorize(input);
     const parsed = SubmissionCommandSchema.safeParse(input);
     if (!parsed.success)
-      throw new OrcaError("WORKFLOW_INPUT_INVALID", "invalid Request submission", {
+      throw new OrreryError("WORKFLOW_INPUT_INVALID", "invalid Request submission", {
         errors: parsed.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
         warnings: [],
       });
@@ -301,7 +301,7 @@ export class RequestSubmissionService implements SubmissionService {
     } catch {
       // A write can commit and then fail its acknowledgment. Supply the correlation, but
       // never promise preparation/acceptance without the durable record being confirmed.
-      throw new OrcaError(
+      throw new OrreryError(
         "STORE_WRITE",
         "Request admission could not be prepared; inspect admissions before retrying",
         {
@@ -343,7 +343,7 @@ export class RequestSubmissionService implements SubmissionService {
       } catch (error) {
         // A narrowed workflow scope hides that admission, not the other owned ones.
         // Revocation and infrastructure failures still fail the entire operation.
-        if (isOrcaError(error, "WORKFLOW_NOT_FOUND")) continue;
+        if (isOrreryError(error, "WORKFLOW_NOT_FOUND")) continue;
         throw error;
       }
       results.push(await this.inspectedResult(record, authority));
@@ -434,7 +434,7 @@ export class RequestSubmissionService implements SubmissionService {
 
   private requireCorrelation(launch: CapturedLaunch): void {
     if (launch.requestAdmissionCorrelation !== true)
-      throw new OrcaError("NOT_SUPPORTED", "Request launch provider must support protected admission correlation");
+      throw new OrreryError("NOT_SUPPORTED", "Request launch provider must support protected admission correlation");
   }
 
   private options(
@@ -470,7 +470,7 @@ export class RequestSubmissionService implements SubmissionService {
       if (!orc.stores.events.synchronizeEvent) throw unavailable();
       const authenticated = await orc.stores.events.synchronizeEvent(first);
       const original = authenticated.payload;
-      const restored = OrcaEventSchema.safeParse(authenticated);
+      const restored = OrreryEventSchema.safeParse(authenticated);
       if (!restored.success || restored.data.type !== "run.created") throw unavailable();
       const correlation = RequestAdmissionCorrelationSchema.safeParse(original);
       return {

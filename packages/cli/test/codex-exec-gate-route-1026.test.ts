@@ -1,5 +1,5 @@
 /**
- * The opt-in route for ORCA's gate in Codex's executor path (#1026), `codexExecGate:
+ * The opt-in route for Orrery's gate in Codex's executor path (#1026), `codexExecGate:
  * experimental`, as this step ships it: every session that asks for it is refused before the
  * agent starts, with each reason found (the layout, the host, the closed executor's standing
  * shortfalls, and that the route is not wired yet), admission starts nothing, and no entry
@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, type OrcaError } from "@orca/core";
+import { AgentSpecSchema, type OrreryError } from "@orrery/core";
 import {
   admitCodexExecGateSession,
   CODEX_EXEC_NOT_CLOSED,
@@ -23,18 +23,18 @@ import {
   type AgentHost,
   type CodexExecGateHost,
   type OpenSessionOptions,
-} from "@orca/agents";
-import { delegatingSessionFactory } from "@orca/daemon";
+} from "@orrery/agents";
+import { delegatingSessionFactory } from "@orrery/daemon";
 import { makeSessionFactory } from "../src/bootstrap.js";
 
 let root: string;
 let config: string;
 let work: string;
 beforeEach(async () => {
-  root = await realpath(await mkdtemp(join(tmpdir(), "orca-1026-route-")));
+  root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1026-route-")));
   config = join(root, "config");
   work = join(root, "work");
-  await mkdir(join(config, ".orca", "work"), { recursive: true });
+  await mkdir(join(config, ".orrery", "work"), { recursive: true });
   await mkdir(work, { recursive: true });
 });
 afterEach(async () => {
@@ -68,7 +68,7 @@ const reasonsOf = async (refused: Promise<unknown> | (() => unknown)): Promise<s
   const error = (await (typeof refused === "function" ? Promise.resolve().then(refused) : refused).then(
     () => undefined,
     (e: unknown) => e,
-  )) as OrcaError | undefined;
+  )) as OrreryError | undefined;
   expect(error?.code).toBe("NOT_SUPPORTED");
   return (error?.details?.["reasons"] as string[] | undefined) ?? [];
 };
@@ -91,7 +91,7 @@ describe("the route as config sees it", () => {
     expect(
       AgentSpecSchema.safeParse({
         id: "box",
-        type: "orca-daemon",
+        type: "orrery-daemon",
         profile: "box",
         workflow: "w",
         codexExecGate: "experimental",
@@ -103,12 +103,12 @@ describe("the route as config sees it", () => {
 describe("what keeps a layout off the route", () => {
   const layout = (more: Partial<Parameters<typeof codexExecGateLayoutProblems>[0]> = {}) => ({
     configDir: config,
-    storeDir: ".orca",
+    storeDir: ".orrery",
     workspace: work,
     ...more,
   });
 
-  it("takes ORCA's files apart from every directory the agent may write", () => {
+  it("takes Orrery's files apart from every directory the agent may write", () => {
     expect(codexExecGateLayoutProblems(layout())).toEqual([]);
     expect(codexExecGateLayoutProblems(layout({ additionalDirectories: [join(root, "more")] }))).toEqual([
       expect.stringMatching(/^the additional directory .*more cannot be resolved \(ENOENT\)$/),
@@ -117,28 +117,28 @@ describe("what keeps a layout off the route", () => {
 
   it("refuses the default layout, where the config directory is the workspace, and says what fixes it", () => {
     expect(codexExecGateLayoutProblems(layout({ workspace: config }))).toEqual([
-      `the workspace ${config} is ORCA's config directory: on this route ORCA's files have to be outside every directory the agent may write. Set \`workspace:\` in the config to a directory outside ${config}`,
-      `ORCA's store ${join(config, ".orca")} is inside the workspace ${config}, which the agent may write`,
+      `the workspace ${config} is Orrery's config directory: on this route Orrery's files have to be outside every directory the agent may write. Set \`workspace:\` in the config to a directory outside ${config}`,
+      `Orrery's store ${join(config, ".orrery")} is inside the workspace ${config}, which the agent may write`,
     ]);
   });
 
-  it("refuses ORCA's files inside a directory the agent may write, and the other way round", async () => {
-    await writeFile(join(work, "orca.config.yaml"), "");
+  it("refuses Orrery's files inside a directory the agent may write, and the other way round", async () => {
+    await writeFile(join(work, "orrery.config.yaml"), "");
     expect(codexExecGateLayoutProblems(layout({ workspace: root }))).toEqual([
-      `ORCA's config directory ${config} is inside the workspace ${root}, which the agent may write`,
-      `ORCA's store ${join(config, ".orca")} is inside the workspace ${root}, which the agent may write`,
+      `Orrery's config directory ${config} is inside the workspace ${root}, which the agent may write`,
+      `Orrery's store ${join(config, ".orrery")} is inside the workspace ${root}, which the agent may write`,
     ]);
     // The store's own agent area is the store's, not a workspace of the agent's.
-    expect(codexExecGateLayoutProblems(layout({ workspace: join(config, ".orca", "work") }))).toEqual([
-      `the workspace ${join(config, ".orca", "work")} is inside ORCA's config directory ${config}`,
-      `the workspace ${join(config, ".orca", "work")} is inside ORCA's store ${join(config, ".orca")}`,
+    expect(codexExecGateLayoutProblems(layout({ workspace: join(config, ".orrery", "work") }))).toEqual([
+      `the workspace ${join(config, ".orrery", "work")} is inside Orrery's config directory ${config}`,
+      `the workspace ${join(config, ".orrery", "work")} is inside Orrery's store ${join(config, ".orrery")}`,
     ]);
     // A store put elsewhere, and a config file loaded from elsewhere, are kept apart the same way.
     expect(codexExecGateLayoutProblems(layout({ storeDir: join(work, "store") }))).toEqual([
-      expect.stringMatching(/^ORCA's store .*work\/store cannot be resolved/),
+      expect.stringMatching(/^Orrery's store .*work\/store cannot be resolved/),
     ]);
-    expect(codexExecGateLayoutProblems(layout({ configFile: join(work, "orca.config.yaml") }))).toEqual([
-      `the workspace ${work} is the directory of the config file ORCA loaded: on this route ORCA's files have to be outside every directory the agent may write. Set \`workspace:\` in the config to a directory outside ${work}`,
+    expect(codexExecGateLayoutProblems(layout({ configFile: join(work, "orrery.config.yaml") }))).toEqual([
+      `the workspace ${work} is the directory of the config file Orrery loaded: on this route Orrery's files have to be outside every directory the agent may write. Set \`workspace:\` in the config to a directory outside ${work}`,
     ]);
   });
 
@@ -146,8 +146,8 @@ describe("what keeps a layout off the route", () => {
     const link = join(root, "looks-apart");
     await symlink(config, link);
     expect(codexExecGateLayoutProblems(layout({ workspace: link }))).toEqual([
-      expect.stringContaining(`the workspace ${config} is ORCA's config directory`),
-      `ORCA's store ${join(config, ".orca")} is inside the workspace ${config}, which the agent may write`,
+      expect.stringContaining(`the workspace ${config} is Orrery's config directory`),
+      `Orrery's store ${join(config, ".orrery")} is inside the workspace ${config}, which the agent may write`,
     ]);
   });
 });
@@ -155,7 +155,7 @@ describe("what keeps a layout off the route", () => {
 describe("a config file and its link, and containment by component", () => {
   const layout = (more: Partial<Parameters<typeof codexExecGateLayoutProblems>[0]> = {}) => ({
     configDir: config,
-    storeDir: ".orca",
+    storeDir: ".orrery",
     workspace: work,
     ...more,
   });
@@ -163,19 +163,19 @@ describe("a config file and its link, and containment by component", () => {
   it("refuses a config file named apart that is a link into a directory the agent may write", async () => {
     const apart = join(root, "apart");
     await mkdir(apart);
-    await writeFile(join(work, "orca.config.yaml"), "");
-    await symlink(join(work, "orca.config.yaml"), join(apart, "orca.config.yaml"));
-    expect(codexExecGateLayoutProblems(layout({ configFile: join(apart, "orca.config.yaml") }))).toEqual([
-      `the workspace ${work} is the directory the config file ORCA loaded leads to: on this route ORCA's files have to be outside every directory the agent may write. Set \`workspace:\` in the config to a directory outside ${work}`,
+    await writeFile(join(work, "orrery.config.yaml"), "");
+    await symlink(join(work, "orrery.config.yaml"), join(apart, "orrery.config.yaml"));
+    expect(codexExecGateLayoutProblems(layout({ configFile: join(apart, "orrery.config.yaml") }))).toEqual([
+      `the workspace ${work} is the directory the config file Orrery loaded leads to: on this route Orrery's files have to be outside every directory the agent may write. Set \`workspace:\` in the config to a directory outside ${work}`,
     ]);
   });
 
   it("refuses a config file whose directory is a link into a directory the agent may write", async () => {
     await mkdir(join(work, "conf"));
-    await writeFile(join(work, "conf", "orca.config.yaml"), "");
+    await writeFile(join(work, "conf", "orrery.config.yaml"), "");
     await symlink(join(work, "conf"), join(root, "conf"));
-    expect(codexExecGateLayoutProblems(layout({ configFile: join(root, "conf", "orca.config.yaml") }))).toEqual([
-      `the directory of the config file ORCA loaded ${join(work, "conf")} is inside the workspace ${work}, which the agent may write`,
+    expect(codexExecGateLayoutProblems(layout({ configFile: join(root, "conf", "orrery.config.yaml") }))).toEqual([
+      `the directory of the config file Orrery loaded ${join(work, "conf")} is inside the workspace ${work}, which the agent may write`,
     ]);
   });
 
@@ -184,15 +184,15 @@ describe("a config file and its link, and containment by component", () => {
     const elsewhere = join(root, "elsewhere");
     await mkdir(apart);
     await mkdir(elsewhere);
-    await writeFile(join(elsewhere, "orca.config.yaml"), "");
-    await symlink(join(elsewhere, "orca.config.yaml"), join(apart, "orca.config.yaml"));
-    expect(codexExecGateLayoutProblems(layout({ configFile: join(elsewhere, "orca.config.yaml") }))).toEqual([]);
-    expect(codexExecGateLayoutProblems(layout({ configFile: join(apart, "orca.config.yaml") }))).toEqual([]);
+    await writeFile(join(elsewhere, "orrery.config.yaml"), "");
+    await symlink(join(elsewhere, "orrery.config.yaml"), join(apart, "orrery.config.yaml"));
+    expect(codexExecGateLayoutProblems(layout({ configFile: join(elsewhere, "orrery.config.yaml") }))).toEqual([]);
+    expect(codexExecGateLayoutProblems(layout({ configFile: join(apart, "orrery.config.yaml") }))).toEqual([]);
   });
 
   it("refuses a config file that does not resolve, since what it names is not known", () => {
     expect(codexExecGateLayoutProblems(layout({ configFile: join(config, "gone.yaml") }))).toEqual([
-      expect.stringMatching(/^the config file ORCA loaded .*gone\.yaml cannot be resolved \(ENOENT\)$/),
+      expect.stringMatching(/^the config file Orrery loaded .*gone\.yaml cannot be resolved \(ENOENT\)$/),
     ]);
   });
 
@@ -203,15 +203,15 @@ describe("a config file and its link, and containment by component", () => {
     await mkdir(work2);
     await mkdir(dots);
     expect(codexExecGateLayoutProblems(layout({ configDir: work2, workspace: work }))).toEqual([
-      expect.stringMatching(/^ORCA's store .*work2\/\.orca cannot be resolved/),
+      expect.stringMatching(/^Orrery's store .*work2\/\.orrery cannot be resolved/),
     ]);
-    await mkdir(join(work2, ".orca"));
+    await mkdir(join(work2, ".orrery"));
     expect(codexExecGateLayoutProblems(layout({ configDir: work2, workspace: work }))).toEqual([]);
     // A store in `..x` under the workspace's parent is inside that parent, and not inside `work`.
-    await mkdir(join(dots, ".orca"));
+    await mkdir(join(dots, ".orrery"));
     expect(codexExecGateLayoutProblems(layout({ configDir: dots, workspace: root }))).toEqual([
-      `ORCA's config directory ${dots} is inside the workspace ${root}, which the agent may write`,
-      `ORCA's store ${join(dots, ".orca")} is inside the workspace ${root}, which the agent may write`,
+      `Orrery's config directory ${dots} is inside the workspace ${root}, which the agent may write`,
+      `Orrery's store ${join(dots, ".orrery")} is inside the workspace ${root}, which the agent may write`,
     ]);
     expect(codexExecGateLayoutProblems(layout({ configDir: dots, workspace: work }))).toEqual([]);
   });
@@ -232,7 +232,7 @@ describe("what keeps a host off the route", () => {
       "the route runs on Linux x64 only, and this is darwin arm64",
       "the system has no bubblewrap of its own (root's, at /usr/bin/bwrap or /bin/bwrap, not set-user-ID)",
       "the system has no unshare of its own (root's, at /usr/bin/unshare or /bin/unshare)",
-      "/etc/codex holds host-wide Codex configuration (managed_config.toml, requirements.toml), which could override or add to the settings ORCA gives Codex; an administrator-configured host is not this configuration",
+      "/etc/codex holds host-wide Codex configuration (managed_config.toml, requirements.toml), which could override or add to the settings Orrery gives Codex; an administrator-configured host is not this configuration",
     ]);
     expect(codexExecGateHostProblems({ ...goodHost, systemCodexConfig: [] })).toEqual([
       expect.stringContaining("/etc/codex holds host-wide Codex configuration (an empty directory)"),
@@ -243,7 +243,7 @@ describe("what keeps a host off the route", () => {
 describe("admission", () => {
   const admission = (more: Partial<Parameters<typeof admitCodexExecGateSession>[0]> = {}) => ({
     agentId: "codex",
-    layout: { configDir: config, storeDir: ".orca", workspace: work },
+    layout: { configDir: config, storeDir: ".orrery", workspace: work },
     host: goodHost,
     ...more,
   });
@@ -251,7 +251,7 @@ describe("admission", () => {
   it("refuses with the closed executor's standing shortfalls, and that the route is not wired, when all else holds", async () => {
     expect(await reasonsOf(() => admitCodexExecGateSession(admission()))).toEqual([
       ...CODEX_EXEC_NOT_CLOSED,
-      "ORCA does not start Codex on this route yet (#1026)",
+      "Orrery does not start Codex on this route yet (#1026)",
     ]);
   });
 
@@ -260,23 +260,23 @@ describe("admission", () => {
       await reasonsOf(() =>
         admitCodexExecGateSession(
           admission({
-            layout: { configDir: config, storeDir: ".orca", workspace: config },
+            layout: { configDir: config, storeDir: ".orrery", workspace: config },
             host: { ...goodHost, systemCodexConfig: ["config.toml"] },
           }),
         ),
       ),
     ).toEqual([
-      expect.stringContaining("is ORCA's config directory"),
+      expect.stringContaining("is Orrery's config directory"),
       expect.stringContaining("is inside the workspace"),
       expect.stringContaining("/etc/codex holds host-wide Codex configuration (config.toml)"),
       ...CODEX_EXEC_NOT_CLOSED,
-      "ORCA does not start Codex on this route yet (#1026)",
+      "Orrery does not start Codex on this route yet (#1026)",
     ]);
   });
 
   it("says every reason in its message, numbered, and that nothing falls back", () => {
     expect(() => admitCodexExecGateSession(admission())).toThrow(
-      /^agent codex has codexExecGate: experimental, and ORCA refuses the session: \(1\) .*named pipe.*\(4\) ORCA does not start Codex on this route yet \(#1026\)\. Nothing falls back to running Codex without the gate; remove codexExecGate to run the agent without it\.$/,
+      /^agent codex has codexExecGate: experimental, and Orrery refuses the session: \(1\) .*named pipe.*\(4\) Orrery does not start Codex on this route yet \(#1026\)\. Nothing falls back to running Codex without the gate; remove codexExecGate to run the agent without it\.$/,
     );
   });
 
@@ -285,7 +285,7 @@ describe("admission", () => {
     expect(reasons).toEqual([
       ...codexExecGateHostProblems(codexExecGateHost()),
       ...CODEX_EXEC_NOT_CLOSED,
-      "ORCA does not start Codex on this route yet (#1026)",
+      "Orrery does not start Codex on this route yet (#1026)",
     ]);
   });
 });
@@ -295,21 +295,21 @@ describe("the session factory and the other entry points", () => {
     const open = vi.fn(async (_: OpenSessionOptions) => {
       throw new Error("a session was opened");
     });
-    const factory = makeSessionFactory({ configDir: config, storeDir: ".orca" }, open, undefined, { host: goodHost });
+    const factory = makeSessionFactory({ configDir: config, storeDir: ".orrery" }, open, undefined, { host: goodHost });
     const { host, spawned } = watchedHost();
     const reasons = await reasonsOf(factory({ host, agent: codex(), cwd: config }));
-    expect(reasons[0]).toContain("is ORCA's config directory");
-    expect(reasons.at(-1)).toBe("ORCA does not start Codex on this route yet (#1026)");
+    expect(reasons[0]).toContain("is Orrery's config directory");
+    expect(reasons.at(-1)).toBe("Orrery does not start Codex on this route yet (#1026)");
     expect(open).not.toHaveBeenCalled();
     expect(spawned).not.toHaveBeenCalled();
   });
 
   it("the factory refuses an agent on another machine, and one with both routes built past the schema", async () => {
     const open = vi.fn();
-    const factory = makeSessionFactory({ configDir: config, storeDir: ".orca" }, open, undefined, { host: goodHost });
+    const factory = makeSessionFactory({ configDir: config, storeDir: ".orrery" }, open, undefined, { host: goodHost });
     const ssh = new LocalHost({ id: "box", type: "ssh" } as never);
     await expect(factory({ host: ssh, agent: codex(), cwd: work })).rejects.toThrow(
-      /runs on ssh host box; the gate route applies only to agents on ORCA's own machine/,
+      /runs on ssh host box; the gate route applies only to agents on Orrery's own machine/,
     );
     const both = { ...codex(), nativeToolHook: "experimental" as const };
     await expect(factory({ host: watchedHost().host, agent: both, cwd: work })).rejects.toThrow(
@@ -323,7 +323,7 @@ describe("the session factory and the other entry points", () => {
     const meta = vi.fn(async () => ({}));
     for (const withMeta of [{}, { sessionMeta: meta }])
       await expect(openAcpSession({ host, agent: codex(), cwd: work, ...withMeta })).rejects.toThrow(
-        /codexExecGate: experimental, but ORCA does not launch Codex on this route yet \(#1026\); the session factory names every reason/,
+        /codexExecGate: experimental, but Orrery does not launch Codex on this route yet \(#1026\); the session factory names every reason/,
       );
     expect(spawned).not.toHaveBeenCalled();
     expect(meta).not.toHaveBeenCalled();
@@ -334,12 +334,12 @@ describe("the session factory and the other entry points", () => {
     const remotes = vi.fn(() => []);
     const factory = delegatingSessionFactory(base, { remotes, configDir: root, receiptsDir: root });
     const agent = {
-      ...AgentSpecSchema.parse({ id: "box", type: "orca-daemon", profile: "box", workflow: "w" }),
+      ...AgentSpecSchema.parse({ id: "box", type: "orrery-daemon", profile: "box", workflow: "w" }),
       codexExecGate: "experimental" as const,
     };
-    expect(codexExecGateRefused(agent, "remote-delegation")?.message).toMatch(/it is an orca-daemon agent/);
+    expect(codexExecGateRefused(agent, "remote-delegation")?.message).toMatch(/it is an orrery-daemon agent/);
     await expect(factory({ host: watchedHost().host, agent, cwd: work })).rejects.toThrow(
-      /codexExecGate: experimental, but it is an orca-daemon agent/,
+      /codexExecGate: experimental, but it is an orrery-daemon agent/,
     );
     expect(base).not.toHaveBeenCalled();
     expect(remotes).not.toHaveBeenCalled();

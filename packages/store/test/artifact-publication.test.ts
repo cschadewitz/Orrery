@@ -6,8 +6,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { appendJsonl, sha256, type Artifact } from "@orca/core";
-import { childBundle } from "@orca/testing/child-bundle";
+import { appendJsonl, sha256, type Artifact } from "@orrery/core";
+import { childBundle } from "@orrery/testing/child-bundle";
 import { FileArtifactStore } from "../src/artifact-store.js";
 import { JsonlLogDir } from "../src/jsonl-log.js";
 
@@ -43,7 +43,7 @@ function artifact(id: string, bytes = body): Artifact {
   };
 }
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-artifact-publication-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-artifact-publication-"));
   dirs.push(dir);
   const blobs = join(dir, "artifacts", "blobs");
   const file = join(blobs, sha256(body));

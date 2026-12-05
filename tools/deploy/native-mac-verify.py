@@ -116,7 +116,7 @@ def validate_identity(identity):
                   "builtAt appVersion bundleShortVersion bundleVersion daemon protocol storeEpoch toolchain", "identity")
     schema(identity["schemaVersion"], "identity")
     matching(identity["releaseVersion"], SEMVER, "identity.releaseVersion")
-    require(identity["bundleId"] == "com.schadewitz.orca", "identity.bundleId: expected com.schadewitz.orca (v1)")
+    require(identity["bundleId"] == "com.schadewitz.orrery", "identity.bundleId: expected com.schadewitz.orrery (v1)")
     require(identity["platform"] == "darwin", "identity.platform: expected darwin")
     require(identity["arch"] == "arm64", "identity.arch: expected arm64")
     matching(identity["sourceCommit"], r"[0-9a-f]{40}", "identity.sourceCommit")
@@ -133,7 +133,7 @@ def validate_identity(identity):
         string(identity[key], f"identity.{key}")
     daemon = identity["daemon"]
     object_fields(daemon, "path sha256 version", "identity.daemon")
-    require(daemon["path"] == "daemon/orca-daemon.mjs", "identity.daemon.path: unexpected resource path")
+    require(daemon["path"] == "daemon/orrery-daemon.mjs", "identity.daemon.path: unexpected resource path")
     matching(daemon["sha256"], SHA256, "identity.daemon.sha256")
     require(daemon["version"] == identity["releaseVersion"], "identity.daemon.version: releaseVersion mismatch")
     object_fields(identity["protocol"], "major minor", "identity.protocol")
@@ -177,7 +177,7 @@ def validate_declarations(manifest):
 
 def validate_app(app, manifest):
     # This separately supplied synthetic tree is NOT extracted from either stub.
-    identity_bytes = safe_file(app, "Contents/Resources/orca-build.json").read_bytes()
+    identity_bytes = safe_file(app, "Contents/Resources/orrery-build.json").read_bytes()
     require(hashlib.sha256(identity_bytes).hexdigest() == manifest["identitySha256"], "identitySha256: byte digest mismatch")
     sealed = parse_json(identity_bytes, "fixture app identity")
     validate_identity(sealed)  # Also prevents bool/float equality hiding type differences.
@@ -256,7 +256,7 @@ def validate_delivery(directory, kind="fixture"):
                         "artifacts: require exactly one DMG and one ZIP")
                 formats.add(fmt)
                 version = manifest["identity"]["releaseVersion"]
-                require(name == f"ORCA-{version}-mac-arm64.{fmt}", f"artifact filename/version mismatch: {name}")
+                require(name == f"Orrery-{version}-mac-arm64.{fmt}", f"artifact filename/version mismatch: {name}")
             else:
                 require(name.startswith("evidence/"), f"evidence path must be under evidence/: {name}")
                 evidence_paths.add(name)
@@ -284,7 +284,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--mode", required=True, choices=("fixture", "candidate"),
                         help="candidate requires macOS and independent trusted policy")
-    parser.add_argument("--fixture-app", type=Path, help="separate synthetic ORCA.app tree (never launched)")
+    parser.add_argument("--fixture-app", type=Path, help="separate synthetic Orrery.app tree (never launched)")
     parser.add_argument("directory", nargs="?", type=Path, help="directory containing the fixture manifest and SHA256SUMS")
     parser.add_argument("--trusted-policy", type=Path, help="independently trusted candidate expectations, never from download")
     parser.add_argument("--scratch-parent", type=Path, help="private local executor scratch parent")
@@ -293,7 +293,7 @@ def main(argv=None):
         if args.directory is None or args.trusted_policy is None or args.scratch_parent is None or args.fixture_app is not None:
             parser.error(FIXTURE_ONLY + "; use --trusted-policy and --scratch-parent for native candidates")
         import importlib.util
-        spec = importlib.util.spec_from_file_location("orca_native_candidate", Path(__file__).with_name("native-mac-candidate.py"))
+        spec = importlib.util.spec_from_file_location("orrery_native_candidate", Path(__file__).with_name("native-mac-candidate.py"))
         adapter = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(adapter)
         return adapter.candidate_main(args.directory, args.trusted_policy, args.scratch_parent)
