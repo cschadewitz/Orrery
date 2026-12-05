@@ -27,6 +27,7 @@
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -47,10 +48,18 @@ const FROM_EPOCH = required("ORRERY_UPGRADE_FROM_EPOCH");
 const TO = required("ORRERY_UPGRADE_TO");
 const TO_INSTALLER = required("ORRERY_UPGRADE_TO_INSTALLER");
 const WORKSPACE = required("ORRERY_UPGRADE_WORKSPACE");
-const STORE = join(WORKSPACE, ".orrery");
+// rename-keep-start: a previous release from before the Orrery rename (v0.8 and older) is ORCA
+// on disk: its demo names an absolute `.orca` store (a configured store is never moved), its
+// install is "ORCA" in Apps & features, its daemon bundle is orca-daemon.mjs, its preload
+// exposes `window.orca` and it reads ORCA_* variables.
+const LEGACY = { store: ".orca", app: "ORCA", bundle: "orca-daemon.mjs", bridge: "orca", env: "ORCA_" } as const;
+// rename-keep-end
+/** The workspace's store: where the previous release's demo put it, which every build keeps. */
+const STORE = existsSync(join(WORKSPACE, LEGACY.store)) ? join(WORKSPACE, LEGACY.store) : join(WORKSPACE, ".orrery");
 
 interface ConnectionWindow {
-  orrery: { connection: { read(): { state: string } } };
+  orrery?: { connection: { read(): { state: string } } };
+  [LEGACY.bridge]?: { connection: { read(): { state: string } } };
 }
 
 /** Run the installer silently and wait for it, as the per-user NSIS installer allows. */
@@ -69,7 +78,7 @@ async function installed(): Promise<{ version: string; exe: string }> {
     "-NoProfile",
     "-Command",
     "$e = Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | " +
-      "Where-Object DisplayName -like 'Orrery*' | Select-Object -First 1; " +
+      `Where-Object { $_.DisplayName -like 'Orrery*' -or $_.DisplayName -like '${LEGACY.app}*' } | Select-Object -First 1; ` +
       // electron-builder writes no InstallLocation; DisplayIcon is "<install dir>\Orrery.exe,0".
       "\"$($e.DisplayVersion)`n$(($e.DisplayIcon -replace ',\\d+$', '').Trim('\"'))\"",
   ]);
@@ -78,7 +87,12 @@ async function installed(): Promise<{ version: string; exe: string }> {
 }
 
 /** The installed build's bundled daemon, which is the whole CLI. */
-const bundleOf = (exe: string) => join(dirname(exe), "resources", "daemon", "orrery-daemon.mjs");
+const bundleOf = (exe: string) => {
+  const daemon = join(dirname(exe), "resources", "daemon");
+  return existsSync(join(daemon, "orrery-daemon.mjs"))
+    ? join(daemon, "orrery-daemon.mjs")
+    : join(daemon, LEGACY.bundle);
+};
 
 /** `orrery <args>` through an installed build's own Electron, run as Node, in `cwd`. */
 async function cli(
@@ -129,8 +143,12 @@ async function launch(exe: string, label: string): Promise<Launched> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
   env.ORRERY_WORKSPACE = WORKSPACE;
-  for (const key of ["ELECTRON_RUN_AS_NODE", "ORRERY_DAEMON_URL", "ORRERY_UPDATE_URL", "ORRERY_UPDATE_TOKEN_FILE"])
-    delete env[key];
+  env[`${LEGACY.env}WORKSPACE`] = WORKSPACE;
+  for (const key of ["DAEMON_URL", "UPDATE_URL", "UPDATE_TOKEN_FILE"]) {
+    delete env[`ORRERY_${key}`];
+    delete env[`${LEGACY.env}${key}`];
+  }
+  delete env.ELECTRON_RUN_AS_NODE;
   const debugPort = port++;
   const child = spawn(exe, [`--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`], {
     env,
@@ -153,8 +171,11 @@ async function launch(exe: string, label: string): Promise<Launched> {
   const context = browser!.contexts()[0]!;
   const page = context.pages()[0] ?? (await context.waitForEvent("page", { timeout: 60_000 }));
   await page.waitForFunction(
-    () => (window as unknown as ConnectionWindow).orrery?.connection.read().state === "live",
-    undefined,
+    (legacy) => {
+      const w = window as unknown as ConnectionWindow;
+      return (w.orrery ?? w[legacy as typeof LEGACY.bridge])?.connection.read().state === "live";
+    },
+    LEGACY.bridge,
     { timeout: 90_000 },
   );
   return { child, browser: browser!, page, exited };

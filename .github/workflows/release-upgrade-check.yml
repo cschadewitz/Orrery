@@ -108,13 +108,23 @@ jobs:
             > "installers/to/Orrery-$VERSION-win-x64.exe"
           [[ "sha256:$(sha256sum "installers/to/Orrery-$VERSION-win-x64.exe" | cut -d' ' -f1)" == "$EXE" ]] ||
             { echo "::error::the downloaded installer is not the draft's $EXE"; exit 1; }
-          # The Latest may predate the Orrery rename and name its installer the old way: take the
-          # one x64 installer it has, whatever the product name, and hold it to the digest.
-          gh release download "v$FROM" --repo "$REPO" --pattern "*-$FROM-win-x64.exe" --dir installers/from
-          from_files=(installers/from/*-"$FROM"-win-x64.exe)
-          [[ ${#from_files[@]} -eq 1 && -f "${from_files[0]}" ]] || { echo "::error::v$FROM has no single x64 installer"; exit 1; }
+          # The Latest may predate the Orrery rename and name its installer the old way. Take the
+          # one x64 installer it has under either name, hold it to the digest, then stage it under
+          # this workflow's own name, which the Windows check opens.
+          old_name="ORCA-$FROM-win-x64.exe" # rename-keep: v0.8 installer name
+          gh release download "v$FROM" --repo "$REPO" --pattern "Orrery-$FROM-win-x64.exe" --pattern "$old_name" \
+            --dir installers/from
+          from_files=()
+          for name in "Orrery-$FROM-win-x64.exe" "$old_name"; do
+            [[ ! -f "installers/from/$name" ]] || from_files+=("installers/from/$name")
+          done
+          [[ ${#from_files[@]} -eq 1 ]] || { echo "::error::v$FROM has no single x64 installer"; exit 1; }
           [[ "sha256:$(sha256sum "${from_files[0]}" | cut -d' ' -f1)" == "$FROM_EXE" ]] ||
             { echo "::error::the downloaded v$FROM installer is not the Latest's $FROM_EXE"; exit 1; }
+          staged="installers/from/Orrery-$FROM-win-x64.exe"
+          [[ "${from_files[0]}" == "$staged" ]] || mv "${from_files[0]}" "$staged"
+          [[ "sha256:$(sha256sum "$staged" | cut -d' ' -f1)" == "$FROM_EXE" ]] ||
+            { echo "::error::the staged v$FROM installer is not the Latest's $FROM_EXE"; exit 1; }
           ls -l installers/*
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -254,10 +264,11 @@ jobs:
           $tag = gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName
           if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "Latest is '$tag', not a final" }
           $from = $tag.Substring(1)
-          # The Latest may predate the Orrery rename and name its installer the old way: take the
-          # one x64 installer it has, whatever the product name, and hold it to its digest.
-          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern "*-$from-win-x64.exe" --dir installers/from
-          $found = @(Get-ChildItem installers/from -Filter "*-$from-win-x64.exe")
+          # The Latest may predate the Orrery rename and name its installer the old way: take its
+          # one x64 installer under either name, and hold it to its digest and signature.
+          $names = @("Orrery-$from-win-x64.exe", "ORCA-$from-win-x64.exe") # rename-keep: v0.8 installer name
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $names[0] --pattern $names[1] --dir installers/from
+          $found = @($names | ForEach-Object { Get-Item -LiteralPath "installers/from/$_" -ErrorAction SilentlyContinue })
           if ($found.Count -ne 1) { throw "$tag has no single x64 installer" }
           $file = "installers/from/$($found[0].Name)"
           $digest = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" --jq ".assets[] | select(.name == ""$($found[0].Name)"") | .digest"
