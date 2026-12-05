@@ -53,9 +53,9 @@ export const DEFAULT_SERVER_COMMAND = "orca-cli";
 /**
  * What an omitted server command has always meant, and still means wherever one is omitted: a
  * profile or credential saved before 0.8.1, or a workspace config's `remotes[]` entry. Those
- * were set up against a server whose CLI answers to `orca`, and that server need not have been
+ * were set up against a server whose CLI answers to `orca`, and that server need not have been rename-keep: the legacy command
  * upgraded with the desktop. Nothing ever falls back from one name to the other: on Ubuntu
- * Desktop, `orca` is the GNOME screen reader (/usr/bin/orca).
+ * Desktop, `orca` is the GNOME screen reader (/usr/bin/orca). rename-keep: the screen reader
  */
 export const LEGACY_SERVER_COMMAND = "orca"; // rename-keep: what an omitted server command meant before the rename, and still means
 

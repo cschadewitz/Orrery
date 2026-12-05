@@ -35,8 +35,7 @@ orca-cli remote enroll build-box --host-key SHA256:...
 ```
 
 It is the same CLI the app runs as its background service, started by the installed app's own
-binary, so it is always the installed version. It is `orca-cli` for the same reason the app
-is `orca-desktop`: plain `orca` is the screen reader. The docs write every command as
+binary, so it is always the installed version. The docs write every command as
 `orca-cli …`, and a remote profile you create in the app uses it unless you name another
 command ([MULTI-MACHINE.md](MULTI-MACHINE.md)). From the archive, run
 `resources/bin/orca-cli` in the unpacked directory, or link it onto your `PATH`.

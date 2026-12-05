@@ -104,7 +104,7 @@ linux:
       to: icon.png
     # The CLI (#1207): `orca-cli`, the bundled daemon script run by this app's own binary as a
     # plain Node. The .deb links it from /usr/bin (deb.fpm below); from the archive it runs
-    # where it is. Not `orca`, for the same reason as executableName.
+    # where it is.
     - from: build/cli/orca-cli
       to: bin/orca-cli
   category: Development
