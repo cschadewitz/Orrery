@@ -1,7 +1,6 @@
 #!/bin/sh
 # ORCA's command line from a Linux desktop install (#1207): the same bundled CLI the app runs
-# as its daemon, run by the app's own Electron binary as a plain Node. Not called `orca`,
-# because on Ubuntu Desktop that is the GNOME screen reader (/usr/bin/orca).
+# as its daemon, run by the app's own Electron binary as a plain Node.
 #
 # This file sits at <app>/resources/bin/orca-cli. The .deb's /usr/bin/orca-cli execs it by
 # its absolute path, and the archive's copy can be run or linked from anywhere: the app's

@@ -15,15 +15,14 @@ agents on another, and the app can watch all of them.
 Commands below are written as `orca-cli …`, the command line the Windows and Ubuntu desktop
 installs put on `PATH` (#1207): on Windows the installer adds `resources\bin` under the install
 directory to your user `PATH` (open a new terminal after installing), and on Ubuntu the
-package installs `/usr/bin/orca-cli`. Plain `orca` is not used because on Ubuntu Desktop it
-is the GNOME screen reader. In a source checkout, `pnpm run orca …` runs the same CLI.
+package installs `/usr/bin/orca-cli`. In a source checkout, `pnpm run orca …` runs the same CLI.
 
 The server's CLI is a remote's `serverCommand`. A profile you create in the app uses `orca-cli`
 when you leave it empty; a server made by the app's server setup uses its own launcher's full
 path. Where it is left out, in a workspace config's `remotes[]` or on a profile saved before
 0.8.1, it means `orca`, as it always has, so a remote set up earlier keeps working while its
 server still runs an older ORCA. Write `serverCommand: orca-cli` for a server with a desktop
-install: on Ubuntu Desktop, `orca` there is the screen reader.
+install, because on Ubuntu Desktop `orca` there is the GNOME screen reader. <!-- rename-keep: the legacy command, which is the screen reader -->
 
 ## 1. Local only
 

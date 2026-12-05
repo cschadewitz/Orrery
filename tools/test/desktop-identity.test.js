@@ -56,6 +56,6 @@ it("keeps Linux desktop entries stable across the ID change, named apart from th
   expect(appInfo("linux").linuxPackageName).toBe("ORCA");
   expect(appInfo("linux").productFilename).toBe("orca-desktop");
   expect(desktop(config)).toEqual(desktop(oldConfig));
-  // Not `orca`: Ubuntu Desktop's screen reader owns /usr/bin/orca and orca.desktop (#853).
+  // Not `orca`: Ubuntu Desktop's screen reader owns /usr/bin/orca and orca.desktop (#853). rename-keep: the screen reader
   expect(desktop(config).name).toBe("orca-desktop");
 });
