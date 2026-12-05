@@ -27,6 +27,11 @@ describe("rename rules", () => {
     ["https://github.com/cschadewitz/Project_Orca/pull/1", "https://github.com/cschadewitz/Orrery/pull/1"],
     ["cschadewitz/Project_Orca_Infra", "cschadewitz/Orrery-Infra"],
     ['"\\norca"', '"\\norrery"'],
+    // The desktop CLI on PATH is plain `orrery` (#1207), files and command alike.
+    ['serverCommand: "orca-cli"', 'serverCommand: "orrery"'],
+    ["build/cli/orca-cli.cmd", "build/cli/orrery.cmd"],
+    ["build/win/orca-cli-path.ps1", "build/win/orrery-path.ps1"],
+    ["/usr/bin/orca-cli", "/usr/bin/orrery"],
     // Only the two host-key fixtures are base64 kept as is; a long path is still renamed.
     ["packages/engine/src/a/OrcaThing.ts", "packages/engine/src/a/OrreryThing.ts"],
     ["c2VjcmV0c2VjcmV0c2VjcmV0/OrcaBlob", "c2VjcmV0c2VjcmV0c2VjcmV0/OrreryBlob"],
@@ -85,6 +90,7 @@ describe("paths", () => {
   it("renames each segment", () => {
     expect(renamePath(map, "tools/deploy/orca-release.py")).toBe("tools/deploy/orrery-release.py");
     expect(renamePath(map, "examples/orca.config.yaml")).toBe("examples/orrery.config.yaml");
+    expect(renamePath(map, "packages/app/build/linux/orca-cli")).toBe("packages/app/build/linux/orrery");
   });
 
   it("never touches excluded paths", () => {

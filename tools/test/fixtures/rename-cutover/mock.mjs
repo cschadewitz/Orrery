@@ -3,7 +3,8 @@
 //   world.gh["GET repos/o/r"]       -> body (object) or {"$status": 1} for not found
 //   world.cf["GET /zones?name=x"]   -> Cloudflare response body
 //   world.http["GET https://x/"]    -> {code, location, headers}
-//   world.az["ad app list"]          -> stdout text (the longest matching argument prefix wins)
+//   world.az["ad app show"]          -> stdout text (the longest matching argument prefix wins);
+//                                      a read with no match or {"$status": 1} exits 1
 import { appendFileSync, readFileSync } from "node:fs";
 
 const [tool, ...args] = process.argv.slice(2);
@@ -49,5 +50,9 @@ if (tool === "gh") {
   const keys = Object.keys(world.az ?? {})
     .filter((key) => joined.startsWith(key))
     .sort((a, b) => b.length - a.length);
-  if (keys.length) process.stdout.write(world.az[keys[0]]);
+  // No answer is a failed read, as az exits on an unknown or unreadable object.
+  if (!keys.length) process.exit(args.includes("update") ? 0 : 1);
+  const answer = world.az[keys[0]];
+  if (answer?.$status) process.exit(answer.$status);
+  process.stdout.write(answer);
 }

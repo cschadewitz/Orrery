@@ -7,9 +7,11 @@
 # --repos renames, never deletes. First Casey's private placeholders move out of the way
 # (Orrery -> Orrery-placeholder, Orrery-Infra -> Orrery-Infra-placeholder), then
 # Project_Orca -> Orrery and Project_Orca_Infra -> Orrery-Infra. GitHub redirects the old names.
-# Right after the infra rename it updates the Entra app's federated credentials: GitHub's OIDC
-# subject carries the repository NAME beside its ids, so CI's Azure sign-in fails until the
-# subject names the new repository. It prints the `az` commands; --apply-azure runs them.
+# Before any rename it resolves the Entra federated credentials CUTOVER_AZURE_TARGETS names and
+# stops if any is missing, ambiguous or unreadable; after the renames it points each at the new
+# repository: GitHub's OIDC subject carries the repository NAME beside its ids, so CI's Azure
+# sign-in fails until the subject names the new repository. It prints the `az` commands;
+# --apply-azure runs them.
 #
 # --settings sets the description, homepage and topics of Orrery, and copies every Actions
 # variable ORCA_X to ORRERY_X (repository and environment variables, both repositories). It
@@ -57,46 +59,21 @@ rename_repo() {
     --arg owner "$OWNER" '{owner: $owner, from: $from, to: $to, id: $id}')"
 }
 
-# The Entra app's federated credentials whose subject names an old repository, pointed at the
-# new name. Ids are looked up, never written down.
+# Applies the plan azure_plan made before any rename: only the expected credentials, only from
+# the expected subject to the new one.
 federated_credentials() {
-  step "Entra app $ENTRA_APP: federated credential subjects"
-  if ! command -v az >/dev/null; then
-    todo "az is not installed here. Run, signed in to the tenant:"
-    say "        az ad app list --display-name $ENTRA_APP --query '[].appId' -o tsv"
-    say "        az ad app federated-credential list --id <appId>"
-    say "        az ad app federated-credential update --id <appId> --federated-credential-id <id> \\"
-    say "          --parameters '{\"subject\": \"<subject with /$OLD_INFRA@ -> /$NEW_INFRA@, /$OLD_REPO@ -> /$NEW_REPO@>\"}'"
-    return 0
-  fi
-  local app credentials
-  app=$(az ad app list --display-name "$ENTRA_APP" --query '[0].appId' -o tsv)
-  [[ -n "$app" ]] || die "Entra app $ENTRA_APP not found (az login to the right tenant?)"
-  credentials=$(az ad app federated-credential list --id "$app" -o json)
-  local count
-  count=$(jq length <<<"$credentials")
-  for ((i = 0; i < count; i++)); do
-    local credential id name subject next
-    credential=$(jq -c ".[$i]" <<<"$credentials")
-    id=$(jq -r .id <<<"$credential")
-    name=$(jq -r .name <<<"$credential")
-    subject=$(jq -r .subject <<<"$credential")
-    # repo:OWNER[@id]/NAME[@id]:... ; the infra name first, it contains the other.
-    next=$(sed -E "s#/$OLD_INFRA([@:])#/$NEW_INFRA\\1#; s#/$OLD_REPO([@:])#/$NEW_REPO\\1#" <<<"$subject")
-    if [[ "$next" == "$subject" ]]; then
-      ok "$name: $subject"
-      continue
-    fi
-    local parameters
-    parameters=$(jq -c --arg subject "$next" '{name, issuer, subject: $subject, audiences, description}
-      | with_entries(select(.value != null))' <<<"$credential")
+  step "Azure: federated credential subjects"
+  local line app id before after parameters
+  for line in "${AZURE_DONE[@]+"${AZURE_DONE[@]}"}"; do ok "$line"; done
+  for line in "${AZURE_PLAN[@]+"${AZURE_PLAN[@]}"}"; do
+    IFS=$'\t' read -r app id before after parameters <<<"$line"
     if ((APPLY_AZURE)); then
-      change "point $name at $next" -- az ad app federated-credential update --id "$app" \
+      change "point $app credential $id at $after" -- az ad app federated-credential update --id "$app" \
         --federated-credential-id "$id" --parameters "$parameters"
-      record azure-subject "$(jq -cn --arg app "$app" --arg id "$id" --arg before "$subject" --arg after "$next" \
+      record azure-subject "$(jq -cn --arg app "$app" --arg id "$id" --arg before "$before" --arg after "$after" \
         '{app: $app, credential: $id, before: $before, after: $after}')"
     else
-      todo "$name still names the old repository. Run (or rerun with --apply-azure):"
+      todo "$app credential $id still names $before. Run (or rerun with --apply-azure):"
       say "        az ad app federated-credential update --id $app --federated-credential-id $id --parameters '$parameters'"
     fi
   done
@@ -171,6 +148,14 @@ for arg in "${REST[@]}"; do
 done
 case "$MODE" in
   --repos)
+    # The whole Azure plan is resolved and checked before the first rename.
+    step "Azure: resolve every federated credential to re-point"
+    azure_plan
+    if ((${#AZURE_PROBLEMS[@]})); then
+      for problem in "${AZURE_PROBLEMS[@]}"; do bad "$problem"; done
+      die "the Azure plan is not complete; nothing was renamed"
+    fi
+    say "  ok    $((${#AZURE_PLAN[@]} + ${#AZURE_DONE[@]})) credential(s) resolved"
     rename_repo "$OLD_REPO" "$NEW_REPO" "$NEW_REPO-placeholder"
     rename_repo "$OLD_INFRA" "$NEW_INFRA" "$NEW_INFRA-placeholder"
     federated_credentials
