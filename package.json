@@ -1,6 +1,6 @@
 {
   "name": "orrery",
-  "version": "0.8.0",
+  "version": "0.9.0-rc.1",
   "private": true,
   "description": "Orrery - orchestration for coding agents. A workflow engine that sits above AI-SDLC agent steps, passing artifacts between agents over ACP.",
   "type": "module",
